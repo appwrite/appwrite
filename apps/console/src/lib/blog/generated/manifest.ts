@@ -5181,10 +5181,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "slug": "comparing-vibe-coding-tools",
     "href": "/blog/post/comparing-vibe-coding-tools",
     "title": "Best vibe coding tools in 2026: comparison and tradeoffs",
-    "description": "Compare the best vibe coding tools for developers, including Cursor, Windsurf, Claude Code, GitHub Copilot, Google Antigravity, OpenAI Codex, OpenCode, Bolt, Lovable, and more. See strengths, tradeoffs, pricing, and ideal use cases.",
+    "description": "Compare the best vibe coding tools for developers, including Cursor, Windsurf, Claude Code, GitHub Copilot, Google Antigravity, Google AI Studio, OpenAI Codex, OpenCode, Bolt, Lovable, and more. See strengths, tradeoffs, pricing, and ideal use cases.",
     "date": "2025-09-18",
-    "lastUpdated": "2026-05-04",
-    "timeToRead": 13,
+    "lastUpdated": "2026-12-22",
+    "timeToRead": 14,
     "author": [
       "eldad-fux",
       "ebenezer-don"

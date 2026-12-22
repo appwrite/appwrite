@@ -18,6 +18,7 @@ functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
 locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
+notifications = ["dep:appwrite-notifications"]
 ping = ["dep:appwrite-ping"]
 presences = ["dep:appwrite-presences"]
 projects = ["dep:appwrite-projects"]
@@ -98,6 +99,7 @@ appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
 appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
+appwrite-notifications = { workspace = true, optional = true }
 appwrite-ping = { workspace = true, optional = true }
 appwrite-presences = { workspace = true, optional = true }
 appwrite-projects = { workspace = true, optional = true }
