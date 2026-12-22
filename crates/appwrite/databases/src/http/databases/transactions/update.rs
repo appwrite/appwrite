@@ -97,6 +97,7 @@ pub(crate) async fn update(
     // still be declined to PHP.
     let writing = AtomicBool::new(false);
     let mut replayed = None;
+    let mut readback = None;
     let claimed = if commit {
         // What is staged is read first: nothing is written until the commit is known to be served.
         let logs = transaction::logs(&db, &found).await?;
@@ -130,9 +131,17 @@ pub(crate) async fn update(
         }
         if let (Some(plan), Some(target)) = (plan, target) {
             {
-                let outcome = replay::replay(&target, &plan).await;
+                let slot = crate::readback::sample(context);
+                let operation = plan.readback();
+                let checked = operation.filter(|_| slot.is_ok());
+                let outcome = replay::replay(&target, api, &plan, checked).await;
                 match outcome {
-                    Ok(done) => {
+                    Ok(mut done) => {
+                        // Armed before anything else is awaited: the writes stand from here on.
+                        let created = operation.and_then(|operation| plan.created(operation));
+                        let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
+                        let slot = slot.and_then(|slot| operation.map(|_| slot).ok_or("bulk"));
+                        readback = Some((check, slot, done.snapshot.take()));
                         let writes = done.writes;
                         context.events().batch = replay::emissions(&target, api, &plan, done).await;
                         let sequence = sequence_text(&plan.database);
@@ -198,7 +207,11 @@ pub(crate) async fn update(
     let message = delete_message(&context.project().message_payload(), "document", document);
     context.events().deletes.push(message);
 
-    super::render(&claimed)
+    let mut response = super::render(&claimed)?;
+    if let Some((check, slot, snapshot)) = readback {
+        check.schedule(&mut response, slot, snapshot);
+    }
+    Ok(response)
 }
 
 fn status(status: &str) -> Document {

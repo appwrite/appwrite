@@ -404,6 +404,124 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     support::remove_databases(test);
 }
 
+/// A commit reads one of its rows back after the answer. One that holds only bulk writes counts as
+/// skipped, and a rollback counts nothing.
+#[utopia_async::test]
+async fn a_committed_transaction_reads_one_row_back() {
+    support::set_encryption_key();
+    let test = "readback-commit";
+    let pools = support::pools(test).await;
+    let seeded = support::seed(&pools).await;
+    let db = &seeded.db;
+    // Change just the stored value after one insert, preserving the version.
+    let table = format!("{}_{}", db.namespace(), seeded.books);
+    let trigger = format!(
+        "CREATE TRIGGER alter_title AFTER INSERT ON {table} WHEN NEW._uid = 'altered'
+         BEGIN UPDATE {table} SET title = 'Stored' WHERE _uid = NEW._uid; END"
+    );
+    db.adapter().raw_query().unwrap().raw_mutation(&trigger, Default::default()).await.unwrap();
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let state = support::state_configured(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        support::fake_redis(Default::default()),
+        None,
+        "cloud",
+        Arc::new(DefaultHooks),
+        |config| config.create_readback_rate = 1.0,
+    )
+    .await
+    .with_telemetry(telemetry.clone());
+    let platform = Platform::new(Arc::new(state)).module(&appwrite_databases::Databases);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(utopia_http::serve_listener(
+        listener,
+        platform.into_service(),
+        Default::default(),
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    let key = support::key(&["documents.write", "rows.write"]);
+    let points = |name: &str| telemetry.points(Kind::Counter, name).unwrap_or_default().len();
+    let collection = seeded.books.rsplit('_').next().unwrap();
+    let book = |title: &str| json!({"title": title, "pages": 1});
+    let cases = [
+        ("created", "commit", vec![("create", "n1", book("New"))], Some(("match", "none"))),
+        // The update leaves the row as committed, so it is the write to check.
+        (
+            "updated",
+            "commit",
+            vec![("create", "n2", book("New")), ("update", "n2", json!({"pages": 2})), ("delete", "b2", json!({}))],
+            Some(("match", "none")),
+        ),
+        (
+            "counted",
+            "commit",
+            vec![("increment", "b1", json!({"column": "pages", "value": 1}))],
+            Some(("match", "none")),
+        ),
+        ("corrupt", "commit", vec![("create", "altered", book("Sent"))], Some(("mismatch", "none"))),
+        ("bulk", "commit", vec![("bulkCreate", "", json!([{"$id": "n3", "title": "New"}]))], Some(("skipped", "bulk"))),
+        ("undone", "rollback", vec![("create", "n4", book("New"))], None),
+    ];
+    let mut checked = 0;
+    for (id, finish, operations, outcome) in cases {
+        let fields = [
+            ("status", Value::from("pending")),
+            ("operations", Value::Int(operations.len() as i64)),
+            ("type", Value::from("legacy")),
+        ];
+        let staged = db.create_document("transactions", support::document(id, &[], &fields));
+        let staged = db.authorization().skip(staged).await.unwrap();
+        let sequence = utopia_database::value::to_text(staged.sequence().unwrap());
+        for (n, (action, row, data)) in operations.iter().enumerate() {
+            let mut fields = vec![
+                ("transactionInternalId", Value::from(sequence.as_str())),
+                ("databaseInternalId", Value::from(seeded.legacy.as_str())),
+                ("collectionInternalId", Value::from(collection)),
+                ("action", Value::from(*action)),
+                ("data", Value::from(data.to_string().as_str())),
+            ];
+            if !row.is_empty() {
+                fields.push(("documentId", Value::from(*row)));
+            }
+            let log = support::document(&format!("{id}-{n}"), &[], &fields);
+            db.authorization().skip(db.create_document("transactionLogs", log)).await.unwrap();
+        }
+        let before = outcome.map(|(word, reason)| count_outcomes(&telemetry, "updateTransaction", word, reason));
+        let body = json!({finish: true}).to_string();
+        let request = format!(
+            "PATCH /v1/tablesdb/transactions/{id} HTTP/1.1\r\nHost: localhost\r\nX-Appwrite-Project: p1\r\nX-Appwrite-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await.unwrap();
+        assert!(answer.starts_with(b"HTTP/1.1 200"), "{id}: {}", String::from_utf8_lossy(&answer));
+        if let (Some((word, reason)), Some(before)) = (outcome, before) {
+            checked += 1;
+            utopia_async::timeout(Duration::from_secs(5), async {
+                while count_outcomes(&telemetry, "updateTransaction", word, reason) == before {
+                    utopia_async::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| panic!("{id}: no {word} {reason}"));
+        } else {
+            utopia_async::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(points("databases.creates.eligible"), checked, "{id}");
+        assert_eq!(points("databases.creates.readback"), checked, "{id}");
+    }
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+    support::remove_databases(test);
+}
+
 // A correct foreign key alone cannot prove the nested write was stored.
 #[utopia_async::test]
 async fn readback_checks_the_child_even_after_the_parent_changes() {
