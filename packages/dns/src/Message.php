@@ -306,6 +306,7 @@ final readonly class Message
             answerCount: $answerCount,
             authorityCount: $authorityCount,
             additionalCount: $additionalCount,
+            authenticated: $this->header->authenticated,
         );
 
         return $header->encode() . substr($packet, Header::LENGTH);
