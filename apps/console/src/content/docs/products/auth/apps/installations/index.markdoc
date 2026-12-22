@@ -2,12 +2,12 @@
 layout: article
 title: Installations
 description: Install your app on an organization and act with installation tokens that need no signed-in user.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 An installation connects your app to one organization. An organization owner installs your app once. After that, your app creates its own access tokens for that organization. The tokens carry the scopes the installation granted, and they work without a signed-in user.
 
-Use an installation when your app acts as itself: a sync job that runs at night, a bot that posts build results, a backend that provisions resources. Use [Sign in with Appwrite](/docs/partners/apps) when your app acts as a person.
+Use an installation when your app acts as itself: a sync job that runs at night, a bot that posts build results, a backend that provisions resources. Use [Sign in with Appwrite](/docs/products/auth/apps) when your app acts as a person.
 
 # Two access models {% #two-access-models %}
 
@@ -27,7 +27,7 @@ A user token disappears when the user revokes it or leaves. An installation stay
 
 Your app declares the scopes it wants at install time in its `installationScopes` setting. Only `project:` and `organization:` scopes qualify. Identity scopes such as `openid` or `email` have no meaning here, because no user takes part.
 
-Set the scopes on your app's settings in the Console, where you [registered](/docs/partners/apps/registration) it. You can also set an `installationRedirectUrl`. Appwrite redirects the owner there after each install or update. The [scope reference](/docs/partners/apps/scopes) lists every project and organization scope you can request.
+Set the scopes on your app's settings in the Console, where you [registered](/docs/products/auth/apps/registration) it. You can also set an `installationRedirectUrl`. Appwrite redirects the owner there after each install or update. The [scope reference](/docs/products/auth/apps/scopes) lists every project and organization scope you can request.
 
 Request the smallest set that serves your app. The owner sees every scope you ask for, and a long list costs you installs.
 
@@ -141,7 +141,7 @@ Three things to know about this token:
 - **It is pinned to the installed organization.** Appwrite writes the `organization` entry in `authorization_details` itself. A token can never reach beyond the organization that installed your app.
 - **There is no refresh token.** Tokens last 1 hour by default. When one expires, mint another; the installation record is the durable grant, so no consent or renewal step exists. Several tokens can be active at once, so each worker of your backend can hold its own.
 
-Use it as a bearer token, the same way as any [Sign in with Appwrite access token](/docs/partners/apps/tokens#access-tokens). It works on every granted project, and on the organization APIs that the scopes cover:
+Use it as a bearer token, the same way as any [Sign in with Appwrite access token](/docs/products/auth/apps/tokens#access-tokens). It works on every granted project, and on the organization APIs that the scopes cover:
 
 {% multicode %}
 ```curl
@@ -157,7 +157,7 @@ Authorization: Bearer <ACCESS_TOKEN>
 ```
 {% /multicode %}
 
-To find each granted project's region endpoint, list the projects with the token and read the `endpoint` field, as the [tokens page](/docs/partners/apps/tokens#access-tokens) shows.
+To find each granted project's region endpoint, list the projects with the token and read the `endpoint` field, as the [tokens page](/docs/products/auth/apps/tokens#access-tokens) shows.
 
 # Updates and removal {% #lifecycle %}
 

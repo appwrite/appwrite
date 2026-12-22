@@ -84,4 +84,4 @@ A domain that serves a deployment can switch between the active deployment and a
 
 To serve a branch, the function needs a connected Git repository, and the branch needs at least one successful deployment. If the branch has none, Appwrite refuses the update and the domain keeps executing what it executed before.
 
-From your server, call `updateFunctionRule` or `updateRedirectRule` on the Proxy service with an API key that has the `rules.write` scope. See [Rule updates](/docs/partners/proxy#rule-updates) in the Proxy API reference.
+From your server, call `updateFunctionRule` or `updateRedirectRule` on the Proxy service with an API key that has the `rules.write` scope. See [Rule updates](/docs/products/network/proxy#rule-updates) in the Proxy API reference.

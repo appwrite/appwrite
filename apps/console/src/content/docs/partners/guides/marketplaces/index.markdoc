@@ -20,7 +20,7 @@ Use this guide when you run a **marketplace** where Appwrite organizations disco
 
 Appwrite separates **publishing** an OAuth client from **consuming** OAuth on behalf of a user:
 
-- **[Apps API](/docs/partners/apps)**: create and manage OAuth app records (`client_id`, redirect URIs, secrets, branding)
+- **[Apps API](/docs/products/auth/apps)**: create and manage OAuth app records (`client_id`, redirect URIs, secrets, branding)
 - **[OAuth connect](/docs/partners/oauth-connect)**: send users through consent and call Console APIs with delegated tokens
 
 # Architecture {% #architecture %}
@@ -40,7 +40,7 @@ Your marketplace backend owns the catalog and installation state. Integration ba
 
 Each listing in your marketplace maps to one app. Register the app in the Console, in your organization's **Marketplace** tab, then import its client ID into your catalog. The slug you choose during registration becomes the client ID.
 
-Save the metadata your marketplace UI needs: the client ID, name, logo URIs, requested scopes, and developer contact. See [Registration](/docs/partners/apps/registration) for the full set of Console fields, and [Installations](/docs/partners/apps/installations) for app keys and the install flow.
+Save the metadata your marketplace UI needs: the client ID, name, logo URIs, requested scopes, and developer contact. See [Registration](/docs/products/auth/apps/registration) for the full set of Console fields, and [Installations](/docs/products/auth/apps/installations) for app keys and the install flow.
 
 # Step 2: Build your catalog {% #step-2-build-your-catalog %}
 
@@ -158,7 +158,7 @@ Treat uninstall as a security event: integrations must stop calling Console APIs
 # Related {% #related %}
 
 {% cards %}
-{% cards_item href="/docs/partners/apps" title="Apps API" %}
+{% cards_item href="/docs/products/auth/apps" title="Apps API" %}
 Create and manage OAuth app records.
 {% /cards_item %}
 {% cards_item href="/docs/partners/oauth-connect/setup" title="OAuth connect setup" %}

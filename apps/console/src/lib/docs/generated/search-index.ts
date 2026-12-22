@@ -344,6 +344,138 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "advanced/project",
+    "title": "Project",
+    "description": "Configure your Appwrite project, including auth methods, platforms, protocols, services, and policies.",
+    "excerpt": "An Appwrite **Project** is the top-level container for all the resources your app uses, from users and databases to storage buckets and functions. The settings on a project control which authentication methods are available, which client platforms can connect, which protocols and services are exposed, and which policies apply to the resources inside it. Built for platform teams The Console configures one project at a time by hand. The Project API does the same configuration programmatically, which is what teams…",
+    "breadcrumbs": [
+      "Project",
+      "Getting started",
+      "Overview"
+    ]
+  },
+  {
+    "slug": "advanced/project/auth-methods",
+    "title": "Auth methods",
+    "description": "Enable or disable authentication methods on your Appwrite project programmatically using server SDKs.",
+    "excerpt": "Each Appwrite project ships with a configurable set of authentication methods, including email and password, magic URL, email OTP, phone, anonymous sessions, JWT, and team invites. Methods can be toggled on or off from the Appwrite Console under **Auth** > **Settings**, or programmatically through any server SDK using the Project service. When a method is disabled, the matching account endpoints reject requests for that project until it is re-enabled. Toggle from the Console To toggle auth methods manually: 1. Open…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Auth methods"
+    ]
+  },
+  {
+    "slug": "advanced/project/email-templates",
+    "title": "Email templates",
+    "description": "Customize the account management emails Appwrite sends to your users, including verification, password recovery, and magic URL emails, per locale.",
+    "excerpt": "Appwrite sends transactional emails on your behalf for account management flows such as email verification, password recovery, and magic URL sign-in. Email templates let you customize the subject, message body, sender identity, and reply-to address of each of these emails, with a separate version for every locale you support. You can view the built-in default templates at any time, but saving a customization requires a custom SMTP server enabled on your project. See Custom SMTP server to set one up.…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Email templates"
+    ]
+  },
+  {
+    "slug": "advanced/project/environment-variables",
+    "title": "Environment variables",
+    "description": "Use project, function, and site environment variables to pass constants and secrets to your Appwrite Functions and Appwrite Sites at build and runtime.",
+    "excerpt": "Environment variables let you pass constants and secrets such as API keys, connection strings, and feature flags into your Appwrite Functions and Appwrite Sites at build and runtime. Storing values outside your source keeps secrets out of version control and lets you change configuration without code changes. Appwrite supports three scopes of environment variables: - **Project variables** are shared across every function and site in the project. Use them for values consumed by more than one resource, such as a…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Environment variables"
+    ]
+  },
+  {
+    "slug": "advanced/project/labels",
+    "title": "Labels",
+    "description": "Assign customizable labels to your Appwrite project to categorize and filter projects within an organization.",
+    "excerpt": "Labels are short alphanumeric tags you assign to a project. Use them to categorize your projects and filter them within an organization, for example by environment (, ), team, or region. Manage with a Server SDK Manage project labels with a Server SDK. Labels may contain only alphanumeric characters. The API key used for this call needs the scope. Update labels The array replaces the project's existing labels, so include every label you want to keep in each call. A…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Labels"
+    ]
+  },
+  {
+    "slug": "advanced/project/mock-phones",
+    "title": "Mock phones",
+    "description": "Register fictional phone numbers and OTPs to test phone authentication flows without sending real SMS messages.",
+    "excerpt": "Mock phones let you register fictional phone numbers and a fixed verification code at the project level. When a tester signs in with a registered number, the registered code works in place of a real SMS, so phone authentication flows can be exercised in CI, demo accounts, and app store review submissions without sending SMS or paying provider fees. Each project stores its mock phones on the project document. Numbers must be in E.164 format, and verification codes are exactly…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Mock phones"
+    ]
+  },
+  {
+    "slug": "advanced/project/oauth",
+    "title": "OAuth providers",
+    "description": "Configure OAuth2 sign-in providers for your project from the Console or programmatically with a Server SDK.",
+    "excerpt": "OAuth2 providers let your users sign in with accounts they already have, such as GitHub, Google, or Apple. Each provider stores a client ID and client secret at the project level, and can be enabled or disabled independently. You can configure providers from the Appwrite Console or programmatically with a Server SDK. Each provider has its own update method (, , and so on), the read methods and cover all of them. Configure from the Console To configure a provider…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "OAuth providers"
+    ]
+  },
+  {
+    "slug": "advanced/project/platforms",
+    "title": "Platforms",
+    "description": "Register Web, Apple, Android, Windows, and Linux apps to your Appwrite project programmatically using server SDKs.",
+    "excerpt": "Each Appwrite project has a list of registered platforms. A platform identifies a client application that is allowed to talk to your project's API: a Web platform pins an allowed hostname for CORS, while Apple, Android, Windows, and Linux platforms pin a bundle, package, or application ID for native clients. Platforms can be added from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To add a platform manually: 1. Open your…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Platforms"
+    ]
+  },
+  {
+    "slug": "advanced/project/policies",
+    "title": "Policies",
+    "description": "Configure password rules, session limits, user limits, and membership privacy on your Appwrite project programmatically using server SDKs.",
+    "excerpt": "Project policies control how users authenticate, how long their sessions live, how many users can sign up, and what team members can see about each other. Each policy is an independent toggle on the project. Policies can be configured from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To configure policies manually: 1. Open your project in the Appwrite Console. 2. Navigate to **Auth** in the sidebar, then open the **Policies**…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Policies"
+    ]
+  },
+  {
+    "slug": "advanced/project/protocols",
+    "title": "Protocols",
+    "description": "Enable or disable the REST, GraphQL, and WebSocket protocols on your Appwrite project programmatically using server SDKs.",
+    "excerpt": "Each Appwrite project exposes its API through three protocols: REST, GraphQL, and WebSocket. You can disable any protocol your clients don't use to shrink the project's surface area, then re-enable it when needed. Protocols can be toggled from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To toggle a protocol manually: 1. Open your project in the Appwrite Console. 2. Open **Settings** at the bottom of the project sidebar. 3. On…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Protocols"
+    ]
+  },
+  {
+    "slug": "advanced/project/services",
+    "title": "Services",
+    "description": "Enable or disable individual Appwrite services on your project programmatically using server SDKs.",
+    "excerpt": "Each Appwrite project ships with the full set of services enabled by default: Account, TablesDB, Storage, Functions, and so on. You can disable any service your clients don't use to remove it from the client-facing API. Disabled services remain accessible to server SDKs using an API key. Services can be toggled from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To toggle a service manually: 1. Open your project in the…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "Services"
+    ]
+  },
+  {
+    "slug": "advanced/project/smtp",
+    "title": "SMTP",
+    "description": "Configure a custom SMTP server to send Appwrite's account management emails from your own domain, improve deliverability, and unlock custom email templates.",
+    "excerpt": "By default, Appwrite sends account management emails such as verification, password recovery, and magic URL links from a shared SMTP server. Configuring a custom SMTP server lets you send these emails through your own provider instead. This sends mail from your own domain, improves deliverability, and unlocks custom email templates. Configure in the Console To configure a custom SMTP server from the Appwrite Console: 1. Navigate to your project. 2. Open the **Settings** section and select the **SMTP** tab. 3.…",
+    "breadcrumbs": [
+      "Project",
+      "Concepts",
+      "SMTP"
+    ]
+  },
+  {
     "slug": "advanced/security",
     "title": "Security",
     "description": "Learn how Appwrite keeps your project, users, and data secure through security measures and compliance.",
@@ -1069,94 +1201,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
-    "slug": "partners/apps",
-    "title": "Sign in with Appwrite",
-    "description": "Build apps that access your users' Appwrite projects and organizations with consent-based, scoped OAuth2 tokens instead of pasted API keys.",
-    "excerpt": "Appwrite is an **OAuth 2.1 and OpenID Connect provider**. Your app can send any Appwrite user to a consent screen, ask for access to the projects and organizations they choose, and receive tokens that call their project APIs directly. This is **Sign in with Appwrite**: the same consent flow users know from \"Sign in with Google\", pointed at their Appwrite account and backend. Before this, a tool that worked with a user's Appwrite project asked them to create an API…",
-    "breadcrumbs": [
-      "Apps",
-      "Getting started",
-      "Overview"
-    ]
-  },
-  {
-    "slug": "partners/apps/consent",
-    "title": "Consent",
-    "description": "What users see on the Sign in with Appwrite consent screen, what they can change, and what your app receives.",
-    "excerpt": "Consent is where the user decides. Appwrite hosts the screen, renders what your app asked for, and gives the user the final say over scopes and targets. Your app never sees the screen; it sees the outcome. The consent screen The screen is built from your registration and your request: - **Your app's identity**: the name, logo, and tagline you registered. - **Permissions**: each requested scope as a plain-language line, under a one-line summary of the overall reach. - **Project…",
-    "breadcrumbs": [
-      "Apps",
-      "Concepts",
-      "Consent"
-    ]
-  },
-  {
-    "slug": "partners/apps/device-flow",
-    "title": "Device flow",
-    "description": "Sign in with Appwrite from TVs, CLIs, and other input-constrained devices with the OAuth2 device authorization grant.",
-    "excerpt": "Some clients cannot run the redirect flow: a TV has no browser to send the user back to, and a CLI has no redirect URI to receive a code. The device flow (RFC 8628) replaces the redirect with a short code. Your app shows the code, the user approves it from their phone or laptop, and your app picks up the tokens by polling. The flow is off by default. Turn it on with the device flow toggle on your…",
-    "breadcrumbs": [
-      "Apps",
-      "Concepts",
-      "Device flow"
-    ]
-  },
-  {
-    "slug": "partners/apps/installations",
-    "title": "Installations",
-    "description": "Install your app on an organization and act with installation tokens that need no signed-in user.",
-    "excerpt": "An installation connects your app to one organization. An organization owner installs your app once. After that, your app creates its own access tokens for that organization. The tokens carry the scopes the installation granted, and they work without a signed-in user. Use an installation when your app acts as itself: a sync job that runs at night, a bot that posts build results, a backend that provisions resources. Use Sign in with Appwrite when your app acts as a…",
-    "breadcrumbs": [
-      "Apps",
-      "Concepts",
-      "Installations"
-    ]
-  },
-  {
-    "slug": "partners/apps/quick-start",
-    "title": "Start with Sign in with Appwrite",
-    "description": "Register an app and run the full Sign in with Appwrite flow, from consent screen to your first authorized API call.",
-    "excerpt": "This guide builds Sign in with Appwrite into an app, start to finish. The running example is Horizon, a deployment dashboard: - A user clicks its sign-in button. - They approve access on the Appwrite consent screen. - Horizon reads their projects with the tokens it receives. By the end, you will have run the same journey with your own app. You need a server that can receive a redirect and keep a client secret. The examples use as the…",
-    "breadcrumbs": [
-      "Apps",
-      "Getting started",
-      "Quick start"
-    ]
-  },
-  {
-    "slug": "partners/apps/registration",
-    "title": "Registration",
-    "description": "Register your app for Sign in with Appwrite through the Console.",
-    "excerpt": "Your app appears on the consent screen as a registered client: a name, a logo, and a set of credentials tied to redirect URIs. Registration happens in the Console, in your organization's Marketplace tab. Client types Every client is or , and the choice decides how it authenticates. - **Confidential** clients have a backend that keeps a secret. They authenticate token requests with the client secret, and their tokens live longer: 8 hours for access tokens and 365 days for…",
-    "breadcrumbs": [
-      "Apps",
-      "Concepts",
-      "Registration"
-    ]
-  },
-  {
-    "slug": "partners/apps/scopes",
-    "title": "Scopes",
-    "description": "The Sign in with Appwrite scope catalog, and how grants target the projects and organizations a user chooses.",
-    "excerpt": "A scope names an action your app wants to perform. A grant pairs scopes with the projects and organizations they apply to. Both halves matter: by itself says what, and the user's project selection on the consent screen says where. Request the smallest set that serves your app. Every scope you ask for appears on the consent screen as a permission line, and users decline requests that want too much. Identity scopes The OpenID Connect scopes cover who the user…",
-    "breadcrumbs": [
-      "Apps",
-      "Concepts",
-      "Scopes"
-    ]
-  },
-  {
-    "slug": "partners/apps/tokens",
-    "title": "Tokens",
-    "description": "Use, refresh, and revoke the tokens Appwrite issues to your app through Sign in with Appwrite.",
-    "excerpt": "Your app holds three tokens with different jobs: - The **access token** calls APIs. - The **refresh token** replaces expired access tokens. - The **ID token** proves who signed in. All three come from one call. After the user approves your app on the consent screen, exchange the authorization code at the token endpoint, sending your client credentials in the request body: The response carries all three tokens, along with what the user granted: Public clients Mobile apps, desktop apps,…",
-    "breadcrumbs": [
-      "Apps",
-      "Concepts",
-      "Tokens"
-    ]
-  },
-  {
     "slug": "partners/architecture",
     "title": "Architecture",
     "description": "Understand how partner platforms connect to Appwrite with OAuth connect, Partners keys, and project API keys.",
@@ -1288,28 +1332,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
-    "slug": "partners/project",
-    "title": "Project",
-    "description": "Configure your Appwrite project, including auth methods, platforms, protocols, services, and policies.",
-    "excerpt": "An Appwrite **Project** is the top-level container for all the resources your app uses, from users and databases to storage buckets and functions. The settings on a project control which authentication methods are available, which client platforms can connect, which protocols and services are exposed, and which policies apply to the resources inside it. Built for platform teams The Console configures one project at a time by hand. The Project API does the same configuration programmatically, which is what teams…",
-    "breadcrumbs": [
-      "Project",
-      "Getting started",
-      "Overview"
-    ]
-  },
-  {
-    "slug": "partners/project/auth-methods",
-    "title": "Auth methods",
-    "description": "Enable or disable authentication methods on your Appwrite project programmatically using server SDKs.",
-    "excerpt": "Each Appwrite project ships with a configurable set of authentication methods, including email and password, magic URL, email OTP, phone, anonymous sessions, JWT, and team invites. Methods can be toggled on or off from the Appwrite Console under **Auth** > **Settings**, or programmatically through any server SDK using the Project service. When a method is disabled, the matching account endpoints reject requests for that project until it is re-enabled. Toggle from the Console To toggle auth methods manually: 1. Open…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Auth methods"
-    ]
-  },
-  {
     "slug": "partners/project/branded-emails",
     "title": "White-label transactional emails",
     "description": "Route a customer's project emails through their own SMTP server and rebrand the email templates per locale with the Project API.",
@@ -1332,28 +1354,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
-    "slug": "partners/project/email-templates",
-    "title": "Email templates",
-    "description": "Customize the account management emails Appwrite sends to your users, including verification, password recovery, and magic URL emails, per locale.",
-    "excerpt": "Appwrite sends transactional emails on your behalf for account management flows such as email verification, password recovery, and magic URL sign-in. Email templates let you customize the subject, message body, sender identity, and reply-to address of each of these emails, with a separate version for every locale you support. You can view the built-in default templates at any time, but saving a customization requires a custom SMTP server enabled on your project. See Custom SMTP server to set one up.…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Email templates"
-    ]
-  },
-  {
-    "slug": "partners/project/environment-variables",
-    "title": "Environment variables",
-    "description": "Use project, function, and site environment variables to pass constants and secrets to your Appwrite Functions and Appwrite Sites at build and runtime.",
-    "excerpt": "Environment variables let you pass constants and secrets such as API keys, connection strings, and feature flags into your Appwrite Functions and Appwrite Sites at build and runtime. Storing values outside your source keeps secrets out of version control and lets you change configuration without code changes. Appwrite supports three scopes of environment variables: - **Project variables** are shared across every function and site in the project. Use them for values consumed by more than one resource, such as a…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Environment variables"
-    ]
-  },
-  {
     "slug": "partners/project/key-rotation",
     "title": "Issue and rotate API keys",
     "description": "Manage the full life of an API key with the Project API, from issuing a scoped credential to auditing, rotating, and revoking it.",
@@ -1365,72 +1365,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
-    "slug": "partners/project/labels",
-    "title": "Labels",
-    "description": "Assign customizable labels to your Appwrite project to categorize and filter projects within an organization.",
-    "excerpt": "Labels are short alphanumeric tags you assign to a project. Use them to categorize your projects and filter them within an organization, for example by environment (, ), team, or region. Manage with a Server SDK Manage project labels with a Server SDK. Labels may contain only alphanumeric characters. The API key used for this call needs the scope. Update labels The array replaces the project's existing labels, so include every label you want to keep in each call. A…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Labels"
-    ]
-  },
-  {
-    "slug": "partners/project/mock-phones",
-    "title": "Mock phones",
-    "description": "Register fictional phone numbers and OTPs to test phone authentication flows without sending real SMS messages.",
-    "excerpt": "Mock phones let you register fictional phone numbers and a fixed verification code at the project level. When a tester signs in with a registered number, the registered code works in place of a real SMS, so phone authentication flows can be exercised in CI, demo accounts, and app store review submissions without sending SMS or paying provider fees. Each project stores its mock phones on the project document. Numbers must be in E.164 format, and verification codes are exactly…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Mock phones"
-    ]
-  },
-  {
-    "slug": "partners/project/oauth",
-    "title": "OAuth providers",
-    "description": "Configure OAuth2 sign-in providers for your project from the Console or programmatically with a Server SDK.",
-    "excerpt": "OAuth2 providers let your users sign in with accounts they already have, such as GitHub, Google, or Apple. Each provider stores a client ID and client secret at the project level, and can be enabled or disabled independently. You can configure providers from the Appwrite Console or programmatically with a Server SDK. Each provider has its own update method (, , and so on), the read methods and cover all of them. Configure from the Console To configure a provider…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "OAuth providers"
-    ]
-  },
-  {
-    "slug": "partners/project/platforms",
-    "title": "Platforms",
-    "description": "Register Web, Apple, Android, Windows, and Linux apps to your Appwrite project programmatically using server SDKs.",
-    "excerpt": "Each Appwrite project has a list of registered platforms. A platform identifies a client application that is allowed to talk to your project's API: a Web platform pins an allowed hostname for CORS, while Apple, Android, Windows, and Linux platforms pin a bundle, package, or application ID for native clients. Platforms can be added from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To add a platform manually: 1. Open your…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Platforms"
-    ]
-  },
-  {
-    "slug": "partners/project/policies",
-    "title": "Policies",
-    "description": "Configure password rules, session limits, user limits, and membership privacy on your Appwrite project programmatically using server SDKs.",
-    "excerpt": "Project policies control how users authenticate, how long their sessions live, how many users can sign up, and what team members can see about each other. Each policy is an independent toggle on the project. Policies can be configured from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To configure policies manually: 1. Open your project in the Appwrite Console. 2. Navigate to **Auth** in the sidebar, then open the **Policies**…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Policies"
-    ]
-  },
-  {
-    "slug": "partners/project/protocols",
-    "title": "Protocols",
-    "description": "Enable or disable the REST, GraphQL, and WebSocket protocols on your Appwrite project programmatically using server SDKs.",
-    "excerpt": "Each Appwrite project exposes its API through three protocols: REST, GraphQL, and WebSocket. You can disable any protocol your clients don't use to shrink the project's surface area, then re-enable it when needed. Protocols can be toggled from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To toggle a protocol manually: 1. Open your project in the Appwrite Console. 2. Open **Settings** at the bottom of the project sidebar. 3. On…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Protocols"
-    ]
-  },
-  {
     "slug": "partners/project/provisioning",
     "title": "Provision a project's baseline",
     "description": "Apply a standard configuration to a customer's project programmatically with the Project API, including platforms, auth methods, services, protocols, and variables.",
@@ -1439,39 +1373,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Project",
       "Guides",
       "Provisioning"
-    ]
-  },
-  {
-    "slug": "partners/project/services",
-    "title": "Services",
-    "description": "Enable or disable individual Appwrite services on your project programmatically using server SDKs.",
-    "excerpt": "Each Appwrite project ships with the full set of services enabled by default: Account, TablesDB, Storage, Functions, and so on. You can disable any service your clients don't use to remove it from the client-facing API. Disabled services remain accessible to server SDKs using an API key. Services can be toggled from the Appwrite Console, or programmatically through any server SDK using the Project service. Manage from the Console To toggle a service manually: 1. Open your project in the…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "Services"
-    ]
-  },
-  {
-    "slug": "partners/project/smtp",
-    "title": "SMTP",
-    "description": "Configure a custom SMTP server to send Appwrite's account management emails from your own domain, improve deliverability, and unlock custom email templates.",
-    "excerpt": "By default, Appwrite sends account management emails such as verification, password recovery, and magic URL links from a shared SMTP server. Configuring a custom SMTP server lets you send these emails through your own provider instead. This sends mail from your own domain, improves deliverability, and unlocks custom email templates. Configure in the Console To configure a custom SMTP server from the Appwrite Console: 1. Navigate to your project. 2. Open the **Settings** section and select the **SMTP** tab. 3.…",
-    "breadcrumbs": [
-      "Project",
-      "Concepts",
-      "SMTP"
-    ]
-  },
-  {
-    "slug": "partners/proxy",
-    "title": "Proxy API",
-    "description": "Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.",
-    "excerpt": "The Proxy API attaches a custom domain to a resource inside one Appwrite project. A rule maps one hostname to one target, and the target is the project API, a function, a site, or a redirect to another URL. Partner platforms use the Proxy API to give each customer a branded hostname. When a customer sets in your product, your backend creates a rule on that customer's project and reports the verification state back to your UI. Authentication Proxy rules…",
-    "breadcrumbs": [
-      "Proxy",
-      "Partners",
-      "Proxy API"
     ]
   },
   {
@@ -2162,6 +2063,94 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Auth",
       "Guides",
       "Anonymous login"
+    ]
+  },
+  {
+    "slug": "products/auth/apps",
+    "title": "Sign in with Appwrite",
+    "description": "Build apps that access your users' Appwrite projects and organizations with consent-based, scoped OAuth2 tokens instead of pasted API keys.",
+    "excerpt": "Appwrite is an **OAuth 2.1 and OpenID Connect provider**. Your app can send any Appwrite user to a consent screen, ask for access to the projects and organizations they choose, and receive tokens that call their project APIs directly. This is **Sign in with Appwrite**: the same consent flow users know from \"Sign in with Google\", pointed at their Appwrite account and backend. Before this, a tool that worked with a user's Appwrite project asked them to create an API…",
+    "breadcrumbs": [
+      "Apps",
+      "Getting started",
+      "Overview"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/consent",
+    "title": "Consent",
+    "description": "What users see on the Sign in with Appwrite consent screen, what they can change, and what your app receives.",
+    "excerpt": "Consent is where the user decides. Appwrite hosts the screen, renders what your app asked for, and gives the user the final say over scopes and targets. Your app never sees the screen; it sees the outcome. The consent screen The screen is built from your registration and your request: - **Your app's identity**: the name, logo, and tagline you registered. - **Permissions**: each requested scope as a plain-language line, under a one-line summary of the overall reach. - **Project…",
+    "breadcrumbs": [
+      "Apps",
+      "Concepts",
+      "Consent"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/device-flow",
+    "title": "Device flow",
+    "description": "Sign in with Appwrite from TVs, CLIs, and other input-constrained devices with the OAuth2 device authorization grant.",
+    "excerpt": "Some clients cannot run the redirect flow: a TV has no browser to send the user back to, and a CLI has no redirect URI to receive a code. The device flow (RFC 8628) replaces the redirect with a short code. Your app shows the code, the user approves it from their phone or laptop, and your app picks up the tokens by polling. The flow is off by default. Turn it on with the device flow toggle on your…",
+    "breadcrumbs": [
+      "Apps",
+      "Concepts",
+      "Device flow"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/installations",
+    "title": "Installations",
+    "description": "Install your app on an organization and act with installation tokens that need no signed-in user.",
+    "excerpt": "An installation connects your app to one organization. An organization owner installs your app once. After that, your app creates its own access tokens for that organization. The tokens carry the scopes the installation granted, and they work without a signed-in user. Use an installation when your app acts as itself: a sync job that runs at night, a bot that posts build results, a backend that provisions resources. Use Sign in with Appwrite when your app acts as a…",
+    "breadcrumbs": [
+      "Apps",
+      "Concepts",
+      "Installations"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/quick-start",
+    "title": "Start with Sign in with Appwrite",
+    "description": "Register an app and run the full Sign in with Appwrite flow, from consent screen to your first authorized API call.",
+    "excerpt": "This guide builds Sign in with Appwrite into an app, start to finish. The running example is Horizon, a deployment dashboard: - A user clicks its sign-in button. - They approve access on the Appwrite consent screen. - Horizon reads their projects with the tokens it receives. By the end, you will have run the same journey with your own app. You need a server that can receive a redirect and keep a client secret. The examples use as the…",
+    "breadcrumbs": [
+      "Apps",
+      "Getting started",
+      "Quick start"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/registration",
+    "title": "Registration",
+    "description": "Register your app for Sign in with Appwrite through the Console.",
+    "excerpt": "Your app appears on the consent screen as a registered client: a name, a logo, and a set of credentials tied to redirect URIs. Registration happens in the Console, in your organization's Marketplace tab. Client types Every client is or , and the choice decides how it authenticates. - **Confidential** clients have a backend that keeps a secret. They authenticate token requests with the client secret, and their tokens live longer: 8 hours for access tokens and 365 days for…",
+    "breadcrumbs": [
+      "Apps",
+      "Concepts",
+      "Registration"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/scopes",
+    "title": "Scopes",
+    "description": "The Sign in with Appwrite scope catalog, and how grants target the projects and organizations a user chooses.",
+    "excerpt": "A scope names an action your app wants to perform. A grant pairs scopes with the projects and organizations they apply to. Both halves matter: by itself says what, and the user's project selection on the consent screen says where. Request the smallest set that serves your app. Every scope you ask for appears on the consent screen as a permission line, and users decline requests that want too much. Identity scopes The OpenID Connect scopes cover who the user…",
+    "breadcrumbs": [
+      "Apps",
+      "Concepts",
+      "Scopes"
+    ]
+  },
+  {
+    "slug": "products/auth/apps/tokens",
+    "title": "Tokens",
+    "description": "Use, refresh, and revoke the tokens Appwrite issues to your app through Sign in with Appwrite.",
+    "excerpt": "Your app holds three tokens with different jobs: - The **access token** calls APIs. - The **refresh token** replaces expired access tokens. - The **ID token** proves who signed in. All three come from one call. After the user approves your app on the consent screen, exchange the authorization code at the token endpoint, sending your client credentials in the request body: The response carries all three tokens, along with what the user granted: Public clients Mobile apps, desktop apps,…",
+    "breadcrumbs": [
+      "Apps",
+      "Concepts",
+      "Tokens"
     ]
   },
   {
@@ -5414,6 +5403,16 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Network",
       "Concepts",
       "Endpoints"
+    ]
+  },
+  {
+    "slug": "products/network/proxy",
+    "title": "Proxy API",
+    "description": "Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.",
+    "excerpt": "The Proxy API attaches a custom domain to a resource inside one Appwrite project. A rule maps one hostname to one target, and the target is the project API, a function, a site, or a redirect to another URL. Partner platforms use the Proxy API to give each customer a branded hostname. When a customer sets in your product, your backend creates a rule on that customer's project and reports the verification state back to your UI. Authentication Proxy rules…",
+    "breadcrumbs": [
+      "Network",
+      "Proxy API"
     ]
   },
   {

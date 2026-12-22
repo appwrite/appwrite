@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { isFeatureGatedDocsSlugHidden } from '@/lib/docs/feature-gated-docs'
 import { DOCS_PAGES } from '@/lib/docs/generated/manifest'
 import { getLegacyRedirectTarget } from '@/lib/seo/legacy-redirects'
 import { PRODUCT_IDS } from '@/lib/products/registry'
@@ -35,6 +36,53 @@ describe('legacy redirects that already existed', () => {
       '/docs/partners/project/api-keys',
     ]) {
       expect(target(legacy)).toBe('/docs/advanced/security/api-keys')
+    }
+  })
+
+  test('sends publicly linked Partners pages to the developer docs', () => {
+    const moved: Record<string, string> = {
+      'partners/project': 'advanced/project',
+      'partners/apps': 'products/auth/apps',
+      'partners/proxy': 'products/network/proxy',
+    }
+    for (const page of [
+      'auth-methods',
+      'oauth',
+      'platforms',
+      'protocols',
+      'services',
+      'policies',
+      'mock-phones',
+      'environment-variables',
+      'smtp',
+      'email-templates',
+      'labels',
+    ]) {
+      moved[`partners/project/${page}`] = `advanced/project/${page}`
+    }
+    for (const page of [
+      'quick-start',
+      'registration',
+      'scopes',
+      'consent',
+      'tokens',
+      'installations',
+      'device-flow',
+    ]) {
+      moved[`partners/apps/${page}`] = `products/auth/apps/${page}`
+    }
+
+    for (const [from, to] of Object.entries(moved)) {
+      expect(docsSlugs.has(to)).toBe(true)
+      expect(isFeatureGatedDocsSlugHidden(to)).toBe(false)
+      expect(target(`/docs/${to}`)).toBeNull()
+      expect(target(`/docs/${from}`)).toBe(`/docs/${to}`)
+    }
+    for (const legacy of [
+      '/docs/advanced/platform/environment-variables',
+      '/docs/advanced/security/environment-variables',
+    ]) {
+      expect(target(legacy)).toBe('/docs/advanced/project/environment-variables')
     }
   })
 

@@ -9,7 +9,7 @@ Sign in with Appwrite lets users log in to your app with their Appwrite account.
 The provider requests the `openid`, `profile`, and `email` scopes. Appwrite uses them to read the user's ID, name, and email, and to create the session.
 
 {% info title="Access to Appwrite resources" %}
-This page covers login only. To access your users' Appwrite projects and organizations with scoped tokens, see [Sign in with Appwrite for apps](/docs/partners/apps). To make your own product an OAuth2 provider, see the [OAuth2 server](/docs/products/auth/oauth-server) documentation.
+This page covers login only. To access your users' Appwrite projects and organizations with scoped tokens, see [Sign in with Appwrite for apps](/docs/products/auth/apps). To make your own product an OAuth2 provider, see the [OAuth2 server](/docs/products/auth/oauth-server) documentation.
 {% /info %}
 
 # Enable the provider {% #enable %}
@@ -47,7 +47,7 @@ Appwrite creates the app in your organization, registers the redirect URI, and f
 
 You can also enter credentials manually:
 
-1. [Register an app](/docs/partners/apps/registration) in your organization.
+1. [Register an app](/docs/products/auth/apps/registration) in your organization.
 2. Add the redirect URI shown in the dialog to the app.
 3. Paste the app's client ID and secret into the fields.
 4. Click **Update**.

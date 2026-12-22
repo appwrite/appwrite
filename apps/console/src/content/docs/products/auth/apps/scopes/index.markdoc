@@ -2,7 +2,7 @@
 layout: article
 title: Scopes
 description: The Sign in with Appwrite scope catalog, and how grants target the projects and organizations a user chooses.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 {% only_dark %}
@@ -95,7 +95,7 @@ To check a token you already hold, decode it. The access token is a JWT, and its
 }
 ```
 
-Neither value changes after issuance, so a decode is authoritative for what the token holds. [Tokens](/docs/partners/apps/tokens#validation) covers verifying the signature.
+Neither value changes after issuance, so a decode is authoritative for what the token holds. [Tokens](/docs/products/auth/apps/tokens#validation) covers verifying the signature.
 
 To turn the targets into concrete projects, list them with the token itself:
 
@@ -119,4 +119,4 @@ A scope only works inside its granted targets. A token with `project:databases.r
 
 A scope outside the catalog fails before the user ever sees a consent screen: the authorization endpoint redirects straight back to your app with `error=invalid_scope`. The catalog is published in the discovery document under `scopes_supported`, so your app can validate requests before sending them.
 
-The user can also grant less than you asked by deselecting projects or organizations on the consent screen, so treat the token response's `authorization_details` as the truth, not your request. [Consent](/docs/partners/apps/consent) shows what partial grants look like.
+The user can also grant less than you asked by deselecting projects or organizations on the consent screen, so treat the token response's `authorization_details` as the truth, not your request. [Consent](/docs/products/auth/apps/consent) shows what partial grants look like.

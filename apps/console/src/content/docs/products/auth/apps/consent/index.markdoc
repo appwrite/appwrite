@@ -2,7 +2,7 @@
 layout: article
 title: Consent
 description: What users see on the Sign in with Appwrite consent screen, what they can change, and what your app receives.
-back: /docs/partners/apps
+back: /docs/products/auth/apps
 ---
 
 {% only_dark %}
@@ -23,7 +23,7 @@ Consent is where the user decides. Appwrite hosts the screen, renders what your 
 ![Consent screen showing app identity, requested permissions, and project selection](/images/docs/partners/apps/consent-screen.avif)
 {% /only_light %}
 
-The screen is built from your [registration](/docs/partners/apps/registration) and your request:
+The screen is built from your [registration](/docs/products/auth/apps/registration) and your request:
 
 - **Your app's identity**: the name, logo, and tagline you registered.
 - **Permissions**: each requested scope as a plain-language line, under a one-line summary of the overall reach.
@@ -64,4 +64,4 @@ Every approval appears on the user's account applications page. From there, the 
 
 Your app gets no notification. Calls and refreshes start returning `401`, and the fix is to send the user through authorization again.
 
-Revocation goes both ways: when a user disconnects your app on your side, revoke the tokens you hold at the [revocation endpoint](/docs/partners/apps/tokens#revocation).
+Revocation goes both ways: when a user disconnects your app on your side, revoke the tokens you hold at the [revocation endpoint](/docs/products/auth/apps/tokens#revocation).

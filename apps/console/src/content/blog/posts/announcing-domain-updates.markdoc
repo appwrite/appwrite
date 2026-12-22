@@ -18,7 +18,7 @@ faqs:
   - question: "What happens if the branch I pick has no successful deployment?"
     answer: "Appwrite refuses the update with a `deployment_not_found` error, and the domain keeps serving its current deployment. Push to the branch or create a deployment from it first, then update the domain once the build succeeds."
   - question: "Can I move a custom domain to a different site or function?"
-    answer: "Yes, with the API. Call `updateSiteRule` or `updateFunctionRule` on the Proxy service with a different site or function ID from the same project, using an API key with the `rules.write` scope. The Console's **Update** dialog changes what the domain serves within the same site or function. See [Rule updates](/docs/partners/proxy#rule-updates)."
+    answer: "Yes, with the API. Call `updateSiteRule` or `updateFunctionRule` on the Proxy service with a different site or function ID from the same project, using an API key with the `rules.write` scope. The Console's **Update** dialog changes what the domain serves within the same site or function. See [Rule updates](/docs/products/network/proxy#rule-updates)."
   - question: "Can I update a function's email domain?"
     answer: "No. Email domains, which receive mail for a function's [email trigger](/docs/products/functions/email), don't have an **Update** option. Web domains on functions and every domain on sites do."
   - question: "Are domain updates available on self-hosted Appwrite?"
@@ -112,5 +112,5 @@ Domain updates are live on [Appwrite Cloud](/sign-in) today and ship in the next
 
 - [Update a site domain](/docs/products/sites/domains#update-a-domain)
 - [Update a function domain](/docs/products/functions/domains#update-a-domain)
-- [Rule updates in the Proxy API](/docs/partners/proxy#rule-updates)
+- [Rule updates in the Proxy API](/docs/products/network/proxy#rule-updates)
 - [Sign up for Appwrite Cloud](/sign-in)

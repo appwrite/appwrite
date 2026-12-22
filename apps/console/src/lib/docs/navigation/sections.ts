@@ -210,6 +210,77 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
     ],
   },
   {
+    prefix: 'advanced/project',
+    parent: {
+      href: '/docs',
+      label: 'Project',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/advanced/project',
+          },
+        ],
+      },
+      {
+        label: 'Concepts',
+        items: [
+          {
+            label: 'Auth methods',
+            href: '/docs/advanced/project/auth-methods',
+          },
+          {
+            label: 'OAuth providers',
+            href: '/docs/advanced/project/oauth',
+          },
+          {
+            label: 'API keys',
+            href: '/docs/advanced/security/api-keys',
+          },
+          {
+            label: 'Platforms',
+            href: '/docs/advanced/project/platforms',
+          },
+          {
+            label: 'Protocols',
+            href: '/docs/advanced/project/protocols',
+          },
+          {
+            label: 'Services',
+            href: '/docs/advanced/project/services',
+          },
+          {
+            label: 'Policies',
+            href: '/docs/advanced/project/policies',
+          },
+          {
+            label: 'Mock phones',
+            href: '/docs/advanced/project/mock-phones',
+          },
+          {
+            label: 'Environment variables',
+            href: '/docs/advanced/project/environment-variables',
+          },
+          {
+            label: 'SMTP',
+            href: '/docs/advanced/project/smtp',
+          },
+          {
+            label: 'Email templates',
+            href: '/docs/advanced/project/email-templates',
+          },
+          {
+            label: 'Labels',
+            href: '/docs/advanced/project/labels',
+          },
+        ],
+      },
+    ],
+  },
+  {
     prefix: 'advanced/security',
     parent: {
       href: '/docs',
@@ -590,9 +661,9 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
     ],
   },
   {
-    prefix: 'partners/apps',
+    prefix: 'products/auth/apps',
     parent: {
-      href: '/docs',
+      href: '/docs/products/auth',
       label: 'Apps',
     },
     navigation: [
@@ -601,11 +672,11 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
         items: [
           {
             label: 'Overview',
-            href: '/docs/partners/apps',
+            href: '/docs/products/auth/apps',
           },
           {
             label: 'Quick start',
-            href: '/docs/partners/apps/quick-start',
+            href: '/docs/products/auth/apps/quick-start',
           },
         ],
       },
@@ -614,27 +685,27 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
         items: [
           {
             label: 'Registration',
-            href: '/docs/partners/apps/registration',
+            href: '/docs/products/auth/apps/registration',
           },
           {
             label: 'Scopes',
-            href: '/docs/partners/apps/scopes',
+            href: '/docs/products/auth/apps/scopes',
           },
           {
             label: 'Consent',
-            href: '/docs/partners/apps/consent',
+            href: '/docs/products/auth/apps/consent',
           },
           {
             label: 'Tokens',
-            href: '/docs/partners/apps/tokens',
+            href: '/docs/products/auth/apps/tokens',
           },
           {
             label: 'Installations',
-            href: '/docs/partners/apps/installations',
+            href: '/docs/products/auth/apps/installations',
           },
           {
             label: 'Device flow',
-            href: '/docs/partners/apps/device-flow',
+            href: '/docs/products/auth/apps/device-flow',
           },
         ],
       },
@@ -652,7 +723,7 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
         items: [
           {
             label: 'Overview',
-            href: '/docs/partners/project',
+            href: '/docs/advanced/project',
           },
           {
             label: 'Create a project',
@@ -665,11 +736,11 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
         items: [
           {
             label: 'Auth methods',
-            href: '/docs/partners/project/auth-methods',
+            href: '/docs/advanced/project/auth-methods',
           },
           {
             label: 'OAuth providers',
-            href: '/docs/partners/project/oauth',
+            href: '/docs/advanced/project/oauth',
           },
           {
             label: 'API keys',
@@ -677,39 +748,39 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           },
           {
             label: 'Platforms',
-            href: '/docs/partners/project/platforms',
+            href: '/docs/advanced/project/platforms',
           },
           {
             label: 'Protocols',
-            href: '/docs/partners/project/protocols',
+            href: '/docs/advanced/project/protocols',
           },
           {
             label: 'Services',
-            href: '/docs/partners/project/services',
+            href: '/docs/advanced/project/services',
           },
           {
             label: 'Policies',
-            href: '/docs/partners/project/policies',
+            href: '/docs/advanced/project/policies',
           },
           {
             label: 'Mock phones',
-            href: '/docs/partners/project/mock-phones',
+            href: '/docs/advanced/project/mock-phones',
           },
           {
             label: 'Environment variables',
-            href: '/docs/partners/project/environment-variables',
+            href: '/docs/advanced/project/environment-variables',
           },
           {
             label: 'SMTP',
-            href: '/docs/partners/project/smtp',
+            href: '/docs/advanced/project/smtp',
           },
           {
             label: 'Email templates',
-            href: '/docs/partners/project/email-templates',
+            href: '/docs/advanced/project/email-templates',
           },
           {
             label: 'Labels',
-            href: '/docs/partners/project/labels',
+            href: '/docs/advanced/project/labels',
           },
         ],
       },

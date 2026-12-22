@@ -38,13 +38,13 @@ Partner integrations call these APIs from an Appwrite server SDK:
 {% cards_item href="/docs/partners/organizations" title="Organization" %}
 Read and update the organization, manage members, and provision projects with a Partners key.
 {% /cards_item %}
-{% cards_item href="/docs/partners/project" title="Project" %}
+{% cards_item href="/docs/advanced/project" title="Project" %}
 Configure auth methods, platforms, API keys, SMTP, and policies for each customer's project.
 {% /cards_item %}
-{% cards_item href="/docs/partners/proxy" title="Proxy" %}
+{% cards_item href="/docs/products/network/proxy" title="Proxy" %}
 Point custom domains at a customer's project API, functions, and sites with a project API key, then verify them over DNS.
 {% /cards_item %}
-{% cards_item href="/docs/partners/apps" title="Apps" %}
+{% cards_item href="/docs/products/auth/apps" title="Apps" %}
 Register OAuth apps, manage client credentials, and start authorization flows for integrations and marketplaces.
 {% /cards_item %}
 {% /cards %}

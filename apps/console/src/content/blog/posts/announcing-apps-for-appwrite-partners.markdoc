@@ -30,7 +30,7 @@ Plenty of useful tools live on top of other people's Appwrite projects: usage da
 
 That handshake has always been the weak point. The key carries whatever scopes and expiry the user picked at creation, works for a single project, and once pasted, lives entirely outside their control. For agencies and partners who build tools for other Appwrite developers, it also makes onboarding feel heavier than it should.
 
-Today, we are announcing **Appwrite Apps**: register an app in your organization, and it can serve every Appwrite developer. Behind it, Appwrite is now an **OAuth 2.1 and OpenID Connect provider**: your app sends any Appwrite user to a consent screen, asks for access to the projects and organizations they choose, and receives tokens that call their project APIs directly. New [documentation for building apps](/docs/partners/apps) ships with it, written for the partners and teams that build on top of Appwrite.
+Today, we are announcing **Appwrite Apps**: register an app in your organization, and it can serve every Appwrite developer. Behind it, Appwrite is now an **OAuth 2.1 and OpenID Connect provider**: your app sends any Appwrite user to a consent screen, asks for access to the projects and organizations they choose, and receives tokens that call their project APIs directly. New [documentation for building apps](/docs/products/auth/apps) ships with it, written for the partners and teams that build on top of Appwrite.
 
 ![Your app sends the user through the Appwrite consent screen and calls their projects with the issued tokens](/images/blog/announcing-apps-for-appwrite-partners/diagram-overview.avif)
 
@@ -59,7 +59,7 @@ Last, on **OAuth secrets**, select **Create secret** and copy the value; it is s
 
 ![OAuth secrets page with active secrets](/images/docs/partners/apps/dark/registration-secrets.avif)
 
-The [registration docs](/docs/partners/apps/registration) cover the remaining pages, including the logo, tagline, and legal links that shape your consent screen listing.
+The [registration docs](/docs/products/auth/apps/registration) cover the remaining pages, including the logo, tagline, and legal links that shape your consent screen listing.
 
 # Send a user through the consent flow
 
@@ -118,7 +118,7 @@ The response carries an access token, a refresh token, and an ID token, and echo
 }
 ```
 
-Check `authorization_details` for the projects the user selected; they may cover less than you asked for. Access tokens last 8 hours for confidential clients, and refresh tokens rotate on every use, so store the new one as soon as each exchange returns. The [tokens docs](/docs/partners/apps/tokens) cover lifetimes, rotation, and revocation in detail.
+Check `authorization_details` for the projects the user selected; they may cover less than you asked for. Access tokens last 8 hours for confidential clients, and refresh tokens rotate on every use, so store the new one as soon as each exchange returns. The [tokens docs](/docs/products/auth/apps/tokens) cover lifetimes, rotation, and revocation in detail.
 
 # Call the projects the user granted
 
@@ -361,7 +361,7 @@ Some clients cannot run a redirect flow: a TV has no browser to send the user ba
 
 ![Device verification page asking for the code shown on the device](/images/docs/partners/apps/dark/device-code.avif)
 
-The response also includes a `verification_uri_complete` variant with the code in the URL, which is what you encode into a QR code so the user skips typing. The flow is off by default; enable it with the device flow toggle on your app's OAuth client page. The [device flow docs](/docs/partners/apps/device-flow) walk through the whole exchange.
+The response also includes a `verification_uri_complete` variant with the code in the URL, which is what you encode into a QR code so the user skips typing. The flow is off by default; enable it with the device flow toggle on your app's OAuth client page. The [device flow docs](/docs/products/auth/apps/device-flow) walk through the whole exchange.
 
 # Users stay in control
 
@@ -369,7 +369,7 @@ Consent is not a one-time gate. Every approval appears on the user's account app
 
 ![Account applications page listing authorized apps with their token families](/images/docs/partners/apps/dark/account-applications.avif)
 
-Refresh tokens are single-use, and a token that gets used twice looks like theft, so Appwrite responds by invalidating the entire token family. When a user disconnects your app on your side, return the favor and revoke the tokens you hold at the revocation endpoint. The [consent docs](/docs/partners/apps/consent) cover partial grants, silent re-authorization for returning users, and the `prompt` parameter.
+Refresh tokens are single-use, and a token that gets used twice looks like theft, so Appwrite responds by invalidating the entire token family. When a user disconnects your app on your side, return the favor and revoke the tokens you hold at the revocation endpoint. The [consent docs](/docs/products/auth/apps/consent) cover partial grants, silent re-authorization for returning users, and the `prompt` parameter.
 
 # Sign users in through Appwrite Auth
 
@@ -469,13 +469,13 @@ After sign-in, the issued tokens live on the user's [identity](/docs/products/au
 
 # Get started building apps
 
-Appwrite Apps are **available on Appwrite Cloud today**. Register an app in your organization's Marketplace tab and run the full flow with the [quick start](/docs/partners/apps/quick-start), from consent screen to your first authorized API call.
+Appwrite Apps are **available on Appwrite Cloud today**. Register an app in your organization's Marketplace tab and run the full flow with the [quick start](/docs/products/auth/apps/quick-start), from consent screen to your first authorized API call.
 
 # More resources
 
-- [Apps documentation overview](/docs/partners/apps)
-- [Registration](/docs/partners/apps/registration)
-- [Scope catalog](/docs/partners/apps/scopes)
-- [Consent](/docs/partners/apps/consent)
-- [Tokens](/docs/partners/apps/tokens)
-- [Device flow](/docs/partners/apps/device-flow)
+- [Apps documentation overview](/docs/products/auth/apps)
+- [Registration](/docs/products/auth/apps/registration)
+- [Scope catalog](/docs/products/auth/apps/scopes)
+- [Consent](/docs/products/auth/apps/consent)
+- [Tokens](/docs/products/auth/apps/tokens)
+- [Device flow](/docs/products/auth/apps/device-flow)
