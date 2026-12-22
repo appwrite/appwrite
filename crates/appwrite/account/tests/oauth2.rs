@@ -189,6 +189,7 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
     assert_eq!(stack.results(REDIRECT, "success"), 2.0);
+    assert_eq!(stack.counted(&[("http.route", REDIRECT), ("result", "success"), ("provider", "mock")]), 2.0);
     assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
     remove_databases("oauth2_sign_in");
 }
@@ -210,6 +211,12 @@ async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
     assert_eq!(error["type"], json!("user_oauth2_state_invalid"));
     assert_eq!(error["code"], json!(401));
     assert_eq!(["success", "validation"].map(|result| stack.results(REDIRECT, result)), [0.0, 1.0]);
+
+    // The label takes the config's providers only: any other text would make a series of its own.
+    let unknown = get(&stack.platform, "/v1/account/sessions/oauth2/made-up/redirect?code=abcdef", &[]).await;
+    assert_eq!(unknown.status, 400, "{}", unknown.body);
+    assert_eq!(stack.results(REDIRECT, "validation"), 2.0);
+    assert_eq!(["mock", "made-up"].map(|provider| stack.counted(&[("provider", provider)])), [1.0, 0.0]);
     remove_databases("oauth2_state");
 }
 

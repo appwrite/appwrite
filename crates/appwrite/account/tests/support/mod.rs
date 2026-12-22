@@ -913,7 +913,11 @@ pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
 impl Stack {
     /// The requests to `route` counted (`rust.writes.results`) under `result`.
     pub fn results(&self, route: &str, result: &str) -> f64 {
-        let expected = [("http.route", route), ("result", result)];
+        self.counted(&[("http.route", route), ("result", result)])
+    }
+
+    /// The requests counted (`rust.writes.results`) under all of `expected`.
+    pub fn counted(&self, expected: &[(&str, &str)]) -> f64 {
         let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
         let counted = |point: &&utopia_telemetry::Point| {
             expected

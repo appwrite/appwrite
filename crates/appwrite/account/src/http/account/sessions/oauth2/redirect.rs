@@ -179,6 +179,9 @@ enum Stored {
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params { provider, code, state_param, provider_error, error_description, device_id, profile } = params;
 
+    if let Some(definition) = config::definition(&provider) {
+        context.count_sign_in(definition.key);
+    }
     let protocol = protocol(context);
     let callback = super::callback_url(context, &provider);
     let mut default_state = Map::new();
@@ -320,6 +323,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let (access_token, refresh_token, access_token_expiry, oauth2_id) = match exchanged {
         Ok(exchanged) => exchanged,
         Err(Failure::Provider(exception)) => {
+            tracing::warn!(provider = definition.key, status = exception.code, "OAuth2 provider refused the sign-in");
             let detail = if php_empty(&exception.error) { exception.message.clone() } else { exception.error.clone() };
             return Err(failing
                 .fail(context, Error::with_params(ErrorType::UserOauth2ProviderFailure, &[provider_name, &detail])));
