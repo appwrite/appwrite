@@ -1318,6 +1318,47 @@ mod upsert_new_document_operator {
         assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
     }
 
+    /// PHP: `DocumentTests::testUpsertRefusesAnotherDocumentsUniqueValue` and
+    /// `testRawQueryKeepsItsOwnSubqueryError`.
+    #[cfg(all(feature = "mariadb", feature = "mysql"))]
+    #[utopia_async::test]
+    async fn an_upsert_fails_when_its_unique_value_belongs_to_another_document() {
+        use utopia_database::Kind;
+        for (engine, shared, db) in [
+            (Engine::MariaDb, false, "bdocs_unique_m"),
+            (Engine::MariaDb, true, "bdocs_unique_ms"),
+            (Engine::MySql, false, "bdocs_unique_y"),
+            (Engine::MySql, true, "bdocs_unique_ys"),
+        ] {
+            let Some(fx) = fx(engine, db, shared).await else { continue };
+            fx.create_table("accounts", &[("email", Col::Str)]).await;
+            let columns = if shared { "`_tenant`, `email`(64)" } else { "`email`(64)" };
+            fx.adapter
+                .driver_connection()
+                .lock()
+                .await
+                .batch(&format!("CREATE UNIQUE INDEX `unique_email` ON {} ({columns})", fx.table("accounts")))
+                .await
+                .unwrap();
+            let c = collection("accounts", vec![Attribute::string("email", 64)]);
+            let row = |id: &str, email: &str| document(id, vec![("email", s(email))]);
+            fx.adapter.create_document(&c, row("first", "a")).await.unwrap();
+            let error = upsert_new(&fx, &c, "second", vec![("email", s("a"))]).await.unwrap_err();
+            assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1242));
+            assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
+            assert_eq!(fx.adapter.get_document(&c, "first", vec![], false).await.unwrap().get("email"), Some(&s("a")));
+
+            let same = Change::new(row("first", "a"), row("first", "b"));
+            Upserts::upsert_document(&fx.adapter, &c, same).await.unwrap();
+            assert_eq!(fx.adapter.get_document(&c, "first", vec![], false).await.unwrap().get("email"), Some(&s("b")));
+
+            let raw = "SELECT (SELECT 1 UNION ALL SELECT 2)";
+            let error = RawQuery::raw_query(&fx.adapter, raw, utopia_query::Array::new()).await.unwrap_err();
+            assert_eq!((error.kind(), error.driver_code()), (Kind::Driver, Some(1242)));
+        }
+    }
+
     #[utopia_async::test]
     async fn now_set_on_a_new_document_is_the_time_of_the_write() {
         let fx = tasks_fx().await;
