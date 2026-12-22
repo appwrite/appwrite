@@ -21,6 +21,8 @@ pub use appwrite_health as health;
 pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
+#[cfg(feature = "notifications")]
+pub use appwrite_notifications as notifications;
 #[cfg(feature = "ping")]
 pub use appwrite_ping as ping;
 #[cfg(feature = "presences")]

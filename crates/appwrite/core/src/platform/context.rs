@@ -499,6 +499,31 @@ impl Context {
         }
     }
 
+    /// Publishes a console user's own event to their realtime connections, now.
+    pub async fn console_event<T: Serialize>(
+        &self,
+        event: &str,
+        params: &[(String, String)],
+        user_id: &str,
+        payload: &T,
+    ) {
+        let Ok(events) = crate::event::generate_events(event, params) else { return };
+        let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
+        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Some(message) = crate::event::realtime_message(
+            crate::database::Project::CONSOLE,
+            &target,
+            Some(user_id),
+            &events,
+            &payload,
+        ) else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
     /// `PresenceState::deleteForUser()`: the presences of a user who can no
     /// longer be online (blocked or deleted) are deleted now, not at their
     /// `expiresAt`, and their subscribers told. The user is already blocked
