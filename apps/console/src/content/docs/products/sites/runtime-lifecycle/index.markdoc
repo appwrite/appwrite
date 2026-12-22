@@ -8,7 +8,7 @@ Each site builds on a runtime version, such as `node-22` or `bun-1.3`, which pac
 
 Sites that only serve static files use the `static-1` runtime, which has no language and no end of life, so it isn't retired this way.
 
-Sites and Functions share the same runtimes and the same lifecycle. The [Functions runtime lifecycle](/docs/products/functions/runtimes/lifecycle) has the schedule for every runtime.
+[Runtimes](/docs/products/sites/runtimes) lists the versions available for Sites and the dates of each. Sites and Functions share the same runtimes and the same lifecycle.
 
 # Stages {% #stages %}
 
@@ -16,7 +16,7 @@ Sites and Functions share the same runtimes and the same lifecycle. The [Functio
 
 # Framework defaults {% #frameworks %}
 
-Each framework builds on a default runtime version, which you can change in the site's **Settings**. The table shows each framework's default and when it reaches end of life. The [Functions runtime lifecycle](/docs/products/functions/runtimes/lifecycle#schedule) lists the dates of every runtime version.
+Each framework builds on a default runtime version, which you can change in the site's **Settings**. The table shows each framework's default and when it reaches end of life. [Runtimes](/docs/products/sites/runtimes) lists the dates of every version available for Sites.
 
 {% partial file="runtimes-frameworks.md" /%}
 

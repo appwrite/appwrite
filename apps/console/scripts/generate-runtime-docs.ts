@@ -163,6 +163,11 @@ function link(runtime: Runtime): string {
   return `[${runtime.name}](/docs/products/functions/runtimes#${runtime.id})`
 }
 
+// Sites build runtimes have their own page, so Sites tables link there.
+function sitesHref(runtime: Runtime): string {
+  return `/docs/products/sites/runtimes#${runtime.id}`
+}
+
 // The most common set of architectures, then each version that differs from it.
 function architectures(runtime: Runtime): string {
   const groups = new Map<string, string[]>()
@@ -241,10 +246,14 @@ files.set(
         framework.name,
         label(version).replace(
           code(version.key),
-          `[${code(version.key)}](/docs/products/functions/runtimes#${runtime.id})`,
+          `[${code(version.key)}](${sitesHref(runtime)})`,
         ),
         stages(runtime, version)[0],
-        others.length ? others.map(link).join(', ') : '—',
+        others.length
+          ? others
+              .map((other) => `[${other.name}](${sitesHref(other)})`)
+              .join(', ')
+          : '—',
       ]
     }),
   ),
@@ -307,6 +316,29 @@ for (const runtime of data.runtimes) {
         runtime.versions.map((version) => [
           label(version),
           cloud(version.key),
+          ...stages(runtime, version),
+        ]),
+      ),
+    ].join('\n'),
+  )
+}
+
+// The Sites runtimes page: each runtime's versions enabled for Sites on Appwrite Cloud.
+for (const runtime of data.runtimes) {
+  const versions = runtime.versions.filter((version) => sites.has(version.key))
+  if (!versions.length) continue
+  const source =
+    runtime.eolSource &&
+    `End-of-life dates: [${runtime.eolSource.label}](${runtime.eolSource.url}).`
+  files.set(
+    `${PREFIX}sites-${runtime.id}.md`,
+    [
+      [runtime.note, source].filter(Boolean).join(' '),
+      '',
+      table(
+        ['Version', ...STAGE_HEAD],
+        versions.map((version) => [
+          label(version),
           ...stages(runtime, version),
         ]),
       ),

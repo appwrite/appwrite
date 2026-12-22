@@ -3773,6 +3773,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 5
   },
   {
+    "slug": "products/sites/runtimes",
+    "title": "Runtimes",
+    "description": "The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
     "slug": "products/sites/templates",
     "title": "Templates",
     "description": "Learn about Appwrite Sites' templates that let you jump start site development.",

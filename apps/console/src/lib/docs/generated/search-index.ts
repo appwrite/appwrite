@@ -5890,6 +5890,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/sites/runtimes",
+    "title": "Runtimes",
+    "description": "The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each framework has a default build runtime, which you can change in the site's **Settings**. The tables below list the versions available for Sites on Appwrite Cloud, and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtimes"
+    ]
+  },
+  {
     "slug": "products/sites/templates",
     "title": "Templates",
     "description": "Learn about Appwrite Sites' templates that let you jump start site development.",

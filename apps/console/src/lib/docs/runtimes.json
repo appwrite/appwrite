@@ -743,7 +743,7 @@
       "name": "Flutter",
       "images": "https://hub.docker.com/r/openruntimes/flutter/tags",
       "policy": "release",
-      "note": "Flutter publishes no end-of-life dates. Flutter is available for Sites only.",
+      "note": "Flutter publishes no end-of-life dates.",
       "versions": [
         {
           "key": "flutter-3.24",
@@ -797,7 +797,7 @@
       "name": "Static",
       "images": "https://hub.docker.com/r/openruntimes/static/tags",
       "policy": "none",
-      "note": "Static serves the output of a site build without a language runtime. Static is available for Sites only.",
+      "note": "Static serves the output of a site build without a language runtime.",
       "versions": [
         {
           "key": "static-1",

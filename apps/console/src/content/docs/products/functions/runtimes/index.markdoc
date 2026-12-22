@@ -18,7 +18,7 @@ A dash means the version doesn't have dates yet. This covers versions that are a
 
 A version marked ¹ is deprecated: it still runs, but no longer receives runtime updates. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release.
 
-Flutter and Static are for Sites. Every other runtime works for Functions and Sites.
+Flutter and Static are for Sites only. On Appwrite Cloud, Sites build on Node.js, Bun, Deno, Flutter and Static. The [Sites runtimes](/docs/products/sites/runtimes) page lists the versions available for Sites.
 
 ## Overview {% #overview %}
 
