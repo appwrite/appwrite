@@ -78,7 +78,7 @@ export function getFrameworkCreateDefaults(
       outputDirectory: '.output',
       fallbackFile: '',
       adapter: 'static',
-      buildRuntime: 'node-22',
+      buildRuntime: 'node-24',
     }
   }
   const adapter =
@@ -90,6 +90,6 @@ export function getFrameworkCreateDefaults(
     buildCommand: fields.buildCommand || 'npm run build',
     outputDirectory: fields.outputDirectory || '.output',
     adapter: framework.adapters.length > 1 ? '' : adapter.key,
-    buildRuntime: framework.buildRuntime || 'node-22',
+    buildRuntime: framework.buildRuntime || 'node-24',
   }
 }
