@@ -57,6 +57,6 @@ final class GitHubEventsReplayTest extends TestCase
         $this->assertSame($handedOver, $reply['body']['handed_over']);
         $this->assertCount($events, $reply['body']['events']);
         $this->assertSame([], $reply['effects']['database']);
-        $this->assertSame([], $reply['effects']['skipped']);
+        $this->assertSame(['onboarding', 'edition-shutdown'], $reply['effects']['skipped']);
     }
 }
