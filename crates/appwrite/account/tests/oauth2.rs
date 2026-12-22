@@ -140,6 +140,8 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert!(!user.is_empty(), "the account the provider's address names");
     assert_eq!(user.string("name").as_deref(), Some("User Name"));
     assert_eq!(user.boolean("emailVerification"), Some(true));
+    // The provider attested the address of the account it created.
+    assert_eq!(stack.dispatched.verified(), [user.id()]);
     let identity = stack.db.find_one("identities", vec![Query::equal("userId", [user.id()])]).await.unwrap();
     assert_eq!(identity.string("provider").as_deref(), Some("mock"));
     assert_eq!(identity.string("providerUid").as_deref(), Some("1"));
@@ -188,6 +190,7 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
+    assert!(stack.dispatched.verified().is_empty(), "the address was verified before");
     assert_eq!(stack.results(REDIRECT, "success"), 2.0);
     assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
     remove_databases("oauth2_sign_in");

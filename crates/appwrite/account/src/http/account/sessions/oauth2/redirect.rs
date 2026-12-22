@@ -8,6 +8,7 @@ use utopia_http::{Cookie, Response};
 use utopia_validators::object::Validator;
 
 use appwrite_core::auth::{self, jwt, proofs};
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Session, User};
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context, Labels, Route};
@@ -467,6 +468,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                     }
                     if claimed {
                         db.purge_cached_document("users", &adopted.id).await?;
+                        // The claim is what verified the address.
+                        context.dispatch(&EmailVerified { user: adopted.clone() }).await;
                         context.mqtt_revoke(&adopted.id).await;
                         // Before the request's own event, which would reach the registrant with
                         // the claimant's data.
@@ -568,6 +571,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     // The account as the request read it, before this sign-in changes anything on it.
     let snapshot = user.clone();
     let snapshot_doc = snapshot_document(&user);
+    // Only an account this sign-in created and an address it fills in turn verified from here: a
+    // claim has already dispatched its event.
+    let was_verified = new_user_document.is_none() && user.email_verification == Some(true);
 
     let backfilled = php_empty(user.email.as_deref().unwrap_or("")) && !php_empty(&provider_email);
     let mut backfill_email: Option<String> = None;
@@ -776,6 +782,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if replaced.is_some() {
         db.purge_cached_document("users", &user.id).await?;
         context.mqtt_revoke(&user.id).await;
+    }
+    if !was_verified && user.email_verification == Some(true) {
+        context.dispatch(&EmailVerified { user: user.clone() }).await;
     }
 
     let mut response;

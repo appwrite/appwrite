@@ -19,9 +19,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use appwrite_core::bus::events::EmailVerified;
+use appwrite_core::bus::{Event, Listener};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Hooks, Platform, State};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -528,8 +530,9 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
     (platform, db)
 }
 
-#[derive(Default)]
-pub struct VerifiedEmails(AtomicUsize);
+/// Counts the `EmailVerified` events of `u5`, as an edition's only listener.
+#[derive(Clone, Default)]
+pub struct VerifiedEmails(Arc<AtomicUsize>);
 
 impl VerifiedEmails {
     pub fn count(&self) -> usize {
@@ -537,19 +540,34 @@ impl VerifiedEmails {
     }
 }
 
-impl Hooks for VerifiedEmails {
-    fn email_verified<'a>(
+impl Listener for VerifiedEmails {
+    fn name(&self) -> &'static str {
+        "verifiedEmails"
+    }
+
+    fn events(&self) -> &'static [&'static str] {
+        &[EmailVerified::NAME]
+    }
+
+    fn handle<'a>(
         &'a self,
-        project: &'a appwrite_core::database::Project,
-        user: &'a appwrite_core::database::documents::User,
-    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+        context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
         Box::pin(async move {
-            assert_eq!(project.id, "p1");
-            assert_eq!(user.id, "u5");
-            assert_eq!(user.email_verification, Some(true));
+            let event = (event as &dyn std::any::Any).downcast_ref::<EmailVerified>().unwrap();
+            assert_eq!(context.project.id, "p1");
+            assert_eq!(event.user.id, "u5");
+            assert_eq!(event.user.email_verification, Some(true));
             self.0.fetch_add(1, Ordering::SeqCst);
             Ok(())
         })
+    }
+}
+
+impl Hooks for VerifiedEmails {
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        vec![Box::new(self.clone())]
     }
 }
 

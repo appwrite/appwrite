@@ -95,12 +95,9 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.execution_usage(&*self.0, message).await;
     }
 
-    /// Dry-run invites must not notify external listeners.
-    pub async fn email_verified(&self, user: &User) -> Result<()> {
-        if self.is_shadow() {
-            return Ok(());
-        }
-        self.0.state.hooks.email_verified(self.project(), user).await
+    /// [`Context::dispatch`]: runs the listeners of `event`.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        self.0.dispatch(event).await;
     }
 
     pub fn single_organization(&self) -> bool {
