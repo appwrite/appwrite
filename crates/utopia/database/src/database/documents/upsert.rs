@@ -386,7 +386,9 @@ impl Database {
         for input in input.chunks(batch_size as usize) {
             count += input.len();
             let committed: Option<Committed> = (given.is_some() || on_batch.is_some()).then(Committed::default);
-            let result = self.upsert_batch(&upsert, input, &resolved, committed.as_ref()).await;
+            // Boxed: the batch relates its nested documents inside its transaction, and inline,
+            // unoptimized builds copy its future into every layer around it
+            let result = Box::pin(self.upsert_batch(&upsert, input, &resolved, committed.as_ref())).await;
             let BatchWrite { changes, has_operators, batch, identities, skipped, working } = match result {
                 Ok(written) => written,
                 Err(error) => {
@@ -591,7 +593,7 @@ impl Database {
         committed: Option<&Committed>,
     ) -> Result<BatchWrite> {
         let collection = upsert.collection;
-        let existing = self.lock_documents_to_upsert(collection, stored).await?;
+        let existing = Box::pin(self.lock_documents_to_upsert(collection, stored)).await?;
         let mut changes: Vec<(usize, Change)> = Vec::new();
         let mut working: Vec<(usize, Document)> = Vec::with_capacity(input.len());
         let mut identities: Vec<String> = Vec::new();
@@ -606,7 +608,7 @@ impl Database {
                 identities.push(self.document_identity(&old));
             }
 
-            match self.prepare_upsert(upsert, document.clone(), &old, &row).await? {
+            match Box::pin(self.prepare_upsert(upsert, document.clone(), &old, &row)).await? {
                 Prepared::Unchanged(compared) => {
                     if old.is_empty() {
                         working.push((*position, compared));
