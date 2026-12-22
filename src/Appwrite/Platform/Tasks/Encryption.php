@@ -6,6 +6,7 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
+use Utopia\Compression\Compression;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
@@ -272,7 +273,23 @@ class Encryption extends Action
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
                         $metadata['encryption'] = FileEncryption::create();
-                        $data = FileEncryption::cipher($metadata['encryption'])->encrypt(new FileEncryption($file)->decrypt((string) $device->read($old)), 0, true);
+                        $stored = (string) $device->read($old);
+                        $algorithm = $file->getAttribute('algorithm', Compression::NONE);
+
+                        try {
+                            $plain = new FileEncryption($file)->decrypt($stored);
+                        } catch (\Throwable $error) {
+                            // A duplicate upload could once overwrite the encrypted object with the bytes it was sent,
+                            // which the signature, taken before compression and encryption, identifies
+                            if (\md5($stored) !== $file->getAttribute('signature')) {
+                                throw $error;
+                            }
+                            $plain = $stored;
+                            $algorithm = Compression::NONE;
+                            Console::info('  ' . $collection . '/' . $file->getId() . ': stored as uploaded, encrypting it');
+                        }
+
+                        $data = FileEncryption::cipher($metadata['encryption'])->encrypt($plain, 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
                         // holds the old IV and tag, and those only decrypt the old bytes. The extension stays, previews read it.
@@ -284,6 +301,7 @@ class Encryption extends Action
                             'path' => $path,
                             'metadata' => $metadata,
                             'sizeActual' => \strlen($data),
+                            'algorithm' => $algorithm,
                             'openSSLVersion' => $version,
                             'openSSLCipher' => Cipher::NAME,
                             'openSSLTag' => null,

@@ -93,6 +93,47 @@ final class EncryptionTest extends TestCase
         $this->assertSame([$database->stored['bucket_3']['photo']['path']], $this->objects());
     }
 
+    public function testAFileOverwrittenByItsOwnUploadIsEncryptedAgain(): void
+    {
+        $this->device->write($this->root . '/bucket/photo.png', new Stream('pixels'), 'image/png');
+        $database = $this->bucket([
+            'path' => $this->root . '/bucket/photo.png',
+            'signature' => \md5('pixels'),
+            'algorithm' => 'gzip',
+            'openSSLVersion' => '1',
+            'openSSLCipher' => OpenSSL::CIPHER_AES_128_GCM,
+            'openSSLTag' => \str_repeat('00', 16),
+            'openSSLIV' => \str_repeat('00', 12),
+        ]);
+
+        $this->reencrypt($database);
+
+        $file = $database->stored['bucket_3']['photo'];
+        $this->assertSame('pixels', $this->download($database));
+        $this->assertSame('none', $file['algorithm']);
+        $this->assertSame([$file['path']], $this->objects());
+        $this->assertNotSame('pixels', (string) $this->device->read($file['path']));
+    }
+
+    public function testAFileThatNeitherDecryptsNorMatchesItsSignatureIsLeftAlone(): void
+    {
+        $this->device->write($this->root . '/bucket/photo.png', new Stream('garbage'), 'image/png');
+        $database = $this->bucket([
+            'path' => $this->root . '/bucket/photo.png',
+            'signature' => \md5('pixels'),
+            'openSSLVersion' => '1',
+            'openSSLCipher' => OpenSSL::CIPHER_AES_128_GCM,
+            'openSSLTag' => \str_repeat('00', 16),
+            'openSSLIV' => \str_repeat('00', 12),
+        ]);
+
+        $this->reencrypt($database);
+
+        $this->assertSame([], $database->stored);
+        $this->assertSame([$this->root . '/bucket/photo.png'], $this->objects());
+        $this->assertSame('garbage', (string) $this->device->read($this->root . '/bucket/photo.png'));
+    }
+
     public function testSegmentedFilesKeepTheirBytesAndAreReadableWithOnlyTheCurrentKey(): void
     {
         \putenv('_APP_OPENSSL_KEY_CURRENT=1');
