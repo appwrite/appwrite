@@ -107,3 +107,59 @@ async fn is_here(db: &Database, region: &Region<'_>, project_id: &str) -> Result
     }
     Ok(project::load(db, project_id).await?.is_some_and(|project| region.holds(&project)))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use utopia_cache::{Cache, Memory};
+    use utopia_database::adapter::sql::{Engine, Sql, driver};
+    use utopia_database::{Attribute, Collection};
+
+    use super::*;
+
+    /// A database missing from the configuration must cost a hand-over to PHP, not a build.
+    #[utopia_async::test]
+    async fn a_linked_project_of_this_region_on_an_unconfigured_database_needs_work() {
+        let adapter = Sql::connect(Engine::Sqlite, driver::Config::memory()).await.unwrap();
+        let db = Database::new(Arc::new(adapter), Arc::new(Cache::from_dyn(Arc::new(Memory::new()))));
+        db.set_database("appwrite");
+        db.set_namespace("_console");
+        db.create(None).await.unwrap();
+        for (collection, id, fields) in [
+            ("projects", "p1", vec![("database", "database_db_new"), ("region", "fra")]),
+            ("installations", "i1", vec![("provider", "github"), ("providerInstallationId", "20")]),
+            (
+                "repositories",
+                "r1",
+                vec![
+                    ("providerRepositoryId", "10"),
+                    ("resourceType", "function"),
+                    ("installationId", "i1"),
+                    ("projectId", "p1"),
+                ],
+            ),
+        ] {
+            let attributes = fields.iter().map(|(key, _)| Attribute::string(*key, 255)).collect();
+            let schema =
+                Collection::create(collection, collection, attributes, vec![], None, true, Default::default()).unwrap();
+            db.create_collection(schema).await.unwrap();
+            let mut document = Document::default();
+            document.put("$id", id.into());
+            for (key, value) in fields {
+                document.put(key, value.into());
+            }
+            db.authorization().skip(db.create_document(collection, document)).await.unwrap();
+        }
+
+        let region = Region { name: "fra", pools: HashSet::from(["database_db_main".to_owned()]) };
+        let push = br#"{
+            "ref": "refs/heads/main",
+            "repository": {"id": 10, "html_url": "https://github.com/appwrite/appwrite"},
+            "installation": {"id": 20}
+        }"#;
+        let delivery = Delivery::parse("push", push).unwrap();
+
+        assert!(needs_work(&db, &region, &delivery).await.unwrap());
+    }
+}

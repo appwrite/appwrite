@@ -20,5 +20,10 @@ utopia-database = { workspace = true, default-features = false, features = ["eng
 utopia-dsn.workspace = true
 utopia-http.workspace = true
 
+[dev-dependencies]
+utopia-async.workspace = true
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["sqlite"] }
+
 [lints]
 workspace = true

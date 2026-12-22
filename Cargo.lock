@@ -648,6 +648,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "utopia-async",
+ "utopia-cache",
  "utopia-database",
  "utopia-dsn",
  "utopia-http",
