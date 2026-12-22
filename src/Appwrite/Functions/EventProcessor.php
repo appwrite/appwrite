@@ -52,21 +52,13 @@ class EventProcessor
             return \is_array($decoded) ? $this->getEventMap(\array_keys($decoded)) : [];
         }
 
-        $events = [];
-        $limit = 100;
-        $sum = 100;
-        $offset = 0;
-
-        while ($sum >= $limit) {
-            $functions = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->find('functions', [
+        // A deletion on a previous page must not move an unchanged subscriber past the next page.
+        $events = $dbForProject->getAuthorization()->skip(function () use ($dbForProject): array {
+            $events = [];
+            $functions = $dbForProject->cursor('functions', [
                 Query::select(['$id', 'events']),
-                Query::limit($limit),
-                Query::offset($offset),
                 Query::orderAsc('$sequence'),
-            ]));
-
-            $sum = \count($functions);
-            $offset = $offset + $limit;
+            ], 100);
 
             foreach ($functions as $function) {
                 $functionEvents = $function->getAttribute('events', []);
@@ -74,7 +66,9 @@ class EventProcessor
                     \array_push($events, ...$functionEvents);
                 }
             }
-        }
+
+            return $events;
+        });
 
         $uniqueEvents = $this->getEventMap($events);
         $dbForProject->getCache()->save($cacheKey, \json_encode($uniqueEvents));

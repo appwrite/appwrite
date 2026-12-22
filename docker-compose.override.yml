@@ -746,6 +746,8 @@ services:
         || PathPrefix(`/v1/messaging`)
         || PathPrefix(`/v1/functions`)
         || PathPrefix(`/v1/sites`)
+        || Path(`/v1/avatars/qr`)
+        || Path(`/v1/avatars/initials`)
         || PathPrefix(`/v1/avatars/flags/`)
         || PathPrefix(`/v1/avatars/browsers/`)
         || PathPrefix(`/v1/avatars/credit-cards/`)

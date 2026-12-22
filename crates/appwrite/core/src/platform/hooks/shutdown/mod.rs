@@ -275,6 +275,9 @@ struct UsageResource {
 
 impl UsageResource {
     fn capture(context: &Context, body: &Bytes) -> Option<Self> {
+        if !context.route.has_group(Group::Api) {
+            return None;
+        }
         let template = context.route.labels().usage_resource;
         if template.is_empty() || !context.state.hooks.usage_resource_path() {
             return None;
@@ -416,6 +419,7 @@ impl Job {
                 job.payload = emission.payload;
                 job.sensitive = emission.sensitive;
                 job.database = emission.database;
+                job.bucket = emission.bucket;
                 let database_type = job.database.as_ref().map(|database| database.kind.as_str());
                 match event::generate_database_events(&emission.event, &job.params, database_type) {
                     Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,

@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   redirect:
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-redirect/runner=standard
     steps:
       - name: Redirect pull request to appwrite/appwrite
         if: github.event_name == 'pull_request_target'

@@ -81,6 +81,10 @@ async fn file_keys_open_where_they_were_wrapped() {
         ),
         ("names a missing key version", "Unable to load the project key: Project key 1-2 not found."),
         (
+            "names no project key",
+            "Unable to unwrap the key of file projectkey: it is not wrapped by a key of this project.",
+        ),
+        (
             "carries other fields",
             "Unable to unwrap the key of file projectkey: its envelope has unexpected fields: version.",
         ),

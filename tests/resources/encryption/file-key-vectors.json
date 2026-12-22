@@ -85,6 +85,16 @@
             }
         },
         {
+            "name": "names no project key",
+            "projectInternalId": "1",
+            "bucketInternalId": "1",
+            "fileId": "projectkey",
+            "envelope": {
+                "key": "obLD1OX2BxgpOktcRCNgtZfrCQjmx1AUs9U0mhlwqZmAoDXiROq5ESuVjGcU2dlvxyyuDJoa2doG4KHB",
+                "projectKey": null
+            }
+        },
+        {
             "name": "carries other fields",
             "projectInternalId": "1",
             "bucketInternalId": "1",

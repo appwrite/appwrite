@@ -241,7 +241,7 @@ final class KeysTest extends TestCase
      * A key that cannot be created rolls back the transaction it is created in, so the project create
      * endpoints leave no project without its key. E2E cannot make key creation fail without a test-only
      * switch in production, so this drives the endpoints' transaction on the real Keys with the master
-     * key unset; E2E (ProjectKeysTest, Organization ProjectsBase) covers the endpoints themselves.
+     * key unset; E2E (ProjectsCustomServerTest, OrganizationConsoleServerTest) covers the endpoints themselves.
      */
     public function testAProjectWhoseKeyCannotBeCreatedIsNotCreated(): void
     {

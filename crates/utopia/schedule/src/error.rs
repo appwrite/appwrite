@@ -25,6 +25,10 @@ pub enum Error {
         /// What the field holds.
         value: String,
     },
+    /// The Redis DSN passed to [`RedisConfig::parse`](crate::RedisConfig::parse) or
+    /// [`RedisStore::connect`](crate::RedisStore::connect) is invalid.
+    #[error("{0}")]
+    Dsn(String),
     /// The Redis connection of a [`RedisStore`](crate::RedisStore) failed, or the server refused
     /// the command.
     #[error(transparent)]
