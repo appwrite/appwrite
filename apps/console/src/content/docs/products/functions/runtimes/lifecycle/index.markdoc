@@ -10,7 +10,7 @@ This applies to Functions runtimes and to Sites build runtimes, which also serve
 
 # Stages {% #stages %}
 
-Each stage is counted from the version's end-of-life date, as published by its language project. The [release policy](/docs/apis/release-policy#runtime-languages) links to each project's schedule.
+Each stage is counted from the version's end-of-life date, as published by its language project. The [release policy](/docs/apis/release-policy#runtime-languages) links to each project's schedule. Versions that were already past or close to their end of life when this lifecycle started are counted from the date Appwrite announces their retirement, if that's later, so you always get at least 2 months before a version is frozen.
 
 {% table %}
 * Stage {% width=120 %}
@@ -72,7 +72,7 @@ Before a version is frozen, and again before it's migrated, the owners of every 
 
 # Find what uses a runtime {% #find-runtime %}
 
-In the Console, each function shows its runtime under **Settings**, and each site shows its build runtime under **Settings**.
+In the Console, a function's runtime and a site's build runtime are shown in its **Settings**.
 
 With the [Appwrite CLI](/docs/tooling/command-line/installation), you can list the functions in a project that use a given runtime:
 
