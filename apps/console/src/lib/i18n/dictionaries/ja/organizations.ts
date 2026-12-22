@@ -2140,8 +2140,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'DNS レコードをコピーし、移管の完了時にネームサーバーを切り替えます。事前にレコードを確認できます。',
   'Keep my current DNS provider':
     '現在の DNS プロバイダーを維持する',
-  'Only the registration moves. Your nameservers and records stay as they are.':
-    '登録のみが移管されます。ネームサーバーとレコードは変わりません。',
+  'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.':
+    '登録のみが移管されます。ネームサーバーとレコードは変わりません。現在のレジストラが DNS もホストしている場合は、ドメインの移管後に停止する可能性があるため、先に別のプロバイダーへ移してください。',
   "The transfer started, but we couldn't save your DNS choice. Set it on the domain page.":
     '移管は開始されましたが、DNS の選択を保存できませんでした。ドメインページで設定してください。',
   "Looks like your previous provider's forwarding, which doesn't move with your domain":

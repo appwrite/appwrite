@@ -2118,8 +2118,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'נעתיק את רשומות ה-DNS שלכם ונחליף את שרתי השמות בסיום ההעברה. תוכלו לבדוק את הרשומות לפני כן.',
   'Keep my current DNS provider':
     'להישאר עם ספק ה-DNS הנוכחי',
-  'Only the registration moves. Your nameservers and records stay as they are.':
-    'רק הרישום עובר. שרתי השמות והרשומות נשארים כפי שהם.',
+  'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.':
+    'רק הרישום עובר. שרתי השמות והרשומות נשארים כפי שהם. אם הרשם הנוכחי מארח גם את ה-DNS, יש להעביר אותו קודם לספק אחר, כי הוא עלול להפסיק לפעול כשהדומיין עוזב.',
   "The transfer started, but we couldn't save your DNS choice. Set it on the domain page.":
     'ההעברה התחילה, אבל לא הצלחנו לשמור את בחירת ה-DNS. הגדירו אותה בעמוד הדומיין.',
   "Looks like your previous provider's forwarding, which doesn't move with your domain":

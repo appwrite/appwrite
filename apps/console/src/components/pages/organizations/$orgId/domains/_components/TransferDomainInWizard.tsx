@@ -52,7 +52,7 @@ const DNS_OPTIONS: {
     value: 'external',
     title: 'Keep my current DNS provider',
     description:
-      'Only the registration moves. Your nameservers and records stay as they are.',
+      'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.',
   },
 ]
 
