@@ -311,6 +311,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]

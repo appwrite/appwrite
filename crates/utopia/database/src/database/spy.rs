@@ -247,6 +247,10 @@ impl Adapter for Spy {
         self
     }
 
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
+
     fn capabilities(&self) -> Capabilities {
         let mut capabilities = self.inner.capabilities();
         for c in self.added.lock().unwrap().iter() {

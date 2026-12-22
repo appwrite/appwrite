@@ -37,6 +37,8 @@ final class OwnerTest extends TestCase
 
     private const string MASTER_KEY = '_APP_OPENSSL_KEY_V3';
 
+    private const string PLATFORM_OWNER_CASES = __DIR__ . '/../../../resources/encryption/platform-owners.json';
+
     /**
      * Every encrypted attribute of the platform database, a row of its collection,
      * and the project that row belongs to, as `collection.attribute` with an optional
@@ -253,9 +255,55 @@ final class OwnerTest extends TestCase
         $projectKeys = new Keys($platform, new Env());
         $projectKeys->create($project, 1);
         $cipher = new Cipher($projectKeys);
-        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 1), true);
+        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 'schedule', 1), true);
         $this->assertSame($project->getSequence() . ':1', $stored['key']);
-        $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data'));
+        $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data', 'schedule'));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array<string, ?string>}>
+     */
+    public static function schedulesWithoutAnInternalId(): \Iterator
+    {
+        foreach ([SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE] as $type) {
+            yield "{$type}, missing" => [$type, []];
+            yield "{$type}, null" => [$type, ['projectInternalId' => null]];
+            yield "{$type}, empty" => [$type, ['projectInternalId' => '']];
+        }
+    }
+
+    /**
+     * @param array<string, ?string> $internalId
+     */
+    #[DataProvider('schedulesWithoutAnInternalId')]
+    public function testAScheduleWithoutAnInternalIdBelongsToTheProjectItsProjectIdNames(string $type, array $internalId): void
+    {
+        $platform = $this->factory()->platform();
+        $project = $this->storedProject($platform, 'project42');
+        $schedule = fn (string $projectId): Document => new Document(['resourceType' => $type, 'projectId' => $projectId, ...$internalId]);
+
+        $this->assertSame($project->getSequence(), Owner::getProject($platform, $platform, 'schedules', $schedule('project42')));
+
+        // The project was deleted, or the row names none
+        foreach (['deleted', ''] as $projectId) {
+            try {
+                $owner = Owner::getProject($platform, $platform, 'schedules', $schedule($projectId));
+                $this->fail("A schedule of project '{$projectId}' resolved to '{$owner}'.");
+            } catch (\RuntimeException $exception) {
+                $this->assertStringContainsString("collection 'schedules'", $exception->getMessage());
+            }
+        }
+    }
+
+    public function testAScheduleWithAnInternalIdKeepsIt(): void
+    {
+        $platform = $this->factory()->platform();
+        $this->storedProject($platform, 'project42');
+
+        foreach ([SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE] as $type) {
+            $schedule = new Document(['resourceType' => $type, 'projectId' => 'project42', 'projectInternalId' => '7']);
+            $this->assertSame('7', Owner::getProject($platform, $platform, 'schedules', $schedule));
+        }
     }
 
     public function testABackupScheduleInTheCallersTransactionReadsOnItsConnection(): void
@@ -285,6 +333,33 @@ final class OwnerTest extends TestCase
                 $this->assertStringContainsString("collection 'schedules'", $exception->getMessage());
             }
         }
+    }
+
+    /**
+     * The platform rows Rust's get_project() runs too (tests/resources/encryption/platform-owners.json).
+     */
+    public static function platformOwnerCases(): \Iterator
+    {
+        $fixture = \json_decode((string) \file_get_contents(self::PLATFORM_OWNER_CASES), true);
+        foreach ($fixture['cases'] as $case) {
+            yield $case['name'] => [$case['collection'], $case['document'], $case['owner']];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    #[DataProvider('platformOwnerCases')]
+    public function testAPlatformRowBelongsToTheProjectRustNamesToo(string $collection, array $row, ?string $owner): void
+    {
+        $platform = $this->factory()->platform();
+        $this->storedProject($platform, 'project42', '42');
+
+        if ($owner === null) {
+            $this->expectExceptionObject(new \RuntimeException("No owning project for encrypted values of collection '{$collection}'."));
+        }
+
+        $this->assertSame($owner, Owner::getProject($platform, $platform, $collection, new Document($row)));
     }
 
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
@@ -400,7 +475,7 @@ final class OwnerTest extends TestCase
     /**
      * A project stored in the platform database, with the platform's `projects` and `projectKeys` collections.
      */
-    private function storedProject(Database $platform, string $id): Document
+    private function storedProject(Database $platform, string $id, ?string $sequence = null): Document
     {
         $platform->create();
         // CE's own schema, not the merged Config an extending image adds to
@@ -408,7 +483,12 @@ final class OwnerTest extends TestCase
         $platform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
         $platform->createCollection(Collection::create(id: 'projects'));
 
-        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', new Document(['$id' => $id])));
+        $project = new Document(['$id' => $id]);
+        if ($sequence !== null) {
+            $project->setAttribute('$sequence', $sequence);
+        }
+
+        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', $project));
     }
 
     private function project(): Document

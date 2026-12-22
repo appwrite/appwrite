@@ -3683,6 +3683,7 @@ dependencies = [
  "utopia-queue",
  "utopia-span",
  "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]

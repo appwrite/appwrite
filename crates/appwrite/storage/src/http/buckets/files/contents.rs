@@ -28,6 +28,7 @@ use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::Context;
+use appwrite_core::unported::{Reason, refuse};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -88,6 +89,9 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
+    if encryption::project_keyed(&file) {
+        return Err(refuse(context, ProjectKey));
+    }
 
     let path = file.string_or_empty(file_attr::PATH);
     let device = crate::device::files(&context.project.id).map_err(storage_error)?;
@@ -419,6 +423,20 @@ async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>)
     };
     let body = device.read(path, offset, length, None, None).await.map_err(storage_error)?;
     body.bytes().await.map_err(|error| Error::internal(error.to_string()))
+}
+
+/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`): not served yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProjectKey;
+
+impl Reason for ProjectKey {
+    fn name(self) -> &'static str {
+        "projectKey"
+    }
+
+    fn message(self) -> &'static str {
+        "Files whose key is wrapped by a project key are not served here yet."
+    }
 }
 
 /// The sink a streamed read writes to: a channel the response body reads,
