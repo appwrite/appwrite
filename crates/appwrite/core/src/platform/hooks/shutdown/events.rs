@@ -55,6 +55,10 @@ impl Job {
                 let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
                 event::execution_realtime_target(first, &self.project.id, &payload)
             }
+            (None, None) if pattern.starts_with("presences.") => {
+                let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
+                event::presence_realtime_target(pattern, params, &payload)
+            }
             (None, None) => event::realtime_target(pattern, params, member.as_deref()),
         };
         let Some(target) = target else { return };

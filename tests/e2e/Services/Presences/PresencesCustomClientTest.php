@@ -306,7 +306,7 @@ final class PresencesCustomClientTest extends Scope
      */
     private function listPresencesCachedWithHeaders(array $headers, array $query): array
     {
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             $headers,
@@ -388,7 +388,7 @@ final class PresencesCustomClientTest extends Scope
 
             $this->collectPresenceOutcome($publisher, $presenceId, 'online', $metadata, $user['$id']);
 
-            $read = $this->client->call(
+            $read = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -442,7 +442,7 @@ final class PresencesCustomClientTest extends Scope
             // first claim, so the second upsert's response/event come back under $firstPresenceId.
             $this->collectPresenceOutcome($publisher, $firstPresenceId, 'busy', $secondMetadata, $user['$id']);
 
-            $list = $this->client->call(
+            $list = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences',
                 $this->getServerHeaders($project),
@@ -585,7 +585,7 @@ final class PresencesCustomClientTest extends Scope
             $createMetadata = ['testRunId' => Id::unique(), 'source' => 'channel-create'];
             $updateMetadata = ['testRunId' => $createMetadata['testRunId'], 'source' => 'channel-update'];
 
-            $create = $this->client->call(
+            $create = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project),
@@ -599,7 +599,7 @@ final class PresencesCustomClientTest extends Scope
             $this->assertSame(200, $create['headers']['status-code']);
             $this->receivePresenceEvent($listener, $presenceId, 'upsert', 'online', $createMetadata, $user['$id']);
 
-            $update = $this->client->call(
+            $update = $this->callPresences(
                 Client::METHOD_PATCH,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project),
@@ -611,7 +611,7 @@ final class PresencesCustomClientTest extends Scope
             $this->assertSame(200, $update['headers']['status-code']);
             $this->receivePresenceEvent($listener, $presenceId, 'update', 'away', $updateMetadata, $user['$id']);
 
-            $delete = $this->client->call(
+            $delete = $this->callPresences(
                 Client::METHOD_DELETE,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -741,7 +741,7 @@ final class PresencesCustomClientTest extends Scope
             $this->receivePresenceEvent($listener, $presenceId, 'delete', 'online', $metadata, $user['$id'], timeoutMs: 3000);
 
             // The row must actually be gone, not just the event fired.
-            $read = $this->client->call(
+            $read = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -795,7 +795,7 @@ final class PresencesCustomClientTest extends Scope
 
             $this->receivePresenceEvent($listener, $presenceId, 'delete', 'online', $metadata, $userA['$id'], timeoutMs: 5000);
 
-            $read = $this->client->call(
+            $read = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -836,7 +836,7 @@ final class PresencesCustomClientTest extends Scope
             // HTTP DELETE removes the row from the DB and emits the delete event via pubsub.
             // The realtime worker is expected to strip the presence from the publisher's
             // in-memory connection state when it processes the pubsub message.
-            $delete = $this->client->call(
+            $delete = $this->callPresences(
                 Client::METHOD_DELETE,
                 '/presences/' . $presenceId,
                 $this->getServerHeaders($project)
@@ -934,7 +934,7 @@ final class PresencesCustomClientTest extends Scope
         $other = $this->getUser(true);
         $presenceId = Id::unique();
 
-        $create = $this->client->call(
+        $create = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . $presenceId,
             $this->getServerHeaders($project),
@@ -986,7 +986,7 @@ final class PresencesCustomClientTest extends Scope
      */
     private function listPresenceIds(array $project, array $user, string $ownerId): array
     {
-        $list = $this->client->call(
+        $list = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             [

@@ -591,14 +591,7 @@ impl Context {
             ))
             .await?;
         if !deleted.is_empty() {
-            // `purgeListCache()`: the deletes committed, so a cache outage is logged, not returned.
-            let purge = async {
-                let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await.map_err(|e| e.to_string())?;
-                ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
-            };
-            if let Err(error) = purge.await {
-                tracing::warn!(%error, project = %self.project.id, "presences list cache purge failed");
-            }
+            ListCache::purge_after_write(&db, PRESENCES).await;
         }
         Ok(deleted)
     }
