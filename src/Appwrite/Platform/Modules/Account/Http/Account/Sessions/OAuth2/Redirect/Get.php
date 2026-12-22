@@ -186,8 +186,9 @@ class Get extends Base
         if (!empty($state)) {
             try {
                 $state = \array_merge($defaultState, $oauth2->parseState($state));
-            } catch (\Throwable $exception) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to parse login state params as passed from OAuth2 provider');
+            } catch (\TypeError) {
+                // The state comes from the client, so one that does not decode is not a server fault
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `state` param: The sign-in state cannot be read. Please start the sign-in again.');
             }
         } else {
             $state = $defaultState;

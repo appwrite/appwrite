@@ -198,9 +198,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let state = if !php_empty(&state_param) {
         let Some(parsed) = adapter.parse_state(&state_param) else {
-            return Err(Error::with_message(
-                ErrorType::GeneralServerError,
-                "Failed to parse login state params as passed from OAuth2 provider",
+            // The state comes from the client, so one that does not decode is not a server fault.
+            return Err(Error::invalid_param(
+                "state",
+                "The sign-in state cannot be read. Please start the sign-in again.",
             ));
         };
         let mut merged = default_state;
