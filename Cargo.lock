@@ -6221,6 +6221,7 @@ dependencies = [
 name = "utopia-dns"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "futures-util",
  "getrandom 0.3.4",
