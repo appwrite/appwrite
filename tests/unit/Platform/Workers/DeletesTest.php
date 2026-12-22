@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
+use Appwrite\Alert\Escalations;
+use Appwrite\Database\Factory;
 use Appwrite\Deployment\Retention;
+use Appwrite\Encryption\Project\Cipher;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Message\Delete as DeleteMessage;
@@ -26,14 +29,16 @@ use Utopia\Cache\Cache;
 use Utopia\Cdn\Certificates\Provider as Certificates;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter\Memory;
-use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Lock\Distributed;
+use Utopia\Pools\Group;
 use Utopia\Queue\Message;
+use Utopia\Registry\Registry;
 use Utopia\Schedule\Clock\Test as TestClock;
 use Utopia\Schedule\Scheduler;
 use Utopia\Storage\Device;
@@ -53,6 +58,10 @@ final class DeletesTest extends TestCase
     private string $idle;
 
     private string|false $masterKey;
+
+    private mixed $register;
+
+    private Keys $projectKeys;
 
     protected function setUp(): void
     {
@@ -78,17 +87,34 @@ final class DeletesTest extends TestCase
         foreach (['projects' => $collections['console']['projects'], 'schedules' => $collections['console']['schedules'], 'functions' => $collections['projects']['functions']] as $id => $collection) {
             $this->database->createCollection(Collection::create(
                 id: $id,
-                // Not a schedule's encrypted data, which would need the project keys of a platform database
-                attributes: $id === 'schedules'
-                    ? \array_values(\array_filter($collection['attributes'], static fn (Attribute $attribute): bool => !\in_array('encrypt', $attribute->filters, true)))
-                    : $collection['attributes'],
+                attributes: $collection['attributes'],
                 indexes: $collection['indexes'],
             ));
         }
+
+        // CE's own collections: an image that extends this config adds collections these tests never create
+        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
+        $this->database->createCollection(Collection::create(
+            id: 'projectKeys',
+            attributes: $schema['attributes'],
+            indexes: $schema['indexes'],
+        ));
+        $this->projectKeys = new Keys($this->database, new Env());
+
+        // The encrypt filter finds the platform database here
+        $factory = $this->createStub(Factory::class);
+        $factory->method('platform')->willReturn($this->database);
+        $register = new Registry();
+        $register->set('pools', static fn (): Group => new Group());
+        $register->set('cache', static fn (): Cache => new Cache(new MemoryCache()));
+        $register->set('databaseFactory', static fn (): \Closure => static fn (): Factory => $factory);
+        $this->register = $GLOBALS['register'] ?? null;
+        $GLOBALS['register'] = $register;
     }
 
     protected function tearDown(): void
     {
+        $GLOBALS['register'] = $this->register;
         \putenv($this->masterKey === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $this->masterKey);
         \putenv($this->key === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $this->key);
     }
@@ -313,6 +339,186 @@ final class DeletesTest extends TestCase
         $scheduler->reconcile();
 
         $this->assertSame(1, $scheduler->count(), 'only the schedule of the project that still exists may fire');
+    }
+
+    public function testADeletedProjectsSchedulesStopAndAreSwept(): void
+    {
+        $this->addSealedSchedule('deleted', 'function', ['path' => '/run']);
+        $this->addSealedSchedule('deleted', 'empty', []);
+        $this->addSealedSchedule('deleted', 'backup', ['retention' => 7], ['resourceType' => 'backup', 'projectInternalId' => null]);
+        $this->addSealedSchedule('kept', 'kept', ['path' => '/run']);
+        $stored = $this->storedSchedules();
+        $project = new Document(['$id' => 'deleted', '$sequence' => $this->sequence('deleted')]);
+
+        // The API removes the project, then the deletes worker cleans up after it
+        $this->database->skipFilters(fn () => $this->database->deleteDocument('projects', 'deleted'));
+        $this->deleteProject($project);
+
+        $this->assertCount(1, $this->database->find('projectKeys'), 'the key goes with its project');
+        $stopped = $this->storedSchedules();
+        $this->assertSame(
+            ['function' => false, 'empty' => false, 'backup' => false, 'kept' => true],
+            \array_map(static fn (Document $schedule): bool => $schedule->getAttribute('active'), $stopped),
+        );
+        foreach ($stored as $id => $schedule) {
+            $this->assertSame($schedule->getAttribute('data'), $stopped[$id]->getAttribute('data'), $id);
+        }
+
+        $this->work(new DeleteMessage(type: DELETE_TYPE_SCHEDULES, datetime: DateTime::addSeconds(new \DateTime(), 60)), $this->database, $this->database);
+
+        $this->assertSame(['kept'], \array_keys($this->storedSchedules()), 'the sweep removes rows it cannot decrypt');
+        $this->assertSame(['path' => '/run'], $this->database->getDocument('schedules', 'kept')->getAttribute('data'));
+    }
+
+    public function testAScheduleLeftByADeletedProjectDoesNotStopTheOthers(): void
+    {
+        $this->addSealedSchedule('deleted', 'left', ['path' => '/run']);
+        $this->addSealedSchedule('kept', 'kept', ['path' => '/run']);
+        $this->dropProject('deleted');
+
+        $errors = [];
+        $scheduler = new Scheduler(
+            source: new FunctionSchedules(
+                $this->database,
+                fn (Document $project): Database => $this->database,
+                fn (): bool => false,
+                fn (array $schedule): int => 0,
+            ),
+            onError: function (\Throwable $error) use (&$errors): void {
+                $errors[] = $error->getMessage();
+            },
+        );
+        $scheduler->reconcile(full: true);
+
+        $this->assertSame(1, $scheduler->count());
+        $this->assertSame(['Project not found: deleted'], $errors);
+        $this->assertSame(['kept'], \array_keys($this->storedSchedules()));
+    }
+
+    public function testAnEscalationOfADeletedProjectIsForgotten(): void
+    {
+        $this->addSealedSchedule('deleted', 'alert', ['path' => '/run'], ['resourceType' => SCHEDULE_RESOURCE_TYPE_ESCALATION]);
+        $stored = $this->storedSchedules()['alert'];
+        $this->dropProject('deleted');
+
+        new Escalations($this->database)->forget('alert');
+
+        $forgotten = $this->storedSchedules()['alert'];
+        $this->assertFalse($forgotten->getAttribute('active'));
+        $this->assertSame($stored->getAttribute('data'), $forgotten->getAttribute('data'));
+    }
+
+    public function testDeletingAnOrganizationDeletesProjectsWhoseSettingsAreSealed(): void
+    {
+        $this->addSealedProjects();
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame(['kept'], $this->projectIds());
+        $this->assertCount(1, $this->database->find('projectKeys'));
+    }
+
+    public function testARetriedOrganizationDeleteCompletesAfterItsKeysAreGone(): void
+    {
+        $this->addSealedProjects();
+        // It fails after the first project's keys are deleted, and before its row is
+        $executionStore = $this->createStub(ExecutionStore::class);
+        $executionStore->method('deleteProject')->willThrowException(new \RuntimeException('Execution store unavailable'));
+
+        $failure = null;
+        try {
+            $this->work($this->organization(), $this->database, $this->projectDatabase('1'), $executionStore);
+        } catch (\RuntimeException $error) {
+            $failure = $error->getMessage();
+        }
+        $this->assertSame('Execution store unavailable', $failure);
+        $this->assertSame(['first', 'second', 'kept'], $this->projectIds());
+        $this->assertCount(2, $this->database->find('projectKeys'));
+
+        $this->work($this->organization(), $this->database, $this->projectDatabase('1'));
+
+        $this->assertSame(['kept'], $this->projectIds());
+    }
+
+    private function organization(): DeleteMessage
+    {
+        return new DeleteMessage(type: DELETE_TYPE_TEAM_PROJECTS, document: new Document(['$id' => 'team', '$sequence' => '1']));
+    }
+
+    /**
+     * Two projects of one organization, and one of another, each with SMTP settings under its key.
+     */
+    private function addSealedProjects(): void
+    {
+        foreach (['first' => '1', 'second' => '1', 'kept' => '2'] as $id => $team) {
+            $this->addSchedule($id, $id);
+            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 'projects', 'smtp', $id, 1);
+            $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', $id));
+            $this->database->getAdapter()->updateDocument($this->database->getCollection('projects'), $id, new Document([
+                ...$project->getArrayCopy(),
+                'teamInternalId' => $team,
+                'smtp' => $sealed,
+            ]), true);
+        }
+        $this->database->purgeCachedCollection('projects');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function projectIds(): array
+    {
+        return \array_map(
+            static fn (Document $project): string => $project->getId(),
+            $this->database->skipFilters(fn (): array => $this->database->find('projects')),
+        );
+    }
+
+    /**
+     * A schedule whose data is under its project's key, as the servers that write with project keys store it.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $attributes
+     */
+    private function addSealedSchedule(string $projectId, string $id, array $data, array $attributes = []): void
+    {
+        $this->addSchedule($projectId, $id);
+        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 'schedules', 'data', $id, 1);
+
+        // Past the filters, which would encrypt it again
+        $schedules = $this->database->getCollection('schedules');
+        $stored = \array_find($this->storedSchedules(), static fn (Document $schedule): bool => $schedule->getAttribute('resourceId') === $id);
+        $this->database->getAdapter()->updateDocument($schedules, $stored->getId(), new Document([
+            ...$stored->getArrayCopy(),
+            '$id' => $id,
+            'data' => $sealed,
+            ...$attributes,
+        ]), true);
+        $this->database->purgeCachedCollection('schedules');
+    }
+
+    /**
+     * Remove a project and its keys, and leave its schedules.
+     */
+    private function dropProject(string $projectId): void
+    {
+        $this->database->skipFilters(fn () => $this->database->deleteDocument('projects', $projectId));
+        $this->database->deleteDocuments('projectKeys', [Query::equal('projectId', [$projectId])]);
+    }
+
+    private function sequence(string $projectId): string
+    {
+        return (string) $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', $projectId))->getSequence();
+    }
+
+    /**
+     * @return array<string, Document> By ID, as the database stores them
+     */
+    private function storedSchedules(): array
+    {
+        $schedules = $this->database->skipFilters(fn (): array => $this->database->find('schedules'));
+
+        return \array_combine(\array_map(static fn (Document $schedule): string => $schedule->getId(), $schedules), $schedules);
     }
 
     public function testIdleUploadKeepsItsRowUntilTheAbortRetriesRunOut(): void
@@ -560,7 +766,7 @@ final class DeletesTest extends TestCase
 
     public function testDeletingAProjectDeletesEveryVersionOfItsKeysAndNoOtherProjects(): void
     {
-        $projectKeys = $this->projectKeys();
+        $projectKeys = $this->projectKeys;
         $deleted = new Document(['$id' => 'deleted', '$sequence' => '7']);
         $kept = new Document(['$id' => 'kept', '$sequence' => '8']);
         $projectKeys->create($deleted, 1);
@@ -590,7 +796,7 @@ final class DeletesTest extends TestCase
 
     public function testDeletingAProjectWithoutKeysLeavesOtherKeysAlone(): void
     {
-        $projectKeys = $this->projectKeys();
+        $projectKeys = $this->projectKeys;
         $kept = new Document(['$id' => 'kept', '$sequence' => '8']);
         $projectKeys->create($kept, 1);
 
@@ -605,7 +811,7 @@ final class DeletesTest extends TestCase
 
     public function testAFailedKeyDeleteFailsTheJobAndItsRetryDeletesTheKeys(): void
     {
-        $projectKeys = $this->projectKeys();
+        $projectKeys = $this->projectKeys;
         $deleted = new Document(['$id' => 'deleted', '$sequence' => '7']);
         $projectKeys->create($deleted, 1);
         // The same platform rows, behind a database whose key delete times out.
@@ -631,28 +837,25 @@ final class DeletesTest extends TestCase
         $this->assertSame([], $this->database->find('projectKeys'));
     }
 
-    private function projectKeys(): Keys
-    {
-        // CE's own collections: an image that extends this config adds collections these tests never create
-        $schema = (include __DIR__ . '/../../../../app/config/collections.php')['console']['projectKeys'];
-        $this->database->createCollection(Collection::create(
-            id: 'projectKeys',
-            attributes: $schema['attributes'],
-            indexes: $schema['indexes'],
-        ));
-
-        return new Keys($this->database, new Env());
-    }
-
     /**
      * Run the worker's project delete as the API queues it, the project row already gone.
      */
     private function deleteProject(Document $project, ?Database $dbForPlatform = null): void
     {
-        // The project's own database: the cleanup lists its databases there before it drops them.
+        $this->work(new DeleteMessage(
+            type: DELETE_TYPE_DOCUMENT,
+            document: new Document([...$project->getArrayCopy(), '$collection' => DELETE_TYPE_PROJECTS]),
+        ), $dbForPlatform ?? $this->database, $this->projectDatabase((string) $project->getSequence()));
+    }
+
+    /**
+     * The project's own database: the cleanup lists its databases there before it drops them.
+     */
+    private function projectDatabase(string $sequence): Database
+    {
         $dbForProject = (new Database(new Memory(), new Cache(new MemoryCache())))
             ->setDatabase('appwrite')
-            ->setNamespace('_' . $project->getSequence())
+            ->setNamespace('_' . $sequence)
             ->setAuthorization($this->database->getAuthorization());
         $dbForProject->create();
         // CE's own collections: an image that extends this config adds collections these tests never create
@@ -663,14 +866,16 @@ final class DeletesTest extends TestCase
             indexes: $schema['indexes'],
         ));
 
+        return $dbForProject;
+    }
+
+    private function work(DeleteMessage $message, Database $dbForPlatform, Database $dbForProject, ?ExecutionStore $executionStore = null): void
+    {
         $device = $this->createStub(Device::class);
         (new Deletes())->action(
-            message: (new Message())->setPayload((new DeleteMessage(
-                type: DELETE_TYPE_DOCUMENT,
-                document: new Document([...$project->getArrayCopy(), '$collection' => DELETE_TYPE_PROJECTS]),
-            ))->toArray()),
+            message: (new Message())->setPayload($message->toArray()),
             project: new Document(),
-            dbForPlatform: $dbForPlatform ?? $this->database,
+            dbForPlatform: $dbForPlatform,
             getProjectDB: fn () => $dbForProject,
             getDatabasesDB: fn () => $dbForProject,
             deviceForFiles: $device,
@@ -688,7 +893,7 @@ final class DeletesTest extends TestCase
             publisherForDeletes: $this->createStub(DeletePublisher::class),
             publisherForUsage: $this->createStub(UsagePublisher::class),
             bus: new Bus(),
-            executionStore: $this->createStub(ExecutionStore::class),
+            executionStore: $executionStore ?? $this->createStub(ExecutionStore::class),
             queueForRealtime: $this->createStub(Realtime::class),
         );
     }
@@ -705,7 +910,9 @@ final class DeletesTest extends TestCase
                     'region' => System::getEnv('_APP_REGION', 'default'),
                     'teamInternalId' => '1',
                     'database' => 'memory',
+                    'encryptionKeyVersion' => 1,
                 ]));
+                $this->projectKeys->create($this->database->getDocument('projects', $projectId), 1);
             }
 
             $this->database->createDocument('functions', new Document([
@@ -726,7 +933,7 @@ final class DeletesTest extends TestCase
             'resourceInternalId' => '1',
             'resourceUpdatedAt' => DateTime::addSeconds(new \DateTime(), -3600),
             'projectId' => $projectId,
-            'projectInternalId' => '1',
+            'projectInternalId' => $this->sequence($projectId),
             'schedule' => '* * * * *',
             'active' => true,
         ]));
