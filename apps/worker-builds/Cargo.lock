@@ -4590,6 +4590,7 @@ name = "worker-builds"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-runtimes",
  "base64 0.22.1",
  "bytes",
  "flate2",
@@ -4615,6 +4616,7 @@ dependencies = [
  "utopia-database",
  "utopia-dsn",
  "utopia-php-std",
+ "utopia-pools",
  "utopia-query",
  "utopia-queue",
  "utopia-span",

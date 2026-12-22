@@ -18,6 +18,7 @@ RUN rustup toolchain install
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY app/config/frameworks.json ./app/config/frameworks.json
 COPY apps/worker-builds ./apps/worker-builds
 
 # Unset, apps/worker-builds/Cargo.toml's release profile applies. CI sets these on pull requests.
@@ -30,7 +31,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
     cargo build --release --locked --manifest-path apps/worker-builds/Cargo.toml \
     && cp apps/worker-builds/target/release/worker-builds /usr/local/bin/worker-builds
 
-FROM gcr.io/distroless/static-debian12:nonroot AS production
+# Self-hosted CE writes source archives into the shared appwrite-builds volume created by appwrite
+# (root:root 0755); object-storage deployments can still set runAsNonRoot.
+FROM gcr.io/distroless/static-debian12 AS production
 
 LABEL maintainer="team@appwrite.io"
 

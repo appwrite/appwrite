@@ -3,19 +3,20 @@
 
 use std::time::Duration;
 
-use utopia_database::{Database, Document, Value};
+use appwrite_core::database::documents::Attributes;
+use utopia_database::{Database, Document, Query, Value};
 
 use crate::comment::Comment;
+use crate::config::Config;
 use crate::payload::{DeploymentPayload, PlatformPayload, ProjectPayload, ResourcePayload};
 use crate::vcs::ProviderAdapter;
 
 /// Reports a deployment status (`failed`) to the VCS provider.
-/// Uses `preview_domain` from the enriched `BuildMessage` to avoid 3 redundant `rules` DB queries.
 #[allow(clippy::too_many_arguments)]
 pub async fn report_failure(
     vcs: &ProviderAdapter,
     db_for_platform: &Database,
-    protocol: &'static str,
+    config: &Config,
     platform: &PlatformPayload,
     project: &ProjectPayload,
     resource: &ResourcePayload,
@@ -24,7 +25,6 @@ pub async fn report_failure(
     owner: &str,
     repository_name: &str,
     build_duration: i64,
-    preview_domain: &str,
 ) -> Result<(), String> {
     if resource.provider_silent_mode {
         return Ok(());
@@ -36,11 +36,16 @@ pub async fn report_failure(
         "{}/projects/{}/{collection}/{}/deployments/{}",
         platform.console_url, project.id, resource.id, deployment.id
     );
-    let preview_url =
-        if is_site && !preview_domain.is_empty() { format!("{protocol}://{preview_domain}") } else { String::new() };
+    let reports = !commit_hash.is_empty() && resource.provider_statuses;
+    let preview_url = if is_site && (reports || !deployment.provider_comment_id.is_empty()) {
+        let domain = preview_domain(db_for_platform, project, deployment).await?;
+        if domain.is_empty() { domain } else { format!("{}://{domain}", config.preview_protocol()) }
+    } else {
+        String::new()
+    };
 
     // 1. Commit check
-    if !commit_hash.is_empty() && resource.provider_statuses {
+    if reports {
         let mut lines = vec![
             format!("{} {} in project {}", if is_site { "Site" } else { "Function" }, resource.name, project.name),
             format!("Deployment {}: {console_url}", deployment.id),
@@ -81,7 +86,7 @@ pub async fn report_failure(
     }
 
     // 2. VCS deployment status
-    if !commit_hash.is_empty() {
+    if reports {
         let env_name = if deployment.activate { "production" } else { "preview" };
         let key = format!("{}/{collection}/{}", project.id, resource.id);
         vcs.update_deployment(
@@ -125,7 +130,7 @@ pub async fn report_failure(
 
     let result = async {
         let existing = vcs.get_comment(owner, repository_name, comment_id).await.map_err(|e| e.to_string())?;
-        let mut comment = Comment::new(platform.clone(), protocol, vcs.supports_comment_images());
+        let mut comment = Comment::new(platform.clone(), config.protocol(), vcs.supports_comment_images());
         comment.parse(&existing);
         comment.add_build(
             project,
@@ -143,4 +148,24 @@ pub async fn report_failure(
 
     let _ = db_for_platform.delete_document("vcsCommentLocks", comment_id).await;
     result
+}
+
+/// The domain of the deployment's own preview rule, empty without one (`GitAction::rule()`).
+async fn preview_domain(
+    db_for_platform: &Database,
+    project: &ProjectPayload,
+    deployment: &DeploymentPayload,
+) -> Result<String, String> {
+    let rule = db_for_platform
+        .find_one(
+            "rules",
+            vec![
+                Query::equal("projectInternalId", [project.sequence.as_str()]),
+                Query::equal("type", ["deployment"]),
+                Query::equal("deploymentInternalId", [deployment.sequence.as_str()]),
+            ],
+        )
+        .await
+        .map_err(|e| format!("Failed reading the deployment's preview rule: {e}"))?;
+    Ok(rule.string_or_empty("domain"))
 }

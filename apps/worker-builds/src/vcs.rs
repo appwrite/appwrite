@@ -120,6 +120,9 @@ pub async fn build_adapter(
         }
         "entire" => {
             let mut a = Entire::new(cache);
+            if !config.vcs.entire_endpoint.is_empty() {
+                a.set_endpoint(&config.vcs.entire_endpoint);
+            }
             if !config.vcs.entire_issuer.is_empty() {
                 a.set_issuer(&config.vcs.entire_issuer);
             }
@@ -246,6 +249,20 @@ impl ProviderAdapter {
             Self::Origin(a) => a.supports_comment_images(),
             Self::Entire(a) => a.supports_comment_images(),
         }
+    }
+
+    /// The current owner and name of a repository, or [`VcsError::RepositoryNotFound`] once it moved,
+    /// was deleted, or left the installation's selection.
+    pub async fn repository(&self, installation_id: &str, id: &str) -> Result<(String, String), VcsError> {
+        let number = Some(id.parse().unwrap_or(0));
+        Ok(match self {
+            Self::GitHub(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+            Self::GitLab(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+            Self::Bitbucket(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+            Self::Gitea(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+            Self::Origin(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+            Self::Entire(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+        })
     }
 
     pub fn commit_url(&self, owner: &str, repo: &str, sha: &str) -> String {

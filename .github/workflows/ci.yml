@@ -835,7 +835,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-builds apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/frameworks.json app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -951,6 +951,22 @@ jobs:
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-executions
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-executions
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push worker-builds
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-builds/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-builds-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-builds
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-builds
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-builds,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
@@ -2516,6 +2532,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-builds-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-builds-${GITHUB_SHA}" appwrite-worker-builds-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-builds-${GITHUB_SHA}" appwrite-worker-builds-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}" appwrite-worker-functions-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}" appwrite-worker-functions-dev:after
@@ -2578,6 +2597,16 @@ jobs:
               -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile \
               --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-executions" \
               --tag appwrite-worker-executions-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_BUILDS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-builds-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_BUILDS_IMAGE"; then
+            docker tag "$BEFORE_BUILDS_IMAGE" appwrite-worker-builds-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-builds/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-builds/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-builds" \
+              --tag appwrite-worker-builds-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_FUNCTIONS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${BENCHMARK_BEFORE_SHA}"
@@ -2647,6 +2676,9 @@ jobs:
           fi
           if docker image inspect appwrite-worker-executions-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-executions-dev:before appwrite-worker-executions-dev
+          fi
+          if docker image inspect appwrite-worker-builds-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-builds-dev:before appwrite-worker-builds-dev
           fi
           if docker image inspect appwrite-worker-functions-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-functions-dev:before appwrite-worker-functions-dev
@@ -2729,6 +2761,7 @@ jobs:
           docker tag "$IMAGE:after" "$IMAGE"
           docker tag appwrite-task-stats-resources-dev:after appwrite-task-stats-resources-dev
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
+          docker tag appwrite-worker-builds-dev:after appwrite-worker-builds-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
           docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev

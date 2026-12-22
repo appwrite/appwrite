@@ -1,0 +1,389 @@
+//! `BuildsContext::process()` over the collections the API creates: what the project database, the
+//! jobs-service and the provider hold once a message has been handled.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use appwrite_core::database::project::Project;
+use appwrite_core::database::{Connections, Databases, filters};
+use appwrite_runtimes::RuntimeRegistry;
+use http_body_util::{BodyExt, Full};
+use hyper::body::{Bytes, Incoming};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Request, Response};
+use hyper_util::rt::TokioIo;
+use serde_json::{Value as Json, json};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
+use utopia_cache::{Cache, Memory};
+use utopia_config::{Config as _, Environment};
+use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::sql::{Engine, Sql, driver};
+use utopia_database::{Attribute, Collection, Database, Document, Value};
+use utopia_queue::Publisher;
+use utopia_span::Span;
+use worker_builds::config::Config;
+use worker_builds::jobs::JobsClient;
+use worker_builds::payload::{BuildPayload, Variables};
+use worker_builds::realtime::RealtimePublisher;
+use worker_builds::smart_http;
+use worker_builds::worker::BuildsContext;
+
+/// What the provider and the jobs-service answer.
+#[derive(Clone, Copy, PartialEq)]
+enum Scenario {
+    Healthy,
+    /// The jobs-service refuses every job.
+    JobsDown,
+    /// The repository left the installation.
+    RepositoryGone,
+    /// The owner cancels while the provider is being asked for the repository.
+    CanceledMeanwhile,
+}
+
+struct World {
+    ctx: BuildsContext,
+    platform: Database,
+    project: Database,
+    /// `METHOD path` and body of every request received.
+    requests: Arc<Mutex<Vec<(String, Json)>>>,
+    /// Bodies published to the usage queue.
+    usage: Arc<Mutex<Vec<String>>>,
+}
+
+fn collection(file: &str, id: &str) -> Collection {
+    let path = format!("{}/../../app/config/collections/{file}.json", env!("CARGO_MANIFEST_DIR"));
+    let schemas: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let attributes = schemas[id]["attributes"].as_array().unwrap().iter().map(attribute).collect();
+    Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
+}
+
+fn attribute(schema: &Json) -> Attribute {
+    let Value::Array(fields) = Value::from_json(schema) else { panic!("not an attribute: {schema}") };
+    Attribute::from_array(&fields).unwrap()
+}
+
+fn document(fields: Json) -> Document {
+    let Value::Array(fields) = Value::from_json(&fields) else { panic!("not a document") };
+    Document::new(fields).unwrap()
+}
+
+async fn sqlite(name: &str) -> Connections {
+    let connect = || async {
+        Ok::<_, utopia_database::Error>(Pooled::new(Sql::connect(Engine::Sqlite, driver::Config::memory()).await?))
+    };
+    let pool = utopia_pools::Pool::new(utopia_pools::Channel::new(), name, 1, connect, 1.0).unwrap();
+    Pool::new(pool.clone()).warm().await.unwrap();
+    Connections { pool }
+}
+
+/// A Redis that accepts every command and keeps what is pushed to a list.
+async fn redis(pushed: Arc<Mutex<Vec<String>>>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let pushed = pushed.clone();
+            tokio::spawn(async move {
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                while stream.read_line(&mut line).await.is_ok_and(|n| n > 0) {
+                    let count: usize = line.trim().trim_start_matches('*').parse().unwrap();
+                    let mut command = Vec::new();
+                    for _ in 0..count {
+                        line.clear();
+                        stream.read_line(&mut line).await.unwrap();
+                        let mut value = vec![0; line.trim().trim_start_matches('$').parse::<usize>().unwrap() + 2];
+                        stream.read_exact(&mut value).await.unwrap();
+                        command.push(String::from_utf8_lossy(&value[..value.len() - 2]).into_owned());
+                    }
+                    if command[0].to_uppercase().ends_with("PUSH") {
+                        pushed.lock().unwrap().push(command[2].clone());
+                    }
+                    stream.get_mut().write_all(b":1\r\n").await.unwrap();
+                    line.clear();
+                }
+            });
+        }
+    });
+    format!("redis://{address}")
+}
+
+/// Gitea and the jobs-service on one address.
+async fn services(scenario: Scenario, project: Database, requests: Arc<Mutex<Vec<(String, Json)>>>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let project = Arc::new(project);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (project, requests) = (project.clone(), requests.clone());
+            tokio::spawn(async move {
+                let service = service_fn(move |request: Request<Incoming>| {
+                    let (project, requests) = (project.clone(), requests.clone());
+                    async move {
+                        let route = format!("{} {}", request.method(), request.uri().path());
+                        let body = request.into_body().collect().await.unwrap().to_bytes();
+                        requests
+                            .lock()
+                            .unwrap()
+                            .push((route.clone(), serde_json::from_slice(&body).unwrap_or_default()));
+                        let (status, body) = match route.as_str() {
+                            "GET /api/v1/repositories/42" => match scenario {
+                                Scenario::RepositoryGone => (404, json!({ "message": "Not Found" })),
+                                _ => {
+                                    if scenario == Scenario::CanceledMeanwhile {
+                                        update(&project, "deployments", "new", json!({ "status": "canceled" })).await;
+                                    }
+                                    (200, json!({ "name": "renamed", "owner": { "login": "acme" } }))
+                                }
+                            },
+                            "POST /v1/jobs" if scenario == Scenario::JobsDown => (503, json!({ "message": "down" })),
+                            "POST /v1/jobs" => (201, json!({ "id": "job" })),
+                            _ => (201, json!({ "id": 1 })),
+                        };
+                        let response = Response::builder().status(status).header("content-type", "application/json");
+                        Ok::<_, std::convert::Infallible>(
+                            response.body(Full::new(Bytes::from(body.to_string()))).unwrap(),
+                        )
+                    }
+                });
+                let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), service).await;
+            });
+        }
+    });
+    format!("http://{address}")
+}
+
+async fn update(db: &Database, collection: &str, id: &str, fields: Json) {
+    db.update_document(collection, id, document(fields)).await.unwrap();
+}
+
+/// Project `p` with function `f` and three deployments of it: `live` and `other`, which hold the
+/// activation, and `new`, which is queued to take it.
+async fn world(scenario: Scenario) -> World {
+    static KEY: std::sync::Once = std::sync::Once::new();
+    // SAFETY: every test sets it here first, and nothing it runs reads the environment through libc.
+    KEY.call_once(|| unsafe { std::env::set_var("_APP_OPENSSL_KEY_V1", "encryption-key") });
+    let pools =
+        HashMap::from([("console".into(), sqlite("console").await), ("database_db_main".into(), sqlite("main").await)]);
+    let cache = Arc::new(Cache::from_dyn(Arc::new(Memory::new())));
+    let databases = Arc::new(Databases::new(
+        pools.clone(),
+        cache.clone(),
+        "_console",
+        filters::FILTERS_PHP,
+        Vec::new(),
+        Duration::ZERO,
+    ));
+    let owner = Project {
+        id: "p".into(),
+        sequence: "1".into(),
+        database: "database_db_main".into(),
+        ..Project::console("fra")
+    };
+    let open = || databases.project(&owner, Databases::unchecked()).unwrap();
+    let (platform, project) = (databases.platform(Databases::unchecked()).unwrap(), open());
+    platform.create(None).await.unwrap();
+    project.create(None).await.unwrap();
+    for id in ["installations", "repositories", "rules", "vcsCommentLocks"] {
+        platform.create_collection(collection("platform", id)).await.unwrap();
+    }
+    for id in ["functions", "sites", "deployments", "variables"] {
+        project.create_collection(collection("projects", id)).await.unwrap();
+    }
+
+    let installation = json!({
+        "$id": "i", "projectId": "p", "projectInternalId": "1", "provider": "gitea",
+        "providerInstallationId": "acme", "organization": "acme", "personalAccessToken": "gitea-token",
+    });
+    platform.create_document("installations", document(installation)).await.unwrap();
+    let function = json!({
+        "$id": "f", "name": "Hello", "enabled": true, "live": true, "logging": true, "runtime": "node-22", "version": "v5",
+        "entrypoint": "index.js", "commands": "npm install", "timeout": 15, "installationId": "i",
+        "repositoryId": "r", "providerRepositoryId": "42", "providerRootDirectory": "packages/hello",
+        "buildSpecification": "s-1vcpu-512mb", "runtimeSpecification": "s-1vcpu-512mb",
+    });
+    let function = project.create_document("functions", document(function)).await.unwrap();
+    let sequence = utopia_database::value::to_text(function.sequence().unwrap());
+    for (id, key, value, secret) in [("v1", "TOKEN", "hunter2", true), ("v2", "PLAIN", "plain", false)] {
+        let variable = json!({
+            "$id": id, "resourceType": "function", "resourceId": "f", "resourceInternalId": sequence,
+            "key": key, "value": value, "secret": secret,
+        });
+        project.create_document("variables", document(variable)).await.unwrap();
+    }
+    for (id, status) in [("live", "ready"), ("other", "waiting"), ("new", "waiting")] {
+        let deployment = json!({
+            "$id": id, "resourceId": "f", "resourceInternalId": sequence, "resourceType": "functions",
+            "status": status, "activate": true, "type": "vcs", "entrypoint": "index.js",
+            "buildCommands": "npm install", "installationId": "i", "providerRepositoryId": "42",
+            "providerRepositoryOwner": "acme", "providerRepositoryName": "hello", "providerBranch": "main",
+            "providerCommitHash": "0123456789abcdef0123456789abcdef01234567", "buildDuration": 99,
+        });
+        project.create_document("deployments", document(deployment)).await.unwrap();
+    }
+
+    let (requests, usage) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+    let url = services(scenario, open(), requests.clone()).await;
+    let redis = redis(usage.clone()).await;
+    let config = Config::load(&[&Environment::from_iter([
+        ("_APP_EDITION", "cloud"),
+        ("_APP_JOBS_HOST", url.as_str()),
+        ("_APP_JOBS_ENDPOINT", "http://appwrite"),
+        ("_APP_VCS_GITEA_ENDPOINT", url.as_str()),
+        ("_APP_STORAGE_DEVICE", "s3"),
+        ("_APP_STORAGE_S3_ACCESS_KEY", "key"),
+        ("_APP_STORAGE_S3_SECRET", "secret"),
+        ("_APP_STORAGE_S3_BUCKET", "bucket"),
+        ("_APP_STORAGE_S3_ENDPOINT", url.as_str()),
+        ("_APP_STORAGE_S3_PATH_STYLE", "enabled"),
+    ])])
+    .unwrap();
+    let ctx = BuildsContext {
+        jobs: JobsClient::new(url, String::new()),
+        config,
+        databases: Databases::new(pools, cache.clone(), "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO),
+        cache,
+        realtime: RealtimePublisher::new(None),
+        usage_publisher: Publisher::connect(&redis).await.unwrap(),
+        http_client: smart_http::http_client(),
+        signing_key: "signing-key".into(),
+        runtimes: RuntimeRegistry::for_arch(None, &[]),
+    };
+    World { ctx, platform, project, requests, usage }
+}
+
+impl World {
+    /// Handles a message for deployment `new` as an API older than the enriched payload queued it.
+    async fn process(&self) -> Result<(), String> {
+        let message = json!({
+            "type": "deployment",
+            "project": { "$id": "p", "$sequence": "1", "name": "Project", "database": "database_db_main", "region": "fra" },
+            "resource": { "$id": "f", "$collection": "functions", "runtime": "node-22", "installationId": null },
+            "deployment": { "$id": "new", "providerCommentId": null, "status": "waiting" },
+            "template": [],
+            "platform": { "apiHostname": "appwrite", "consoleUrl": "http://console" },
+        });
+        self.ctx.process(BuildPayload::parse(message).unwrap(), &Span::new("test")).await
+    }
+
+    async fn read(&self, collection: &str, id: &str) -> Json {
+        let document = self.project.get_document(collection, id, vec![], false).await.unwrap();
+        worker_builds::payload::document_json(&document)
+    }
+
+    async fn active(&self) -> Vec<&'static str> {
+        let mut active = Vec::new();
+        for id in ["live", "other", "new"] {
+            if self.read("deployments", id).await["activate"] == true {
+                active.push(id);
+            }
+        }
+        active
+    }
+
+    fn sent(&self, route: &str) -> Vec<Json> {
+        self.requests.lock().unwrap().iter().filter(|(r, _)| r == route).map(|(_, body)| body.clone()).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_build_is_submitted_and_takes_over_the_activation() {
+    let world = world(Scenario::Healthy).await;
+    world.process().await.unwrap();
+
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!(deployment["status"], "waiting");
+    assert_eq!(deployment["buildPath"], "bucket/storage/builds/app-p/new/code.sqfs");
+    assert_eq!(deployment["providerRootDirectory"], "packages/hello");
+    assert_eq!(deployment["buildDuration"], Json::Null);
+    assert!(deployment["buildStartedAt"].is_string());
+    assert_eq!(world.active().await, ["new"]);
+
+    let jobs = world.sent("POST /v1/jobs");
+    let [job] = jobs.as_slice() else { panic!("{jobs:?}") };
+    assert_eq!(job["id"], "p-new-build");
+    assert_eq!(job["image"], "openruntimes/node:v5-22");
+    assert_eq!(job["environment"]["TOKEN"], "hunter2");
+    assert_eq!(job["environment"]["PLAIN"], "plain");
+    // What the Jobs worker recomputes from the function it reads
+    let function = world.project.get_document("functions", "f", vec![], false).await.unwrap();
+    assert_eq!(job["meta"]["secrets"], Variables::from_resource(&function).unwrap().fingerprint);
+    assert_ne!(job["meta"]["secrets"], Variables::from_resource(&Document::empty()).unwrap().fingerprint);
+    let source = &job["artifacts"][0]["in"].as_str().unwrap();
+    assert!(source.contains("/repos/acme/hello/archive/0123456789abcdef"), "{source}");
+    let output = job["artifacts"].as_array().unwrap().iter().find(|a| a["id"] == "output").unwrap();
+    assert_eq!(output["out"], "s3://bucket/storage/builds/app-p/new/code.sqfs");
+    // The Jobs worker meters a build it finishes
+    assert!(world.usage.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_canceled_deployment_is_not_built() {
+    let world = world(Scenario::Healthy).await;
+    update(&world.project, "deployments", "new", json!({ "status": "canceled" })).await;
+    world.process().await.unwrap();
+
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!(deployment["status"], "canceled");
+    assert!(deployment["buildLogs"].as_str().unwrap().contains("Build has been canceled."));
+    assert_eq!(world.active().await, ["live", "other", "new"]);
+    assert!(world.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_work_leaves_the_activation_where_it_was() {
+    let world = world(Scenario::CanceledMeanwhile).await;
+    world.process().await.unwrap();
+
+    assert_eq!(world.read("deployments", "new").await["status"], "canceled");
+    assert_eq!(world.active().await, ["live", "other", "new"]);
+    assert!(world.sent("POST /v1/jobs").is_empty());
+    assert!(world.usage.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_repository_that_is_gone_fails_the_deployment_without_a_retry() {
+    let world = world(Scenario::RepositoryGone).await;
+    world.process().await.unwrap();
+
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!(deployment["status"], "failed");
+    let logs = deployment["buildLogs"].as_str().unwrap();
+    assert!(logs.contains("this function deploys from"), "{logs}");
+    assert_eq!(world.read("functions", "f").await["latestDeploymentStatus"], "failed");
+    assert_eq!(world.active().await, ["live", "other", "new"]);
+    assert!(world.sent("POST /v1/jobs").is_empty());
+    assert_eq!(world.usage.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_job_that_cannot_be_submitted_is_retried_and_hides_the_reason_from_the_owner() {
+    let world = world(Scenario::JobsDown).await;
+    let error = world.process().await.unwrap_err();
+
+    assert!(error.contains("503"), "{error}");
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!(deployment["status"], "failed");
+    let logs = deployment["buildLogs"].as_str().unwrap();
+    assert!(logs.contains("An internal error occurred") && !logs.contains("503"), "{logs}");
+    // Reported to the provider, under the name it has there now
+    let status = world.sent("POST /api/v1/repos/acme/renamed/statuses/0123456789abcdef0123456789abcdef01234567");
+    assert_eq!(status[0]["state"], "failure");
+}
+
+#[tokio::test]
+async fn a_failure_is_not_reported_when_statuses_are_switched_off() {
+    let world = world(Scenario::JobsDown).await;
+    update(&world.project, "functions", "f", json!({ "providerStatuses": false })).await;
+    world.process().await.unwrap_err();
+
+    assert_eq!(world.read("deployments", "new").await["status"], "failed");
+    let reported = world.requests.lock().unwrap().iter().filter(|(r, _)| r.starts_with("POST /api")).count();
+    assert_eq!(reported, 0);
+    assert!(
+        world.platform.find("vcsCommentLocks", vec![], utopia_database::PermissionType::Read).await.unwrap().is_empty()
+    );
+}

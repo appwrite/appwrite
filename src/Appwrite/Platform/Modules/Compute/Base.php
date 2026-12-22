@@ -505,7 +505,6 @@ class Base extends Action
                 $ref,
                 $site->getAttribute('providerRootDirectory', ''),
                 $installation,
-                $domain,
             );
         } else {
             $deployments->enforceAdmission($site, $deployment);
@@ -519,7 +518,6 @@ class Base extends Action
                 platform: $platform,
                 timeout: $buildTimeout,
                 installation: $installation,
-                previewDomain: $domain,
             ));
         }
 

@@ -1,7 +1,16 @@
 //! Typed deserialization of `Appwrite\Event\Message\Build` queue payloads.
 
+use std::collections::BTreeMap;
+
+use appwrite_core::database::documents::Attributes;
+use appwrite_runtimes::specification;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use utopia_database::{Document, Value as DbValue};
+
+/// `app/config/frameworks.json`: the commands that wrap a site's build command.
+const FRAMEWORKS: &str = include_str!("../../../app/config/frameworks.json");
 
 /// The enriched `v1-builds` queue payload produced by `Appwrite\Event\Message\Build::toArray()`.
 #[derive(Debug, Clone, Deserialize)]
@@ -22,8 +31,6 @@ pub struct BuildPayload {
     pub timeout: Option<i64>,
     #[serde(default)]
     pub installation: Option<InstallationPayload>,
-    #[serde(default, rename = "previewDomain")]
-    pub preview_domain: String,
     #[serde(default)]
     pub runtime: Option<RuntimeInfo>,
     #[serde(default)]
@@ -32,6 +39,38 @@ pub struct BuildPayload {
     pub build_command: Option<String>,
     #[serde(default)]
     pub scopes: Option<Vec<String>>,
+}
+
+impl BuildPayload {
+    /// Reads a queue message. PHP sends an attribute that was never set as `null`, which stands
+    /// for the attribute's default as much as leaving it out does.
+    pub fn parse(mut message: Value) -> Result<Self, String> {
+        strip_nulls(&mut message);
+        serde_json::from_value(message).map_err(|e| format!("Invalid build payload: {e}"))
+    }
+}
+
+/// Reads a database document as the payload type the queue carries for it.
+pub fn from_document<T: serde::de::DeserializeOwned>(document: &Document) -> Result<T, String> {
+    let mut value = document_json(document);
+    strip_nulls(&mut value);
+    serde_json::from_value(value).map_err(|e| format!("Invalid document \"{}\": {e}", document.id()))
+}
+
+/// A document as JSON, its nested documents included.
+pub fn document_json(document: &Document) -> Value {
+    DbValue::Array(document.array_copy()).to_json()
+}
+
+fn strip_nulls(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|_, v| !v.is_null());
+            map.values_mut().for_each(strip_nulls);
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip_nulls),
+        _ => {}
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -94,6 +133,35 @@ pub struct ResourcePayload {
     pub provider_statuses: bool,
     #[serde(default)]
     pub scopes: Vec<String>,
+}
+
+/// The variables a build receives and the fingerprint of the secret ones, both from one read of
+/// its function or site.
+#[derive(Debug, Clone, Default)]
+pub struct Variables {
+    /// The project's variables, overridden by the resource's own.
+    pub values: BTreeMap<String, String>,
+    /// `Redaction::fingerprint()`: the Jobs worker compares it with the variables it masks the
+    /// build's logs with, and withholds the logs when a secret changed in between.
+    pub fingerprint: String,
+}
+
+impl Variables {
+    /// Reads `varsProject` and `vars` of a function or site document.
+    pub fn from_resource(resource: &Document) -> Result<Self, String> {
+        let mut values = BTreeMap::new();
+        let mut secrets = Vec::new();
+        for attribute in ["varsProject", "vars"] {
+            for variable in resource.documents(attribute).map_err(|e| format!("Failed reading {attribute}: {e}"))? {
+                values.insert(variable.string_or_empty("key"), variable.string_or_empty("value"));
+                if matches!(variable.get("secret"), Some(DbValue::Bool(true))) {
+                    secrets.push(format!("{}@{}", variable.id(), variable.string_or_empty("$updatedAt")));
+                }
+            }
+        }
+        secrets.sort();
+        Ok(Self { values, fingerprint: hex::encode(Sha256::digest(secrets.join("\n"))) })
+    }
 }
 
 impl ResourcePayload {
@@ -234,21 +302,30 @@ pub struct SpecInfo {
 }
 
 impl SpecInfo {
-    /// Fallback table matching `app/config/specifications.php` when `BuildMessage.spec` is absent.
+    /// The specification of a message queued before the API resolved it.
     pub fn from_slug(slug: &str) -> Self {
-        match slug {
-            "s-0.5vcpu-512mb" => Self { cpus: 0.5, memory: 512 },
-            "s-1vcpu-512mb" => Self { cpus: 1.0, memory: 512 },
-            "s-1vcpu-1gb" => Self { cpus: 1.0, memory: 1024 },
-            "s-2vcpu-2gb" => Self { cpus: 2.0, memory: 2048 },
-            "s-2vcpu-4gb" => Self { cpus: 2.0, memory: 4096 },
-            "s-4vcpu-4gb" => Self { cpus: 4.0, memory: 4096 },
-            "s-4vcpu-8gb" => Self { cpus: 4.0, memory: 8192 },
-            "s-8vcpu-4gb" => Self { cpus: 8.0, memory: 4096 },
-            "s-8vcpu-8gb" => Self { cpus: 8.0, memory: 8192 },
-            _ => Self { cpus: 1.0, memory: 512 },
-        }
+        let spec = specification(slug);
+        Self { cpus: spec.cpus, memory: spec.memory }
     }
+}
+
+/// `Deployments::command()`, for a message queued before the API resolved it: the deployment's
+/// build command, wrapped for a site with its framework's env and bundle commands.
+pub fn build_command(resource: &ResourcePayload, deployment: &DeploymentPayload) -> String {
+    if !resource.is_site() {
+        return deployment.build_commands.clone();
+    }
+    let frameworks: Value = serde_json::from_str(FRAMEWORKS).unwrap_or_default();
+    let framework = &frameworks[resource.framework.as_str()];
+    [
+        framework["envCommand"].as_str().unwrap_or_default(),
+        &deployment.build_commands,
+        framework["bundleCommand"].as_str().unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|command| !command.is_empty())
+    .collect::<Vec<_>>()
+    .join(" && ")
 }
 
 fn default_true() -> bool {
@@ -262,4 +339,72 @@ fn de_string_or_int<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result
         Value::Number(n) => n.to_string(),
         _ => String::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn attributes_php_sends_as_null_read_as_their_defaults() {
+        let payload = BuildPayload::parse(json!({
+            "type": "deployment",
+            "project": { "$id": "p", "$sequence": 7, "teamId": null },
+            "resource": { "$id": "f", "$collection": "functions", "installationId": null, "scopes": null, "providerStatuses": null },
+            "deployment": { "$id": "d", "providerCommentId": null, "activate": null, "buildOutput": null },
+            "template": [],
+            "timeout": null,
+            "installation": null,
+            "runtime": null,
+        }))
+        .unwrap();
+
+        assert_eq!(payload.project.sequence, "7");
+        assert!(payload.resource.provider_statuses);
+        assert!(!payload.deployment.activate);
+        assert!(payload.runtime.is_none());
+        assert!(!payload.template.unwrap().is_present());
+    }
+
+    #[test]
+    fn a_site_s_build_command_is_wrapped_as_php_wraps_it() {
+        let deployment = DeploymentPayload { build_commands: "npm run build".into(), ..Default::default() };
+        let site = |framework: &str| ResourcePayload {
+            collection: "sites".into(),
+            framework: framework.into(),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            build_command(&site("nextjs"), &deployment),
+            "source /usr/local/server/helpers/next-js/env.sh && npm run build && bash /usr/local/server/helpers/next-js/bundle.sh"
+        );
+        assert_eq!(build_command(&site("vite"), &deployment), "npm run build");
+        let function = ResourcePayload { collection: "functions".into(), ..site("nextjs") };
+        assert_eq!(build_command(&function, &deployment), "npm run build");
+    }
+
+    /// `php -r 'echo hash("sha256", "a@2026-01-02T00:00:00.000+00:00\nb@2026-01-01T00:00:00.000+00:00");'`
+    #[test]
+    fn variables_override_the_project_s_and_fingerprint_only_secrets() {
+        let variable = |id: &str, key: &str, value: &str, secret: bool, updated: &str| json!({ "$id": id, "key": key, "value": value, "secret": secret, "$updatedAt": updated });
+        let DbValue::Array(resource) = DbValue::from_json(&json!({
+            "$id": "f",
+            "varsProject": [
+                variable("b", "TOKEN", "project", true, "2026-01-01T00:00:00.000+00:00"),
+                variable("c", "PLAIN", "plain", false, "2026-01-01T00:00:00.000+00:00"),
+            ],
+            "vars": [variable("a", "TOKEN", "own", true, "2026-01-02T00:00:00.000+00:00")],
+        })) else {
+            panic!("not an array")
+        };
+        let resource = Document::new(resource).unwrap();
+
+        let variables = Variables::from_resource(&resource).unwrap();
+        assert_eq!(variables.values["TOKEN"], "own");
+        assert_eq!(variables.values["PLAIN"], "plain");
+        assert_eq!(variables.fingerprint, "b54eb46e8768893d8672a6692b2db716234dbd896df2e27b09fc32b2d75a798e");
+    }
 }

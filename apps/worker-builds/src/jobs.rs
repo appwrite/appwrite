@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use utopia_client::{Client, Method};
 
 use crate::config::Config;
-use crate::payload::{DeploymentPayload, PlatformPayload, ProjectPayload, ResourcePayload, RuntimeInfo, SpecInfo};
+use crate::payload::{
+    DeploymentPayload, PlatformPayload, ProjectPayload, ResourcePayload, RuntimeInfo, SpecInfo, Variables,
+};
 
 const API_KEY_EPHEMERAL: &str = "ephemeral";
 const KEY_PURPOSE_CLAIM: &str = "purpose";
@@ -218,17 +220,18 @@ pub fn job_id(project_id: &str, deployment_id: &str) -> String {
 }
 
 /// Signs a short-lived HS256 download token matching `Appwrite\Deployment\Token::sign()`.
-pub fn sign_source_token(encryption_key: &str, deployment_id: &str, ttl_secs: i64) -> String {
+pub fn sign_source_token(signing_key: &str, deployment_id: &str, ttl_secs: i64) -> String {
     let mut claims = Map::new();
     claims.insert("deploymentId".to_owned(), Value::String(deployment_id.to_owned()));
     claims.insert("type".to_owned(), Value::String(TOKEN_TYPE_SOURCE.to_owned()));
-    jwt::encode(encryption_key, claims, ttl_secs)
+    jwt::encode(signing_key, claims, ttl_secs)
 }
 
 /// Signs the ephemeral API key JWT matching `Deployments::variables()`.
 pub fn sign_ephemeral_api_key(
-    encryption_key: &str,
+    signing_key: &str,
     project: &ProjectPayload,
+    resource: &ResourcePayload,
     scopes: &[String],
     timeout_secs: i64,
 ) -> String {
@@ -237,7 +240,10 @@ pub fn sign_ephemeral_api_key(
     claims.insert("projectId".to_owned(), Value::String(project.id.clone()));
     claims.insert("projectSequence".to_owned(), Value::String(project.sequence.clone()));
     claims.insert("scopes".to_owned(), Value::Array(scopes.iter().cloned().map(Value::String).collect()));
-    let token = jwt::encode(encryption_key, claims, timeout_secs);
+    // `Deployments::claims()`: the function or site the key is minted for
+    let resource_claim = if resource.is_site() { "siteId" } else { "functionId" };
+    claims.insert(resource_claim.to_owned(), Value::String(resource.id.clone()));
+    let token = jwt::encode(signing_key, claims, timeout_secs);
     format!("{API_KEY_EPHEMERAL}_{token}")
 }
 
@@ -245,7 +251,7 @@ pub fn sign_ephemeral_api_key(
 #[allow(clippy::too_many_arguments)]
 pub fn build_job_request(
     config: &Config,
-    encryption_key: &str,
+    signing_key: &str,
     project: &ProjectPayload,
     resource: &ResourcePayload,
     deployment: &DeploymentPayload,
@@ -254,12 +260,12 @@ pub fn build_job_request(
     spec: SpecInfo,
     build_command: &str,
     scopes: &[String],
-    user_vars: &BTreeMap<String, String>,
+    variables: &Variables,
     timeout_secs: i64,
     source: &BuildSource,
     storage: &StoragePlan,
 ) -> Result<CreateJobRequest, String> {
-    for key in user_vars.keys() {
+    for key in variables.values.keys() {
         if !is_env_var_name(key) {
             return Err(format!(
                 "Variable key {} is not a valid environment variable name. Update or delete this variable, then retry the deployment.",
@@ -336,7 +342,7 @@ pub fn build_job_request(
         }
         BuildSource::Uploaded => {
             let ttl = timeout_secs + 300;
-            let token = sign_source_token(encryption_key, &deployment.id, ttl);
+            let token = sign_source_token(signing_key, &deployment.id, ttl);
             let query = if !project.parent_id.is_empty() {
                 format!(
                     "type={TOKEN_TYPE_SOURCE}&project={}&environment={}&token={token}",
@@ -393,6 +399,25 @@ pub fn build_job_request(
                     "out": format!("cache/{cache_key}.sqfs"),
                 }));
             }
+            // build.sh (skip) leaves the raw output and a `.extracted` marker. A build command can
+            // change how it packs, so a missing marker fails the build, and the start metadata comes
+            // from the deployment rather than from the container.
+            artifacts.push(json!({
+                "id": "packaging",
+                "type": "stat",
+                "in": "output/.extracted",
+                "depends": "job",
+            }));
+            artifacts.push(json!({
+                "id": "metadata",
+                "type": "write",
+                "in": format!(
+                    "OPEN_RUNTIMES_ENTRYPOINT={}\nOPEN_RUNTIMES_CLEANUP=none\nOPEN_RUNTIMES_COMPRESSION=skip\n",
+                    shell_quote(&deployment.entrypoint),
+                ),
+                "out": "output/.open-runtimes",
+                "depends": "packaging",
+            }));
             let mut archive = json!({
                 "id": "archive",
                 "type": "archive",
@@ -400,7 +425,7 @@ pub fn build_job_request(
                 "out": format.artifact_name(),
                 "format": format.wire_format(),
                 "compression": format.wire_compression(),
-                "depends": "job",
+                "depends": "metadata",
             });
             if let Some(bs) = format.block_size() {
                 archive["blockSize"] = Value::from(bs);
@@ -492,8 +517,8 @@ pub fn build_job_request(
 
     // Environment variables: user vars first, then system vars overriding them, then storage defaults
     // (using PHP `+` semantics for storage_env so explicit user vars like npm_config_audit win).
-    let mut env = user_vars.clone();
-    let api_key = sign_ephemeral_api_key(encryption_key, project, scopes, timeout_secs);
+    let mut env = variables.values.clone();
+    let api_key = sign_ephemeral_api_key(signing_key, project, resource, scopes, timeout_secs);
     let prefix = if is_site { "SITE" } else { "FUNCTION" };
     let build_output = if !deployment.build_output.is_empty() {
         deployment.build_output.clone()
@@ -548,6 +573,7 @@ pub fn build_job_request(
     meta.insert("deploymentId".into(), deployment.id.clone());
     meta.insert("resourceId".into(), resource.id.clone());
     meta.insert("resourceType".into(), resource.collection.clone());
+    meta.insert("secrets".into(), variables.fingerprint.clone());
 
     Ok(CreateJobRequest {
         id: job_id(&project.id, &deployment.id),
@@ -580,6 +606,7 @@ fn append_remote_source_archive(
         "type": "archive",
         "in": "source",
         "out": "source-root.tar.gz",
+        "format": "tar",
         "compression": "gzip",
         "depends": depends,
     }));
@@ -682,6 +709,7 @@ mod tests {
             id: "dep-1".into(),
             r#type: "vcs".into(),
             provider_commit_hash: "abc123".into(),
+            entrypoint: "it's.js".into(),
             ..Default::default()
         };
         let runtime =
@@ -697,7 +725,7 @@ mod tests {
 
         let req = build_job_request(
             &cfg,
-            "enc-key",
+            "signing-key",
             &project,
             &resource,
             &deployment,
@@ -706,7 +734,7 @@ mod tests {
             SpecInfo { cpus: 0.5, memory: 512 },
             "npm run build",
             &[],
-            &BTreeMap::new(),
+            &Variables { fingerprint: "secrets-hash".into(), ..Default::default() },
             900,
             &BuildSource::Uploaded,
             &storage,
@@ -730,5 +758,28 @@ mod tests {
         assert_eq!(archive["format"], "erofs");
         assert_eq!(archive["compression"], "lz4hc");
         assert!(archive.get("blockSize").is_none());
+
+        // The chain that fails a build whose own command changed how build.sh packs
+        let packed: Vec<(&str, &str)> = req
+            .artifacts
+            .iter()
+            .filter(|a| ["packaging", "metadata", "archive", "output"].contains(&a["id"].as_str().unwrap()))
+            .map(|a| (a["id"].as_str().unwrap(), a["depends"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            packed,
+            [("packaging", "job"), ("metadata", "packaging"), ("archive", "metadata"), ("output", "archive")]
+        );
+        let metadata = req.artifacts.iter().find(|a| a["id"] == "metadata").unwrap();
+        assert_eq!(
+            metadata["in"],
+            "OPEN_RUNTIMES_ENTRYPOINT='it'\\''s.js'\nOPEN_RUNTIMES_CLEANUP=none\nOPEN_RUNTIMES_COMPRESSION=skip\n"
+        );
+        assert_eq!(req.meta["secrets"], "secrets-hash");
+
+        let key = req.environment["APPWRITE_SITE_API_KEY"].strip_prefix("ephemeral_").unwrap();
+        let claims = jwt::decode("signing-key", key, 900).unwrap();
+        assert_eq!(claims["siteId"], "site-1");
+        assert_eq!(claims["projectId"], "proj-1");
     }
 }

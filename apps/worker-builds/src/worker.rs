@@ -6,13 +6,13 @@
 //! 2. **Entire VCS builds**: pure-Rust HTTP tree/raw download into a flat `.tar.gz` uploaded to
 //!    `utopia-storage`, then submission to OpenRuntimes `jobs-service`.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 use appwrite_core::database::Databases;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project::Project as CoreProject;
+use appwrite_runtimes::RuntimeRegistry;
 use serde_json::Value as JsonValue;
 use utopia_cache::Cache;
 use utopia_client::Client;
@@ -25,7 +25,10 @@ use crate::config::Config;
 use crate::entire;
 use crate::git_action;
 use crate::jobs::{self, BuildSource, JobsClient};
-use crate::payload::{BuildPayload, ProjectPayload, ResourcePayload, SpecInfo};
+use crate::payload::{
+    self, BuildPayload, DeploymentPayload, ProjectPayload, ResourcePayload, RuntimeInfo, SpecInfo, Variables,
+    document_json,
+};
 use crate::realtime::RealtimePublisher;
 use crate::smart_http::{self, GitError};
 use crate::storage;
@@ -45,6 +48,8 @@ const DETECTION_SEP_END: &str = "{APPWRITE_DETECTION_SEPARATOR_END}";
 pub enum BuildError {
     /// User-actionable failure (`BuildException` / `AppwriteException` code < 500).
     UserFacing { error_type: String, message: String },
+    /// The deployment was canceled while it was being worked on: nothing more to do.
+    Canceled,
     /// Internal failure masked from users and surfaced to the queue harness.
     Internal(String),
 }
@@ -65,6 +70,7 @@ impl BuildError {
     pub fn message(&self) -> &str {
         match self {
             Self::UserFacing { message, .. } | Self::Internal(message) => message,
+            Self::Canceled => "Build has been canceled.",
         }
     }
 }
@@ -104,7 +110,10 @@ pub struct BuildsContext {
     pub realtime: RealtimePublisher,
     pub usage_publisher: Publisher,
     pub http_client: Client,
-    pub encryption_key: String,
+    /// `SigningKey::current()`: signs the source token and the build's API key.
+    pub signing_key: String,
+    /// Resolves the runtime of messages queued before the API did.
+    pub runtimes: RuntimeRegistry,
 }
 
 impl BuildsContext {
@@ -119,17 +128,16 @@ impl BuildsContext {
         }
 
         let project = &payload.project;
-        let resource = &payload.resource;
-        let mut deployment = payload.deployment.clone();
+        let deployment_id = payload.deployment.id.as_str();
         let timeout = payload.timeout.unwrap_or(self.config.build_timeout);
 
-        let resource_key = resource.resource_key()?;
+        let resource_key = payload.resource.resource_key()?;
         span.set("build.type", payload.r#type.as_str());
         span.set("project.id", project.id.as_str());
-        span.set("resource.id", resource.id.as_str());
-        span.set("resource.type", resource.collection.as_str());
-        span.set(resource_key, resource.id.as_str());
-        span.set("deployment.id", deployment.id.as_str());
+        span.set("resource.id", payload.resource.id.as_str());
+        span.set("resource.type", payload.resource.collection.as_str());
+        span.set(resource_key, payload.resource.id.as_str());
+        span.set("deployment.id", deployment_id);
         span.set("build.timeout", timeout);
 
         let db_for_platform = self
@@ -140,6 +148,21 @@ impl BuildsContext {
             .databases
             .project(&to_core_project(project), Databases::unchecked())
             .map_err(|e| format!("Failed opening project database: {e}"))?;
+
+        // The message may have waited: build the function or site, its variables and the deployment
+        // as they are now.
+        let resource_doc = db_for_project
+            .get_document(&payload.resource.collection, &payload.resource.id, Vec::new(), false)
+            .await
+            .map_err(|e| format!("Failed reading resource '{}': {e}", payload.resource.id))?;
+        if resource_doc.is_empty() {
+            return Err("Resource not found".to_owned());
+        }
+        let resource = &ResourcePayload {
+            collection: payload.resource.collection.clone(),
+            ..payload::from_document(&resource_doc)?
+        };
+        let deployment = self.load_deployment(&db_for_project, deployment_id).await?;
 
         let start_time = now_iso();
         let duration_start = Instant::now();
@@ -176,14 +199,7 @@ impl BuildsContext {
         let _ = proc_updates.set("buildStartedAt", DbValue::from(start_time.as_str()));
         let _ = proc_updates.set("status", DbValue::from("processing"));
 
-        let updated = db_for_project
-            .update_documents(
-                "deployments",
-                proc_updates,
-                vec![Query::equal("$id", [deployment.id.as_str()]), Query::not_equal("status", "canceled")],
-                100,
-                None,
-            )
+        let updated = update_unless_canceled(&db_for_project, &deployment.id, proc_updates)
             .await
             .map_err(|e| format!("Failed transitioning deployment to processing: {e}"))?;
 
@@ -196,14 +212,12 @@ impl BuildsContext {
         let current_doc = db_for_project
             .get_document("deployments", &deployment.id, Vec::new(), false)
             .await
-            .map_err(|e| format!("Deployment not found: {e}"))?;
-        if current_doc.is_empty() {
-            return Err(format!("Deployment '{}' not found", deployment.id));
-        }
+            .map_err(|e| format!("Failed reading deployment '{}': {e}", deployment.id))?;
+        let mut deployment: DeploymentPayload = payload::from_document(&current_doc)?;
 
         let _ = self.update_latest_deployment(&db_for_project, resource).await;
         span.set("deployment.status", "processing");
-        self.realtime.publish_deployment_update(project, resource, &deployment.id, &doc_to_json(&current_doc)).await;
+        self.realtime.publish_deployment_update(project, resource, &deployment.id, &document_json(&current_doc)).await;
 
         if deployment.provider_repository_id.is_empty() {
             return Err("Only repository deployments build through this worker".to_owned());
@@ -246,8 +260,9 @@ impl BuildsContext {
 
         span.set("timings.setup", (phase_start.elapsed().as_secs_f64() * 1000.0).round() / 1000.0);
 
-        let owner = deployment.provider_repository_owner.clone();
-        let repository_name = deployment.provider_repository_name.clone();
+        // The repository as the provider names it now, which failures are reported to; the
+        // deployment keeps the one it was created from.
+        let mut current_repository = (String::new(), String::new());
         let branch_name = deployment.provider_branch.clone();
         let mut commit_hash = deployment.provider_commit_hash.clone();
 
@@ -256,9 +271,17 @@ impl BuildsContext {
             let root_dir = smart_http::normalize_root_directory(&resource.provider_root_directory)
                 .map_err(|e| BuildError::user_facing("build_failed", e.to_string()))?;
 
+            current_repository = provider_adapter
+                .repository(&creds.provider_installation_id, &deployment.provider_repository_id)
+                .await
+                .map_err(|e| map_vcs_error(e, resource))?;
+            let or_current = |own: &String, current: &String| if own.is_empty() { current } else { own }.clone();
+            let owner = or_current(&deployment.provider_repository_owner, &current_repository.0);
+            let repository_name = or_current(&deployment.provider_repository_name, &current_repository.1);
+
             // Re-check cancellation right before network/git work.
             if self.is_deployment_canceled(&db_for_project, &deployment.id).await? {
-                return Err(BuildError::user_facing("__canceled__", ""));
+                return Err(BuildError::Canceled);
             }
 
             // Flow 1: Template-into-repository push (pure Rust Smart HTTP, zero `git`/`rsync`!)
@@ -283,8 +306,10 @@ impl BuildsContext {
                 .await
                 .map_err(map_git_error)?;
 
-                let remote =
-                    provider_adapter.smart_http_remote(&owner, &repository_name).await.map_err(map_vcs_error)?;
+                let remote = provider_adapter
+                    .smart_http_remote(&owner, &repository_name)
+                    .await
+                    .map_err(|e| map_vcs_error(e, resource))?;
 
                 let commit_message =
                     format!("Create {} {}", resource.name, if resource.is_site() { "site" } else { "function" });
@@ -322,7 +347,7 @@ impl BuildsContext {
                     .map_err(|e| BuildError::internal(format!("Failed saving pushed commit metadata: {e}")))?;
 
                 self.realtime
-                    .publish_deployment_update(project, resource, &deployment.id, &doc_to_json(&updated_dep))
+                    .publish_deployment_update(project, resource, &deployment.id, &document_json(&updated_dep))
                     .await;
             }
 
@@ -333,11 +358,14 @@ impl BuildsContext {
                 let url = provider_adapter
                     .presigned_archive_url(&owner, &repository_name, ref_to_build)
                     .await
-                    .map_err(map_vcs_error)?;
+                    .map_err(|e| map_vcs_error(e, resource))?;
                 let headers = provider_adapter.presigned_archive_headers();
                 BuildSource::ArchiveUrl { url, subdir: resource.provider_root_directory.clone(), headers }
             } else if provider_adapter.supports_repository_clone_url() {
-                let url = provider_adapter.clone_url(&owner, &repository_name).await.map_err(map_vcs_error)?;
+                let url = provider_adapter
+                    .clone_url(&owner, &repository_name)
+                    .await
+                    .map_err(|e| map_vcs_error(e, resource))?;
                 let headers = provider_adapter.clone_headers();
                 BuildSource::GitClone {
                     url,
@@ -376,7 +404,6 @@ impl BuildsContext {
                 let _ = src_doc.set("totalSize", DbValue::from(source_size as i64));
                 let _ = src_doc.set("sourceChunksTotal", DbValue::from(1i64));
                 let _ = src_doc.set("sourceChunksUploaded", DbValue::from(1i64));
-                let _ = src_doc.set("providerRootDirectory", DbValue::from(resource.provider_root_directory.as_str()));
                 db_for_project
                     .update_document("deployments", &deployment.id, src_doc)
                     .await
@@ -385,11 +412,10 @@ impl BuildsContext {
                 BuildSource::Uploaded
             };
 
-            // Load encrypted project + resource environment variables live from dbForProject.variables
-            // (never carried on NATS/Redis payloads).
-            let user_vars = self.load_variables(&db_for_project, resource).await?;
+            // Never carried on the queue: read with the resource.
+            let variables = Variables::from_resource(&resource_doc).map_err(BuildError::internal)?;
 
-            let runtime = payload.runtime.clone().filter(|r| !r.image.is_empty()).ok_or_else(|| {
+            let runtime = self.runtime(&payload, resource).ok_or_else(|| {
                 BuildError::user_facing(
                     "function_runtime_unsupported",
                     format!("Runtime \"{}\" is not supported", resource.runtime_key()),
@@ -408,45 +434,53 @@ impl BuildsContext {
             .await
             .map_err(BuildError::internal)?;
 
-            // Transition processing -> waiting with buildPath & cleared inherited result fields
-            // (durable build callback readiness).
+            // `Deployments::submit()`: processing -> waiting, unless it was canceled, with this
+            // build's results cleared and its path declared for the build's callbacks.
+            deployment.provider_root_directory = resource.provider_root_directory.clone();
             let mut queue_doc = Document::empty();
             let _ = queue_doc.set("status", DbValue::from("waiting"));
             let _ = queue_doc.set("buildPath", DbValue::from(build_path.as_str()));
+            let _ = queue_doc.set("providerRootDirectory", DbValue::from(deployment.provider_root_directory.as_str()));
+            // Build time is billed from here, so setup and source download count.
+            let _ = queue_doc.set("buildStartedAt", DbValue::from(now_iso().as_str()));
             let _ = queue_doc.set("buildDuration", DbValue::Null);
             let _ = queue_doc.set("buildEndedAt", DbValue::Null);
             let _ = queue_doc.set("adapter", DbValue::from(""));
 
-            let queued = db_for_project
-                .update_documents(
-                    "deployments",
-                    queue_doc,
-                    vec![Query::equal("$id", [deployment.id.as_str()]), Query::not_equal("status", "canceled")],
-                    100,
-                    None,
-                )
+            let queued = update_unless_canceled(&db_for_project, &deployment.id, queue_doc)
                 .await
                 .map_err(|e| BuildError::internal(format!("Failed queuing deployment: {e}")))?;
-
             if queued == 0 {
-                return Err(BuildError::user_facing("__canceled__", ""));
+                return Err(BuildError::Canceled);
             }
 
-            let build_command = payload.build_command.as_deref().unwrap_or(&deployment.build_commands);
+            // Claiming activation takes it away from the other pending deployments, so a cancel
+            // landing meanwhile would leave nothing able to go live: hand the claim back to exactly
+            // the deployments it was taken from, and submit nothing.
+            let deactivated = self.deactivate_others(&db_for_project, resource, &deployment).await?;
+            if !deactivated.is_empty() && self.is_deployment_canceled(&db_for_project, &deployment.id).await? {
+                for id in &deactivated {
+                    set_activate(&db_for_project, id, true).await?;
+                }
+                return Err(BuildError::Canceled);
+            }
+
+            let build_command =
+                payload.build_command.clone().unwrap_or_else(|| payload::build_command(resource, &deployment));
             let scopes = payload.scopes.as_deref().unwrap_or(&resource.scopes);
 
             let job_req = jobs::build_job_request(
                 &self.config,
-                &self.encryption_key,
+                &self.signing_key,
                 project,
                 resource,
                 &deployment,
                 &payload.platform,
                 &runtime,
                 spec,
-                build_command,
+                &build_command,
                 scopes,
-                &user_vars,
+                &variables,
                 timeout,
                 &source,
                 &storage_plan,
@@ -461,7 +495,7 @@ impl BuildsContext {
 
         match run_result {
             Ok(()) => Ok(()),
-            Err(BuildError::UserFacing { ref error_type, .. }) if error_type == "__canceled__" => {
+            Err(BuildError::Canceled) => {
                 let _ = self.update_latest_deployment(&db_for_project, resource).await;
                 self.finalize_canceled_deployment(&db_for_project, project, resource, &deployment.id, span).await?;
                 Ok(())
@@ -482,7 +516,13 @@ impl BuildsContext {
                     span,
                     &start_time,
                     duration_start,
-                    Some((&provider_adapter, &db_for_platform, &commit_hash, &owner, &repository_name)),
+                    Some((
+                        &provider_adapter,
+                        &db_for_platform,
+                        &commit_hash,
+                        &current_repository.0,
+                        &current_repository.1,
+                    )),
                     &payload,
                 )
                 .await
@@ -539,25 +579,29 @@ impl BuildsContext {
             db_for_project.update_document("deployments", deployment_id, updates).await.unwrap_or(existing);
 
         let _ = self.update_latest_deployment(db_for_project, resource).await;
-        self.realtime.publish_deployment_update(project, resource, deployment_id, &doc_to_json(&updated_doc)).await;
+        self.realtime.publish_deployment_update(project, resource, deployment_id, &document_json(&updated_doc)).await;
 
         // Best-effort VCS failure reporting (GitAction).
         if let Some((vcs, db_for_platform, commit_hash, owner, repo)) = git_ctx
-            && let Err(ga_err) = git_action::report_failure(
-                vcs,
-                db_for_platform,
-                self.config.protocol(),
-                &payload.platform,
-                project,
-                resource,
-                &payload.deployment,
-                commit_hash,
-                owner,
-                repo,
-                build_duration,
-                &payload.preview_domain,
-            )
-            .await
+            && let Err(ga_err) = match payload::from_document(&updated_doc) {
+                Ok(deployment) => {
+                    git_action::report_failure(
+                        vcs,
+                        db_for_platform,
+                        &self.config,
+                        &payload.platform,
+                        project,
+                        resource,
+                        &deployment,
+                        commit_hash,
+                        owner,
+                        repo,
+                        build_duration,
+                    )
+                    .await
+                }
+                Err(error) => Err(error),
+            }
         {
             span.set("build.error.secondary.stage", "git_action");
             span.set("build.error.secondary.status", "failed");
@@ -566,12 +610,12 @@ impl BuildsContext {
             let prev_logs = updated_doc.string("buildLogs").unwrap_or_default();
             let date = now_hms();
             let appended = truncate_build_logs(&format!(
-                "{prev_logs}[{date}] [appwrite] Git action failed. Deployment will continue. \n"
+                "{prev_logs}\x1b[90m[{date}] \x1b[90m[\x1b[0mappwrite\x1b[90m]\x1b[33m Git action failed. Deployment will continue. \x1b[0m\n"
             ));
             let mut log_update = Document::empty();
             let _ = log_update.set("buildLogs", DbValue::from(appended.as_str()));
             if let Ok(doc) = db_for_project.update_document("deployments", deployment_id, log_update).await {
-                self.realtime.publish_deployment_update(project, resource, deployment_id, &doc_to_json(&doc)).await;
+                self.realtime.publish_deployment_update(project, resource, deployment_id, &document_json(&doc)).await;
             }
         }
 
@@ -583,7 +627,7 @@ impl BuildsContext {
         };
         let _ = usage::publish_failed_usage(
             &self.usage_publisher,
-            &self.config.usage_queue.name,
+            &self.config.queue.usage_name,
             project,
             resource,
             spec,
@@ -633,35 +677,61 @@ impl BuildsContext {
         })
     }
 
-    async fn load_variables(
-        &self,
-        db_for_project: &Database,
-        resource: &ResourcePayload,
-    ) -> Result<BTreeMap<String, String>, BuildError> {
-        let mut vars = BTreeMap::new();
-        let resource_type = if resource.is_site() { "site" } else { "function" };
-
-        // Project-level variables first, then resource-level variables overriding them.
-        let queries = [
-            vec![Query::equal("resourceType", ["project"]), Query::limit(1000)],
-            vec![
-                Query::equal("resourceType", [resource_type]),
-                Query::equal("resourceInternalId", [resource.sequence.as_str()]),
-                Query::limit(1000),
-            ],
-        ];
-        for q in queries {
-            let docs = db_for_project
-                .find("variables", q, PermissionType::Read)
-                .await
-                .map_err(|e| BuildError::internal(format!("Failed reading build variables: {e}")))?;
-            for doc in docs {
-                if let Some(key) = doc.string("key") {
-                    vars.insert(key, doc.string("value").unwrap_or_default());
-                }
-            }
+    /// The runtime the API resolved when it queued the message, or, for one queued before it did,
+    /// the runtime from the shared catalog.
+    fn runtime(&self, payload: &BuildPayload, resource: &ResourcePayload) -> Option<RuntimeInfo> {
+        if let Some(runtime) = payload.runtime.as_ref().filter(|r| !r.image.is_empty()) {
+            return Some(runtime.clone());
         }
-        Ok(vars)
+        let runtime = self.runtimes.get(resource.version(), resource.runtime_key())?;
+        Some(RuntimeInfo {
+            image: runtime.image.clone(),
+            name: runtime.name.to_owned(),
+            version: runtime.version.to_owned(),
+        })
+    }
+
+    async fn load_deployment(&self, db: &Database, deployment_id: &str) -> Result<DeploymentPayload, String> {
+        let document = db
+            .get_document("deployments", deployment_id, Vec::new(), false)
+            .await
+            .map_err(|e| format!("Failed reading deployment '{deployment_id}': {e}"))?;
+        if document.is_empty() {
+            return Err("Deployment not found".to_owned());
+        }
+        payload::from_document(&document)
+    }
+
+    /// `Deployments::deactivateOthers()`: takes activation from the resource's other deployments
+    /// and returns the ids it took it from.
+    async fn deactivate_others(
+        &self,
+        db: &Database,
+        resource: &ResourcePayload,
+        deployment: &DeploymentPayload,
+    ) -> Result<Vec<String>, BuildError> {
+        if !deployment.activate {
+            return Ok(Vec::new());
+        }
+        let others = db
+            .find(
+                "deployments",
+                vec![
+                    Query::equal("activate", [true]),
+                    Query::equal("resourceId", [resource.id.as_str()]),
+                    Query::equal("resourceType", [resource.collection.as_str()]),
+                    Query::not_equal("$id", deployment.id.as_str()),
+                ],
+                PermissionType::Read,
+            )
+            .await
+            .map_err(|e| BuildError::internal(format!("Failed finding active deployments: {e}")))?;
+        let mut deactivated = Vec::with_capacity(others.len());
+        for other in others {
+            set_activate(db, other.id(), false).await?;
+            deactivated.push(other.id().to_owned());
+        }
+        Ok(deactivated)
     }
 
     async fn is_deployment_canceled(&self, db: &Database, deployment_id: &str) -> Result<bool, BuildError> {
@@ -767,7 +837,7 @@ impl BuildsContext {
                 }
             }
         };
-        self.realtime.publish_deployment_update(project, resource, deployment_id, &doc_to_json(&updated)).await;
+        self.realtime.publish_deployment_update(project, resource, deployment_id, &document_json(&updated)).await;
         Ok(())
     }
 }
@@ -803,8 +873,19 @@ fn to_core_project(p: &ProjectPayload) -> CoreProject {
     }
 }
 
-fn doc_to_json(doc: &Document) -> JsonValue {
-    DbValue::Array(doc.array_copy()).to_json()
+/// Updates a deployment unless it was canceled; 0 when it was.
+async fn update_unless_canceled(db: &Database, deployment_id: &str, updates: Document) -> Result<i64, DbError> {
+    let queries = vec![Query::equal("$id", [deployment_id]), Query::not_equal("status", "canceled")];
+    db.update_documents("deployments", updates, queries, 100, None).await
+}
+
+async fn set_activate(db: &Database, deployment_id: &str, activate: bool) -> Result<(), BuildError> {
+    let mut updates = Document::empty();
+    let _ = updates.set("activate", DbValue::from(activate));
+    db.update_document("deployments", deployment_id, updates)
+        .await
+        .map(|_| ())
+        .map_err(|e| BuildError::internal(format!("Failed updating deployment '{deployment_id}': {e}")))
 }
 
 fn now_iso() -> String {
@@ -828,11 +909,14 @@ fn map_git_error(err: GitError) -> BuildError {
     }
 }
 
-fn map_vcs_error(err: VcsError) -> BuildError {
+fn map_vcs_error(err: VcsError, resource: &ResourcePayload) -> BuildError {
+    let kind = if resource.is_site() { "site" } else { "function" };
     match err {
         VcsError::RepositoryNotFound(_) => BuildError::user_facing(
             "build_failed",
-            "The repository is no longer available to the Git installation this resource deploys from. Reconnect the repository in Git settings.",
+            format!(
+                "The repository is no longer available to the Git installation this {kind} deploys from. Reconnect the repository in the {kind}'s Git settings."
+            ),
         ),
         other => BuildError::internal(other.to_string()),
     }

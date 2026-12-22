@@ -18,7 +18,6 @@ final class Build extends Base
         public readonly array $platform = [],
         public readonly ?int $timeout = null,
         public readonly ?Document $installation = null,
-        public readonly string $previewDomain = '',
     ) {
     }
 
@@ -93,7 +92,6 @@ final class Build extends Base
             'platform' => $platform,
             'timeout' => $this->timeout,
             'installation' => $installation,
-            'previewDomain' => $this->previewDomain,
             'runtime' => $runtime,
             'spec' => $spec,
             'buildCommand' => Deployments::command($this->resource, $this->deployment),
@@ -113,7 +111,6 @@ final class Build extends Base
             platform: $data['platform'] ?? [],
             timeout: isset($data['timeout']) ? (int) $data['timeout'] : null,
             installation: !empty($data['installation']) ? new Document($data['installation']) : null,
-            previewDomain: (string) ($data['previewDomain'] ?? ''),
         );
     }
 }

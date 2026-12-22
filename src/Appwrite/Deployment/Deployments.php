@@ -242,7 +242,6 @@ readonly class Deployments
         string $ref,
         string $rootDirectory = '',
         ?Document $installation = null,
-        string $previewDomain = '',
     ): Document {
         // Values stored before root directories were validated may still leave the repository
         if (!(new Directory(\PHP_INT_MAX))->isValid($rootDirectory)) {
@@ -288,7 +287,6 @@ readonly class Deployments
                     platform: $this->platform,
                     timeout: $timeout,
                     installation: $installation,
-                    previewDomain: $previewDomain,
                 ));
                 if ($queued === false) {
                     throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to queue the build.');

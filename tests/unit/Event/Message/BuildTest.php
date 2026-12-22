@@ -74,7 +74,6 @@ final class BuildTest extends TestCase
                 'personalAccessToken' => 'gho_secret',
                 'personalRefreshToken' => 'ghr_secret',
             ]),
-            previewDomain: 'abc.sites.appwrite.network',
         );
 
         $payload = $message->toArray();
@@ -91,10 +90,8 @@ final class BuildTest extends TestCase
             'providerInstallationId' => '999',
             'personal' => false,
         ], $payload['installation']);
-        $this->assertSame('abc.sites.appwrite.network', $payload['previewDomain']);
 
         $restored = Build::fromArray($payload);
         $this->assertSame('inst-1', $restored->installation?->getId());
-        $this->assertSame('abc.sites.appwrite.network', $restored->previewDomain);
     }
 }

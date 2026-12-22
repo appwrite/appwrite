@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use appwrite_core::platform::{DefaultHooks, State};
+use appwrite_runtimes::RuntimeRegistry;
 use opentelemetry::KeyValue;
 use opentelemetry_otlp::{MetricExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
@@ -66,7 +67,9 @@ fn main() -> ExitCode {
             }
         };
 
-        let core_config = appwrite_core::config::Config::from_env();
+        let core_config = config.core();
+        let runtimes = RuntimeRegistry::for_host(&core_config.functions_runtimes);
+        let signing_key = core_config.signing_key.clone();
         let state = match State::new(core_config, Arc::new(DefaultHooks)).await {
             Ok(s) => s,
             Err(error) => {
@@ -75,7 +78,7 @@ fn main() -> ExitCode {
             }
         };
 
-        let worker = match Worker::connect(config.queue.dsn.expose(), &config.queue.name).await {
+        let worker = match Worker::connect(&config.builds_queue_dsn(), &config.queue.name).await {
             Ok(w) => Arc::new(w),
             Err(error) => {
                 start.finish_with(None, Some(Failure::from_error(&error)));
@@ -83,15 +86,13 @@ fn main() -> ExitCode {
             }
         };
 
-        let usage_publisher = match Publisher::connect(config.usage_queue.dsn.expose()).await {
+        let usage_publisher = match Publisher::connect(&config.usage_queue_dsn()).await {
             Ok(p) => p,
             Err(error) => {
                 start.finish_with(None, Some(Failure::from_error(&error)));
                 return ExitCode::FAILURE;
             }
         };
-
-        let encryption_key = appwrite_core::crypto::env_key(&appwrite_core::crypto::key_version()).unwrap_or_default();
 
         let ctx = Arc::new(BuildsContext {
             config: config.clone(),
@@ -101,7 +102,8 @@ fn main() -> ExitCode {
             realtime: RealtimePublisher::new(state.pubsub),
             usage_publisher,
             http_client: smart_http::http_client(),
-            encryption_key,
+            signing_key,
+            runtimes,
         });
 
         start.finish();
@@ -184,10 +186,10 @@ fn spawn_delivery(
         span.set("queue.pid", delivery.envelope.pid.as_str());
         span.set("queue.attempts", delivery.attempts as i64);
 
-        let payload: BuildPayload = match serde_json::from_value(delivery.envelope.payload.clone()) {
+        let payload: BuildPayload = match BuildPayload::parse(delivery.envelope.payload.clone()) {
             Ok(p) => p,
             Err(error) => {
-                let failure = Failure::new("worker.builds.payload", format!("Invalid build payload: {error}"));
+                let failure = Failure::new("worker.builds.payload", error);
                 let _ = worker.reject(delivery, true).await;
                 span.finish_with(None, Some(failure));
                 return;

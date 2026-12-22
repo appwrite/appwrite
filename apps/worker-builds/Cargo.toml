@@ -15,6 +15,7 @@ publish = false
 
 [dependencies]
 appwrite-core = { path = "../../crates/appwrite/core" }
+appwrite-runtimes = { path = "../../crates/appwrite/runtimes" }
 base64 = "0.22"
 bytes = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
@@ -50,6 +51,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { version = "1", features = ["net", "process"] }
 utopia-database = { path = "../../crates/utopia/database", features = ["memory", "pool", "sqlite"] }
+utopia-pools = { path = "../../crates/utopia/pools" }
 
 [profile.release]
 lto = "thin"

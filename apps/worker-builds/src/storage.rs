@@ -76,10 +76,24 @@ pub fn open_device(config: &Config, root: &str) -> Result<Arc<dyn Device>, Strin
         DeviceType::Local => Ok(Arc::new(Local::new(root))),
         DeviceType::S3 | DeviceType::AwsS3 => {
             if !st.s3_endpoint.is_empty() {
-                let s3 = S3::new(root, access_key, access_secret, &st.s3_endpoint, region)
-                    .and_then(|s| s.with_bucket(bucket))
-                    .and_then(|s| s.with_path_style(Some(true)))
+                // Paths on an endpoint carry the bucket, which may itself carry a key prefix
+                // (`bucket/prefix`): the bucket is its first segment.
+                let root = root.trim_start_matches('/');
+                let root = if bucket.is_empty() { root.to_owned() } else { format!("{bucket}/{root}") };
+                let name = bucket.trim_matches('/').split('/').next().unwrap_or_default();
+                let mut s3 = S3::new(root, access_key, access_secret, &st.s3_endpoint, region)
                     .map_err(|e| format!("Failed configuring S3 device: {e}"))?;
+                if !name.is_empty() {
+                    s3 = s3.with_bucket(name).map_err(|e| format!("Invalid S3 bucket: {e}"))?;
+                }
+                let path_style = match st.s3_path_style.as_str() {
+                    "enabled" => Some(true),
+                    "disabled" => Some(false),
+                    _ => None,
+                };
+                if path_style.is_some() {
+                    s3 = s3.with_path_style(path_style).map_err(|e| format!("Invalid S3 path style: {e}"))?;
+                }
                 Ok(Arc::new(s3))
             } else {
                 let s3 = S3::aws(root, access_key, access_secret, &bucket, &region)

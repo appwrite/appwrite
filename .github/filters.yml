@@ -48,6 +48,7 @@ Functions:
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
+  - 'apps/worker-builds/**'
   - 'apps/worker-executions/**'
   - 'apps/worker-functions/**'
   - 'src/Appwrite/Platform/Tasks/ScheduleFunctions.php'
@@ -216,6 +217,7 @@ Sites:
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
   - 'src/Appwrite/Platform/Tasks/Screenshot.php'
+  - 'apps/worker-builds/**'
   - 'apps/worker-screenshots/**'
   - 'packages/vcs/**'
   - 'packages/detector/**'
@@ -257,7 +259,8 @@ Videos:
 
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'
-  - 'src/Appwrite/Platform/Modules/Functions/Workers/Builds.php'
+  - 'apps/worker-builds/**'
+  - 'crates/utopia/vcs/**'
   - 'packages/vcs/**'
   - 'packages/detector/**'
   - 'tests/e2e/Services/VCSGitea/**'
@@ -322,6 +325,7 @@ rust:
   - 'apps/worker-*/**'
 
 extension:
+  - 'apps/worker-builds/**'
   - 'apps/worker-executions/**'
   - 'apps/worker-functions/**'
   - 'apps/worker-mails/**'
