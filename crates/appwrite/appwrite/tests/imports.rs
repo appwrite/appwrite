@@ -18,6 +18,8 @@ fn public_imports_resolve() {
     use appwrite::messaging as _;
     #[cfg(feature = "php-std")]
     use appwrite::php_std as _;
+    #[cfg(feature = "ping")]
+    use appwrite::ping as _;
     #[cfg(feature = "proxy")]
     use appwrite::proxy as _;
     #[cfg(feature = "reviews")]

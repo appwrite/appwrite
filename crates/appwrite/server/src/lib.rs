@@ -34,7 +34,7 @@ impl Module for PhpService {
 /// general.php registers ping before Appwrite initializes its modules.
 /// The numbers preserve HTTP registration precedence and the generated Traefik rule.
 pub const MODULES: &[(&dyn Module, Routing)] = &[
-    (&PhpService("ping", &[http::ping::get::ROUTE]), Routing::Php),
+    (&appwrite_ping::Ping, Routing::Shadow(17)),
     (&appwrite_account::Account, Routing::Live(1)),
     (&appwrite_avatars::Avatars, Routing::Shadow(14)),
     (&appwrite_databases::Databases, Routing::Shadow(3)),
