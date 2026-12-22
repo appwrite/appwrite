@@ -17,6 +17,7 @@ use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -118,7 +119,7 @@ class Delete extends Action
                     throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
                 }
             });
-        } catch (TransactionException) {
+        } catch (TransactionException | UnconfirmedException) {
             // If the delete committed, the last locked read is the snapshot; otherwise lock and read again to delete.
             $dbForProject->withTransaction(function () use ($dbForProject, $deployment, &$snapshot) {
                 $current = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);

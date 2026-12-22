@@ -17,6 +17,7 @@ use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -113,7 +114,7 @@ class Delete extends Action
             if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
             }
-        } catch (TransactionException) {
+        } catch (TransactionException | UnconfirmedException) {
             $deploymentExists = !$dbForProject->getDocument('deployments', $deployment->getId())->isEmpty();
 
             if ($deploymentExists && !$dbForProject->deleteDocument('deployments', $deployment->getId())) {
