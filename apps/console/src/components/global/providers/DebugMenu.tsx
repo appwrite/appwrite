@@ -1822,14 +1822,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Logs',
-                'Show what functions, sites and databases write to stdout and stderr (Logs tabs, the project Logs page and the deployment page Build / Runtime switch).',
-                'runtimeLogs',
-                profileId,
-                features.runtimeLogs,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
                 'Native DBs: MongoDB',
                 'Enable dedicated MongoDB databases in the databases list.',
                 'nativeDbsMongo',
@@ -2112,7 +2104,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.ai,
     features.functionFrameworks,
     features.uptime,
-    features.runtimeLogs,
     features.nativeDbsMongo,
     features.databasePitrRestore,
     features.blogDrafts,

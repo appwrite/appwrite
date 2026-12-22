@@ -20,6 +20,7 @@ use Utopia\Database\Event\Document\Created;
 use Utopia\Database\Event\Document\Deleted;
 use Utopia\Database\Event\Document\Updated;
 use Utopia\Database\Event\Domain;
+use Utopia\Database\PermissionType;
 use Utopia\Database\Validator\Authorization;
 
 final class FunctionCacheTest extends TestCase
@@ -77,6 +78,53 @@ final class FunctionCacheTest extends TestCase
         (new FunctionCache($this->project, $this->database))->handle(new Created('users', new Document(['$id' => 'user1', '$collection' => 'users'])));
 
         $this->assertSame([], $processor->getFunctionsEvents($this->project, $this->database));
+    }
+
+    public static function deletedFunctions(): \Iterator
+    {
+        yield 'first of the page' => ['function1'];
+        yield 'last of the page' => ['function100'];
+    }
+
+    #[DataProvider('deletedFunctions')]
+    public function testADeleteBetweenPagesKeepsLaterSubscribers(string $deleted): void
+    {
+        $database = new class ((new ConnectedMemory())->setHostname('db1'), new Cache(new MemoryCache()), $deleted) extends Database {
+            private bool $pending = true;
+
+            public function __construct(ConnectedMemory $adapter, Cache $cache, private readonly string $deleted)
+            {
+                parent::__construct($adapter, $cache);
+            }
+
+            public function find(string $collection, array $queries = [], PermissionType $forPermission = PermissionType::Read): array
+            {
+                $documents = parent::find($collection, $queries, $forPermission);
+                if ($this->pending && $collection === 'functions') {
+                    $this->pending = false;
+                    $this->deleteDocument($collection, $this->deleted);
+                }
+
+                return $documents;
+            }
+        };
+        $database->setDatabase('appwrite')->setNamespace('_1')->setAuthorization(new Authorization());
+        $database->getAuthorization()->skip(function () use ($database): void {
+            $database->create();
+            $database->createCollection(Collection::create(
+                id: 'functions',
+                attributes: [Attribute::string('events', size: 256, array: true)],
+            ));
+            for ($i = 1; $i <= 101; $i++) {
+                $database->createDocument('functions', new Document([
+                    '$id' => 'function' . $i,
+                    'events' => $i === 101 ? ['users.*.create'] : [],
+                ]));
+            }
+        });
+
+        $this->assertSame(['users.*.create' => true], (new EventProcessor())->getFunctionsEvents($this->project, $database));
+        $this->assertTrue($database->getAuthorization()->skip(fn () => $database->getDocument('functions', $deleted)->isEmpty()));
     }
 
     public static function handledEvents(): \Iterator

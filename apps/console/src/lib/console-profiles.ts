@@ -121,8 +121,6 @@ export type ConsoleProfileFeatures = {
    * metrics. Generally available on Cloud; off on self-hosted.
    */
   analytics: boolean
-  /** Runtime logs: the project Logs page, the Runtime logs tabs on functions and sites, and the deployment page Build / Runtime switch. Cloud only: served by `/v1/logs`. */
-  runtimeLogs: boolean
   /**
    * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
    * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
@@ -178,7 +176,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   cookieBanner: 'Cookie banner',
   blogDrafts: 'Blog drafts',
   analytics: 'Analytics',
-  runtimeLogs: 'Runtime logs',
   zero: 'Zero',
   beep: 'Beep',
 }
@@ -236,8 +233,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: true,
       blogDrafts: false,
       analytics: true,
-      // Off until launch; enable from Debug → Feature flags.
-      runtimeLogs: false,
       zero: true,
       beep: true,
     },
@@ -283,7 +278,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
-      runtimeLogs: false,
       zero: false,
       beep: false,
     },
@@ -401,6 +395,7 @@ const REMOVED_PROFILE_FEATURE_KEYS = [
   'appwritePush',
   'notifications',
   'alertCtas',
+  'runtimeLogs',
 ] as const
 
 function migrateStoredProfileFeatures(

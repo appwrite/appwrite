@@ -98,6 +98,7 @@ pub struct Emission {
     pub payload: Bytes,
     pub sensitive: Vec<String>,
     pub database: Option<Box<crate::event::DatabaseContext>>,
+    pub bucket: Option<Box<crate::event::BucketContext>>,
 }
 
 /// Request context.

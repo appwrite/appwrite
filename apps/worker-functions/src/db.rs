@@ -360,10 +360,18 @@ impl Databases {
             }
         }
     }
+}
 
+pub(crate) trait ScheduleStore {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String>;
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String>;
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String>;
+}
+
+impl ScheduleStore for Databases {
     /// Atomically claims an active one-shot execution schedule (`SELECT ... FOR UPDATE`, sets
     /// `active = false`, commits, and decrypts `data`).
-    pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -457,7 +465,7 @@ impl Databases {
     }
 
     /// Releases a schedule claim (`active = true`) when publishing the follow-up message fails.
-    pub async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -499,7 +507,7 @@ impl Databases {
     }
 
     /// Deletes a claimed schedule row (and its `_perms` rows).
-    pub async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
         let table = self.platform_table("schedules");
         let perms_table = self.platform_table("schedules_perms");
         match &self.platform {
@@ -536,7 +544,9 @@ impl Databases {
             }
         }
     }
+}
 
+impl Databases {
     fn resolve_project_shard<'a>(&'a self, project: &'a ProjectContext) -> Result<ProjectTarget<'a>, String> {
         let (pool_name, namespace, shared) =
             resolve_shard_target(&project.database, &project.sequence, &self.shared_tables, &self.migration_mapping)?;

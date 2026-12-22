@@ -566,6 +566,7 @@ pub struct FunctionMessage<'a> {
     pub function: Option<()>,
     #[serde(rename = "functionId")]
     pub function_id: Option<()>,
+    pub deployment: Option<()>,
     pub execution: Option<()>,
     #[serde(rename = "type")]
     pub kind: &'a str,
@@ -595,6 +596,7 @@ impl<'a> FunctionMessage<'a> {
             user_id: None,
             function: None,
             function_id: None,
+            deployment: None,
             execution: None,
             kind: "",
             jwt: "",

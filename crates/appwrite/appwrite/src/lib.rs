@@ -27,6 +27,8 @@ pub use appwrite_projects as projects;
 pub use appwrite_proxy as proxy;
 #[cfg(feature = "reviews")]
 pub use appwrite_reviews as reviews;
+#[cfg(feature = "s3")]
+pub use appwrite_s3 as s3;
 #[cfg(feature = "sites")]
 pub use appwrite_sites as sites;
 #[cfg(feature = "storage")]

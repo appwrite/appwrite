@@ -253,7 +253,19 @@ pub(crate) async fn save(
                 commit.observer(context, slot.is_ok()),
             );
             let (result, snapshot) = if slot.is_ok() {
-                let capture = utopia_database::database::readback::capture_update(write);
+                let capture = async {
+                    match api {
+                        Api::Tables => {
+                            utopia_database::database::readback::capture_update_row(
+                                &parents.table,
+                                document.id(),
+                                write,
+                            )
+                            .await
+                        }
+                        Api::Collections => utopia_database::database::readback::capture_update(write).await,
+                    }
+                };
                 crate::readback::capture_nested(context.extension(), &parents.table, capture).await
             } else {
                 (write.await, None)
