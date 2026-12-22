@@ -13,7 +13,8 @@ use RuntimeException;
 
 final class EncryptionKeyTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST'];
+    // The development .env sets V3, which wraps project keys; these cases configure their own versions
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST'];
 
     /**
      * @var array<string, string|false>
