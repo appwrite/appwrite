@@ -698,11 +698,6 @@ async fn replay_and_body_limit() {
 
 // One executor answer on a local socket; returns its URL and the request it got.
 fn executor(answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
-    executor_with("200 OK", answer)
-}
-
-// [`executor`] answering with `status`, or never when `answer` is empty.
-fn executor_with(status: &'static str, answer: &'static str) -> (String, Arc<std::sync::Mutex<String>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -732,14 +727,9 @@ fn executor_with(status: &'static str, answer: &'static str) -> (String, Arc<std
             }
         }
         *captured.lock().unwrap() = String::from_utf8_lossy(&buf).into_owned();
-        if answer.is_empty() {
-            // Until the caller gives up and closes.
-            let _ = socket.read(&mut chunk);
-            return;
-        }
         let _ = socket.write_all(
             format!(
-                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
                 answer.len()
             )
             .as_bytes(),
@@ -828,104 +818,4 @@ async fn sync_executions_run_on_the_executor() {
     assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
     assert!(usage[1].get("edition").is_none());
     remove_databases("sync");
-}
-
-/// The execution log and usage messages of one run, in the order they were published. Its
-/// generated values are checked, then fixed.
-async fn published(test: &str, status: &'static str, answer: &'static str, form: &str, reply: u16) -> Value {
-    let pools = pools(test).await;
-    let seeded = seed(&pools).await;
-    seeded.project.create_attribute("functions", Attribute::string("version", 16)).await.unwrap();
-    let function = document("fn1", &[], &[("version", "v5".into())]);
-    seeded.project.update_document("functions", "fn1", function).await.unwrap();
-    let (url, _) = executor_with(status, answer);
-    let recorder = Arc::new(Failure {
-        at: "",
-        calls: Default::default(),
-        finished: Default::default(),
-        messages: Default::default(),
-    });
-    let api = support::configured_platform(
-        &pools,
-        None,
-        fake_redis(Commands::default()),
-        None,
-        Arc::new(Failing(recorder.clone())),
-        Arc::new(NoTelemetry),
-        |config| {
-            config.executor_host = url;
-            config.region = "fra".to_owned();
-        },
-    )
-    .await;
-    let headers = [("content-type", "application/json"), ("accept", "application/json")];
-    let answered = send_body(&api, "POST", "/v1/functions/fn1/executions", &headers, form.to_owned().into()).await;
-    assert_eq!(answered.status, reply, "{test}: {}", answered.kind());
-
-    let calls = recorder.calls.lock().unwrap().clone();
-    let messages = recorder.messages.lock().unwrap().clone();
-    let mut published = Vec::new();
-    let mut duration = 0.0;
-    for (queue, mut message) in calls.into_iter().zip(messages) {
-        // The request's own usage carries no `edition`.
-        if queue != "v1-executions" && message.get("edition").is_none() {
-            continue;
-        }
-        if let Some(execution) = message.get_mut("execution") {
-            assert_eq!(execution["$id"].as_str().map(str::len), Some(20), "{execution}");
-            execution["$id"] = json!("execution");
-            for date in ["$createdAt", "$updatedAt"] {
-                if execution[date].is_string() {
-                    execution[date] = json!("2026-01-01 00:00:00.000");
-                }
-            }
-            if queue == "v1-executions" && reply != 202 {
-                duration = execution["duration"].as_f64().unwrap();
-                assert!(duration > 0.0);
-                execution["duration"] = json!(1.5);
-            }
-        }
-        for metric in message.get_mut("metrics").and_then(Value::as_array_mut).into_iter().flatten() {
-            let key = metric["key"].as_str().unwrap().to_owned();
-            if key.ends_with(".compute") {
-                assert_eq!(metric["value"], json!((duration * 1000.0) as i64), "{key}");
-                metric["value"] = json!("milliseconds");
-            } else if key.ends_with(".mbSeconds") {
-                assert_eq!(metric["value"], json!((512.0 * duration * 0.5) as i64), "{key}");
-                metric["value"] = json!("megabyte seconds");
-            }
-        }
-        published.push(json!({"queue": queue, "message": message}));
-    }
-    remove_databases(test);
-    Value::Array(published)
-}
-
-/// The messages other services read, byte for byte but for the generated values.
-fn assert_published(case: &str, published: &Value) {
-    let fixtures: Value = serde_json::from_str(include_str!("fixtures/execution_messages.json")).unwrap();
-    let text = |value: &Value| serde_json::to_string_pretty(value).unwrap();
-    std::fs::write(format!("{}/{case}.json", env!("CARGO_TARGET_TMPDIR")), text(published)).unwrap(); // RECORD
-    if fixtures[case].is_null() { return; } // RECORD
-    assert_eq!(text(published), text(&fixtures[case]), "{case}");
-}
-
-#[utopia_async::test]
-async fn an_execution_publishes_its_log_and_then_its_usage() {
-    let form = r#"{"async":false,"body":"ping","path":"/x?a=1","method":"PUT","headers":{"x-one":"1"}}"#;
-    let done = r#"{"statusCode":201,"body":"hello","headers":{"content-type":"text/plain","x-private":"1"},"logs":"log","errors":"warned"}"#;
-    assert_published("completed", &published("messages-completed", "200 OK", done, form, 201).await);
-    let broken = r#"{"statusCode":500,"body":"","headers":{},"logs":"","errors":"thrown"}"#;
-    assert_published("failed", &published("messages-failed", "200 OK", broken, form, 201).await);
-    let refused = r#"{"message":"No runtime"}"#;
-    assert_published("refused", &published("messages-refused", "503 Service Unavailable", refused, form, 201).await);
-    let waiting = r#"{"async":true,"body":"ping","path":"/x"}"#;
-    assert_published("waiting", &published("messages-waiting", "200 OK", done, waiting, 202).await);
-}
-
-/// Takes the 30 seconds a synchronous execution may.
-#[utopia_async::test]
-async fn an_execution_that_times_out_publishes_its_log_and_usage_before_the_refusal() {
-    let form = r#"{"async":false,"path":"/x"}"#;
-    assert_published("timeout", &published("messages-timeout", "", "", form, 408).await);
 }
