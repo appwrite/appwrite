@@ -139,7 +139,14 @@ async fn answers_are_signed_and_proofs_list_what_exists() {
         let response = ask(&server, name, ty, dnssec).await;
         assert_eq!(response.header().response_code, RCODE_NOERROR, "{name}");
         assert!(response.answers().is_empty(), "{name}");
-        let signed = &response.authority()[response.authority().len() - 2..];
+        let (first, signed) = response.authority().split_at(response.authority().len() - 2);
+        if name == "www.child.signed.test" {
+            // A referral isn't signed: the child zone vouches for its own nameservers
+            assert_eq!(types(first), [Record::TYPE_NS], "{name}");
+        } else {
+            assert_eq!(types(first), [Record::TYPE_SOA, rrsig], "{name}");
+            assert_signed(first, &key);
+        }
         assert_eq!(types(signed), [nsec, rrsig], "{name}");
         assert_eq!(proven(&signed[0]), expected, "{name}");
         assert_eq!(signed[0].ttl(), 30, "{name}");
