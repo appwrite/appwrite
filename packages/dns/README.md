@@ -151,6 +151,20 @@ foreach ($response->answers as $answer) {
 }
 ```
 
+### Reading a zone
+
+`Zone\Reader` collects a zone's records from the nameservers serving it, for example to bring them along when a domain changes DNS provider. DNS cannot list a zone, so it asks for the names zones usually hold and the names their records point at. Records under other names need a zone file.
+
+```php
+use Utopia\DNS\Zone\Reader;
+
+$reader = new Reader(['203.0.113.1', '203.0.113.2']); // the nameservers' addresses
+
+$records = $reader->read('example.com');
+```
+
+A read takes a few hundred queries, sent over 10 TCP connections at a time with `Batch`. Time one with `php tests/bench/reader.php example.com`.
+
 ## Telemetry
 
 `Server::setTelemetry()` accepts any adapter from [`utopia-php/telemetry`](https://github.com/utopia-php/telemetry). Counters (`dns.queries.total`, `dns.responses.total`) and a histogram (`dns.query.duration`) are emitted automatically, enabling Prometheus or OpenTelemetry pipelines with minimal configuration.

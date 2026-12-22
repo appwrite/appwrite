@@ -68,6 +68,12 @@ pub const JOIN_ATTRIBUTES: &str = "joinAttributes";
 /// lookup indexes lead with (`Database::JOIN_INDEXED`).
 pub const JOIN_INDEXED: &str = "joinIndexed";
 
+/// Set on the collection of a distinct read that selects encrypted
+/// attributes: each hidden column to carry a row's `$id` in, mapped to the
+/// join alias it is read from (`""` for the collection read) and those
+/// attributes.
+pub(crate) const DISTINCT_ROW_IDS: &str = "distinctRowIds";
+
 /// The built-in filters (`Database::DEFAULT_FILTERS`).
 pub const DEFAULT_FILTERS: [&str; 7] = ["json", "datetime", "point", "linestring", "polygon", "vector", "object"];
 

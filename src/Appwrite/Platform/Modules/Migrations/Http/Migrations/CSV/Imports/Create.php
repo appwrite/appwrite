@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Migrations\Http\Migrations\CSV\Imports;
 
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Migration as MigrationMessage;
 use Appwrite\Event\Publisher\Migration as MigrationPublisher;
@@ -81,6 +82,8 @@ class Create extends Action
             ->inject('deviceForMigrations')
             ->inject('queueForEvents')
             ->inject('publisherForMigrations')
+            ->inject('console')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -102,7 +105,9 @@ class Create extends Action
         Device $deviceForFiles,
         Device $deviceForMigrations,
         Event $queueForEvents,
-        MigrationPublisher $publisherForMigrations
+        MigrationPublisher $publisherForMigrations,
+        Document $console,
+        Keys $projectKeys
     ): void {
         $bucket = $authorization->skip(function () use ($internalFile, $dbForPlatform, $dbForProject, $bucketId) {
             if ($internalFile) {
@@ -161,7 +166,7 @@ class Create extends Action
         $migrationId = Id::unique();
         $newPath = $deviceForMigrations->getPath($migrationId . '_' . $fileId . '.csv');
 
-        $encryption = new Encryption($file);
+        $encryption = new Encryption($file, $bucket, $internalFile ? $console : $project, $projectKeys);
         if ($encryption->isSegmented()) {
             $encryption->copy($deviceForFiles, $deviceForMigrations, $newPath, 'text/csv');
         } elseif ($hasEncryption || $hasCompression) {

@@ -18,13 +18,17 @@ functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
 locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
+ping = ["dep:appwrite-ping"]
+presences = ["dep:appwrite-presences"]
 projects = ["dep:appwrite-projects"]
 proxy = ["dep:appwrite-proxy"]
 reviews = ["dep:appwrite-reviews"]
+s3 = ["dep:appwrite-s3"]
 sites = ["dep:appwrite-sites"]
 storage = ["dep:appwrite-storage"]
 teams = ["dep:appwrite-teams"]
 users = ["dep:appwrite-users"]
+vcs = ["dep:appwrite-vcs"]
 worker = ["dep:appwrite-worker"]
 php-std = ["dep:php-std"]
 task-stats-resources = ["dep:task-stats-resources"]
@@ -94,13 +98,17 @@ appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
 appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
+appwrite-ping = { workspace = true, optional = true }
+appwrite-presences = { workspace = true, optional = true }
 appwrite-projects = { workspace = true, optional = true }
 appwrite-proxy = { workspace = true, optional = true }
 appwrite-reviews = { workspace = true, optional = true }
+appwrite-s3 = { workspace = true, optional = true }
 appwrite-sites = { workspace = true, optional = true }
 appwrite-storage = { workspace = true, optional = true }
 appwrite-teams = { workspace = true, optional = true }
 appwrite-users = { workspace = true, optional = true }
+appwrite-vcs = { workspace = true, optional = true }
 appwrite-worker = { path = "../worker", optional = true }
 php-std = { workspace = true, optional = true, default-features = true }
 task-stats-resources = { path = "../../../apps/task-stats-resources", optional = true }

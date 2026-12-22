@@ -51,6 +51,29 @@ pub const USERS: Schema = Schema {
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
 
+/// `Queries\Presences`.
+pub const PRESENCES: Schema = Schema {
+    attributes: &[
+        ("userInternalId", ColumnType::Id, false),
+        ("userId", STRING, false),
+        ("expiresAt", DATETIME, false),
+        ("status", STRING, false),
+        ("source", STRING, false),
+    ],
+};
+
+/// `Queries\Schedules` on the platform database.
+pub const SCHEDULES: Schema = Schema {
+    attributes: &[
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("projectId", STRING, false),
+        ("schedule", STRING, false),
+        ("active", BOOLEAN, false),
+        ("region", STRING, false),
+    ],
+};
+
 /// `Queries\Rules` on the platform database.
 pub const RULES: Schema = Schema {
     attributes: &[

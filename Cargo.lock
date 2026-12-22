@@ -148,13 +148,17 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-ping",
+ "appwrite-presences",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
+ "appwrite-s3",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "appwrite-vcs",
  "appwrite-worker",
  "task-stats-resources",
  "utopia-abuse",
@@ -214,6 +218,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-system",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 
@@ -309,6 +314,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]
@@ -382,6 +388,7 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "tokio",
  "utopia-http",
 ]
 
@@ -422,6 +429,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-ping"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "utopia-database",
+ "utopia-http",
+]
+
+[[package]]
+name = "appwrite-presences"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
@@ -444,13 +472,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-runtimes"
-version = "0.1.0"
-dependencies = [
- "utopia-system",
-]
-
-[[package]]
 name = "appwrite-reviews"
 version = "0.1.0"
 dependencies = [
@@ -460,6 +481,51 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
+]
+
+[[package]]
+name = "appwrite-s3"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-storage",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "crc32fast",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "http-body-util",
+ "indexmap",
+ "md-5 0.10.6",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "time",
+ "tower",
+ "tracing",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-storage",
+ "utopia-system",
  "utopia-validators",
 ]
 
@@ -476,13 +542,17 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-ping",
+ "appwrite-presences",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
+ "appwrite-s3",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "appwrite-vcs",
  "mimalloc",
  "serde_json",
  "tracing",
@@ -593,6 +663,24 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-vcs"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "hex",
+ "hmac 0.12.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -5342,6 +5430,7 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-dsn",
+ "utopia-php-std",
  "utopia-queue",
  "utopia-schedule",
  "utopia-span",
@@ -5966,6 +6055,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-circuit-breaker",
+ "utopia-dsn",
  "utopia-php-std",
  "utopia-pools",
  "utopia-telemetry",
@@ -6093,6 +6183,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-cache",
+ "utopia-dsn",
  "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",
@@ -6116,6 +6207,7 @@ name = "utopia-dns"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "futures-util",
  "getrandom 0.3.4",
  "http-body-util",
  "hyper",
@@ -6425,6 +6517,8 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "utopia-dsn",
+ "utopia-php-std",
  "utopia-telemetry",
 ]
 

@@ -18,8 +18,6 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Storage\Config\CacheControl;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
@@ -706,18 +704,15 @@ Http::init()
     ->inject('usage')
     ->inject('publisherForFunctions')
     ->inject('dbForProject')
-    ->inject('resourceToken')
     ->inject('mode')
     ->inject('apiKey')
-    ->inject('plan')
     ->inject('telemetry')
     ->inject('platform')
     ->inject('authorization')
-    ->inject('cacheControlForStorage')
     ->inject('responseCache')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, Document $resourceToken, string $mode, ?Key $apiKey, array $plan, Telemetry $telemetry, array $platform, Authorization $authorization, callable $cacheControlForStorage, callable $responseCache, Document $impersonatorUser, User $targetUser) {
+    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, callable $responseCache, Document $impersonatorUser, User $targetUser) {
 
         $response->setUser($targetUser);
         $response->setImpersonatorUser($impersonatorUser);
@@ -775,16 +770,9 @@ Http::init()
             ]);
         }
 
-        $rolesSource = $impersonatorUser->isEmpty() ? $user : $targetUser;
-
         $useCache = $route->getLabel('cache', false);
         $storageCacheOperationsCounter = $telemetry->createCounter('storage.cache.operations.load');
         if ($useCache) {
-            $roles = $authorization->getRoles();
-            $isAppUser = $rolesSource->isKey($roles);
-            $isImageTransformation = $route->getPath() === '/v1/storage/buckets/:bucketId/files/:fileId/preview';
-            $isDisabled = isset($plan['imageTransformations']) && $plan['imageTransformations'] === -1 && ! $rolesSource->isPrivileged($roles);
-
             $key = $request->cacheIdentifier();
             // `auto` params resolved from the Accept header: the response varies by Accept
             $negotiated = ! empty($request->getNegotiatedParams());
@@ -819,85 +807,7 @@ Http::init()
                 $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
                 $type = $parts[0];
 
-                if ($type === 'bucket' && (! $isImageTransformation || ! $isDisabled)) {
-                    $bucketId = $parts[1] ?? null;
-                    $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
-
-                    $isToken = ! $resourceToken->isEmpty() && $resourceToken->getAttribute('bucketInternalId') === $bucket->getSequence();
-                    $isPrivilegedUser = $user->isPrivileged($roles);
-
-                    if ($bucket->isEmpty() || (! $bucket->getAttribute('enabled') && ! $isAppUser && ! $isPrivilegedUser)) {
-                        throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
-                    }
-
-                    if (! $bucket->getAttribute('transformations', true) && ! $isAppUser && ! $isPrivilegedUser) {
-                        throw new Exception(Exception::STORAGE_BUCKET_TRANSFORMATIONS_DISABLED);
-                    }
-
-                    $fileSecurity = $bucket->getAttribute('fileSecurity', false);
-                    $valid = $authorization->isValid(new Input(PermissionType::Read, $bucket->getPermissionsByType(PermissionType::Read)));
-                    if (! $fileSecurity && ! $valid && ! $isToken) {
-                        throw new Exception(Exception::USER_UNAUTHORIZED);
-                    }
-
-                    $parts = explode('/', $cacheLog->getAttribute('resource'));
-                    $fileId = $parts[1] ?? null;
-
-                    if ($fileSecurity && ! $valid && ! $isToken) {
-                        $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId);
-                    } else {
-                        $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
-                    }
-
-                    if (! $resourceToken->isEmpty() && $resourceToken->getAttribute('fileInternalId') !== $file->getSequence()) {
-                        throw new Exception(Exception::USER_UNAUTHORIZED);
-                    }
-
-                    if ($file->isEmpty()) {
-                        throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
-                    }
-
-                    // Cached before this file existed: a deleted file with the same ID, whose
-                    // entries the deletes worker has not purged yet.
-                    if ($cacheLog->getCreatedAt() < $file->getCreatedAt()) {
-                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
-                        $cache->purge($key);
-                        $fallback?->purge($key);
-                        Span::add('storage.cache.superseded', true);
-                        $miss();
-
-                        return;
-                    }
-
-                    Span::add('storage.bucket.id', $bucketId);
-                    Span::add('storage.file.id', $fileId);
-                    // Do not update transformedAt if it's a console user
-                    if (! $user->isPrivileged($authorization->getRoles())) {
-                        $transformedAt = $file->getAttribute('transformedAt', '');
-                        if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $transformedAt) {
-                            $file->setAttribute('transformedAt', DateTime::now());
-                            $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $file->getAttribute('bucketInternalId'), $file->getId(), new Document([
-                                'transformedAt' => $file->getAttribute('transformedAt')
-                            ])));
-                        }
-                    }
-
-                    if ($isImageTransformation) {
-                        $cacheControl = $cacheControlForStorage(new StorageCacheControl(
-                            source: CacheControl::SOURCE_CACHE,
-                            user: $user,
-                            maxAge: $timestamp,
-                            project: $project,
-                            bucket: $bucket,
-                            file: $file,
-                            resourceToken: $resourceToken,
-                            fileSecurity: $fileSecurity,
-                            cacheLog: $cacheLog,
-                            route: $route,
-                            negotiated: $negotiated,
-                        ));
-                    }
-                } elseif ($type === 'video') {
+                if ($type === 'video') {
                     // Thumbnail previews inherit access from the video document's
                     // `$permissions` — re-check that before serving cached bytes.
                     $videoId = $parts[1] ?? null;
@@ -953,10 +863,8 @@ Http::init()
                     )));
                 }
                 $storageCacheOperationsCounter->add(1, ['result' => 'hit']);
-                if (! $isImageTransformation || ! $isDisabled) {
-                    Span::add('storage.cache.hit', true);
-                    $response->send($data);
-                }
+                Span::add('storage.cache.hit', true);
+                $response->send($data);
             } else {
                 $miss();
             }

@@ -990,6 +990,9 @@ impl Sql {
                     &join_aliases,
                     &self.join_wildcard_selections(collection, joins),
                 );
+                if has_distinct {
+                    self.apply_distinct_row_ids(builder, collection, &selections, joins, alias);
+                }
                 drop_selects = true;
                 has_selection_projection = true;
             } else if !joins.is_empty() {

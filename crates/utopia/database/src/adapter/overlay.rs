@@ -517,11 +517,18 @@ impl Adapter for Overlay {
     fn as_any(&self) -> &dyn Any {
         self
     }
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
     fn capabilities(&self) -> crate::capability::Capabilities {
         self.inner.capabilities()
     }
     fn supports(&self, capability: Capability) -> bool {
         self.inner.supports(capability)
+    }
+    /// Each dry run reads its own buffer first, over a cache other runs use too.
+    fn shares_reads(&self) -> bool {
+        false
     }
     fn limits(&self) -> Arc<Limits> {
         self.inner.limits()

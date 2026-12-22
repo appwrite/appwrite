@@ -5,6 +5,7 @@ mod databases;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
 mod static_list;
+mod usage;
 
 pub use static_list::StaticList;
 
@@ -26,6 +27,13 @@ use crate::locale::phones::Phones;
 use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
+
+pub(crate) async fn check_cache_health(cache: &utopia_cache::Cache) -> Result<()> {
+    if matches!(cache.ping().await, Ok(true)) {
+        return Ok(());
+    }
+    Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Cache failure on: cache"))
+}
 
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
@@ -81,6 +89,11 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
+    /// [`super::Hooks::execution_usage`]: what the edition adds to an execution's usage message.
+    pub async fn execution_usage(&self, message: &mut serde_json::Value) {
+        self.0.state.hooks.execution_usage(&*self.0, message).await;
+    }
+
     /// Dry-run invites must not notify external listeners.
     pub async fn email_verified(&self, user: &User) -> Result<()> {
         if self.is_shadow() {
@@ -132,6 +145,22 @@ impl<'a> ActionContext<'a> {
     /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
+    }
+
+    /// Ping the configured cache without exposing adapter errors.
+    pub async fn cache_health(&self) -> Result<()> {
+        check_cache_health(&self.0.state.cache).await
+    }
+
+    /// Check the publisher connection without publishing a message.
+    pub async fn pubsub_health(&self) -> Result<()> {
+        super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
+    }
+
+    /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
+    pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
+        let pools = crate::config::database_health_pools(&self.0.state.config.databases);
+        self.0.state.databases.health(pools).await
     }
 
     /// Mark the request immediately before its first side effect so PHP cannot

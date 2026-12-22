@@ -56,10 +56,13 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+pub(crate) mod dsn;
 #[cfg(feature = "mongo")]
 pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
+
+pub use dsn::connect;
 
 use std::any::Any;
 use std::future::Future;
@@ -639,6 +642,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
+
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
     fn capabilities(&self) -> Capabilities {
@@ -648,6 +657,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// Whether the adapter supports `capability` (`supports()`).
     fn supports(&self, capability: Capability) -> bool {
         self.capabilities().contains(capability)
+    }
+
+    /// Whether every handle over one cache reads the same rows, so reads of a row at the same
+    /// time may answer each other. False for an adapter that answers from writes of its own.
+    fn shares_reads(&self) -> bool {
+        true
     }
 
     /// The adapter's limits (`limits()`), built once per shared-tables mode.

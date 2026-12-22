@@ -62,7 +62,7 @@
 //! password validation, session attributes) run, and a client of their own is not recorded.
 //!
 //! With `X-Appwrite-Shadow-Effects: 1` the answer is a 200 holding
-//! `{"mode", "status", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
+//! `{"mode", "status", "speed", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
 //! "pubsub", "skipped"}}`; without it, the response alone.
 //!
 //! ## The two modes
@@ -127,7 +127,8 @@
 //! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
 //!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
 //! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
-//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline;
+//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline. The
+//!   OAuth2 redirect counts too, by its error when it redirects to the failure URL;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -462,7 +463,7 @@ pub fn key(secret: &str) -> String {
     mac.update(KEY_LABEL);
     mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
 }
-/// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
+/// `1`: answer with `{"mode", "status", "speed", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
 /// (the [module docs](self)).
@@ -1416,6 +1417,7 @@ mod tests {
         shadow.set_telemetry(&metrics);
         let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), shadow.clone())));
 
+        crate::platform::params::check_cache_health(&cache).await.unwrap();
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert!(!cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
         assert!(!cache.save("other", &CacheValue::from("w"), "", 0).await.unwrap());
@@ -1445,6 +1447,7 @@ mod tests {
     struct Peeks {
         inner: Memory,
         peeks: AtomicU64,
+        ping: utopia_cache::Result<bool>,
     }
 
     impl utopia_cache::Adapter for Peeks {
@@ -1467,7 +1470,7 @@ mod tests {
             utopia_cache::Adapter::flush(&self.inner).await
         }
         async fn ping(&self) -> utopia_cache::Result<bool> {
-            Ok(true)
+            self.ping.clone()
         }
         async fn size(&self) -> utopia_cache::Result<i64> {
             utopia_cache::Adapter::size(&self.inner).await
@@ -1487,11 +1490,27 @@ mod tests {
         }
     }
 
+    #[utopia_async::test]
+    async fn shadow_cache_health_reports_failed_pings_without_adapter_details() {
+        use crate::platform::params::check_cache_health;
+
+        let shadow = Arc::new(Shadow::default());
+        for ping in [Ok(false), Err(utopia_cache::Error::Runtime("private adapter detail".into()))] {
+            let backing = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0), ping });
+            let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing, shadow.clone())));
+            let error = check_cache_health(&cache).await.unwrap_err();
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "Cache failure on: cache");
+            assert_eq!(error.public_message(), "Server Error");
+        }
+        assert_eq!(shadow.blocked(Blocked::Cache), 0);
+    }
+
     /// A mutation record with a version and no value cannot be filled by a shadow: reading its
     /// epoch fails after one read of the record, not after every attempt.
     #[utopia_async::test]
     async fn an_epoch_the_shadow_cannot_fill_fails_after_one_read() {
-        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0) });
+        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0), ping: Ok(true) });
         let backing = Cache::from_dyn(peeks.clone());
         backing.lease("collection#state").await.unwrap();
         let cache = Arc::new(Cache::from_dyn(Arc::new(ReadOnlyCache::new(peeks.clone(), Arc::new(Shadow::default())))));

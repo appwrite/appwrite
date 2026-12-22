@@ -4,6 +4,7 @@ namespace Tests\E2E\Services\Proxy;
 
 use Appwrite\Platform\Modules\Proxy\Action;
 use Tests\E2E\Client;
+use Tests\E2E\Support\Proxy\ProxyHelpers;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\System\System;

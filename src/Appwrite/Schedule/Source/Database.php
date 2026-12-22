@@ -68,7 +68,6 @@ abstract class Database implements Source, Changes
             'interval' => $document->getAttribute('interval', 0),
             'active' => $document->getAttribute('active'),
             'resourceUpdatedAt' => $document->getAttribute('resourceUpdatedAt'),
-            'data' => $document->getAttribute('data', []),
         ];
 
         $projectId = (string) $schedule['projectId'];
@@ -85,7 +84,7 @@ abstract class Database implements Source, Changes
 
         if ($project->isEmpty()) {
             // Finish cleanup before reporting; a failed delete remains available for retry.
-            $this->dbForPlatform->deleteDocument('schedules', $document->getId());
+            $this->delete($document->getId());
 
             throw new \InvalidArgumentException("Project not found: {$projectId}");
         }
@@ -163,7 +162,8 @@ abstract class Database implements Source, Changes
                 $queries[] = Query::cursorAfter($latest);
             }
 
-            $schedules = $this->dbForPlatform->find('schedules', $queries);
+            // One schedule left by a deleted project cannot be decrypted, and must not stop the others: no source reads data
+            $schedules = $this->dbForPlatform->skipFilters(fn () => $this->dbForPlatform->find('schedules', $queries), ['encrypt']);
             $sum = \count($schedules);
 
             foreach ($schedules as $schedule) {
@@ -210,6 +210,14 @@ abstract class Database implements Source, Changes
         return $project;
     }
 
+    /**
+     * Removes a schedule without decrypting it, as its project may be gone.
+     */
+    private function delete(string $scheduleId): void
+    {
+        $this->dbForPlatform->skipFilters(fn () => $this->dbForPlatform->deleteDocument('schedules', $scheduleId), ['encrypt']);
+    }
+
     private function deleteOrphan(string $scheduleId): void
     {
         \go(function () use ($scheduleId): void {
@@ -218,7 +226,7 @@ abstract class Database implements Source, Changes
             $error = null;
 
             try {
-                $this->dbForPlatform->deleteDocument('schedules', $scheduleId);
+                $this->delete($scheduleId);
             } catch (\Throwable $th) {
                 $error = $th;
             } finally {
