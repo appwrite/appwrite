@@ -85,7 +85,7 @@ Treat `Error::Unconfirmed` as a change that may already have happened. Check pro
 
 ### Name.com
 
-With `registrar`, construct `NameCom::new(username, token)`. Use `with_client` for a single-attempt transport and `with_timeout` for the total deadline (default ten seconds). Availability primes the price cache for the minimum term. Each term records separate prices for new registrations, renewals and transfers. Cancellation returns false without sending a request. PHP reports success for this no-op. Purchases and transfers request WHOIS privacy. Changes require explicit confirmation, including the returned nameservers or changed domain fields. Provider diagnostics are filtered to avoid exposing contact details.
+With `registrar`, construct `NameCom::new(username, token)`. Use `with_client` for a single-attempt transport and `with_timeout` for the total deadline (default ten seconds). Availability primes the price cache for the minimum term. Each term records separate prices for new registrations, renewals and transfers. Cancellation returns false without sending a request. PHP reports success for this no-op. Purchases and transfers request WHOIS privacy. Changes require explicit confirmation, including the returned nameservers or changed domain fields. `get_delegation_signers`, `add_delegation_signer` and `remove_delegation_signer` manage the DS records that turn on DNSSEC. Provider diagnostics are filtered to avoid exposing contact details.
 
 ### OpenSRS
 

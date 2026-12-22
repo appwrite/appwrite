@@ -348,6 +348,28 @@ impl Cache {
         }
     }
 }
+/// A DS record: the digest of a zone's DNSSEC key, published by the registry (RFC 4034 section 5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DelegationSigner {
+    /// Short number that finds the key.
+    pub key_tag: u16,
+    /// IANA DNSSEC algorithm number of the key.
+    pub algorithm: u8,
+    /// IANA DS digest type.
+    pub digest_type: u8,
+    digest: String,
+}
+impl DelegationSigner {
+    /// A record with a hex digest, in either case.
+    pub fn new(key_tag: u16, algorithm: u8, digest_type: u8, digest: &str) -> Self {
+        Self { key_tag, algorithm, digest_type, digest: digest.to_ascii_uppercase() }
+    }
+    /// Uppercase hex.
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+}
+
 /// PHP Registrar and its adapter share one interface.
 #[async_trait]
 pub trait Registrar: Send + Sync {
@@ -367,6 +389,20 @@ pub trait Registrar: Send + Sync {
     async fn update_domain(&self, domain: &str, details: UpdateDetails) -> Result<bool>;
     /// Change delegation.
     async fn update_nameservers(&self, domain: &str, hosts: &[String]) -> Result<Nameservers>;
+    /// The DS records of a domain at the registry, where supported.
+    async fn get_delegation_signers(&self, _domain: &str) -> Result<Vec<DelegationSigner>> {
+        Err(Kind::Domain.error(0, "Method not implemented"))
+    }
+    /// Add a DS record at the registry, next to those the domain has, where supported.
+    /// Resolvers then reject answers from nameservers that do not sign with its key.
+    async fn add_delegation_signer(&self, _domain: &str, _signer: &DelegationSigner) -> Result<()> {
+        Err(Kind::Domain.error(0, "Method not implemented"))
+    }
+    /// Remove one DS record from the registry, where supported.
+    /// Resolvers can keep the removed record until its TTL expires.
+    async fn remove_delegation_signer(&self, _domain: &str, _signer: &DelegationSigner) -> Result<()> {
+        Err(Kind::Domain.error(0, "Method not implemented"))
+    }
     /// Turn off DNSSEC by removing every DS record from the registry.
     /// Resolvers can keep the removed records until their TTL expires.
     async fn remove_dnssec(&self, domain: &str) -> Result<()>;
@@ -432,6 +468,7 @@ enum Operation {
     Renew,
     Update,
     Nameservers,
+    AddDnssec,
     Dnssec,
     Resend,
     Cancel,
@@ -445,6 +482,7 @@ impl Operation {
             Self::Renew => "renew",
             Self::Update => "updateDomain",
             Self::Nameservers => "updateNameservers",
+            Self::AddDnssec => "addDelegationSigner",
             Self::Dnssec => "removeDnssec",
             Self::Resend => "resendVerification",
             Self::Cancel => "cancelPurchase",
