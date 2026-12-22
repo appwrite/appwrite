@@ -352,6 +352,16 @@ impl Registrar for NameCom {
         }
         Ok(super::Nameservers { successful: true, nameservers, ..Default::default() })
     }
+    async fn remove_dnssec(&self, domain: &str) -> Result<()> {
+        let path = format!("domains/{domain}/dnssec");
+        let v = self.send(Read, &path, None).await?;
+        for record in v["dnssec"].as_array().into_iter().flatten() {
+            let digest = record["digest"].as_str().ok_or_else(|| Kind::Domain.error(0, "Invalid DS record"))?;
+            let path = format!("{path}/{}", rawurlencode(digest.as_bytes()));
+            self.request(Operation::Dnssec, "DELETE", &path, Bytes::new()).await?;
+        }
+        Ok(())
+    }
     async fn update_domain(&self, domain: &str, d: UpdateDetails) -> Result<bool> {
         d.validate()?;
         let mut data = json!({});

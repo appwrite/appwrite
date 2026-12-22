@@ -229,6 +229,27 @@ class NameCom extends Adapter
     }
 
     /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/delete-dnssec
+     */
+    public function removeDnssec(string $domain): void
+    {
+        try {
+            /** @var list<array{digest: string}> $records */
+            $records = $this->send('GET', "/core/v1/domains/{$domain}/dnssec")['dnssec'] ?? [];
+
+            foreach ($records as $record) {
+                $this->send('DELETE', "/core/v1/domains/{$domain}/dnssec/" . rawurlencode($record['digest']));
+            }
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to remove DNSSEC: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+    }
+
+    /**
      * Contacts whose email verification is still pending, across the account
      *
      * Name.com adds a record about every 10 minutes after a registration or a

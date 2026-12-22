@@ -88,6 +88,23 @@ async fn orders_and_privacy() {
     assert_eq!(r[2].uri().path(), "/core/v1/domains/example.org:renew");
     assert_eq!(r[3].method(), "PATCH");
     assert_eq!(r[3].body().as_ref(), br#"{"privacyEnabled":false}"#);
+
+    s.reply(200, r#"{"dnssec":[{"digest":"AB12"},{"digest":"CD34"}]}"#);
+    s.reply(204, "");
+    s.reply(204, "");
+    a.remove_dnssec(domain).await.unwrap();
+    let calls: Vec<_> = s.take().iter().map(|r| format!("{} {}", r.method(), r.uri().path())).collect();
+    assert_eq!(
+        calls,
+        [
+            "GET /core/v1/domains/example.org/dnssec",
+            "DELETE /core/v1/domains/example.org/dnssec/AB12",
+            "DELETE /core/v1/domains/example.org/dnssec/CD34",
+        ]
+    );
+    s.reply(200, r#"{"dnssec":[{"digest":"AB12"}]}"#);
+    s.timeout();
+    assert!(matches!(a.remove_dnssec(domain).await, Err(Error::Unconfirmed { operation: "removeDnssec", .. })));
 }
 #[tokio::test]
 async fn verification_pages_and_resend() {
