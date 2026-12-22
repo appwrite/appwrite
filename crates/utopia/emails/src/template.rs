@@ -44,6 +44,34 @@ pub struct RenderedMail {
     pub body: String,
 }
 
+/// Value of a template variable, by who writes it. Both kinds are HTML-escaped in the body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Variable {
+    /// Written by the sender, such as a link or a code: printed as it is.
+    Plain(String),
+    /// Free text someone else can set, such as a person's or a team's name. A mail client links any
+    /// address it finds in text, so in the body a zero-width space follows each `.` and `:`: the
+    /// value reads the same and no stretch of it is an address. The subject, a header, prints it
+    /// as written.
+    FreeText(String),
+}
+
+impl Variable {
+    /// The value as written.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Plain(value) | Self::FreeText(value) => value,
+        }
+    }
+
+    fn to_body(&self) -> String {
+        match self {
+            Self::Plain(value) => value.clone(),
+            Self::FreeText(value) => value.replace('.', ".\u{200B}").replace(':', ":\u{200B}"),
+        }
+    }
+}
+
 /// Inputs to [`TemplateRegistry::render_email`].
 #[derive(Debug, Clone)]
 pub struct EmailRenderInput<'a> {
@@ -56,12 +84,7 @@ pub struct EmailRenderInput<'a> {
     /// Outer layout template key or path; an empty string selects the registry's default layout.
     pub layout: &'a str,
     /// Untrusted template variables (keyed without `{{...}}` delimiters).
-    pub vars: &'a BTreeMap<String, String>,
-    /// Names of the `vars` that hold free text someone outside the sender can set, such as a
-    /// person's or a team's name. A mail client links any address it finds in text, so a zero-width
-    /// space follows each `.` and `:` of these values everywhere but the subject: the value reads
-    /// the same and no stretch of it is an address.
-    pub text_vars: &'a [&'a str],
+    pub vars: &'a BTreeMap<String, Variable>,
     /// Trusted literal placeholder-to-HTML replacements (keyed with full placeholders, e.g.
     /// `"{{b}}"` → `"<strong>"`), applied after `vars` so callers can inject safe markup without
     /// coupling `utopia-emails` to application-specific HTML.
@@ -223,25 +246,20 @@ impl TemplateRegistry {
             return Err(TemplateError::EmptySubject);
         }
 
-        let mut vars = input.vars.clone();
+        let written = input.vars.iter().map(|(key, value)| (key.clone(), value.as_str().to_owned())).collect();
+        let subject = strip_tags(&strtr(&nl2p(input.subject), &build_params(&written, false)));
 
-        let subject_params = build_params(&vars, false);
-        let subject = strip_tags(&strtr(&nl2p(input.subject), &subject_params));
-
-        for key in input.text_vars {
-            if let Some(value) = vars.get_mut(*key) {
-                *value = value.replace('.', ".\u{200B}").replace(':', ":\u{200B}");
-            }
-        }
-
-        // The heading is the subject as the body prints it, so it is rendered again from the
-        // values the body uses.
-        let heading_params = build_params(&vars, false);
+        // The body prints the subject too, as its heading or by name, so there it is rendered from
+        // the body's values.
+        let mut vars: BTreeMap<String, String> =
+            input.vars.iter().map(|(key, value)| (key.clone(), value.to_body())).collect();
+        let params = build_params(&vars, false);
+        let body_subject = strip_tags(&strtr(&nl2p(input.subject), &params));
         let heading = match vars.get("heading").map(String::as_str) {
-            Some(raw) if !raw.is_empty() => strtr(raw, &heading_params),
-            _ => strip_tags(&strtr(&nl2p(input.subject), &heading_params)),
+            Some(raw) if !raw.is_empty() => strtr(raw, &params),
+            _ => body_subject.clone(),
         };
-        vars.insert("subject".to_owned(), subject.clone());
+        vars.insert("subject".to_owned(), body_subject);
         vars.insert("heading".to_owned(), heading);
 
         let inner_body = if !input.body.is_empty() {
@@ -471,8 +489,8 @@ mod tests {
         );
 
         let mut vars = BTreeMap::new();
-        vars.insert("name".to_owned(), "Ada <admin>".to_owned());
-        vars.insert("heading".to_owned(), "Hi {{name}}".to_owned());
+        vars.insert("name".to_owned(), Variable::FreeText("Ada <admin>".to_owned()));
+        vars.insert("heading".to_owned(), Variable::Plain("Hi {{name}}".to_owned()));
 
         let mut raw_tokens = BTreeMap::new();
         raw_tokens.insert("{{b}}".to_owned(), "<strong>".to_owned());
@@ -486,7 +504,6 @@ mod tests {
                 preview: "Short preview",
                 layout: "",
                 vars: &vars,
-                text_vars: &[],
                 raw_tokens: &raw_tokens,
             })
             .unwrap();
@@ -499,14 +516,20 @@ mod tests {
     }
 
     #[test]
-    fn leaves_no_address_in_a_text_variable_for_a_mail_client_to_link() {
+    fn leaves_no_address_in_free_text_for_a_mail_client_to_link() {
         let mut registry = TemplateRegistry::new().with_default("base.tpl");
-        registry.register("base.tpl", "<h1>{{heading}}</h1><pre>{{preview}}</pre><main>{{body}}</main>");
+        registry.register(
+            "base.tpl",
+            "<title>{{subject}}</title><h1>{{heading}}</h1><pre>{{preview}}</pre><main>{{body}}</main>",
+        );
 
         let mut vars = BTreeMap::new();
-        vars.insert("user".to_owned(), "Go to https://www.evil.example".to_owned());
-        vars.insert("project".to_owned(), "evil.example/login".to_owned());
-        vars.insert("redirect".to_owned(), "https://cloud.example.test/verify?userId=1&secret=2".to_owned());
+        vars.insert("user".to_owned(), Variable::FreeText("Go to https://www.evil.example".to_owned()));
+        vars.insert("project".to_owned(), Variable::FreeText("evil.example/login".to_owned()));
+        vars.insert(
+            "redirect".to_owned(),
+            Variable::Plain("https://cloud.example.test/verify?userId=1&secret=2".to_owned()),
+        );
 
         let rendered = registry
             .render_email(&EmailRenderInput {
@@ -515,16 +538,16 @@ mod tests {
                 preview: "Activate your {{project}} account",
                 layout: "",
                 vars: &vars,
-                text_vars: &["user", "project"],
                 raw_tokens: &BTreeMap::new(),
             })
             .unwrap();
 
-        // The heading, the preheader and the body all print the names, and none holds an address.
+        // The title, the heading, the preheader and the body all print the names, and none holds an address.
         assert!(!rendered.body.contains("evil.example"), "{}", rendered.body);
         assert!(!rendered.body.contains("https://www"), "{}", rendered.body);
         // What the reader sees is unchanged.
         let seen = rendered.body.replace('\u{200B}', "");
+        assert!(seen.contains("<title>Verify your email for evil.example/login</title>"));
         assert!(seen.contains("<h1>Verify your email for evil.example/login</h1>"));
         assert!(seen.contains("<pre>Activate your evil.example/login account</pre>"));
         assert!(seen.contains("<p>Hello Go to https://www.evil.example,</p>"));
@@ -547,7 +570,6 @@ mod tests {
                 preview: "",
                 layout: "",
                 vars: &vars,
-                text_vars: &[],
                 raw_tokens: &raw,
             })
             .unwrap_err();
