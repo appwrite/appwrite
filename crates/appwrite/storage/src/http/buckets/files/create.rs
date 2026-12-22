@@ -165,15 +165,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::with_message(ErrorType::StorageInvalidFileSize, "File size not allowed"));
     }
 
-    // An unfinished upload whose key a project key wraps is PHP's to continue: refused while nothing is written.
-    let collection = schema::bucket_collection(&sequence_text(&bucket));
-    let pending = db.authorization().skip(db.get_document(&collection, &file_id, Vec::new(), false)).await?;
-    if encryption::project_keyed(&pending)
-        && contents::int(&pending, file_attr::CHUNKS_UPLOADED, 0) != contents::int(&pending, file_attr::CHUNKS_TOTAL, 1)
-    {
-        return Err(refuse(context, contents::ProjectKey));
-    }
-
     let storage = device::files(&context.project.id).map_err(contents::storage_error)?;
     let ext = upload::path_extension(&file_name);
     let raw_path = storage.path(&format!("{file_id}.{ext}"));
@@ -190,7 +181,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         db: &db,
         bucket: &bucket,
         storage,
-        collection,
+        collection: schema::bucket_collection(&sequence_text(&bucket)),
         file_id,
         file_name,
         file_tmp_name,
@@ -206,9 +197,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         meta,
         created_in_request: false,
     };
-
-    // Past this point the lock, storage device and database may be mutated: never fall back to PHP.
-    context.commit();
 
     let lock_key = format!("storage:file:{}:{}:{}", context.project.id, bucket.id(), session.file_id);
     let lock = Distributed::new(context.state.lock.redis().clone(), lock_key, LOCK_TTL_SECONDS);
@@ -261,6 +249,17 @@ impl UploadSession<'_> {
             .authorization()
             .skip(self.db.get_document(&self.collection, &self.file_id, Vec::new(), false))
             .await?;
+        // An unfinished upload whose key a project key wraps is PHP's to continue. Only the lock is taken so
+        // far, and it is released before the refusal leaves.
+        if encryption::project_keyed(&existing)
+            && contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0)
+                != contents::int(&existing, file_attr::CHUNKS_TOTAL, 1)
+        {
+            return Err(refuse(context, contents::ProjectKey));
+        }
+        // Past this point the storage device and database may be mutated: never fall back to PHP.
+        context.commit();
+
         if !existing.is_empty() {
             self.chunks = contents::int(&existing, file_attr::CHUNKS_TOTAL, 1);
             let uploaded = contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0);

@@ -513,8 +513,12 @@ async fn create_file_refuses_to_continue_a_project_keyed_upload() {
         let stored = db.get_document("bucket_1", "a", Vec::new(), false).await.unwrap();
         assert_eq!(stored.raw("chunksUploaded"), Some(&Value::Int(1)));
     }
-    settle().await;
-    assert!(!commands.lock().unwrap().iter().any(|c| c.contains("storage:file:")), "the upload lock must not be taken");
+    // Released with each refusal, so PHP can take the same lock.
+    let commands = commands.lock().unwrap();
+    let locks: Vec<usize> = (0..commands.len()).filter(|i| commands[*i] == "SET storage:file:p1:public:a").collect();
+    assert_eq!(locks.len(), 4);
+    assert!(locks.iter().all(|i| commands[i + 1].contains("\"del\"")), "{commands:?}");
+    drop(commands);
 
     remove_databases(name);
 }
