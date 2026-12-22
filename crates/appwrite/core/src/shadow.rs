@@ -62,7 +62,7 @@
 //! password validation, session attributes) run, and a client of their own is not recorded.
 //!
 //! With `X-Appwrite-Shadow-Effects: 1` the answer is a 200 holding
-//! `{"mode", "status", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
+//! `{"mode", "status", "speed", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
 //! "pubsub", "skipped"}}`; without it, the response alone.
 //!
 //! ## The two modes
@@ -462,7 +462,7 @@ pub fn key(secret: &str) -> String {
     mac.update(KEY_LABEL);
     mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
 }
-/// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
+/// `1`: answer with `{"mode", "status", "speed", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
 /// (the [module docs](self)).

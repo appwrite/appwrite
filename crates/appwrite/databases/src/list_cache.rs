@@ -5,11 +5,13 @@
 //! Every key, field and value here is byte for byte what PHP writes, so either runtime serves
 //! what the other cached: `tests/list_cache.rs` checks them against what PHP computed.
 
-use php_std::json::Flags;
 use utopia_database::value::{Array, Str};
 use utopia_database::{Database, Document, Query, Value};
 
-pub use appwrite_core::database::list_cache::ListCache;
+pub use appwrite_core::database::list_cache::{
+    HEADER, ListCache, cached_documents, cached_total, documents_value, total_value,
+};
+use appwrite_core::database::list_cache::{json, md5, queries_json};
 
 /// `LIST_CACHE_FIELD_DOCUMENTS`: the documents of a list, as their `getArrayCopy()`.
 pub const DOCUMENTS: &str = "documents";
@@ -17,19 +19,6 @@ pub const DOCUMENTS: &str = "documents";
 pub const TOTAL: &str = "total";
 /// `LIST_CACHE_FIELD_OPERATIONS`: the operations each listed document is metered for.
 pub const OPERATIONS: &str = "operations";
-
-/// The response header that tells whether the documents were cached (`hit`) or read (`miss`).
-pub const HEADER: &str = "x-appwrite-cache";
-
-/// `json_encode($value)` with PHP's default flags; `""` when it fails (PHP's `false` in a
-/// concatenation).
-fn json(value: &Value) -> String {
-    php_std::json::encode(value, Flags::NONE, php_std::json::DEFAULT_DEPTH).unwrap_or_default()
-}
-
-fn md5(text: &str) -> String {
-    String::from_utf8_lossy(&php_std::string::md5_hex(text.as_bytes())).into_owned()
-}
 
 /// `sprintf('%s', $value)` of a tenant or a sequence: `null` is empty.
 fn segment(value: &Value) -> String {
@@ -77,44 +66,9 @@ fn permissions(collection: &Document) -> Value {
     Value::Array(permissions.into_iter().map(|p| Value::Str(Str::from(p))).collect())
 }
 
-/// `json_encode(array_map(fn ($q) => $q->toArray(), $queries))`: each query as `toString()`
-/// writes it, as a list; `""` when one cannot be written.
-fn queries_json(queries: &[Query]) -> String {
-    let mut parts = Vec::with_capacity(queries.len());
-    for query in queries {
-        match query.to_json() {
-            Ok(json) => parts.push(json),
-            Err(_) => return String::new(),
-        }
-    }
-    format!("[{}]", parts.join(","))
-}
-
-/// The documents of a list as PHP caches them: each `getArrayCopy()`.
-pub fn documents_value(documents: &[Document]) -> php_std::Value {
-    php_std::Value::Array(documents.iter().map(|document| php_std::Value::Array(document.plain_copy())).collect())
-}
-
 /// The operations of a list as PHP caches them: `Operations::counts()`, a list of integers.
 pub fn operations_value(counts: &[i64]) -> php_std::Value {
     php_std::Value::Array(counts.iter().map(|c| php_std::Value::Int(*c)).collect())
-}
-
-/// The total of a list as PHP caches it: `(string) $total`.
-pub fn total_value(total: i64) -> php_std::Value {
-    php_std::Value::Str(Str::from(total.to_string()))
-}
-
-/// The documents a cached `documents` field holds, each `new Document($row)`; `None` when it
-/// is not an array (`is_array()`), or a row is not one.
-pub fn cached_documents(value: php_std::Value) -> Option<Vec<Document>> {
-    let php_std::Value::Array(rows) = value else { return None };
-    let mut documents = Vec::with_capacity(rows.len());
-    for (_, row) in rows {
-        let Value::Array(row) = utopia_database::value::from_plain(row) else { return None };
-        documents.push(Document::new(row).ok()?);
-    }
-    Some(documents)
 }
 
 /// `recordCachedOperations()`: the cached counts when they are a list of positive integers, one
@@ -132,12 +86,4 @@ pub fn cached_operations(value: Option<php_std::Value>, documents: usize) -> Opt
         }
     }
     Some(list)
-}
-
-/// `(int) $cachedTotal`, unless it is `null` or not cached.
-pub fn cached_total(value: Option<php_std::Value>) -> Option<i64> {
-    match value? {
-        php_std::Value::Null | php_std::Value::Bool(false) => None,
-        value => Some(utopia_database::value::to_long(&utopia_database::value::from_plain(value))),
-    }
 }

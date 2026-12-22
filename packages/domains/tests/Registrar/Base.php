@@ -297,6 +297,7 @@ abstract class Base extends TestCase
         $testDomain = $this->getTestDomain();
         $nameservers = $this->getDefaultNameservers();
 
+        $this->getRegistrar()->removeDnssec($testDomain);
         $result = $this->getRegistrar()->updateNameservers($testDomain, $nameservers);
 
         $this->assertTrue($result['successful']);

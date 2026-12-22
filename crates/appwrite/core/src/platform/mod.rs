@@ -775,6 +775,12 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// Whether `route` echoes any CORS origin with credentials disabled
+    /// (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+    fn permissive_origin(&self, _route: &Route) -> bool {
+        false
+    }
+
     /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
     /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
     /// configures its own: every project allows them as origins, and they get no certificate.
@@ -887,6 +893,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// Edits the usage message of an execution that ran within the request `context` serves,
+    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
+    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
+    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 
     /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
     /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
@@ -1058,8 +1071,8 @@ pub struct Platform {
 }
 
 /// The routing table, shared by the platform's clones (one per request).
-struct Routes {
-    router: Router<Arc<Route>>,
+pub(in crate::platform) struct Routes {
+    pub(in crate::platform) router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
@@ -1180,7 +1193,7 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state.clone()))
+            .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(layers::ShedLayer::new(state.is_shadow()))

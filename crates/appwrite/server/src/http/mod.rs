@@ -10,7 +10,6 @@ pub mod graphql;
 pub mod migrations;
 pub mod notifications;
 pub mod organization;
-pub mod presences;
 pub mod project;
 pub mod tokens;
 pub mod usage;

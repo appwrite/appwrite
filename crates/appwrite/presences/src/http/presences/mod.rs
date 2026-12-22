@@ -1,13 +1,16 @@
-//! PHP-served Presences SDK declarations in service order.
+//! Presences routes in service order. PHP serves the writes.
 use appwrite_core::platform::params::SdkParameter::{Optional, Required};
-use appwrite_core::platform::params::{Bool, Parameter, ProjectUid, SdkMethod, SdkOptions};
-use appwrite_core::platform::{Group, Labels, Route};
+use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkMethod, SdkOptions};
+use appwrite_core::platform::{ActionContext, Context, Group, Labels, Reply, Route};
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
-use appwrite_core::{ok, param, params, route};
+use appwrite_core::{Error, ErrorType, Result, ok, param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
+use utopia_validators::object::Range;
 
-use crate::http::StaticQueries;
+use crate::model::Presence;
+
+const PRESENCES: &str = "presenceLogs";
 
 const GROUPS: &[Group] = &[Group::Api, Group::Presences];
 
@@ -35,6 +38,21 @@ impl Parameter for Field {
             Self::NewMetadata => json!({"validator":"JSONObject","default":null,"optional":true}),
             Self::Ttl => json!({"validator":"Range","default":0,"min":0,"max":86400,"optional":true}),
         }
+    }
+}
+
+/// How long a list may be served from the cache, in seconds. Zero reads the database.
+struct CacheTtl;
+impl Parameter for CacheTtl {
+    fn metadata(&self) -> Value {
+        Field::Ttl.metadata()
+    }
+}
+impl Input for CacheTtl {
+    type Output = i64;
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let ttl = context.optional(name, Value::from(0), &Range::new(0, 86400))?;
+        Ok(Range::value(&ttl).unwrap_or(0))
     }
 }
 

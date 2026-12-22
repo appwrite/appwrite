@@ -165,7 +165,7 @@ $registrar->updateDomain('example.com', new UpdateDetails(autoRenew: true));
 
 The Name.com adapter asks for WHOIS privacy on every purchase and transfer, and Name.com adds it where the TLD supports it. Pass `new UpdateDetails(privacy: false)` to `updateDomain()` to turn it off.
 
-The registrar API also provides `tlds()`, `updateNameservers()`, `getPrice()`, `getAuthCode()`, `cancelPurchase()`, and `checkTransferStatus()`.
+The registrar API also provides `tlds()`, `updateNameservers()`, `removeDnssec()`, `getPrice()`, `getAuthCode()`, `cancelPurchase()`, and `checkTransferStatus()`.
 
 ### Price caching
 

@@ -23,6 +23,8 @@ pub use appwrite_locale as locale;
 pub use appwrite_messaging as messaging;
 #[cfg(feature = "ping")]
 pub use appwrite_ping as ping;
+#[cfg(feature = "presences")]
+pub use appwrite_presences as presences;
 #[cfg(feature = "projects")]
 pub use appwrite_projects as projects;
 #[cfg(feature = "proxy")]

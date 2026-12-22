@@ -142,6 +142,17 @@ abstract class Adapter extends DomainsAdapter
     }
 
     /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry.
+     * Resolvers can keep the removed records until their TTL expires.
+     *
+     * @throws \Exception
+     */
+    public function removeDnssec(string $domain): void
+    {
+        throw new \Exception('Method not implemented');
+    }
+
+    /**
      * Contacts whose email verification is still pending, across the account.
      * An adapter that cannot report them returns none.
      *

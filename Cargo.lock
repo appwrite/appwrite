@@ -149,6 +149,7 @@ dependencies = [
  "appwrite-locale",
  "appwrite-messaging",
  "appwrite-ping",
+ "appwrite-presences",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -311,6 +312,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]
@@ -434,6 +436,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-presences"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
@@ -527,6 +541,7 @@ dependencies = [
  "appwrite-locale",
  "appwrite-messaging",
  "appwrite-ping",
+ "appwrite-presences",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",

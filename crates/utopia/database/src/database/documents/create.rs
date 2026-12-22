@@ -56,6 +56,7 @@ impl Database {
 
                         let document = self.inner.adapter.create_document(collection, document).await?;
                         super::super::readback::observe_link_insert(self, collection, &document);
+                        super::super::readback::observe_create(self, collection, &document);
                         self.join(Event::DocumentCreate, || Domain::DocumentCreated {
                             collection: collection.id().to_owned(),
                             document: document.clone(),

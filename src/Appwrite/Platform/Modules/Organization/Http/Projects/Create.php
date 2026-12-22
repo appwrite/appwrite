@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Organization\Http\Projects;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\SDK\AuthType;
@@ -69,6 +70,7 @@ class Create extends Action
             ->param('region', System::getEnv('_APP_REGION', 'default'), new WhiteList(array_keys(array_filter(Config::getParam('regions'), fn ($config) => !$config['disabled']))), 'Project Region.', true, enum: new Enum(name: 'Region'))
             ->inject('response')
             ->inject('dbForPlatform')
+            ->inject('projectKeys')
             ->inject('cache')
             ->inject('databaseFactory')
             ->inject('pools')
@@ -77,7 +79,7 @@ class Create extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $projectId, string $name, string $region, Response $response, Database $dbForPlatform, Cache $cache, Provisioner $databaseFactory, Group $pools, Hooks $hooks, Document $team)
+    public function action(string $projectId, string $name, string $region, Response $response, Database $dbForPlatform, Keys $projectKeys, Cache $cache, Provisioner $databaseFactory, Group $pools, Hooks $hooks, Document $team)
     {
         $allowList = \array_filter(\explode(',', System::getEnv('_APP_PROJECT_REGIONS', '')));
 
@@ -165,26 +167,33 @@ class Create extends Action
         }
 
         try {
-            $project = $dbForPlatform->createDocument('projects', new Document([
-                '$id' => $projectId,
-                '$permissions' => $this->getPermissions($team->getId(), $projectId),
-                'name' => $name,
-                'teamInternalId' => $team->getSequence(),
-                'teamId' => $team->getId(),
-                'region' => $region,
-                'version' => APP_VERSION_STABLE,
-                'services' => new \stdClass(),
-                'platforms' => null,
-                'oAuthProviders' => [],
-                'webhooks' => null,
-                'keys' => null,
-                'auths' => $auths,
-                'accessedAt' => DateTime::now(),
-                'search' => implode(' ', [$projectId, $name]),
-                'database' => $dsn,
-                'labels' => [],
-                'status' => PROJECT_STATUS_ACTIVE,
-            ]));
+            // The project and its first data key are created together, or neither is
+            $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectKeys, $projectId, $name, $team, $region, $auths, $dsn) {
+                $project = $dbForPlatform->createDocument('projects', new Document([
+                    '$id' => $projectId,
+                    '$permissions' => $this->getPermissions($team->getId(), $projectId),
+                    'name' => $name,
+                    'teamInternalId' => $team->getSequence(),
+                    'teamId' => $team->getId(),
+                    'region' => $region,
+                    'version' => APP_VERSION_STABLE,
+                    'services' => new \stdClass(),
+                    'platforms' => null,
+                    'oAuthProviders' => [],
+                    'webhooks' => null,
+                    'keys' => null,
+                    'auths' => $auths,
+                    'accessedAt' => DateTime::now(),
+                    'search' => implode(' ', [$projectId, $name]),
+                    'database' => $dsn,
+                    'labels' => [],
+                    'status' => PROJECT_STATUS_ACTIVE,
+                    'encryptionKeyVersion' => 1,
+                ]));
+                $projectKeys->create($project, 1);
+
+                return $project;
+            });
         } catch (Duplicate) {
             throw new Exception(Exception::PROJECT_ALREADY_EXISTS);
         }

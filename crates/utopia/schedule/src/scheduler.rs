@@ -724,6 +724,14 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
             self.sync_if_due().await?;
 
+            // With nothing loaded yet, a tick would find nothing due and commit the window as
+            // covered: every run in it would be lost. The first load that succeeds catches up.
+            if self.last_sync_at.is_none() {
+                self.next_sync_at = None;
+                pause = self.tick;
+                continue;
+            }
+
             let occurrences = self.tick().await?;
             self.deliver(occurrences, handler).await?;
             self.commit().await?;

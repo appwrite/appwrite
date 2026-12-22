@@ -80,20 +80,30 @@ pub(crate) fn unwrap_envelope(context: &Context, envelope: &Json) -> Result<Ciph
     ))
 }
 
-/// Opens a file document's segmented encryption key from `metadata.encryption`.
-pub(crate) fn open_file(context: &Context, file: &Document) -> Result<Cipher> {
+/// `metadata.encryption`: the file's wrapped key, when it has one.
+pub(crate) fn envelope(file: &Document) -> Option<Json> {
     let metadata = match file.json(file_attr::METADATA) {
         Some(Json::String(text)) => serde_json::from_str(&text).unwrap_or_default(),
         Some(json) => json,
         None => Json::Null,
     };
-    let Some(envelope) = metadata.get("encryption").filter(|envelope| !envelope.is_null()) else {
+    metadata.get("encryption").filter(|envelope| !envelope.is_null()).cloned()
+}
+
+/// Whether the file's key is wrapped by its project's key, a null `projectKey` included.
+pub(crate) fn project_keyed(file: &Document) -> bool {
+    envelope(file).is_some_and(|envelope| envelope.get("projectKey").is_some())
+}
+
+/// Opens a file document's segmented encryption key from `metadata.encryption`.
+pub(crate) fn open_file(context: &Context, file: &Document) -> Result<Cipher> {
+    let Some(envelope) = envelope(file) else {
         return Err(Error::with_message(
             ErrorType::GeneralServerError,
             format!("File {} has no encryption key", file.id()),
         ));
     };
-    unwrap_envelope(context, envelope)
+    unwrap_envelope(context, &envelope)
 }
 
 /// Resolves the [`WholeCipher`] needed to decrypt `file` given its `openSSLCipher`.
