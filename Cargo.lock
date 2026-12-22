@@ -6008,6 +6008,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-circuit-breaker",
+ "utopia-dsn",
  "utopia-php-std",
  "utopia-pools",
  "utopia-telemetry",
