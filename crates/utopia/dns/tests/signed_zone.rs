@@ -180,7 +180,12 @@ async fn a_main_key_kept_elsewhere_signs_only_the_keys() {
     )
     .unwrap();
     let key = working.public().to_vec();
-    let server = Server::new(Signed { zone, signer: Signer::new(working).with_keyset(stored).unwrap() });
+    let signer = Signer::new(working).with_keyset(stored).unwrap();
+    let other = Zone::new("other.test", vec![], zone.soa().clone().with_name("other.test")).unwrap();
+    let query = Message::query(Question::new("other.test", Record::TYPE_A), None, true);
+    assert!(signer.lookup(&query, &other).is_err());
+
+    let server = Server::new(Signed { zone, signer });
     let dnssec = Some(Edns { dnssec: true, ..Edns::default() });
 
     let keys = ask(&server, "keyset.test", Record::TYPE_DNSKEY, dnssec).await;

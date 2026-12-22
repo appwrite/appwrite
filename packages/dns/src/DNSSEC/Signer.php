@@ -45,6 +45,11 @@ final readonly class Signer
 
     public function lookup(Message $query, Zone $zone): Message
     {
+        // Resolvers would reject answers signed with a key the zone doesn't publish
+        if ($this->published instanceof Keyset && $this->published->zone !== $zone->name) {
+            throw new \InvalidArgumentException("The keyset is not for {$zone->name}");
+        }
+
         $question = $query->questions[0] ?? null;
         $signed = Edns::fromMessage($query)->dnssec ?? false;
 
@@ -135,10 +140,6 @@ final readonly class Signer
     private function published(Zone $zone): array
     {
         if ($this->published instanceof Keyset) {
-            if ($this->published->zone !== $zone->name) {
-                throw new \InvalidArgumentException("The keyset is not for {$zone->name}");
-            }
-
             return [$this->published->keys, [$this->published->signature]];
         }
 

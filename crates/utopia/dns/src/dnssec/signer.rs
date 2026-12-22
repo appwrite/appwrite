@@ -73,8 +73,16 @@ impl Signer {
 
     /// Answers `query` from `zone`.
     ///
+    /// Fails with [`Error::InvalidArgument`] when the keyset is for another
+    /// zone.
+    ///
     /// PHP: `lookup()`.
     pub fn lookup(&self, query: &Message, zone: &Zone) -> Result<Message, Error> {
+        // Resolvers would reject answers signed with a key the zone doesn't publish
+        if self.keyset.as_ref().is_some_and(|keyset| keyset.zone() != zone.name()) {
+            return Err(Error::invalid("The keyset is not for this zone"));
+        }
+
         let Some(question) = query.questions().first() else {
             return zone::lookup(query, zone);
         };
@@ -88,9 +96,6 @@ impl Signer {
 
         if ty == Record::TYPE_DNSKEY && name == zone.name() {
             if let Some(keyset) = &self.keyset {
-                if keyset.zone() != zone.name() {
-                    return Err(Error::invalid("The keyset is not for this zone"));
-                }
                 let mut answers = keyset.keys().to_vec();
                 if signed {
                     answers.push(keyset.signature().clone());
