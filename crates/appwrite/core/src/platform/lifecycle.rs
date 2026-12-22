@@ -87,11 +87,13 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    let write = !crate::shadow::serves(request.method());
+    // A `GET` that declares an event writes too: the OAuth2 redirect creates the session.
+    let write = !crate::shadow::serves(request.method()) || (!state.is_shadow() && route.event().is_some());
     let path = route.path();
     let response = serve(platform, request, route, params).await;
     if write {
-        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
+        let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
+        let result = WriteResult::of(status, response.has_header(unported::HEADER));
         state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
     }
     response
@@ -103,7 +105,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
     match routed_preflight(&mut context).await {
-        Ok(()) => preflight::preflight(&state, &context.request),
+        Ok(()) => preflight::preflight(&state, &platform.routes, &context.request),
         Err(error) => {
             let mut response = finalize(context, Err(error));
             response.extensions_mut().insert(Matched::default());
@@ -228,6 +230,11 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     }
     enveloped
 }
+
+/// Left in the extensions of a response sent before its request failed (the OAuth2 redirect to the
+/// failure URL): the error's status, which the response does not show.
+#[derive(Clone, Copy)]
+struct Failed(u16);
 
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
@@ -491,7 +498,11 @@ fn merge_s3_expose_headers(cors: &mut Vec<(&'static str, String)>) {
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
-    let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
+    let mut cors = if context.state.hooks.permissive_origin(&context.route) {
+        network::permissive_cors_headers(origin, context.state.hooks.cors())
+    } else {
+        network::cors_headers(origin, &allowed, context.state.hooks.cors())
+    };
     let s3 = context.route.has_group(Group::S3);
     if s3 {
         merge_s3_expose_headers(&mut cors);
@@ -506,7 +517,10 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     // security headers when they came before it); an error after it only
     // skips the shutdown hooks.
     if let Some(mut sent) = context.sent.take() {
-        context.failed |= result.is_err();
+        if let Err(error) = &result {
+            context.failed = true;
+            sent.extensions_mut().insert(Failed(error.code));
+        }
         if context.sent_secured {
             for (k, v) in &cors {
                 sent.add(k, v);
@@ -574,6 +588,16 @@ fn send(context: Context, mut response: Response, api: bool, action: bool) -> Re
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
+        response.extensions_mut().insert(job);
+    } else if is_error
+        && api
+        && !context.failed
+        && scheduled
+        && (!context.events.batch.is_empty() || !context.events.deletes.is_empty() || !context.events.queued.is_empty())
+    {
+        // A multi-item operation (such as S3 DeleteObjects) may commit earlier items before a later
+        // item fails; flush only those explicitly queued side effects so committed deletes are not lost.
+        let job = shutdown::prepare_committed(context, response.status());
         response.extensions_mut().insert(job);
     }
     response
