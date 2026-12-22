@@ -80,16 +80,22 @@ class XList extends Base
                 'logo' => $runtime['logo'],
                 'supports' => $runtime['supports'],
                 'stage' => $stages->stage($id, $now),
-                'deprecatedAt' => $date($id, RuntimeStages::DEPRECATED),
-                'frozenAt' => $date($id, RuntimeStages::FROZEN),
-                'migratedAt' => $date($id, RuntimeStages::MIGRATED),
-                'removedAt' => $date($id, RuntimeStages::REMOVED),
-                'replacement' => $stages->replacement($id),
             ]);
         }
 
         $list = new StaticList('runtimes', FunctionRuntimes::attributes(), $runtimes);
         ['documents' => $documents, 'total' => $total] = $list->find($queries, $includeTotal);
+
+        // The lifecycle dates aren't queryable, so they are attached after the query.
+        foreach ($documents as $document) {
+            $id = $document->getId();
+            $document
+                ->setAttribute('deprecatedAt', $date($id, RuntimeStages::DEPRECATED))
+                ->setAttribute('frozenAt', $date($id, RuntimeStages::FROZEN))
+                ->setAttribute('migratedAt', $date($id, RuntimeStages::MIGRATED))
+                ->setAttribute('removedAt', $date($id, RuntimeStages::REMOVED))
+                ->setAttribute('replacement', $stages->replacement($id));
+        }
 
         $response->dynamic(new Document([
             'total' => $total,
