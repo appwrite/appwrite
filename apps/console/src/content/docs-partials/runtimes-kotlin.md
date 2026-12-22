@@ -10,7 +10,7 @@ Starting with Kotlin 2.4, each release line is supported for 18 months. Earlier 
 
 ---
 
-- `kotlin-1.6` (deprecated)
+- `kotlin-1.6`¹
 - No
 - None
 - —
@@ -57,3 +57,5 @@ Starting with Kotlin 2.4, each release line is supported for 18 months. Earlier 
 - —
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

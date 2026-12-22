@@ -10,7 +10,7 @@ Architectures: x86, arm64, armv7 and armv8. Images: [openruntimes/php](https://h
 
 ---
 
-- `php-8.0` (deprecated)
+- `php-8.0`¹
 - Functions
 - Nov 2023
 - —
@@ -49,3 +49,5 @@ Architectures: x86, arm64, armv7 and armv8. Images: [openruntimes/php](https://h
 - Apr 2029
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

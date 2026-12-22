@@ -10,7 +10,7 @@ Deno supports its latest minor release, and marks some releases as long-term sup
 
 ---
 
-- `deno-1.21` (deprecated)
+- `deno-1.21`¹
 - Sites
 - None
 - —
@@ -18,7 +18,7 @@ Deno supports its latest minor release, and marks some releases as long-term sup
 
 ---
 
-- `deno-1.24` (deprecated)
+- `deno-1.24`¹
 - Sites
 - None
 - —
@@ -26,7 +26,7 @@ Deno supports its latest minor release, and marks some releases as long-term sup
 
 ---
 
-- `deno-1.35` (deprecated)
+- `deno-1.35`¹
 - Sites
 - None
 - —
@@ -81,3 +81,5 @@ Deno supports its latest minor release, and marks some releases as long-term sup
 - —
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

@@ -10,7 +10,7 @@ Ruby sets a version's end-of-life date a few years after its release. Versions w
 
 ---
 
-- `ruby-3.0` (deprecated)
+- `ruby-3.0`¹
 - Functions
 - Apr 2024
 - —
@@ -57,3 +57,5 @@ Ruby sets a version's end-of-life date a few years after its release. Versions w
 - —
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

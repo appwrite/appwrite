@@ -10,7 +10,7 @@ Dart supports only its latest stable release and publishes no end-of-life dates.
 
 ---
 
-- `dart-2.15` (deprecated)
+- `dart-2.15`¹
 - No
 - None
 - —
@@ -18,7 +18,7 @@ Dart supports only its latest stable release and publishes no end-of-life dates.
 
 ---
 
-- `dart-2.16` (deprecated)
+- `dart-2.16`¹
 - No
 - None
 - —
@@ -26,7 +26,7 @@ Dart supports only its latest stable release and publishes no end-of-life dates.
 
 ---
 
-- `dart-2.17` (deprecated)
+- `dart-2.17`¹
 - Functions
 - None
 - —
@@ -129,3 +129,5 @@ Dart supports only its latest stable release and publishes no end-of-life dates.
 - —
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

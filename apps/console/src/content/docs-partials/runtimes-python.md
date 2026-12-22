@@ -10,7 +10,7 @@ Architectures: x86, arm64, armv7 and armv8. `python-3.15`: x86 and arm64. Images
 
 ---
 
-- `python-3.8` (deprecated)
+- `python-3.8`¹
 - No
 - Oct 2024
 - —
@@ -73,3 +73,5 @@ Architectures: x86, arm64, armv7 and armv8. `python-3.15`: x86 and arm64. Images
 - Feb 2032
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

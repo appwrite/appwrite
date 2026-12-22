@@ -81,17 +81,25 @@ function month(date: string, add = 0): string {
   return `${MONTHS[index % 12]} ${Math.floor(index / 12)}`
 }
 
+// Deprecated versions get a footnote marker, explained under the table.
+const DEPRECATED = '¹'
+const DEPRECATED_NOTE = `${DEPRECATED} Deprecated: still runs, but no longer receives runtime updates.`
+
 function row(cells: string[]): string {
   return cells.map((cell) => `- ${cell}`).join('\n')
 }
 
 // Blank lines around rows keep Prettier from reflowing the Markdoc table.
+// A table with a deprecated version is followed by the footnote.
 function table(head: string[], rows: string[][]): string {
   return [
     '{% table %}',
     row(head),
     ...rows.flatMap((cells) => ['---', row(cells)]),
     '{% /table %}',
+    ...(rows.flat().some((cell) => cell.includes(DEPRECATED))
+      ? [DEPRECATED_NOTE]
+      : []),
   ].join('\n\n')
 }
 
@@ -102,13 +110,8 @@ const { frozenAfterMonths, migratedAfterMonths, scheduledFromEol } =
   data.schedule
 
 function label(version: Version): string {
-  const tags = [
-    version.release?.toUpperCase(),
-    version.deprecated && 'deprecated',
-  ].filter(Boolean)
-  return tags.length
-    ? `\`${version.key}\` (${tags.join(', ')})`
-    : `\`${version.key}\``
+  const key = `\`${version.key}\`${version.deprecated ? DEPRECATED : ''}`
+  return version.release ? `${key} (${version.release.toUpperCase()})` : key
 }
 
 function cloud(key: string): string {

@@ -10,7 +10,7 @@ Swift publishes no end-of-life dates. Architectures: x86, arm64, armv7 and armv8
 
 ---
 
-- `swift-5.5` (deprecated)
+- `swift-5.5`¹
 - No
 - None
 - —
@@ -49,3 +49,5 @@ Swift publishes no end-of-life dates. Architectures: x86, arm64, armv7 and armv8
 - —
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

@@ -10,7 +10,7 @@ LTS releases are supported for three years. Since .NET 9, standard-term support 
 
 ---
 
-- `dotnet-6.0` (LTS, deprecated)
+- `dotnet-6.0`¹ (LTS)
 - No
 - Nov 2024
 - —
@@ -18,7 +18,7 @@ LTS releases are supported for three years. Since .NET 9, standard-term support 
 
 ---
 
-- `dotnet-7.0` (STS, deprecated)
+- `dotnet-7.0`¹ (STS)
 - No
 - May 2024
 - —
@@ -49,3 +49,5 @@ LTS releases are supported for three years. Since .NET 9, standard-term support 
 - Mar 2029
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

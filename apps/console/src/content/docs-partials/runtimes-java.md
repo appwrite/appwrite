@@ -34,7 +34,7 @@ Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-ter
 
 ---
 
-- `java-18.0` (deprecated)
+- `java-18.0`¹
 - No
 - Sep 2022
 - —
@@ -73,3 +73,5 @@ Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-ter
 - —
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.

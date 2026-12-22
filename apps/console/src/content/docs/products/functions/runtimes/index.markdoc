@@ -16,7 +16,7 @@ Each table below lists the versions of one runtime and when Appwrite retires eac
 
 A dash means the version doesn't have dates yet. This covers versions that are already past or close to their end of life, and languages that don't publish end-of-life dates or that Appwrite hasn't scheduled yet. Their dates will be announced at least 2 months before they're frozen. **None** in the end-of-life column means the language doesn't publish end-of-life dates, and **Not set** means it hasn't set one for that version yet.
 
-A version marked `(deprecated)` still runs, but no longer receives runtime updates. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release.
+A version marked ¹ is deprecated: it still runs, but no longer receives runtime updates. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release.
 
 Flutter and Static are for Sites. Every other runtime works for Functions and Sites.
 

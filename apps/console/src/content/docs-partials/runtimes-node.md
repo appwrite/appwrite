@@ -10,7 +10,7 @@ Even-numbered versions are long-term support (LTS) releases. Architectures: x86 
 
 ---
 
-- `node-14.5` (LTS, deprecated)
+- `node-14.5`¹ (LTS)
 - No
 - Apr 2023
 - —
@@ -18,7 +18,7 @@ Even-numbered versions are long-term support (LTS) releases. Architectures: x86 
 
 ---
 
-- `node-16.0` (LTS, deprecated)
+- `node-16.0`¹ (LTS)
 - Functions, Sites
 - Sep 2023
 - —
@@ -97,3 +97,5 @@ Even-numbered versions are long-term support (LTS) releases. Architectures: x86 
 - Aug 2029
 
 {% /table %}
+
+¹ Deprecated: still runs, but no longer receives runtime updates.
