@@ -523,8 +523,9 @@ class Local extends Device
 
     /**
      * Delete files in given path, path must be a directory. Return true on success and false on failure.
+     * With `$before`, newer files are kept, and so are the directories that hold them.
      */
-    public function deletePath(string $path): bool
+    public function deletePath(string $path, ?\DateTimeImmutable $before = null): bool
     {
         $path = realpath($this->getRoot() . DIRECTORY_SEPARATOR . $path);
 
@@ -536,10 +537,14 @@ class Local extends Device
 
         foreach ($files as $file) {
             if (is_dir($file) && ! is_link($file)) {
-                $this->deletePath(substr_replace($file, '', 0, \strlen($this->getRoot() . DIRECTORY_SEPARATOR)));
-            } else {
+                $this->deletePath(substr_replace($file, '', 0, \strlen($this->getRoot() . DIRECTORY_SEPARATOR)), $before);
+            } elseif (! $before instanceof \DateTimeImmutable || (lstat($file)['mtime'] ?? PHP_INT_MAX) < $before->getTimestamp()) {
                 $this->delete($file, true);
             }
+        }
+
+        if ($before instanceof \DateTimeImmutable && $this->scanDirectory($path) !== []) {
+            return true;
         }
 
         return rmdir($path);

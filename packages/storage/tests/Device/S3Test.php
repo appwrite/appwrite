@@ -828,6 +828,27 @@ final class S3Test extends TestCase
         }
     }
 
+    public function testDeletePathBeforeATimeKeepsNewerObjects(): void
+    {
+        $objects = '';
+        foreach (['old' => '06:20:51.000Z', 'same-second' => '06:20:52.000Z', 'new' => '06:21:07.000Z'] as $name => $time) {
+            $objects .= "<Contents><Key>root/a/{$name}.txt</Key><LastModified>2026-06-04T{$time}</LastModified></Contents>";
+        }
+        $objects .= '<Contents><Key>root/a/unknown.txt</Key></Contents>';
+        $client = new ScriptedClient([
+            $this->xml("<ListBucketResult><IsTruncated>false</IsTruncated>{$objects}</ListBucketResult>"),
+            new Response(200),
+        ]);
+
+        $this->assertTrue($this->device($client)->deletePath('a', new \DateTimeImmutable('2026-06-04T06:20:52.900Z')));
+
+        $this->assertCount(2, $client->requests);
+        $xml = simplexml_load_string((string) $client->requests[1]->getBody());
+        $this->assertNotFalse($xml);
+        $this->assertCount(1, $xml->Object);
+        $this->assertSame('root/a/old.txt', (string) $xml->Object->Key);
+    }
+
     public function testAnEmptyTruncatedPageDoesNotEndTheDelete(): void
     {
         // S3 may answer a page with no keys and still hand back a token for the next one.

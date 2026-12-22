@@ -331,7 +331,9 @@ class Deletes extends Action
                         $this->deleteTeam($getProjectDB, $document, $project);
                         break;
                     case DELETE_TYPE_BUCKETS:
-                        $this->deleteBucket($dbForPlatform, $getProjectDB, $deviceForFiles, $document, $project);
+                        // A message queued before the API sent the deletion time has only its queue time.
+                        $deletedAt = new \DateTimeImmutable($datetime ?? '@' . $message->getTimestamp(), new \DateTimeZone('UTC'));
+                        $this->deleteBucket($dbForPlatform, $getProjectDB, $deviceForFiles, $document, $project, $deletedAt);
                         break;
                     case DELETE_TYPE_VIDEOS:
                         $this->deleteVideo($getProjectDB, $deviceForVideos, $document, $project);
@@ -2538,9 +2540,10 @@ class Deletes extends Action
      * @param Device $deviceForFiles
      * @param Document $document
      * @param Document $project
+     * @param \DateTimeImmutable $deletedAt when the bucket was deleted
      * @return void
      */
-    private function deleteBucket(Database $dbForPlatform, callable $getProjectDB, Device $deviceForFiles, Document $document, Document $project): void
+    private function deleteBucket(Database $dbForPlatform, callable $getProjectDB, Device $deviceForFiles, Document $document, Document $project, \DateTimeImmutable $deletedAt): void
     {
         // Monitors scoped to the bucket go with it; their alert history stays.
         (new Monitors($dbForPlatform))->deleteWatching($project, 'bucket', $document);
@@ -2549,7 +2552,8 @@ class Deletes extends Action
 
         $dbForProject->deleteCollection('bucket_' . $document->getSequence());
 
-        $deviceForFiles->deletePath($document->getId());
+        // A bucket created again under this ID shares the folder: what was written since is its own.
+        $deviceForFiles->deletePath($document->getId(), before: $deletedAt);
     }
 
     /**

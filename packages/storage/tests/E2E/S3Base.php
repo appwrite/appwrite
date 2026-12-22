@@ -277,6 +277,23 @@ abstract class S3Base extends TestCase
         $this->assertEquals(false, $this->object->exists($path2));
     }
 
+    public function testDeletePathBeforeATimeKeepsNewerObjects(): void
+    {
+        $old = $this->object->getPath('before/old.txt');
+        $new = $this->object->getPath('before/new.txt');
+        $this->object->write($old, new Stream('old'), 'text/plain');
+        sleep(2);
+        $cutoff = new \DateTimeImmutable();
+        $this->object->write($new, new Stream('new'), 'text/plain');
+
+        $this->assertTrue($this->object->deletePath('before', $cutoff));
+        $this->assertFalse($this->object->exists($old));
+        $this->assertTrue($this->object->exists($new));
+
+        $this->assertTrue($this->object->deletePath('before'));
+        $this->assertFalse($this->object->exists($new));
+    }
+
     public function testDeleteRecursive(): void
     {
         $root = 'rec-' . bin2hex(random_bytes(4));

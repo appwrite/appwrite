@@ -356,7 +356,9 @@ async fn delete_bucket_removes_doc_and_enqueues_delete_and_stats_resources() {
     let write_key = key(&["buckets.write", "buckets.read"]);
     let auth = [("x-appwrite-key", write_key.as_str())];
 
+    let before = utopia_database::datetime::now();
     let deleted = send(&app, "DELETE", "/v1/storage/buckets/public", &auth).await;
+    let after_delete = utopia_database::datetime::now();
     assert_eq!(deleted.status, 204, "{}", deleted.body);
 
     // Bucket is gone.
@@ -373,6 +375,9 @@ async fn delete_bucket_removes_doc_and_enqueues_delete_and_stats_resources() {
     assert_eq!(deletes[0]["payload"]["type"], "document");
     assert_eq!(deletes[0]["payload"]["document"]["$id"], "public");
     assert_eq!(deletes[0]["payload"]["document"]["$sequence"], "1");
+    // The worker keeps files written after this, which a bucket created again under the ID owns.
+    let datetime = deletes[0]["payload"]["datetime"].as_str().expect("datetime");
+    assert!(before.as_str() <= datetime && datetime <= after_delete.as_str(), "datetime={datetime}");
 
     let stats = messages(&args, "LPUSH", "utopia-queue.queue.v1-stats-resources");
     assert_eq!(stats.len(), 1, "stats={stats:?}");
