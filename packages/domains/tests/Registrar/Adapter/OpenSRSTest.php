@@ -176,6 +176,17 @@ XML;
         $items = $this->nodes($this->parse((string) $client->last()->getBody()), '//item[@key="add_ns"]/dt_array/item');
         $this->assertCount(2, $items);
         $this->assertSame($injected, (string) $items[1]);
+
+        $this->adapter($client)->removeDnssec('example.net');
+        $xml = $this->parse((string) $client->last()->getBody());
+        $this->assertSame('SET_DNSSEC_INFO', (string) $this->nodes($xml, '//item[@key="action"]')[0]);
+        $this->assertSame('example.net', (string) $this->nodes($xml, '//item[@key="attributes"]/dt_assoc/item[@key="domain"]')[0]);
+        $this->assertCount(1, $this->nodes($xml, '//item[@key="dnssec"]/dt_array[not(item)]'));
+
+        $refused = new Client(str_replace('<item key="is_success">1</item>', '<item key="is_success">0</item>', self::RESPONSE));
+        $this->expectException(DomainsException::class);
+        $this->expectExceptionMessage('not confirmed by OpenSRS');
+        $this->adapter($refused)->removeDnssec('example.net');
     }
 
     public function testPurchaseRejectsUnknownContactType(): void

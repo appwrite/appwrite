@@ -6,6 +6,7 @@ namespace Utopia\Domains\Tests\Registrar\Adapter;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 use Utopia\Domains\Exception;
 use Utopia\Domains\Registrar\Adapter\NameCom;
 use Utopia\Domains\Registrar\UpdateDetails;
@@ -40,6 +41,14 @@ final class NameComTest extends TestCase
         $adapter = new NameCom('test', 'test', client: $client);
         $this->assertTrue($adapter->updateDomain('example.org', new UpdateDetails(privacy: false)));
         $this->assertSame('{"privacyEnabled":false}', (string) $client->last()->getBody());
+
+        $client = new Client('{"dnssec":[{"digest":"AB12"},{"digest":"CD34"}]}');
+        new NameCom('test', 'test', client: $client)->removeDnssec('example.org');
+        $this->assertSame([
+            'GET /core/v1/domains/example.org/dnssec',
+            'DELETE /core/v1/domains/example.org/dnssec/AB12',
+            'DELETE /core/v1/domains/example.org/dnssec/CD34',
+        ], array_map(fn (RequestInterface $request): string => "{$request->getMethod()} {$request->getUri()->getPath()}", $client->requests));
     }
 
     public function testBothRequestedSettingsMustMatch(): void
