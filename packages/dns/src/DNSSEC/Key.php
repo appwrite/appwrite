@@ -80,7 +80,7 @@ final readonly class Key
 
         $nonce = random_bytes(self::NONCE_LENGTH);
         $encrypted = openssl_encrypt($private, self::CIPHER, $secret, OPENSSL_RAW_DATA, $nonce, $tag, strtolower($zone), self::TAG_LENGTH);
-        if ($encrypted === false || !\is_string($tag)) {
+        if ($encrypted === false) {
             throw new \RuntimeException('Failed to encrypt DNSSEC key: ' . openssl_error_string());
         }
 
