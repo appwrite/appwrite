@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use appwrite_core::event::{self, Metric};
+use appwrite_core::bus::events::ExecutionCompleted;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 use appwrite_executor::{ExecutionRequest, Executor, ExecutorError};
@@ -16,7 +16,7 @@ use utopia_http::{Response, StatusCode};
 use super::{retain_executions, runtimes};
 use crate::unported::Unported;
 use appwrite_compute::model::{self, EXECUTION};
-use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::database::documents::Attributes;
 
 /// `APP_FUNCTION_LOG_LENGTH_LIMIT` and `APP_FUNCTION_ERROR_LENGTH_LIMIT`.
 const OUTPUT_LIMIT: usize = 1_000_000;
@@ -194,8 +194,7 @@ pub(super) async fn run(
     let result = executor(context).create_execution(request).await;
     let duration = start.elapsed().as_secs_f64();
 
-    let project = job["project"].clone();
-    let execution = &mut job["execution"];
+    let mut execution = job["execution"].take();
     execution["duration"] = json!(duration);
     let mut reply = Map::new();
     let mut timeout = false;
@@ -225,25 +224,18 @@ pub(super) async fn run(
     // ExecutionCompleted carries the execution as it stands before the body and headers below.
     let body = execution.as_object_mut().and_then(|e| e.remove("responseBody")).unwrap_or_else(|| json!(""));
     execution["$updatedAt"] = json!(datetime::now());
-    let snapshot = json!({"project": project, "execution": execution.clone()});
-    let mut usage = usage(context, function, execution, spec.memory, spec.cpus);
-    context.execution_usage(&mut usage).await;
-    let config = context.config();
-    let publisher = context.publisher();
-    for (queue, message) in [(&config.queue_executions, snapshot), (&config.queue_usage, usage)] {
-        if publisher.publish_value(queue, message).await.is_err() {
-            context.execution_publish_failed("completion");
-        }
-    }
+    let project = job["project"].take();
+    let completed = ExecutionCompleted { project, execution, memory: spec.memory, cpus: spec.cpus };
+    context.dispatch(&completed).await;
     if timeout {
         return Err(Error::new(ErrorType::FunctionSynchronousTimeout));
     }
 
     reply.insert("x-appwrite-execution-id".into(), json!(id));
-    let execution = &mut job["execution"];
+    let mut execution = completed.execution;
     execution["responseBody"] = body;
     execution["responseHeaders"] = Value::Array(name_values(&reply, None));
-    let utopia_database::Value::Array(fields) = utopia_database::Value::from_json(execution) else {
+    let utopia_database::Value::Array(fields) = utopia_database::Value::from_json(&execution) else {
         return Err(Error::internal("Invalid execution document"));
     };
     let document = Document::new(fields)?;
@@ -251,45 +243,4 @@ pub(super) async fn run(
     let mut response = model::render_one(context.render(), &EXECUTION, &document, &[])?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
-}
-
-/// Usage/Listener `handleExecutionCompleted`.
-fn usage(context: &ActionContext<'_>, function: &Document, execution: &Value, memory: i64, cpus: f64) -> Value {
-    let duration = execution["duration"].as_f64().unwrap_or(0.0);
-    let compute = (duration * 1000.0) as i64;
-    let mb_seconds = (memory as f64 * duration * cpus) as i64;
-    let metric = |key: &str, value: i64| Metric {
-        key: key.to_owned(),
-        value,
-        path: execution["requestPath"].as_str().unwrap_or_default().to_owned(),
-        method: execution["requestMethod"].as_str().unwrap_or_default().to_owned(),
-        status: execution["responseStatusCode"].as_u64().unwrap_or(0) as u16,
-        service: String::new(),
-        resource_type: "function".to_owned(),
-        resource_id: function.id().to_owned(),
-        resource_internal_id: sequence_text(function),
-        resource_path: String::new(),
-        team_id: String::new(),
-        team_internal_id: String::new(),
-        country: String::new(),
-        region: context.config().region.clone(),
-        hostname: String::new(),
-        user_agent: String::new(),
-        ip: String::new(),
-        sdk: String::new(),
-        sdk_version: String::new(),
-        protocol: String::new(),
-        accept: String::new(),
-        accept_language: String::new(),
-        query_keys: String::new(),
-    };
-    let metrics = [
-        metric("executions", 1),
-        metric("functions.executions", 1),
-        metric("executions.compute", compute),
-        metric("functions.executions.compute", compute),
-        metric("executions.mbSeconds", mb_seconds),
-        metric("functions.executions.mbSeconds", mb_seconds),
-    ];
-    event::usage_message(context.project().trimmed_payload(), &metrics)
 }

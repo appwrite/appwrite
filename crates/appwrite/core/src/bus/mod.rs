@@ -45,7 +45,7 @@ pub trait Listener: Send + Sync {
 
 /// CE's listeners, in the order of `app/listeners.php`.
 pub fn listeners() -> Vec<Box<dyn Listener>> {
-    vec![Box::new(listeners::Mails)]
+    vec![Box::new(listeners::Log), Box::new(listeners::Mails), Box::new(listeners::Usage)]
 }
 
 /// The listeners of a process, in the order they run.
@@ -94,25 +94,17 @@ mod tests {
 
     use super::*;
 
-    /// PHP's listeners and the events of each that Rust does not handle yet, as no Rust code
-    /// dispatches them or, for the executions, still sends their messages without the bus.
-    const UNPORTED: [(&str, &str); 5] = [
-        ("executionCancelledCleanup", "ExecutionCancelled"),
-        ("log", "ExecutionCompleted"),
-        ("log", "ExecutionScheduled"),
-        ("usage", "ExecutionCompleted"),
-        ("usage", "RequestCompleted"),
-    ];
+    /// PHP's listeners and the events of each that Rust does not handle: PHP still serves the
+    /// route that cancels an execution, and the usage hook sends a request's usage itself.
+    const UNPORTED: [(&str, &str); 2] =
+        [("executionCancelledCleanup", "ExecutionCancelled"), ("usage", "RequestCompleted")];
 
     /// PHP's events with no Rust type yet.
-    const UNDISPATCHED: [&str; 6] = [
-        "ExecutionCancelled",
-        "ExecutionCompleted",
-        "ExecutionScheduled",
-        "RequestCompleted",
-        "RuleDeleted",
-        "RuleUpdated",
-    ];
+    const UNTYPED: [&str; 2] = ["ExecutionCancelled", "RequestCompleted"];
+
+    /// The type exists, no route dispatches it yet: one that updates or deletes a rule must,
+    /// with a test, before Rust serves it.
+    const UNDISPATCHED: [&str; 2] = [events::RuleDeleted::NAME, events::RuleUpdated::NAME];
 
     fn php(path: &str) -> String {
         let path = format!("{}/../../../{path}", env!("CARGO_MANIFEST_DIR"));
@@ -159,15 +151,22 @@ mod tests {
     }
 
     #[test]
-    fn the_events_are_php_s_but_for_the_undispatched() {
+    fn the_events_are_php_s_but_for_the_untyped() {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/Appwrite/Bus/Events");
         let php: BTreeSet<String> = std::fs::read_dir(directory)
             .unwrap()
             .map(|file| file.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
-        let ported = [events::EmailVerified::NAME, events::RuleCreated::NAME, events::SessionCreated::NAME];
-        let ported = ported.map(|name| name.strip_prefix(r"Appwrite\Bus\Events\").unwrap());
-        let known: BTreeSet<String> = ported.into_iter().chain(UNDISPATCHED).map(str::to_owned).collect();
+        let dispatched = [
+            events::EmailVerified::NAME,
+            events::ExecutionCompleted::NAME,
+            events::ExecutionScheduled::NAME,
+            events::RuleCreated::NAME,
+            events::SessionCreated::NAME,
+        ];
+        let typed = dispatched.into_iter().chain(UNDISPATCHED);
+        let typed = typed.map(|name| name.strip_prefix(r"Appwrite\Bus\Events\").unwrap());
+        let known: BTreeSet<String> = typed.chain(UNTYPED).map(str::to_owned).collect();
         assert_eq!(php, known);
     }
 }

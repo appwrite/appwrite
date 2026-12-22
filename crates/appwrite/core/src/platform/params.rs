@@ -90,11 +90,6 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
-    /// [`super::Hooks::execution_usage`]: what the edition adds to an execution's usage message.
-    pub async fn execution_usage(&self, message: &mut serde_json::Value) {
-        self.0.state.hooks.execution_usage(&*self.0, message).await;
-    }
-
     /// [`Context::dispatch`]: runs the listeners of `event`.
     pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
         self.0.dispatch(event).await;
