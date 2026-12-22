@@ -134,10 +134,19 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let mut smtp = encrypted("smtp");
     smtp.filters.insert(0, "json".to_owned());
     smtp.default = Value::Array(Default::default());
+    // An extending image adds its own encrypted attributes.
+    let mut ldap = smtp.clone();
+    ldap.key = "ldap".to_owned();
     collection(
         &platform,
         "projects",
-        vec![Attribute::string("name", 128), smtp, Attribute::integer("encryptionKeyVersion")],
+        vec![
+            Attribute::string("name", 128),
+            smtp,
+            ldap,
+            encrypted("secret"),
+            Attribute::integer("encryptionKeyVersion"),
+        ],
     )
     .await;
     collection(&platform, "users", vec![encrypted("password")]).await;
@@ -234,25 +243,40 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     ivs.dedup();
     assert_eq!(ivs.len(), 3, "each row has its own IV");
 
-    // An empty value, such as a new project row's default, is stored as it is.
-    let created = platform
-        .authorization()
-        .skip(platform.create_document("projects", doc(&[("$id", Value::from("gamma"))])))
-        .await
-        .unwrap();
-    // Read past `encrypt` only: `json` decodes `[]`, where an encrypted value would decode to its fields.
+    // A new project's row has no internal id to bind a key to: any empty value is stored as it is.
+    for (id, empty) in [("gamma", ""), ("delta", "[]"), ("epsilon", "{}")] {
+        write(&platform, "projects", id, "secret", empty).await.unwrap();
+        assert_eq!(stored(&platform, "projects", id, "secret").await, empty);
+        assert_eq!(read(&platform, "projects", id, "secret").await, Ok(Value::from(empty)));
+        // Read past `encrypt` only: `json` decodes `[]`, where an encrypted value would decode to its fields.
+        for settings in ["smtp", "ldap"] {
+            assert_eq!(stored_value(&platform, "projects", id, settings).await, Value::Array(Default::default()));
+        }
+    }
+    let refused = write(&platform, "projects", "zeta", "secret", "plain text").await.unwrap_err();
+    assert!(refused.contains("No owning project"), "{refused}");
+
+    // Nor has the row of a project at version 0, which still updates and keeps them as they are.
+    let update = doc(&[("name", Value::from("after"))]);
+    platform.authorization().skip(platform.update_document("projects", "gamma", update)).await.unwrap();
+    assert_eq!(read(&platform, "projects", "gamma", "name").await, Ok(Value::from("after")));
     assert_eq!(stored_value(&platform, "projects", "gamma", "smtp").await, Value::Array(Default::default()));
-    assert_eq!(created.get("smtp"), Some(&Value::Array(Default::default())));
+
+    // Every other empty value is encrypted, and reads back as it was.
+    collection(&alpha, "variables", vec![encrypted("value")]).await;
+    for (id, empty) in [("text", ""), ("list", "[]"), ("object", "{}")] {
+        for (table, attribute) in [("secrets", "secret"), ("variables", "value")] {
+            write(&alpha, table, id, attribute, empty).await.unwrap();
+            assert_eq!(key_of(&stored(&alpha, table, id, attribute).await), format!("{sequence}:1"), "{empty:?}");
+            assert_eq!(read(&alpha, table, id, attribute).await, Ok(Value::from(empty)));
+        }
+    }
 
     // A project that does not exist writes nothing.
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;
     assert!(write(&missing, "secrets", "one", "secret", "plain text").await.is_err());
-    // An empty value needs no key, so it is written even where none could be found.
-    write(&missing, "secrets", "empty", "secret", "").await.unwrap();
-    assert_eq!(stored(&missing, "secrets", "empty", "secret").await, "");
-    assert_eq!(read(&missing, "secrets", "empty", "secret").await, Ok(Value::from("")));
-    missing.authorization().skip(missing.delete_document("secrets", "empty")).await.unwrap();
+    assert!(write(&missing, "secrets", "empty", "secret", "").await.is_err());
     {
         let found = missing
             .authorization()

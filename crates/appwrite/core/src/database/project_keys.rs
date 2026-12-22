@@ -84,9 +84,14 @@ async fn on_request_connection<F: std::future::Future>(platform: &Database, data
     }
 }
 
-/// Whether `value` is empty, which the `encrypt` filter stores as it is, as it does null (see `filters.php`).
+/// Whether `value` is empty, which the `encrypt` filter stores as it is in the row of a project without a key (see `filters.php`).
 pub fn is_empty_value(value: impl AsRef<[u8]>) -> bool {
     matches!(value.as_ref(), b"" | b"[]" | b"{}")
+}
+
+/// The `encryptionKeyVersion` a `projects` row carries, 0 when it has none.
+pub(super) fn version(project: &Document) -> u64 {
+    project.get("encryptionKeyVersion").map(to_text).and_then(|version| version.parse().ok()).unwrap_or(0)
 }
 
 /// The stored JSON of a value encrypted with a project key: `Project\Cipher::encrypt()`'s
@@ -198,7 +203,7 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
     if row.is_empty() {
         return Err(format!("Project {project} not found, refusing to encrypt."));
     }
-    let version = row.get("encryptionKeyVersion").map(to_text).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let version = version(&row);
     if version > 0 {
         return Ok(version);
     }
