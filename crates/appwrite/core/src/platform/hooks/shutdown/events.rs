@@ -22,7 +22,13 @@ use crate::event::{self, FunctionMessage, WebhookMessage};
 const FUNCTION_EVENTS_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl Job {
-    pub(super) async fn realtime(&self, events: &[String], user_id: Option<&str>, payload: &RawValue) {
+    pub(super) async fn realtime(
+        &self,
+        events: &[String],
+        pattern: &str,
+        params: &[(String, String)],
+        payload: &RawValue,
+    ) {
         let Some(first) = events.first() else { return };
         // The member comes from the payload as rendered, before the fields
         // realtime leaves out (`fromPayload()` reads the whole payload).
@@ -49,9 +55,10 @@ impl Job {
                 let payload = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
                 event::execution_realtime_target(first, &self.project.id, &payload)
             }
-            (None, None) => event::realtime_target(first, member.as_deref()),
+            (None, None) => event::realtime_target(pattern, params, member.as_deref()),
         };
         let Some(target) = target else { return };
+        let user_id = params.iter().find(|(key, _)| key == "userId").map(|(_, value)| value.as_str());
         let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {
             return;
         };
@@ -60,16 +67,15 @@ impl Job {
         }
     }
 
-    pub(super) async fn trigger(&self, events: &[String], project_payload: &Value, trimmed: &Value) {
+    pub(super) async fn trigger(&self, events: &[String], pattern: &str, project_payload: &Value, trimmed: &Value) {
         let payload = raw(&self.payload);
-        let user_id = self.params.iter().find(|(k, _)| k == "userId").map(|(_, v)| v.as_str());
         // Account, user and team events reach realtime in the console too, so
         // a console user's connections end with their access.
         let allowed_on_console = self.route.groups().iter().any(|g| event::CONSOLE_ALLOWLIST.contains(g));
         if !self.project.is_console() || allowed_on_console {
-            let hidden = self.hidden_membership_fields(events.first().map(String::as_str).unwrap_or(""));
+            let hidden = self.hidden_membership_fields(pattern);
             if self.sensitive.is_empty() && hidden.is_empty() {
-                self.realtime(events, user_id, &payload).await;
+                self.realtime(events, pattern, &self.params, &payload).await;
             } else {
                 // `Realtime::getRealtimePayload()`: the sensitive keys, and the
                 // membership fields the project's privacy policy hides, left out.
@@ -85,7 +91,7 @@ impl Job {
                             .unwrap_or_else(|_| b"{}".to_vec()),
                     )
                 };
-                self.realtime(events, user_id, &raw(&bytes)).await;
+                self.realtime(events, pattern, &self.params, &raw(&bytes)).await;
             }
         }
         let function_events = self.function_events().await;
@@ -106,9 +112,8 @@ impl Job {
     /// `team:{teamId}`, which every confirmed member holds, while the payload
     /// was rendered for the writer; the project's privacy policy is applied
     /// again, with no privileged or self exemption.
-    fn hidden_membership_fields(&self, event: &str) -> Vec<&'static str> {
-        let mut parts = event.split('.');
-        if parts.next() != Some("teams") || parts.nth(1) != Some("memberships") {
+    fn hidden_membership_fields(&self, pattern: &str) -> Vec<&'static str> {
+        if !event::is_membership(pattern) {
             return Vec::new();
         }
         MEMBERSHIP_PRIVACY
