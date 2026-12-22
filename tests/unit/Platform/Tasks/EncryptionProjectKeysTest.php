@@ -399,7 +399,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
     {
-        // The filter stores an empty value as it is, in every collection
+        // Such as a new project's defaults: not an envelope, so it stays as it is until its row is next updated
         $this->dbForPlatform->getAdapter()->updateDocument($this->dbForPlatform->getCollection('projects'), 'project', new Document([
             ...$this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('projects'), 'project')->getArrayCopy(),
             'smtp' => '[]',
