@@ -176,7 +176,7 @@ function child(string $code, bool $strict = false): array
     }
 
     // Object handles depend on how many objects the autoloader made first, so they are dropped.
-    $stdout = preg_replace('/#\d+ /', '# ', $stdout);
+    $stdout = withoutHandles($stdout);
 
     return ['stdout' => $stdout, 'stderr' => $stderr, 'exit' => proc_close($process)];
 }
