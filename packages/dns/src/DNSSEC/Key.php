@@ -21,6 +21,11 @@ final readonly class Key
     private const int PROTOCOL = 3;
     private const int COORDINATE_LENGTH = 32;
 
+    private const string CIPHER = 'aes-256-gcm';
+    private const int SECRET_LENGTH = 32;
+    private const int NONCE_LENGTH = 12;
+    private const int TAG_LENGTH = 16;
+
     /** The key as the zone publishes it, in wire format. */
     public string $public;
 
@@ -65,6 +70,50 @@ final readonly class Key
     }
 
     /**
+     * Encrypt a private key for storage, with AES-256-GCM. It only decrypts for the same zone.
+     *
+     * @param string $secret 32 random bytes
+     */
+    public static function encrypt(#[\SensitiveParameter] string $private, #[\SensitiveParameter] string $secret, string $zone): string
+    {
+        self::assertSecret($secret);
+
+        $nonce = random_bytes(self::NONCE_LENGTH);
+        $encrypted = openssl_encrypt($private, self::CIPHER, $secret, OPENSSL_RAW_DATA, $nonce, $tag, strtolower($zone), self::TAG_LENGTH);
+        if ($encrypted === false || !\is_string($tag)) {
+            throw new \RuntimeException('Failed to encrypt DNSSEC key: ' . openssl_error_string());
+        }
+
+        return base64_encode($nonce . $tag . $encrypted);
+    }
+
+    /**
+     * Load a key that encrypt() stored.
+     *
+     * @throws \InvalidArgumentException when the secret or the zone is not the one it was encrypted with
+     */
+    public static function decrypt(string $encrypted, #[\SensitiveParameter] string $secret, string $zone): self
+    {
+        self::assertSecret($secret);
+
+        $data = (string) base64_decode($encrypted, true);
+        $private = openssl_decrypt(
+            substr($data, self::NONCE_LENGTH + self::TAG_LENGTH),
+            self::CIPHER,
+            $secret,
+            OPENSSL_RAW_DATA,
+            substr($data, 0, self::NONCE_LENGTH),
+            substr($data, self::NONCE_LENGTH, self::TAG_LENGTH),
+            strtolower($zone),
+        );
+        if ($private === false) {
+            throw new \InvalidArgumentException('Failed to decrypt DNSSEC key');
+        }
+
+        return new self($private);
+    }
+
+    /**
      * SHA-256 digest of the key, which the parent zone publishes in the DS record (RFC 4509). Uppercase hex.
      */
     public function digest(string $zone): string
@@ -90,6 +139,13 @@ final readonly class Key
         $length = \ord($der[3]);
 
         return self::pad(substr($der, 4, $length)) . self::pad(substr($der, 6 + $length));
+    }
+
+    private static function assertSecret(#[\SensitiveParameter] string $secret): void
+    {
+        if (\strlen($secret) !== self::SECRET_LENGTH) {
+            throw new \InvalidArgumentException('DNSSEC secret must be ' . self::SECRET_LENGTH . ' bytes');
+        }
     }
 
     private static function pad(string $integer): string

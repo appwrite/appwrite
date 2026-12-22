@@ -173,8 +173,10 @@ A read takes a few hundred queries, sent over 10 TCP connections at a time with 
 use Utopia\DNS\DNSSEC\Key;
 use Utopia\DNS\DNSSEC\Signer;
 
-$private = Key::generate(); // PEM; store it encrypted, losing it takes the zone offline
-$key = new Key($private);
+// Store this: losing it takes the zone offline. $secret is 32 random bytes, kept elsewhere.
+$stored = Key::encrypt(Key::generate(), $secret, 'example.com');
+
+$key = Key::decrypt($stored, $secret, 'example.com');
 
 $signer = new Signer($key, published: [$key]);
 $response = $signer->lookup($query->message, $zone);

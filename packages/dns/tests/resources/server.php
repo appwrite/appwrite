@@ -93,7 +93,8 @@ $signedZone = new Zone(
         rdata: 'ns1.appwrite.zone team.appwrite.io 1 7200 1800 1209600 30',
     ),
 );
-$key = new Key(Key::generate());
+$secret = random_bytes(32);
+$key = Key::decrypt(Key::encrypt(Key::generate(), $secret, 'signed.test'), $secret, 'signed.test');
 $signer = new Signer($key, [$key]);
 
 /**
