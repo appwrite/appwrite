@@ -1,0 +1,727 @@
+//! AWS Signature V4 verifier (`Modules/S3/Auth/SignatureV4.php`).
+
+use std::collections::{BTreeMap, HashMap};
+
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
+use time::format_description::well_known::Rfc2822;
+use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
+use utopia_http::Request;
+
+use appwrite_core::auth::{ApiKey, Owners, roles};
+use appwrite_core::database::Project;
+use appwrite_core::database::project::Key;
+use appwrite_core::{Error, ErrorType, Result};
+
+type HmacSha256 = Hmac<Sha256>;
+
+const MAX_CLOCK_SKEW: i64 = 900;
+const MAX_PRESIGNED_EXPIRY: i64 = 604_800;
+
+const AUTH_QUERY_PARAMS: [&str; 6] =
+    ["X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders"];
+
+/// Verifies AWS Signature V4 (header or presigned query) against `project`'s API keys
+/// and returns the matching key document.
+///
+/// The AWS access key ID is the Appwrite project ID; the AWS secret is an Appwrite API key secret.
+pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) -> Result<Key> {
+    let authorization = request.header_line_or("authorization", "");
+    let query_auth = query_authentication(request)?;
+
+    if !authorization.is_empty() && query_auth.is_some() {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "Multiple AWS Signature V4 authentication methods were provided.",
+        ));
+    }
+
+    let (credential, signed_headers, signature, date, expires, presigned) = if let Some(qa) = query_auth {
+        let algorithm = qa.get("X-Amz-Algorithm").map(String::as_str).unwrap_or("");
+        if algorithm != "AWS4-HMAC-SHA256" {
+            return Err(Error::with_message(ErrorType::UserUnauthorized, "Unsupported AWS Signature V4 algorithm."));
+        }
+        let credential: Vec<String> =
+            qa.get("X-Amz-Credential").map(|s| s.split('/').map(str::to_owned).collect()).unwrap_or_default();
+        let signed_headers: Vec<String> =
+            qa.get("X-Amz-SignedHeaders").map(|s| s.split(';').map(str::to_owned).collect()).unwrap_or_default();
+        let signature = qa.get("X-Amz-Signature").cloned().unwrap_or_default();
+        let date = qa.get("X-Amz-Date").cloned().unwrap_or_default();
+        let expires = qa.get("X-Amz-Expires").cloned().unwrap_or_default();
+        (credential, signed_headers, signature, date, Some(expires), true)
+    } else {
+        if !authorization.starts_with("AWS4-HMAC-SHA256 ") {
+            return Err(Error::with_message(ErrorType::UserUnauthorized, "Missing AWS Signature V4 authentication."));
+        }
+        let parts = parse_authorization(&authorization);
+        let credential: Vec<String> =
+            parts.get("Credential").map(|s| s.split('/').map(str::to_owned).collect()).unwrap_or_default();
+        let signed_headers: Vec<String> =
+            parts.get("SignedHeaders").map(|s| s.split(';').map(str::to_owned).collect()).unwrap_or_default();
+        let signature = parts.get("Signature").cloned().unwrap_or_default();
+        let date = {
+            let amz = request.header_line_or("x-amz-date", "");
+            if !amz.is_empty() { amz } else { request.header_line_or("date", "") }
+        };
+        (credential, signed_headers, signature, date, None, false)
+    };
+
+    if credential.len() != 5
+        || credential[1].is_empty()
+        || credential[2].is_empty()
+        || credential[3] != "s3"
+        || credential[4] != "aws4_request"
+    {
+        return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 credential scope."));
+    }
+
+    let project_id = &credential[0];
+    if project_id.is_empty() {
+        return Err(Error::with_message(ErrorType::UserUnauthorized, "Missing AWS credential project ID."));
+    }
+    if project_id != &project.id {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS credential project ID does not belong to the selected project.",
+        ));
+    }
+
+    let normalized_signed_headers: Vec<String> =
+        signed_headers.iter().map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
+    let mut sorted_signed_headers = normalized_signed_headers.clone();
+    sorted_signed_headers.sort();
+
+    if signature.is_empty()
+        || date.is_empty()
+        || (presigned && !is_lower_hex_64(&signature))
+        || (presigned && !normalized_signed_headers.iter().any(|h| h == "host"))
+        || (presigned && normalized_signed_headers != sorted_signed_headers)
+    {
+        return Err(Error::with_message(ErrorType::UserUnauthorized, "Incomplete AWS Signature V4 authentication."));
+    }
+
+    verify_signed_amz_headers(request, &normalized_signed_headers)?;
+
+    if presigned {
+        validate_presigned_date(&date, &credential[1], expires.as_deref().unwrap_or(""))?;
+    } else {
+        validate_date(&date, &credential[1])?;
+    }
+
+    let scope = format!("{}/{}/{}/{}", credential[1], credential[2], credential[3], credential[4]);
+    let mut methods = vec![request.method().to_ascii_uppercase()];
+    // Fastly may rewrite HeadObject/HeadBucket to GET while forwarding the
+    // HEAD signature. Only retry HEAD when the SDK named that operation, so
+    // a presigned HEAD URL cannot be replayed as GetObject.
+    let op = operation(request);
+    if methods[0] == "GET" && matches!(op.as_str(), "HeadObject" | "HeadBucket") {
+        methods.push("HEAD".to_owned());
+    }
+
+    for method in &methods {
+        let canonical = canonical_request(request, &normalized_signed_headers, presigned, method);
+        let canonical_hash = hex::encode(Sha256::digest(canonical.as_bytes()));
+        let string_to_sign = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{canonical_hash}");
+
+        for key in &project.keys {
+            if key.secret.is_empty() {
+                continue;
+            }
+            let signing_key = signing_key(&key.secret, &credential[1], &credential[2], &credential[3]);
+            let expected = hmac_hex(&signing_key, string_to_sign.as_bytes());
+            if !constant_time_eq(expected.as_bytes(), signature.as_bytes()) {
+                continue;
+            }
+
+            verify_payload(request, presigned)?;
+
+            let decoded = ApiKey::decode(project, &key.secret, &[], &Owners::default());
+            let Some(api_key) = decoded else {
+                return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid or expired API key."));
+            };
+            if api_key.role != roles::KEYS || api_key.expired {
+                return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid or expired API key."));
+            }
+
+            if !required_scopes.iter().any(|req| api_key.scopes.iter().any(|s| s == req)) {
+                return Err(Error::with_message(
+                    ErrorType::GeneralUnauthorizedScope,
+                    "API key is missing required S3 storage scopes.",
+                ));
+            }
+
+            return Ok(key.clone());
+        }
+    }
+
+    Err(Error::with_message(ErrorType::UserUnauthorized, "Signature does not match."))
+}
+
+/// `x-amz-content-sha256` may stay unsigned: the canonical payload line binds it,
+/// and presigned requests ignore it.
+fn verify_signed_amz_headers(request: &Request, signed_headers: &[String]) -> Result<()> {
+    for (name, _) in request.headers().iter() {
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with("x-amz-") && lower != "x-amz-content-sha256" && !signed_headers.iter().any(|h| h == &lower)
+        {
+            return Err(Error::with_message(
+                ErrorType::UserUnauthorized,
+                "There were headers present in the request which were not signed.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify_payload(request: &Request, presigned: bool) -> Result<()> {
+    if presigned {
+        return Ok(());
+    }
+    let expected = request.header_line_or("x-amz-content-sha256", "").to_ascii_lowercase();
+    if expected.is_empty() || expected == "unsigned-payload" || expected.starts_with("streaming-") {
+        return Ok(());
+    }
+    let actual = hex::encode(Sha256::digest(request.raw_payload()));
+    if !is_lower_hex_64(&expected) || !constant_time_eq(expected.as_bytes(), actual.as_bytes()) {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "Payload hash does not match x-amz-content-sha256.",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_presigned_date(date: &str, credential_date: &str, expires: &str) -> Result<()> {
+    if expires.is_empty() || !expires.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 presigned URL expiry."));
+    }
+    let expires: i64 = expires.parse().map_err(|_| {
+        Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS Signature V4 presigned URL expiry is outside the allowed range.",
+        )
+    })?;
+    if !(1..=MAX_PRESIGNED_EXPIRY).contains(&expires) {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS Signature V4 presigned URL expiry is outside the allowed range.",
+        ));
+    }
+
+    let ts = parse_amz_timestamp(date)?;
+    if format_ymd(ts) != credential_date {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS Signature V4 credential date does not match request timestamp.",
+        ));
+    }
+
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    let req_ts = ts.unix_timestamp();
+    if req_ts - now > MAX_CLOCK_SKEW {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS Signature V4 timestamp is outside the allowed time window.",
+        ));
+    }
+    if now > req_ts.saturating_add(expires) {
+        return Err(Error::with_message(ErrorType::UserUnauthorized, "AWS Signature V4 presigned URL has expired."));
+    }
+    Ok(())
+}
+
+fn validate_date(date: &str, credential_date: &str) -> Result<()> {
+    let ts = match parse_amz_timestamp(date) {
+        Ok(ts) => ts,
+        Err(_) => OffsetDateTime::parse(date.trim(), &Rfc2822)
+            .map_err(|_| Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."))?,
+    };
+    if format_ymd(ts) != credential_date {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS Signature V4 credential date does not match request timestamp.",
+        ));
+    }
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    if (now - ts.unix_timestamp()).abs() > MAX_CLOCK_SKEW {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "AWS Signature V4 timestamp is outside the allowed time window.",
+        ));
+    }
+    Ok(())
+}
+
+fn parse_amz_timestamp(raw: &str) -> Result<OffsetDateTime> {
+    let b = raw.as_bytes();
+    if !raw.is_ascii() || b.len() != 16 || b[8] != b'T' || b[15] != b'Z' {
+        return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."));
+    }
+    let parse_u = |range: std::ops::Range<usize>| -> Result<u32> {
+        let s = &raw[range];
+        if !s.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."));
+        }
+        s.parse::<u32>()
+            .map_err(|_| Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."))
+    };
+    let year = parse_u(0..4)? as i32;
+    let month = Month::try_from(parse_u(4..6)? as u8)
+        .map_err(|_| Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."))?;
+    let day = parse_u(6..8)? as u8;
+    let hour = parse_u(9..11)? as u8;
+    let minute = parse_u(11..13)? as u8;
+    let second = parse_u(13..15)? as u8;
+    let date = Date::from_calendar_date(year, month, day)
+        .map_err(|_| Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."))?;
+    let time = Time::from_hms(hour, minute, second)
+        .map_err(|_| Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."))?;
+    Ok(PrimitiveDateTime::new(date, time).assume_utc())
+}
+
+fn format_ymd(dt: OffsetDateTime) -> String {
+    let utc = dt.to_offset(time::UtcOffset::UTC);
+    format!("{:04}{:02}{:02}", utc.year(), u8::from(utc.month()), utc.day())
+}
+
+fn parse_authorization(authorization: &str) -> HashMap<String, String> {
+    let rest = authorization.strip_prefix("AWS4-HMAC-SHA256 ").unwrap_or("");
+    let mut map = HashMap::new();
+    for part in rest.split(',') {
+        let (k, v) = part.trim().split_once('=').unwrap_or((part.trim(), ""));
+        map.insert(k.to_owned(), v.to_owned());
+    }
+    map
+}
+
+fn query_authentication(request: &Request) -> Result<Option<HashMap<String, String>>> {
+    let mut params = HashMap::new();
+    let mut has_any = false;
+
+    for (name, value) in query_pairs(request) {
+        if !AUTH_QUERY_PARAMS.contains(&name.as_str()) {
+            continue;
+        }
+        has_any = true;
+        if params.contains_key(&name) {
+            return Err(Error::with_message(
+                ErrorType::UserUnauthorized,
+                "Duplicate AWS Signature V4 authentication parameter.",
+            ));
+        }
+        params.insert(name, value);
+    }
+
+    if !has_any {
+        return Ok(None);
+    }
+
+    for required in AUTH_QUERY_PARAMS {
+        if !params.contains_key(required) {
+            return Err(Error::with_message(
+                ErrorType::UserUnauthorized,
+                "Incomplete AWS Signature V4 query authentication.",
+            ));
+        }
+    }
+
+    Ok(Some(params))
+}
+
+fn operation(request: &Request) -> String {
+    for (name, value) in query_pairs(request) {
+        if name == "x-id" {
+            return value;
+        }
+    }
+    String::new()
+}
+
+fn canonical_request(request: &Request, signed_headers: &[String], presigned: bool, method: &str) -> String {
+    let mut headers: BTreeMap<String, String> = BTreeMap::new();
+    for header in signed_headers {
+        let header = header.trim().to_ascii_lowercase();
+        if header.is_empty() {
+            continue;
+        }
+        let value = if header == "accept-encoding" && request.has_header("fastly-orig-accept-encoding") {
+            // Fastly normalizes Accept-Encoding before forwarding the request, but
+            // preserves the value that the S3 client signed in this header.
+            request.header_line_or("fastly-orig-accept-encoding", "")
+        } else {
+            request.header_line_or(&header, "")
+        };
+        headers.insert(header, collapse_whitespace(&value));
+    }
+
+    let mut canonical_headers = String::new();
+    for (k, v) in &headers {
+        canonical_headers.push_str(k);
+        canonical_headers.push(':');
+        canonical_headers.push_str(v);
+        canonical_headers.push('\n');
+    }
+    let header_names: Vec<&str> = headers.keys().map(String::as_str).collect();
+
+    let payload_hash = if presigned {
+        "UNSIGNED-PAYLOAD".to_owned()
+    } else {
+        let header = request.header_line_or("x-amz-content-sha256", "");
+        if header.is_empty() { hex::encode(Sha256::digest(request.raw_payload())) } else { header }
+    };
+
+    format!(
+        "{method}\n{}\n{}\n{canonical_headers}\n{}\n{payload_hash}",
+        canonical_uri(request),
+        canonical_query(request, presigned),
+        header_names.join(";"),
+    )
+}
+
+fn canonical_uri(request: &Request) -> String {
+    let path = php_std::url::parse_url(request.uri().as_bytes())
+        .and_then(|u| u.path().map(|p| String::from_utf8_lossy(p.as_ref()).into_owned()));
+    match path {
+        Some(p) if !p.is_empty() => p,
+        _ => "/".to_owned(),
+    }
+}
+
+fn canonical_query(request: &Request, presigned: bool) -> String {
+    let mut pairs: Vec<(String, String)> = query_pairs(request)
+        .into_iter()
+        .filter(|(k, _)| !(presigned && k == "X-Amz-Signature"))
+        .map(|(k, v)| (php_std::encoding::rawurlencode(k.as_bytes()), php_std::encoding::rawurlencode(v.as_bytes())))
+        .collect();
+    pairs.sort();
+    pairs.into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&")
+}
+
+/// Raw query string pairs decoded with `rawurldecode` (preserving `+` as `+`, never space).
+pub(crate) fn query_pairs(request: &Request) -> Vec<(String, String)> {
+    let query = raw_query_string(request);
+    if query.is_empty() {
+        return Vec::new();
+    }
+    query
+        .split('&')
+        .map(|part| {
+            let (name, value) = part.split_once('=').unwrap_or((part, ""));
+            (rawurldecode_str(name), rawurldecode_str(value))
+        })
+        .collect()
+}
+
+pub(crate) fn raw_query_string(request: &Request) -> String {
+    if let Some(q) = request.query_string()
+        && !q.is_empty()
+    {
+        return q.to_owned();
+    }
+    php_std::url::parse_url(request.uri().as_bytes())
+        .and_then(|u| u.query().map(|q| String::from_utf8_lossy(q.as_ref()).into_owned()))
+        .unwrap_or_default()
+}
+
+pub(crate) fn rawurldecode_str(input: &str) -> String {
+    String::from_utf8_lossy(&php_std::encoding::rawurldecode(input.as_bytes())).into_owned()
+}
+
+fn collapse_whitespace(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut prev_ws = false;
+    for ch in value.trim().chars() {
+        if ch.is_whitespace() {
+            if !prev_ws {
+                out.push(' ');
+                prev_ws = true;
+            }
+        } else {
+            out.push(ch);
+            prev_ws = false;
+        }
+    }
+    out
+}
+
+fn signing_key(secret: &str, date: &str, region: &str, service: &str) -> [u8; 32] {
+    let k_date = hmac_bytes(format!("AWS4{secret}").as_bytes(), date.as_bytes());
+    let k_region = hmac_bytes(&k_date, region.as_bytes());
+    let k_service = hmac_bytes(&k_region, service.as_bytes());
+    hmac_bytes(&k_service, b"aws4_request")
+}
+
+fn hmac_bytes(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
+    mac.update(data);
+    mac.finalize().into_bytes().into()
+}
+
+fn hmac_hex(key: &[u8], data: &[u8]) -> String {
+    hex::encode(hmac_bytes(key, data))
+}
+
+fn is_lower_hex_64(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use utopia_database::Document;
+
+    use super::*;
+
+    fn test_project(keys: Vec<Key>) -> Project {
+        let mut project = Project::empty();
+        project.id = "project-test".into();
+        project.keys = keys;
+        project.document = Document::empty();
+        project
+    }
+
+    fn key(id: &str, name: &str, secret: &str, scopes: &[&str]) -> Key {
+        Key {
+            id: id.into(),
+            sequence: "1".into(),
+            name: name.into(),
+            secret: secret.into(),
+            scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
+            expire: None,
+            accessed_at: None,
+            sdks: Vec::new(),
+        }
+    }
+
+    fn amz_now(offset_secs: i64) -> String {
+        let dt = OffsetDateTime::from_unix_timestamp(OffsetDateTime::now_utc().unix_timestamp() + offset_secs).unwrap();
+        format!(
+            "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+            dt.year(),
+            u8::from(dt.month()),
+            dt.day(),
+            dt.hour(),
+            dt.minute(),
+            dt.second()
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn signed_request(
+        method: &str,
+        uri: &str,
+        body: &[u8],
+        secret: &str,
+        payload_hash: Option<&str>,
+        query: &str,
+        date: Option<String>,
+        extra: &[(&str, &str)],
+    ) -> Request {
+        let date = date.unwrap_or_else(|| amz_now(0));
+        let short_date = &date[..8];
+        let hash = payload_hash.map(str::to_owned).unwrap_or_else(|| hex::encode(Sha256::digest(body)));
+
+        let mut hdrs: BTreeMap<String, String> = BTreeMap::new();
+        hdrs.insert("host".into(), "cloud.appwrite.test".into());
+        hdrs.insert("x-amz-content-sha256".into(), hash.clone());
+        hdrs.insert("x-amz-date".into(), date.clone());
+        for (k, v) in extra {
+            hdrs.insert(k.to_ascii_lowercase(), (*v).to_owned());
+        }
+
+        let signed_headers: Vec<&str> = hdrs.keys().map(String::as_str).collect();
+        let signed_headers_str = signed_headers.join(";");
+        let mut canonical_headers = String::new();
+        for (k, v) in &hdrs {
+            canonical_headers.push_str(&format!("{k}:{}\n", collapse_whitespace(v)));
+        }
+
+        let canonical = format!("{method}\n{uri}\n{query}\n{canonical_headers}\n{signed_headers_str}\n{hash}");
+        let scope = format!("{short_date}/us-east-1/s3/aws4_request");
+        let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", hex::encode(Sha256::digest(canonical.as_bytes())));
+        let sig = hmac_hex(&signing_key(secret, short_date, "us-east-1", "s3"), sts.as_bytes());
+        let auth = format!(
+            "AWS4-HMAC-SHA256 Credential=project-test/{scope}, SignedHeaders={signed_headers_str}, Signature={sig}"
+        );
+
+        let target = if query.is_empty() { uri.to_owned() } else { format!("{uri}?{query}") };
+        let mut builder = http::Request::builder().method(method).uri(target);
+        for (k, v) in &hdrs {
+            builder = builder.header(k.as_str(), v.as_str());
+        }
+        builder = builder.header("authorization", auth);
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        Request::from_http(&parts, Bytes::copy_from_slice(body), None)
+    }
+
+    fn presigned_request(method: &str, uri: &str, secret: &str, date: &str, expires: i64) -> Request {
+        let short_date = &date[..8];
+        let scope = format!("{short_date}/us-east-1/s3/aws4_request");
+        let cred = format!("project-test/{scope}");
+        let expires_str = expires.to_string();
+        let params = [
+            ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
+            ("X-Amz-Credential", cred.as_str()),
+            ("X-Amz-Date", date),
+            ("X-Amz-Expires", expires_str.as_str()),
+            ("X-Amz-SignedHeaders", "host"),
+        ];
+        let mut encoded: Vec<String> = params
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "{}={}",
+                    php_std::encoding::rawurlencode(k.as_bytes()),
+                    php_std::encoding::rawurlencode(v.as_bytes())
+                )
+            })
+            .collect();
+        encoded.sort();
+        let canonical_query = encoded.join("&");
+        let canonical =
+            format!("{method}\n{uri}\n{canonical_query}\nhost:cloud.appwrite.test\n\nhost\nUNSIGNED-PAYLOAD");
+        let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", hex::encode(Sha256::digest(canonical.as_bytes())));
+        let sig = hmac_hex(&signing_key(secret, short_date, "us-east-1", "s3"), sts.as_bytes());
+        let query = format!("{canonical_query}&X-Amz-Signature={sig}");
+        let (parts, ()) = http::Request::builder()
+            .method(method)
+            .uri(format!("{uri}?{query}"))
+            .header("host", "cloud.appwrite.test")
+            .body(())
+            .unwrap()
+            .into_parts();
+        Request::from_http(&parts, Bytes::new(), None)
+    }
+
+    #[test]
+    fn verifies_valid_header_and_presigned_requests() {
+        let secret = "test-api-key-secret";
+        let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read", "files.write"])]);
+
+        let req = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", None, &[]);
+        assert_eq!(verify(&req, &project, &["files.read"]).unwrap().id, "key-test");
+
+        let unsigned = signed_request(
+            "GET",
+            "/v1/s3/bucket",
+            b"",
+            secret,
+            Some("UNSIGNED-PAYLOAD"),
+            "delimiter=%2F&list-type=2&max-keys=100",
+            None,
+            &[],
+        );
+        assert_eq!(verify(&unsigned, &project, &["files.read"]).unwrap().id, "key-test");
+
+        let pre = presigned_request("PUT", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
+        assert_eq!(verify(&pre, &project, &["files.write"]).unwrap().id, "key-test");
+    }
+
+    #[test]
+    fn verifies_fastly_head_rewrite_and_orig_accept_encoding() {
+        let secret = "test-api-key-secret";
+        let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read", "buckets.read"])]);
+
+        // HeadObject signed as HEAD, forwarded as GET with x-id=HeadObject.
+        let head = signed_request("HEAD", "/v1/s3/bucket/object.txt", b"", secret, None, "x-id=HeadObject", None, &[]);
+        let mut builder = http::Request::builder().method("GET").uri("/v1/s3/bucket/object.txt?x-id=HeadObject");
+        for (name, values) in head.headers().iter() {
+            for v in values {
+                builder = builder.header(name, v.as_str());
+            }
+        }
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let rewritten = Request::from_http(&parts, Bytes::new(), None);
+        assert_eq!(verify(&rewritten, &project, &["files.read"]).unwrap().id, "key-test");
+
+        // HEAD without x-id=HeadObject must NOT verify as GET.
+        let plain_head = signed_request("HEAD", "/v1/s3/bucket/object.txt", b"", secret, None, "", None, &[]);
+        let mut builder = http::Request::builder().method("GET").uri("/v1/s3/bucket/object.txt");
+        for (name, values) in plain_head.headers().iter() {
+            for v in values {
+                builder = builder.header(name, v.as_str());
+            }
+        }
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let replayed = Request::from_http(&parts, Bytes::new(), None);
+        assert!(verify(&replayed, &project, &["files.read"]).is_err());
+
+        // Fastly orig accept-encoding substitution.
+        let orig = signed_request("GET", "/v1/s3", b"", secret, None, "", None, &[("accept-encoding", "identity")]);
+        let mut builder = http::Request::builder().method("GET").uri("/v1/s3");
+        for (name, values) in orig.headers().iter() {
+            if name.eq_ignore_ascii_case("accept-encoding") {
+                builder = builder.header("accept-encoding", "");
+                builder = builder.header("fastly-orig-accept-encoding", "identity");
+            } else {
+                for v in values {
+                    builder = builder.header(name, v.as_str());
+                }
+            }
+        }
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let forwarded = Request::from_http(&parts, Bytes::new(), None);
+        assert_eq!(verify(&forwarded, &project, &["buckets.read"]).unwrap().id, "key-test");
+    }
+
+    #[test]
+    fn rejects_expired_unsigned_amz_tampered_and_missing_scope() {
+        let secret = "test-api-key-secret";
+        let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
+
+        // Expired presigned URL.
+        let expired = presigned_request("GET", "/v1/s3/bucket/object.txt", secret, &amz_now(-120), 60);
+        assert!(verify(&expired, &project, &["files.read"]).is_err());
+
+        // Missing scope.
+        let put = signed_request("PUT", "/v1/s3/bucket/object.txt", b"body", secret, None, "", None, &[]);
+        let err = verify(&put, &project, &["files.write"]).unwrap_err();
+        assert_eq!(err.kind, ErrorType::GeneralUnauthorizedScope);
+
+        // Tampered body.
+        let ok = signed_request("PUT", "/v1/s3/bucket/object.txt", b"original", secret, None, "", None, &[]);
+        let mut builder = http::Request::builder().method("PUT").uri("/v1/s3/bucket/object.txt");
+        for (name, values) in ok.headers().iter() {
+            for v in values {
+                builder = builder.header(name, v.as_str());
+            }
+        }
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let tampered = Request::from_http(&parts, Bytes::from_static(b"tampered"), None);
+        assert!(verify(&tampered, &project, &["files.read"]).is_err());
+
+        // Unsigned x-amz-* header.
+        let mut builder = http::Request::builder().method("PUT").uri("/v1/s3/bucket/object.txt");
+        for (name, values) in ok.headers().iter() {
+            for v in values {
+                builder = builder.header(name, v.as_str());
+            }
+        }
+        builder = builder.header("x-amz-copy-source", "bucket/other.txt");
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let unsigned_amz = Request::from_http(&parts, Bytes::from_static(b"original"), None);
+        assert!(verify(&unsigned_amz, &project, &["files.read"]).is_err());
+
+        // Clock skew > 900s.
+        let old = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", Some(amz_now(-901)), &[]);
+        assert!(verify(&old, &project, &["files.read"]).is_err());
+        let future = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", Some(amz_now(901)), &[]);
+        assert!(verify(&future, &project, &["files.read"]).is_err());
+
+        // Malformed 16-byte UTF-8 multibyte X-Amz-Date must return Unauthorized without panicking.
+        let utf8_date = "20260101T0000\u{00E9}Z";
+        assert_eq!(utf8_date.len(), 16);
+        assert!(parse_amz_timestamp(utf8_date).is_err());
+    }
+}

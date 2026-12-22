@@ -56,10 +56,13 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+pub(crate) mod dsn;
 #[cfg(feature = "mongo")]
 pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
+
+pub use dsn::connect;
 
 use std::any::Any;
 use std::future::Future;
@@ -638,6 +641,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// `getDriver()` returns the connection; Rust callers downcast the
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
+
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
 
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.

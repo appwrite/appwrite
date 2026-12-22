@@ -2620,6 +2620,7 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-dsn",
+ "utopia-php-std",
  "utopia-queue",
  "utopia-schedule",
  "utopia-span",
@@ -3101,6 +3102,8 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "utopia-dsn",
+ "utopia-php-std",
  "utopia-telemetry",
 ]
 

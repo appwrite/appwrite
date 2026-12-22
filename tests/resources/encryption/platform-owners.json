@@ -1,0 +1,360 @@
+{
+    "description": "The project owning a platform row: PHP's Owner::getProject() and Rust's get_project() give the same owner, or refuse (owner null) with the same error. The platform holds the projects listed.",
+    "projects": [
+        {
+            "$id": "project42",
+            "$sequence": "42"
+        }
+    ],
+    "cases": [
+        {
+            "name": "projects.smtp",
+            "collection": "projects",
+            "document": {
+                "$id": "project42",
+                "$sequence": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: function",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: execution",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "execution",
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: message",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "message",
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: monitor",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "monitor",
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: organization monitor",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "monitor",
+                "projectId": "",
+                "projectInternalId": null
+            },
+            "owner": "console"
+        },
+        {
+            "name": "schedules: escalation",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "escalation",
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: organization escalation",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "escalation",
+                "projectId": "",
+                "projectInternalId": null
+            },
+            "owner": "console"
+        },
+        {
+            "name": "schedules: function without its project",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "function",
+                "projectInternalId": null
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: unknown resource",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "archive",
+                "projectInternalId": "42"
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: no resource type",
+            "collection": "schedules",
+            "document": {
+                "projectInternalId": "42"
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: backup",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "backup",
+                "projectId": "project42",
+                "projectInternalId": ""
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: backup with an internal id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "backup",
+                "projectId": "project42",
+                "projectInternalId": "7"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "schedules: backup of a missing project",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "backup",
+                "projectId": "missing",
+                "projectInternalId": ""
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: backup naming no project",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "backup",
+                "projectId": "",
+                "projectInternalId": ""
+            },
+            "owner": null
+        },
+        {
+            "name": "schedules: backup without a project id",
+            "collection": "schedules",
+            "document": {
+                "resourceType": "backup",
+                "projectInternalId": "42"
+            },
+            "owner": null
+        },
+        {
+            "name": "keys of a project",
+            "collection": "keys",
+            "document": {
+                "resourceType": "projects",
+                "resourceId": "project42",
+                "resourceInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "keys of an organization",
+            "collection": "keys",
+            "document": {
+                "resourceType": "teams",
+                "resourceId": "team3",
+                "resourceInternalId": "3"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "keys of an account",
+            "collection": "keys",
+            "document": {
+                "resourceType": "users",
+                "resourceId": "user5",
+                "resourceInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "keys of another resource",
+            "collection": "keys",
+            "document": {
+                "resourceType": "functions",
+                "resourceInternalId": "3"
+            },
+            "owner": null
+        },
+        {
+            "name": "transfers of a project",
+            "collection": "transfers",
+            "document": {
+                "resourceType": "projects",
+                "resourceId": "project42",
+                "resourceInternalId": "42",
+                "senderType": "teams",
+                "senderInternalId": "3"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "transfers of an organization",
+            "collection": "transfers",
+            "document": {
+                "resourceType": "teams",
+                "resourceInternalId": "3"
+            },
+            "owner": null
+        },
+        {
+            "name": "webhooks",
+            "collection": "webhooks",
+            "document": {
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "installations",
+            "collection": "installations",
+            "document": {
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
+            "name": "users",
+            "collection": "users",
+            "document": {
+                "email": "admin@example.com"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "tokens",
+            "collection": "tokens",
+            "document": {
+                "userInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "authenticators",
+            "collection": "authenticators",
+            "document": {
+                "userInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "challenges",
+            "collection": "challenges",
+            "document": {
+                "userInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "sessions",
+            "collection": "sessions",
+            "document": {
+                "userInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "devices",
+            "collection": "devices",
+            "document": {
+                "userInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "identities",
+            "collection": "identities",
+            "document": {
+                "userInternalId": "5"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "memberships",
+            "collection": "memberships",
+            "document": {
+                "userInternalId": "5",
+                "teamInternalId": "3"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "providers",
+            "collection": "providers",
+            "document": {
+                "type": "email"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "ssoProviders (Cloud)",
+            "collection": "ssoProviders",
+            "document": {
+                "teamInternalId": "3",
+                "projectInternalId": "42"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "appKeys (Cloud)",
+            "collection": "appKeys",
+            "document": {
+                "teamInternalId": "3",
+                "projectInternalId": "42"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "paymentMethods (Cloud)",
+            "collection": "paymentMethods",
+            "document": {
+                "teamInternalId": "3",
+                "projectInternalId": "42"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "billingInvoices_v2 (Cloud)",
+            "collection": "billingInvoices_v2",
+            "document": {
+                "teamInternalId": "3",
+                "projectInternalId": "42"
+            },
+            "owner": "console"
+        },
+        {
+            "name": "a collection no owner rule names",
+            "collection": "archives",
+            "document": {
+                "projectInternalId": "42"
+            },
+            "owner": null
+        }
+    ]
+}

@@ -148,8 +148,10 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
+ "appwrite-s3",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
@@ -221,6 +223,7 @@ name = "appwrite-avatars"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "qrcodegen",
  "serde_json",
  "utopia-async",
  "utopia-http",
@@ -381,6 +384,7 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "tokio",
  "utopia-http",
 ]
 
@@ -421,7 +425,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-proxy"
+name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
@@ -432,10 +436,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-runtimes"
+name = "appwrite-proxy"
 version = "0.1.0"
 dependencies = [
- "utopia-system",
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
 ]
 
 [[package]]
@@ -452,6 +460,51 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-runtimes"
+version = "0.1.0"
+dependencies = [
+ "utopia-system",
+]
+
+[[package]]
+name = "appwrite-s3"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-storage",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "crc32fast",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "http-body-util",
+ "indexmap",
+ "md-5 0.10.6",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "time",
+ "tower",
+ "tracing",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-storage",
+ "utopia-system",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
@@ -464,8 +517,10 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
+ "appwrite-s3",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
@@ -4169,6 +4224,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5323,6 +5384,7 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-dsn",
+ "utopia-php-std",
  "utopia-queue",
  "utopia-schedule",
  "utopia-span",
@@ -6074,6 +6136,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-cache",
+ "utopia-dsn",
  "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",
@@ -6406,6 +6469,8 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "utopia-dsn",
+ "utopia-php-std",
  "utopia-telemetry",
 ]
 

@@ -48,12 +48,12 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use utopia_pools::{Connection as Lent, Resource, Stack};
+use utopia_pools::{Channel, Connection as Lent, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
@@ -513,6 +513,94 @@ impl<S> std::fmt::Debug for Pool<S> {
     }
 }
 
+/// Settings for [`Pool::from_dsn`] and [`Pool::connect`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoolOptions {
+    /// Pool name reported in pool errors and telemetry (default `"database"`).
+    pub name: String,
+    /// Maximum number of concurrent connections in the pool (clamped to at least 1; default `4`).
+    pub size: usize,
+    /// How long a checkout waits for a free connection before failing (default `10s`).
+    pub timeout: Duration,
+}
+
+impl Default for PoolOptions {
+    fn default() -> Self {
+        Self { name: "database".to_owned(), size: 4, timeout: Duration::from_secs(10) }
+    }
+}
+
+impl PoolOptions {
+    /// Pool options named `name`, with default size (`4`) and checkout timeout (`10s`).
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+
+    /// Sets the maximum number of connections in the pool (minimum `1`).
+    #[must_use]
+    pub fn size(mut self, size: usize) -> Self {
+        self.size = size.max(1);
+        self
+    }
+
+    /// Sets how long a checkout waits for a free connection.
+    #[must_use]
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+}
+
+impl Pool<Channel<Pooled>> {
+    /// Validates `dsn` and builds a lazy [`Pool`] drawing connections via [`super::connect`].
+    ///
+    /// No network connection is opened until [`Pool::warm`] or the first operation runs. If `dsn`
+    /// carries a database/schema name in its path, it is applied to the returned handle.
+    pub fn from_dsn(dsn: &str, options: PoolOptions) -> Result<Self> {
+        let parsed = super::dsn::ParsedDsn::parse(dsn)?;
+        let database = parsed.database().map(str::to_owned);
+        let timeout = options.timeout.as_secs_f64();
+        let inner = utopia_pools::Pool::new(
+            Channel::new(),
+            &options.name,
+            options.size.max(1),
+            move || {
+                let parsed = parsed.clone();
+                async move { Ok::<_, Error>(Pooled(parsed.connect().await?)) }
+            },
+            timeout,
+        )
+        .map_err(pool_error)?;
+        inner.fail_fast();
+        let pool = Self::new(inner);
+        if let Some(db) = database {
+            pool.set_database(&db);
+        }
+        Ok(pool)
+    }
+
+    /// Builds a [`Pool`] via [`Pool::from_dsn`] and warms capability/limit metadata immediately.
+    ///
+    /// ```no_run
+    /// # async fn demo() -> utopia_database::Result<()> {
+    /// use std::sync::Arc;
+    /// use utopia_cache::Cache;
+    /// use utopia_database::Database;
+    /// use utopia_database::adapter::pool::{Pool, PoolOptions};
+    ///
+    /// let pool = Pool::connect("mysql://root:pass@localhost:3306/appwrite", PoolOptions::new("console")).await?;
+    /// let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
+    /// let db = Database::new(Arc::new(pool), cache);
+    /// # let _ = db;
+    /// # Ok(()) }
+    /// ```
+    pub async fn connect(dsn: &str, options: PoolOptions) -> Result<Self> {
+        let pool = Self::from_dsn(dsn, options)?;
+        pool.warm().await?;
+        Ok(pool)
+    }
+}
+
 impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     /// A pooled adapter drawing its connections from `pool`. Building it
     /// opens no connection.
@@ -572,6 +660,27 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     /// a [`ReadWritePool`]).
     pub fn pool(&self) -> &utopia_pools::Pool<Pooled, S> {
         &self.pool
+    }
+
+    /// A fresh handle over the same underlying connection pool(s), lane, and warmed metadata,
+    /// carrying this handle's database name so callers can scope independent namespaces or tenants
+    /// concurrently.
+    pub fn handle(&self) -> Self {
+        let mut handle = match &self.replica {
+            Some(replica) => {
+                let rw = Pool::read_write(self.pool.clone(), replica.read.clone());
+                rw.set_sticky(replica.sticky.load(Ordering::Relaxed));
+                rw.set_sticky_duration(replica.sticky_ms.load(Ordering::Relaxed));
+                rw
+            }
+            None => Pool::new(self.pool.clone()),
+        };
+        handle.lane = self.lane.clone();
+        let db = self.database();
+        if !db.is_empty() {
+            handle.set_database(&db);
+        }
+        handle
     }
 
     /// How long reads stay on the write pool after a write
@@ -997,6 +1106,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+
+    fn pool_name(&self) -> Option<&str> {
+        Some(self.pool.name())
     }
 
     fn capabilities(&self) -> Capabilities {
