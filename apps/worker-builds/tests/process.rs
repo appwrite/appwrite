@@ -323,6 +323,16 @@ async fn a_build_is_submitted_and_takes_over_the_activation() {
     assert!(source.contains("/repos/acme/hello/archive/0123456789abcdef"), "{source}");
     let output = job["artifacts"].as_array().unwrap().iter().find(|a| a["id"] == "output").unwrap();
     assert_eq!(output["out"], "s3://bucket/storage/builds/app-p/new/code.sqfs");
+    // The orchestrator drops an event it does not know by name, and the deployment waits forever
+    assert_eq!(
+        job["callback"]["events"],
+        json!([
+            "orchestrator.job.log",
+            "orchestrator.job.exit",
+            "orchestrator.job.complete",
+            "orchestrator.job.artifact"
+        ]),
+    );
     // The Jobs worker meters a build it finishes
     assert!(world.usage.lock().unwrap().is_empty());
 }

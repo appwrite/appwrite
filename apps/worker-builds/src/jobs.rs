@@ -589,7 +589,12 @@ pub fn build_job_request(
         volumes,
         callback: CallbackSpec {
             url: format!("{endpoint}/v1/jobs/event"),
-            events: vec!["log", "exit", "complete", "artifact"],
+            events: vec![
+                "orchestrator.job.log",
+                "orchestrator.job.exit",
+                "orchestrator.job.complete",
+                "orchestrator.job.artifact",
+            ],
             key: config.jobs.secret.expose().to_owned(),
         },
     })
