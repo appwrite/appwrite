@@ -158,7 +158,11 @@ final class EncryptWriteTest extends TestCase
      */
     public static function emptyValues(): array
     {
-        return ['text' => [''], 'list' => ['[]'], 'object' => ['{}']];
+        return [
+            'text' => [''],
+            'list' => ['[]'],
+            'object' => ['{}'],
+        ];
     }
 
     public function testAnEmptyValueWithoutAKeyIsNeverWritten(): void
@@ -227,7 +231,10 @@ final class EncryptWriteTest extends TestCase
      */
     public static function settings(): array
     {
-        return ['empty' => [[]], 'with smtp' => [['enabled' => true, 'password' => 'plain text']]];
+        return [
+            'empty' => [[]],
+            'with smtp' => [['enabled' => true, 'password' => 'plain text']],
+        ];
     }
 
     public function testAProjectWithoutAKeyAndWithEmptySettingsStillUpdates(): void
