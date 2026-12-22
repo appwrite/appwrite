@@ -1,5 +1,7 @@
 //! `getDocument()` and the reads writes make.
 
+use std::sync::Arc;
+
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
@@ -265,6 +267,12 @@ impl Database {
         Box::pin(self.read(collection, id, queries, for_update, None))
     }
 
+    /// The key reads of a document's row share a database read under: its cache slot and field,
+    /// of one cache, as those already name the row and how it is read.
+    fn shared_key(&self, document_key: &str, field: &str) -> String {
+        format!("{:p}\n{}", Arc::as_ptr(&self.cache()), super::fills::slot(document_key, field))
+    }
+
     async fn read(
         &self,
         collection: &Collection,
@@ -514,17 +522,31 @@ impl Database {
             with_join_authorization(collection.clone(), &security, collection_granted || definition)?;
         let adapter_collection = Database::with_join_attributes(adapter_collection, &joins, &joined)?;
         let adapter_collection = self.with_join_indexed(adapter_collection, &joins, &joined)?;
+        // A read the cache cannot serve and that fills no slot others wait for shares its database
+        // read, when every caller would be answered the same: the whole row, whoever asks.
+        let shares = cacheable
+            && !in_transaction
+            && filling.is_none()
+            && queries.is_empty()
+            && (skip_auth || definition || !authorization.status())
+            && self.inner.adapter.shares_reads();
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
         let read_once = || async { if skip_auth { authorization.skip(read()).await } else { read().await } };
         // A read for update decides a write, so it runs once.
-        let reading = async { if for_update { read_once().await } else { self.replaying(read_once).await } };
+        let reading = async {
+            if for_update {
+                return Ok((read_once().await?, self.is_read_from_replica()));
+            }
+            let read = || async { Ok((self.replaying(read_once).await?, self.is_read_from_replica())) };
+            if shares { super::shared::read(self.shared_key(&document_key, &field), read).await } else { read().await }
+        };
         // The document's independent decodes, for the identity it had when last read, run
         // while it is read: they only need that identity, which the document read back is
         // checked to still have before they are used.
         let identity =
             if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
-        let (document, mut ahead) = match &identity {
+        let ((mut document, from_replica), mut ahead) = match &identity {
             Some(identity) => {
                 let (document, ahead) =
                     futures_util::future::join(reading, self.decode_ahead(collection, identity, &selections)).await;
@@ -532,8 +554,7 @@ impl Database {
             }
             None => (reading.await?, None),
         };
-        let mut document = document;
-        if self.is_read_from_replica() {
+        if from_replica {
             fill_epoch = None;
             fill_definition = false;
         }

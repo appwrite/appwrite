@@ -523,6 +523,10 @@ impl Adapter for Overlay {
     fn supports(&self, capability: Capability) -> bool {
         self.inner.supports(capability)
     }
+    /// Each dry run reads its own buffer first, over a cache other runs use too.
+    fn shares_reads(&self) -> bool {
+        false
+    }
     fn limits(&self) -> Arc<Limits> {
         self.inner.limits()
     }

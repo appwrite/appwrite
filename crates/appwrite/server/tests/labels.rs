@@ -43,6 +43,9 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("DELETE", "/v1/s3", "usage.resource"),
 ];
 
+/// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
+const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -450,6 +453,9 @@ fn every_rust_route_keeps_its_php_labels() {
     let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
     for route in modules.flat_map(|(module, _)| module.rust_routes()) {
         let method = route.method().as_str();
+        if CONTROLLERS.contains(&(method, route.path())) {
+            continue;
+        }
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
         let [action] = matches[..] else {

@@ -162,6 +162,25 @@ trait HealthBase
         ], $response['body']);
     }
 
+    public function testGetUsage(): void
+    {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/usage', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
+        // The API can start before the usage schema is ready.
+        $this->assertEventually(function () {
+            $response = $this->callGet('/health/usage');
+            $this->assertSame(200, $response['headers']['status-code']);
+            $name = System::getEnv('_APP_USAGE_STATS', 'enabled') === 'disabled'
+                ? 'Usage.ClickHouse (disabled)'
+                : 'Usage.ClickHouse';
+            $this->assertSame(1, $response['body']['total']);
+            $this->assertSame([['name' => $name, 'ping' => 0, 'status' => 'pass']], $response['body']['statuses']);
+        }, 60_000, 500);
+    }
+
     public function testGetFailedJobs(): void
     {
         $name = System::getEnv('_APP_VIDEOS_QUEUE_NAME', 'v1-videos');

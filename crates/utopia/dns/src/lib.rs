@@ -34,6 +34,8 @@
 //! | `Utopia\DNS\Zone` | [`Zone`] |
 //! | `Zone\Resolver::lookup()` | [`zone::lookup`], [`zone::lookup_with`] (a seeded shuffle) |
 //! | `Zone\File::import()`, `export()` | [`zone::import`], [`zone::export`] |
+//! | `Zone\Reader::read()` | [`zone::Reader::read`] (async) |
+//! | `Utopia\DNS\Batch` | none: [`zone::Reader`] awaits several [`Client`] queries at once |
 //! | `Utopia\DNS\Resolver` | [`resolver::Resolver`] |
 //! | `Resolver\Memory` | [`resolver::Memory`] |
 //! | `Resolver\Proxy`, `Cloudflare`, `Google` | [`resolver::Proxy`], [`resolver::Proxy::cloudflare`], [`resolver::Proxy::google`] |
