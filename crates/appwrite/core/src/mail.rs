@@ -114,10 +114,10 @@ pub fn template_file(context: &Context, name: &str) -> Result<Template> {
 }
 
 /// `$project->getAttribute('templates', [])["email.<kind>-<locale>"] ?? ...["email.<kind>-<fallback>"] ?? []`.
-pub fn custom_template(context: &Context, kind: &str) -> Map<String, Value> {
+pub fn custom_template(context: &Context, kind: &str, locale: &str) -> Map<String, Value> {
     let templates = &context.project.templates;
     let find = |locale: &str| templates.get(format!("{kind}-{locale}")).filter(|t| !t.is_null());
-    match find(&context.locale).or_else(|| find(crate::locale::FALLBACK)) {
+    match find(locale).or_else(|| find(crate::locale::FALLBACK)) {
         Some(Value::Object(template)) => template.clone(),
         _ => Map::new(),
     }

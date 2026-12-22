@@ -92,6 +92,10 @@ impl ActionContext<'_> {
         self.0.metric(key, value);
     }
 
+    pub fn locale(&self) -> &str {
+        &self.0.locale
+    }
+
     pub fn text(&self, key: &str, default: Option<&str>) -> String {
         self.0.text(key, default)
     }
@@ -149,15 +153,11 @@ impl ActionContext<'_> {
     }
 
     pub fn custom_template(&self, kind: &str) -> Map<String, Value> {
-        crate::mail::custom_template(self.0, kind)
+        crate::mail::custom_template(self.0, kind, &self.0.locale)
     }
 
     pub fn project_name(&self) -> Value {
         crate::mail::project_name(self.0)
-    }
-
-    pub fn alert_smtp(&self, custom: &Map<String, Value>) -> Map<String, Value> {
-        crate::mail::alert_smtp(self.0, custom)
     }
 
     pub fn token_smtp(
