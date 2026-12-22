@@ -192,7 +192,7 @@ jobs:
 
   checks:
     name: Checks
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
     runs-on: gcrunner=${{ github.run_id }}-checks/runner=standard
