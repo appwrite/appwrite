@@ -12,6 +12,12 @@ Sites and Functions share the same runtimes and the same lifecycle. The [Functio
 
 {% partial file="runtime-lifecycle-stages.md" /%}
 
+# Framework defaults {% #frameworks %}
+
+Each framework builds on a default runtime version, which you can change in the site's **Settings**. The table shows each framework's default and when it reaches end of life. The [Functions runtime lifecycle](/docs/products/functions/runtimes/lifecycle#schedule) lists the dates of every runtime version.
+
+{% partial file="runtimes-frameworks.md" /%}
+
 # Notifications {% #notifications %}
 
 Before a version is frozen, and again before it's migrated, the owners of every affected project get an email and a notification in the Console.
