@@ -1597,7 +1597,6 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Presences/PresencesCustomServerTest.php \
             --filter '/::test(ListCacheInvalidated|ExpiredPresence)/' --fail-on-skipped --fail-on-empty-test-suite
 
-      # The changelog reads are Account preferences, where Rust does not keep a console user's receipts yet.
       - name: Run notifications on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
