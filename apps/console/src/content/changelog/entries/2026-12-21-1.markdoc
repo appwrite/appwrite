@@ -16,7 +16,7 @@ Appwrite Cloud now keeps the [runtime logs](/docs/products/functions/logs) of yo
 
 Runtime logs are kept for 1 day on Free, and for 7 days on Start and Pro.
 
-On December 28, 2026, function executions and site requests stop storing your code's output. They keep their status, duration, and other details, and runtime logs become the place to read what your code writes.
+On December 23, 2026, function executions and site requests stop storing your code's output. They keep their status, duration, and other details, and runtime logs become the place to read what your code writes.
 
 {% arrow_link href="/blog/post/announcing-runtime-logs" %}
 Read the announcement
