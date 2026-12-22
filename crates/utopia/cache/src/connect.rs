@@ -1,8 +1,8 @@
 //! DSN-driven cache connection helper ([`connect`]).
 //!
 //! Opens a [`Cache`] directly from a connection string (`none://`, `memory://`,
-//! `redis://`, `rediss://`, `redis-multiplexing://`, `rediss-multiplexing://`),
-//! mirroring how Appwrite's services configure `_APP_CONNECTIONS_CACHE`.
+//! `redis://`, `redis-multiplexing://`), mirroring how Appwrite's services
+//! configure `_APP_CONNECTIONS_CACHE`.
 
 use std::sync::Arc;
 #[cfg(feature = "redis")]
@@ -21,9 +21,9 @@ use crate::{Compat, Redis};
 /// Supported schemes:
 /// - Empty string or `none://...` → [`crate::None`] (caching disabled)
 /// - `memory://...` → [`Memory`] (in-process versioned cache)
-/// - `redis://...`, `rediss://...`, `redis-multiplexing://...`, `rediss-multiplexing://...`
-///   (requires the `redis` feature) → [`Redis`] over a `ConnectionManager` with `TCP_NODELAY`,
-///   respecting optional `connectTimeout` and `readTimeout` query parameters (seconds).
+/// - `redis://...`, `redis-multiplexing://...` (requires the `redis` feature) →
+///   [`Redis`] over a `ConnectionManager` with `TCP_NODELAY`, respecting optional
+///   `connectTimeout` and `readTimeout` query parameters (seconds).
 ///
 /// Error messages never echo DSN credentials.
 #[cfg_attr(not(feature = "redis"), allow(unused_variables))]
@@ -39,8 +39,8 @@ pub async fn connect(dsn: &str, writer: AnyCodec) -> Result<Cache> {
         "none" => Ok(Cache::from_dyn(Arc::new(NoCache))),
         "memory" => Ok(Cache::from_dyn(Arc::new(Memory::new()))),
         #[cfg(feature = "redis")]
-        "redis" | "rediss" | "redis-multiplexing" | "rediss-multiplexing" => {
-            let target = build_redis_target(&parsed, &scheme)?;
+        "redis" | "redis-multiplexing" => {
+            let target = build_redis_target(&parsed)?;
             connect_redis(&target, writer).await
         }
         other => Err(Error::InvalidArgument(format!("Unsupported cache DSN scheme '{other}'"))),
@@ -56,13 +56,12 @@ struct RedisTarget {
 }
 
 #[cfg(feature = "redis")]
-fn build_redis_target(parsed: &Dsn, scheme: &str) -> Result<RedisTarget> {
+fn build_redis_target(parsed: &Dsn) -> Result<RedisTarget> {
     let host = parsed.host().trim();
     if host.is_empty() {
         return Err(Error::InvalidArgument("Cache DSN is missing a host".to_owned()));
     }
 
-    let wire_scheme = if scheme.starts_with("rediss") { "rediss" } else { "redis" };
     let encode = |b: &[u8]| php_std::encoding::rawurlencode(b);
     let user = parsed.user().filter(|b| !b.is_empty());
     let password = parsed.password().filter(|b| !b.is_empty());
@@ -98,11 +97,7 @@ fn build_redis_target(parsed: &Dsn, scheme: &str) -> Result<RedisTarget> {
     let connect_timeout = parse_timeout_param(parsed, "connectTimeout")?;
     let read_timeout = parse_timeout_param(parsed, "readTimeout")?;
 
-    Ok(RedisTarget {
-        url: format!("{wire_scheme}://{auth}{host_part}:{port}{db_segment}"),
-        connect_timeout,
-        read_timeout,
-    })
+    Ok(RedisTarget { url: format!("redis://{auth}{host_part}:{port}{db_segment}"), connect_timeout, read_timeout })
 }
 
 #[cfg(feature = "redis")]
@@ -125,7 +120,9 @@ fn parse_timeout_param(parsed: &Dsn, key: &str) -> Result<Option<Duration>> {
             "Cache DSN parameter '{key}' must be a positive number of seconds"
         )));
     }
-    Ok(Some(Duration::from_secs_f64(seconds)))
+    let duration = Duration::try_from_secs_f64(seconds)
+        .map_err(|_| Error::InvalidArgument(format!("Cache DSN parameter '{key}' is out of range")))?;
+    Ok(Some(duration))
 }
 
 #[cfg(feature = "redis")]
@@ -188,13 +185,16 @@ mod tests {
     #[test]
     fn unsupported_scheme_is_rejected_without_leaking_password() {
         block_on(async {
-            let err = connect("memcached://user:supersecret@cache:11211", AnyCodec::Igbinary)
-                .await
-                .err()
-                .expect("expected error");
-            assert!(matches!(err, Error::InvalidArgument(_)));
-            assert!(err.to_string().contains("memcached"));
-            assert!(!err.to_string().contains("supersecret"));
+            for (dsn, expected_scheme) in [
+                ("memcached://user:supersecret@cache:11211", "memcached"),
+                ("rediss://user:supersecret@cache:6380", "rediss"),
+                ("rediss-multiplexing://user:supersecret@cache:6380", "rediss-multiplexing"),
+            ] {
+                let err = connect(dsn, AnyCodec::Igbinary).await.err().expect("expected error");
+                assert!(matches!(err, Error::InvalidArgument(_)));
+                assert!(err.to_string().contains(expected_scheme));
+                assert!(!err.to_string().contains("supersecret"));
+            }
         });
     }
 
@@ -202,19 +202,19 @@ mod tests {
     #[test]
     fn redis_target_parses_multiplexing_timeouts_auth_db_and_ipv6() {
         let dsn = Dsn::parse("redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5").unwrap();
-        let target = build_redis_target(&dsn, "redis-multiplexing").unwrap();
+        let target = build_redis_target(&dsn).unwrap();
         assert_eq!(target.url, "redis://cache:6379");
         assert_eq!(target.read_timeout, Some(Duration::from_millis(100)));
         assert_eq!(target.connect_timeout, Some(Duration::from_millis(500)));
 
-        let tls = Dsn::parse("rediss-multiplexing://u:p%40ss@redis.internal:6380/2?readTimeout=1.5").unwrap();
-        let target = build_redis_target(&tls, "rediss-multiplexing").unwrap();
-        assert_eq!(target.url, "rediss://u:p%40ss@redis.internal:6380/2");
+        let auth = Dsn::parse("redis-multiplexing://u:p%40ss@redis.internal:6380/2?readTimeout=1.5").unwrap();
+        let target = build_redis_target(&auth).unwrap();
+        assert_eq!(target.url, "redis://u:p%40ss@redis.internal:6380/2");
         assert_eq!(target.read_timeout, Some(Duration::from_millis(1500)));
         assert_eq!(target.connect_timeout, None);
 
         let v6 = Dsn::parse("redis://[::1]:6381").unwrap();
-        let target = build_redis_target(&v6, "redis").unwrap();
+        let target = build_redis_target(&v6).unwrap();
         assert_eq!(target.url, "redis://[::1]:6381");
     }
 
@@ -222,9 +222,12 @@ mod tests {
     #[test]
     fn redis_target_rejects_invalid_timeout_and_db_index() {
         let bad_timeout = Dsn::parse("redis://cache:6379?readTimeout=-1").unwrap();
-        assert!(matches!(build_redis_target(&bad_timeout, "redis"), Err(Error::InvalidArgument(_))));
+        assert!(matches!(build_redis_target(&bad_timeout), Err(Error::InvalidArgument(_))));
+
+        let huge_timeout = Dsn::parse("redis://cache:6379?connectTimeout=1e300").unwrap();
+        assert!(matches!(build_redis_target(&huge_timeout), Err(Error::InvalidArgument(_))));
 
         let bad_db = Dsn::parse("redis://cache:6379/notanumber").unwrap();
-        assert!(matches!(build_redis_target(&bad_db, "redis"), Err(Error::InvalidArgument(_))));
+        assert!(matches!(build_redis_target(&bad_db), Err(Error::InvalidArgument(_))));
     }
 }
