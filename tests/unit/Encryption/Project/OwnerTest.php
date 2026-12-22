@@ -258,6 +258,52 @@ final class OwnerTest extends TestCase
         $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data', 'schedule'));
     }
 
+    /**
+     * @return \Iterator<string, array{string, array<string, ?string>}>
+     */
+    public static function schedulesWithoutAnInternalId(): \Iterator
+    {
+        foreach ([SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE] as $type) {
+            yield "{$type}, missing" => [$type, []];
+            yield "{$type}, null" => [$type, ['projectInternalId' => null]];
+            yield "{$type}, empty" => [$type, ['projectInternalId' => '']];
+        }
+    }
+
+    /**
+     * @param array<string, ?string> $internalId
+     */
+    #[DataProvider('schedulesWithoutAnInternalId')]
+    public function testAScheduleWithoutAnInternalIdBelongsToTheProjectItsProjectIdNames(string $type, array $internalId): void
+    {
+        $platform = $this->factory()->platform();
+        $project = $this->storedProject($platform, 'project42');
+        $schedule = fn (string $projectId): Document => new Document(['resourceType' => $type, 'projectId' => $projectId, ...$internalId]);
+
+        $this->assertSame($project->getSequence(), Owner::getProject($platform, $platform, 'schedules', $schedule('project42')));
+
+        // The project was deleted, or the row names none
+        foreach (['deleted', ''] as $projectId) {
+            try {
+                $owner = Owner::getProject($platform, $platform, 'schedules', $schedule($projectId));
+                $this->fail("A schedule of project '{$projectId}' resolved to '{$owner}'.");
+            } catch (\RuntimeException $exception) {
+                $this->assertStringContainsString("collection 'schedules'", $exception->getMessage());
+            }
+        }
+    }
+
+    public function testAScheduleWithAnInternalIdKeepsIt(): void
+    {
+        $platform = $this->factory()->platform();
+        $this->storedProject($platform, 'project42');
+
+        foreach ([SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE] as $type) {
+            $schedule = new Document(['resourceType' => $type, 'projectId' => 'project42', 'projectInternalId' => '7']);
+            $this->assertSame('7', Owner::getProject($platform, $platform, 'schedules', $schedule));
+        }
+    }
+
     public function testABackupScheduleInTheCallersTransactionReadsOnItsConnection(): void
     {
         $factory = $this->factory(timeout: 0.0);
