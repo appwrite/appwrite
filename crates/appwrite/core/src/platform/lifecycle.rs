@@ -232,7 +232,7 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
-    if !route.has_group(Group::Api) && request.has_invalid_form_encoding() {
+    if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
         return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
     }
     let mut context = Context::new(state.clone(), request, route, params);
@@ -247,6 +247,9 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // outside them (the OAuth2 callbacks) runs its action alone.
             if context.route.has_group(Group::Api) {
                 authenticate(&mut context, !unmatched).await?;
+                state.hooks.init(&mut context).await?;
+            } else if context.route.has_group(Group::S3) {
+                init_s3(&mut context).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
                 resources::project::resolve_alone(&mut context).await;
@@ -283,7 +286,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         abuse::give_back(&context).await;
     }
     // The error hook still resolves the project (its name titles the error page).
-    if result.is_err() && !context.route.has_group(Group::Api) {
+    if result.is_err() && !context.route.has_group(Group::Api) && !context.route.has_group(Group::S3) {
         resources::project::resolve_alone(&mut context).await;
     }
     let matched = Matched {
@@ -425,12 +428,72 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     Ok(())
 }
 
+/// Init hooks of the `s3` group (`Modules/S3/Http/Init.php` + Cloud's `general.php`
+/// `s3` hooks): resolves the project (including SigV4 access-key fallback) and custom-domain
+/// rule, then runs the edition's [`Hooks::project`] hook (environment guard, resource blocks,
+/// region guard, plan resolution) and marks the security headers active.
+async fn init_s3(context: &mut Context) -> Result<()> {
+    let state = context.state.clone();
+    let platform_db = context.platform_db()?;
+    let domain = hostnames::origin_domain(&context.request);
+    let (supplied_project, rule) = futures_util::future::join(
+        resources::project::resolve(context, &platform_db),
+        hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+    )
+    .await;
+    let _ = supplied_project?;
+    let rule = rule?;
+    context.rule = hostnames::rule_for(&state, &context.project, &rule);
+    let named = context.project.id.clone();
+    state
+        .hooks
+        .project(ProjectPhase {
+            request: &context.request,
+            route: &context.route,
+            region: &state.config.region,
+            geo_secret: state.config.geo_secret.as_deref(),
+            geo: &mut context.geo,
+            platform_db: &platform_db,
+            extensions: &mut context.extensions,
+            projects: &state.projects,
+            project: &mut context.project,
+            found: &mut context.project_found,
+        })
+        .await?;
+    if context.project.id != named {
+        context.rule = hostnames::rule_for(&state, &context.project, &rule);
+    }
+    context.secured = true;
+    Ok(())
+}
+
+/// Extra headers exposed by the S3 gateway (`Modules/S3/Http/Init.php`).
+const S3_EXPOSE_HEADERS: [&str; 6] =
+    ["Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified", "x-amz-meta-content-length"];
+
+fn merge_s3_expose_headers(cors: &mut Vec<(&'static str, String)>) {
+    if let Some((_, existing)) = cors.iter_mut().find(|(k, _)| *k == "access-control-expose-headers") {
+        let mut names: Vec<String> =
+            existing.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        for header in S3_EXPOSE_HEADERS {
+            if !names.iter().any(|h| h == header) {
+                names.push(header.to_owned());
+            }
+        }
+        *existing = names.join(", ");
+    }
+}
+
 /// Builds the final response (success or error) with the headers that
 /// depend on the request's context, and prepares the shutdown work.
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
     let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
+    let s3 = context.route.has_group(Group::S3);
+    if s3 {
+        merge_s3_expose_headers(&mut cors);
+    }
     // A bearer is a header credential: any origin reads what it returns, without credentials.
     if context.state.hooks.bearer(&context) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
         cors = network::bearer_cors_headers(origin, cors);
@@ -462,11 +525,15 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
         Err(error) => error::error(&context, error),
     };
     let is_error = response.status().as_u16() >= 400;
-    // CORS headers come from the `api` group's init hook, and the error hook.
+    // CORS headers come from the `api`/`s3` group's init hook, and the error hook.
     let api = context.route.has_group(Group::Api);
-    if api || is_error {
+    if api || s3 || is_error {
         for (k, v) in &cors {
-            response.add(k, v);
+            if s3 {
+                response.set(k, v);
+            } else {
+                response.add(k, v);
+            }
         }
     }
     if !context.secured {
@@ -483,7 +550,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
         response.add(k, v);
     }
     // Errors' `no-cache` headers come next: [`super::layers::NoCacheLayer`].
-    send(context, response, api, true)
+    send(context, response, api || s3, true)
 }
 
 /// The shutdown work of a success, prepared while the context exists: it

@@ -12,7 +12,7 @@ use appwrite_core::database::documents::Attributes;
 
 use crate::schema::file as file_attr;
 
-pub(crate) fn md5_hex(data: &[u8]) -> String {
+pub fn md5_hex(data: &[u8]) -> String {
     hex::encode(Md5::digest(data))
 }
 
@@ -24,7 +24,7 @@ pub(crate) fn doc_metadata(doc: &Document) -> Map<String, Json> {
     }
 }
 
-pub(crate) fn to_device_metadata(meta: &Map<String, Json>) -> Metadata {
+pub fn to_device_metadata(meta: &Map<String, Json>) -> Metadata {
     let parts = meta.get("parts").and_then(Json::as_object).map(|map| {
         let mut out = IndexMap::new();
         for (k, v) in map {
@@ -47,7 +47,7 @@ pub(crate) fn to_device_metadata(meta: &Map<String, Json>) -> Metadata {
     }
 }
 
-pub(crate) fn apply_device_metadata(meta: &mut Map<String, Json>, device_meta: &Metadata) {
+pub fn apply_device_metadata(meta: &mut Map<String, Json>, device_meta: &Metadata) {
     if let Some(parts) = &device_meta.parts {
         let mut map = Map::new();
         for (num, part) in parts {

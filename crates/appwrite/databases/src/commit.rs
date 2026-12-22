@@ -599,6 +599,7 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
             payload,
             sensitive: Vec::new(),
             database: Some(Box::new(database_context_of(parents, &parents.collection))),
+            bucket: None,
         });
     }
     emissions
