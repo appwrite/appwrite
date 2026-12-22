@@ -89,6 +89,32 @@ async fn the_preferences_are_replaced() {
     remove_databases("prefs");
 }
 
+/// The expected values are what PHP's `Receipts::withReceipts()` answers for the same input.
+#[utopia_async::test]
+async fn the_console_keeps_the_stored_receipts() {
+    let stack = stack("receipts", "{}").await;
+    let console = [("x-appwrite-project", "console"), ADMIN];
+    let seen: Vec<String> = (100..200).map(|i| format!("é/{i}")).collect();
+    let receipts = json!({"changelog": seen, "other": ["z"], "7": ["dropped"], "text": "dropped"});
+    let mut updates = Document::default();
+    updates.put("prefs", Value::from_json(&json!({"theme": "light", "console.receipts": receipts})));
+    stack.console.authorization().skip(stack.console.update_document("users", "admin", updates)).await.unwrap();
+
+    let stale = json!({"theme": "dark", "console.receipts": {"unknown": ["injected"]}});
+    let answer = stack.send("PATCH", "/v1/account/prefs", &console, json!({"prefs": stale})).await;
+    let kept = json!({"theme": "dark", "console.receipts": {"changelog": seen, "other": ["z"]}});
+    assert_eq!((answer.status, &answer.body["prefs"]), (200, &kept), "{}", answer.body);
+    assert_eq!(get(&stack.platform, "/v1/account/prefs", &console).await.body, kept);
+
+    // The settings take the room they need: the newest entries stay, counted as escaped JSON.
+    let settings = "x".repeat(65335);
+    let answer = stack.send("PATCH", "/v1/account/prefs", &console, json!({"prefs": {"a": settings}})).await;
+    let newest = json!({"a": settings, "console.receipts": {"changelog": seen[89..]}});
+    assert_eq!(answer.status, 200);
+    assert!(answer.body["prefs"] == newest, "{}", answer.body["prefs"]["console.receipts"]);
+    remove_databases("receipts");
+}
+
 #[utopia_async::test]
 async fn an_identity_is_deleted_by_its_user_alone() {
     let stack = stack("identity", "{}").await;
