@@ -231,6 +231,9 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
+        // A comment on its own line may stand between the methods of a label's list.
+        let code: Vec<&str> = source.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+        let source = code.join("\n");
         // S3 actions (`Get`, `Create`, `Delete`) inherit their path, alias and labels from `Base.php`.
         let effective = if source.contains("extends Base")
             && file.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("S3")
