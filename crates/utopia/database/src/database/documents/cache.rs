@@ -433,6 +433,14 @@ impl Database {
         Ok(())
     }
 
+    /// Retires the cached copies of the documents a bulk update wrote, each under its tenant.
+    pub(crate) async fn retire_documents(&self, collection: &str, documents: &[Document]) -> Result<()> {
+        for document in documents {
+            self.with_document_tenant(document, self.advance_collection_cache_epoch(collection, document.id())).await?;
+        }
+        self.queue_document_purges(collection, documents).await
+    }
+
     /// Purges every cached query result of a collection namespace: the
     /// query cache and the [`Database::with_cache`] region
     /// (`purgeCachedQueries()`). `false` when either could not be purged.
