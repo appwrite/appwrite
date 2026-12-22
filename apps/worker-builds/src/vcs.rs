@@ -258,7 +258,13 @@ impl ProviderAdapter {
         Ok(match self {
             Self::GitHub(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
             Self::GitLab(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
-            Self::Bitbucket(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
+            // The ID is `workspace/slug`; the owner name would be the account's first workspace.
+            Self::Bitbucket(a) => {
+                let name = a.repository_name(id).await?;
+                let id = php_std::encoding::rawurldecode(id.as_bytes());
+                let id = String::from_utf8_lossy(&id);
+                (id.split('/').next().unwrap_or_default().to_owned(), name)
+            }
             Self::Gitea(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
             Self::Origin(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
             Self::Entire(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
@@ -570,6 +576,41 @@ mod tests {
         let (clean, creds) = split_url_userinfo("https://x-access-token:ghs_secret@github.com/acme/web.git");
         assert_eq!(clean, "https://github.com/acme/web.git");
         assert_eq!(creds, Some(("x-access-token".into(), "ghs_secret".into())));
+    }
+
+    /// An account in several workspaces: the first it lists is not the one with the repository.
+    #[tokio::test]
+    async fn a_bitbucket_repository_is_in_the_workspace_its_id_names() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = vec![0; 8192];
+                let read = stream.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                let (status, body) = if request.starts_with("GET /user/workspaces") {
+                    ("200 OK", r#"{"values":[{"workspace":{"slug":"personal"}}]}"#)
+                } else if request.starts_with("GET /repositories/team/web ") {
+                    ("200 OK", r#"{"slug":"web"}"#)
+                } else {
+                    ("404 Not Found", "{}")
+                };
+                let head = format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\nconnection: close");
+                let response = format!("{head}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+                stream.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+
+        let mut bitbucket = Bitbucket::new(Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new()))));
+        bitbucket.set_endpoint(&endpoint);
+        bitbucket.initialize("", "", None, Some("token"), None).await.unwrap();
+        let adapter = ProviderAdapter::Bitbucket(Box::new(bitbucket));
+        for id in ["team/web", "team%2Fweb"] {
+            assert_eq!(adapter.repository("", id).await.unwrap(), ("team".to_owned(), "web".to_owned()));
+        }
+        assert!(matches!(adapter.repository("", "team/gone").await, Err(VcsError::RepositoryNotFound(_))));
     }
 
     #[test]

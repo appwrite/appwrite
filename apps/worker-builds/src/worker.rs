@@ -456,9 +456,10 @@ impl BuildsContext {
 
             // Claiming activation takes it away from the other pending deployments, so a cancel
             // landing meanwhile would leave nothing able to go live: hand the claim back to exactly
-            // the deployments it was taken from, and submit nothing.
+            // the deployments it was taken from. With or without a claim, submit nothing: the
+            // cancel had no job to delete yet.
             let deactivated = self.deactivate_others(&db_for_project, resource, &deployment).await?;
-            if !deactivated.is_empty() && self.is_deployment_canceled(&db_for_project, &deployment.id).await? {
+            if self.is_deployment_canceled(&db_for_project, &deployment.id).await? {
                 for id in &deactivated {
                     set_activate(&db_for_project, id, true).await?;
                 }
