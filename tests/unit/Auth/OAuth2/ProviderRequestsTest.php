@@ -101,8 +101,7 @@ final class ProviderRequestsTest extends TestCase
                 'method' => $request->getMethod(),
                 'url' => (string) $request->getUri(),
                 'headers' => $headers,
-                // Apple's secret is signed anew for each request
-                'body' => \preg_replace('/client_secret=eyJ[\w-]+\.[\w-]+\.[\w-]{86}(?=&|$)/', 'client_secret=<jwt>', (string) $request->getBody()),
+                'body' => $this->unsigned((string) $request->getBody()),
             ];
 
             return new Response(body: (new StreamFactory())->createStream(\json_encode(\array_shift($answers), JSON_THROW_ON_ERROR)));
@@ -126,5 +125,24 @@ final class ProviderRequestsTest extends TestCase
             $fixture['state'],
             $fixture['scopes'],
         );
+    }
+
+    /**
+     * The body without Apple's client secret, which is signed anew for each request.
+     */
+    private function unsigned(string $body): string
+    {
+        $fields = \explode('&', $body);
+        foreach ($fields as $index => $field) {
+            if (!\str_starts_with($field, 'client_secret=eyJ')) {
+                continue;
+            }
+            $parts = \explode('.', $field);
+            $this->assertCount(3, $parts);
+            $this->assertSame(86, \strlen($parts[2]));
+            $fields[$index] = 'client_secret=<jwt>';
+        }
+
+        return \implode('&', $fields);
     }
 }
