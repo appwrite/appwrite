@@ -6,6 +6,7 @@ namespace Utopia\DNS\Resolver;
 
 use Utopia\DNS\Client;
 use Utopia\DNS\Message;
+use Utopia\DNS\Message\Record;
 use Utopia\DNS\Query;
 use Utopia\DNS\Resolver;
 
@@ -29,6 +30,19 @@ class Proxy implements Resolver
      */
     public function resolve(Query $query): Message
     {
-        return $this->client->query($query->message);
+        $response = $this->client->query($query->message);
+
+        // EDNS options are between this server and its upstream (RFC 6891 section 6.1.1); the client gets its own
+        return Message::response(
+            header: $response->header,
+            responseCode: $response->header->responseCode,
+            questions: $response->questions,
+            answers: $response->answers,
+            authority: $response->authority,
+            additional: array_values(array_filter($response->additional, fn (Record $record): bool => $record->type !== Record::TYPE_OPT)),
+            authoritative: $response->header->authoritative,
+            truncated: $response->header->truncated,
+            recursionAvailable: $response->header->recursionAvailable,
+        );
     }
 }
