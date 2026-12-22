@@ -94,7 +94,11 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     if write {
         let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
         let result = WriteResult::of(status, response.has_header(unported::HEADER));
-        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+        let mut attributes = vec![("result", Value::from(result.name())), ("http.route", Value::from(path))];
+        if let Some(provider) = response.extensions().get::<SignInProvider>() {
+            attributes.push(("provider", Value::from(provider.0)));
+        }
+        state.write_results.add(1, &attributes);
     }
     response
 }
@@ -236,6 +240,11 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 #[derive(Clone, Copy)]
 struct Failed(u16);
 
+/// The OAuth2 provider a sign-in goes through, for `rust.writes.results`: a key of the
+/// `oAuthProviders` config, never the request's own text, which would make a series of its own.
+#[derive(Clone, Copy)]
+pub(super) struct SignInProvider(pub &'static str);
+
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
@@ -310,7 +319,11 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     } else {
         None
     };
+    let provider = context.extensions.remove::<SignInProvider>();
     let mut response = finalize(context, result);
+    if let Some(provider) = provider {
+        response.extensions_mut().insert(provider);
+    }
     if let Some(stage) = stage {
         response.extensions_mut().insert(stage);
     }

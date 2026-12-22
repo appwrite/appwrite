@@ -475,7 +475,7 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
     struct Verification {
         reject: Arc<AtomicBool>,
         rejected: Arc<AtomicBool>,
-        notifications: Arc<support::VerifiedEmails>,
+        notifications: support::VerifiedEmails,
     }
 
     #[async_trait::async_trait]
@@ -504,12 +504,8 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
             Ok(())
         }
 
-        fn email_verified<'a>(
-            &'a self,
-            project: &'a Project,
-            user: &'a appwrite_core::database::documents::User,
-        ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
-            self.notifications.email_verified(project, user)
+        fn listeners(&self) -> Vec<Box<dyn appwrite_core::bus::Listener>> {
+            self.notifications.listeners()
         }
     }
 

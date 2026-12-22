@@ -1597,6 +1597,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Presences/PresencesCustomServerTest.php \
             --filter '/::test(ListCacheInvalidated|ExpiredPresence)/' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run notifications on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
+            --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10

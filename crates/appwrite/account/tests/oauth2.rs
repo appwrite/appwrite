@@ -140,6 +140,8 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert!(!user.is_empty(), "the account the provider's address names");
     assert_eq!(user.string("name").as_deref(), Some("User Name"));
     assert_eq!(user.boolean("emailVerification"), Some(true));
+    // The provider attested the address of the account it created.
+    assert_eq!(stack.dispatched.verified(), [user.id()]);
     let identity = stack.db.find_one("identities", vec![Query::equal("userId", [user.id()])]).await.unwrap();
     assert_eq!(identity.string("provider").as_deref(), Some("mock"));
     assert_eq!(identity.string("providerUid").as_deref(), Some("1"));
@@ -188,7 +190,9 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
+    assert!(stack.dispatched.verified().is_empty(), "the address was verified before");
     assert_eq!(stack.results(REDIRECT, "success"), 2.0);
+    assert_eq!(stack.counted(&[("http.route", REDIRECT), ("result", "success"), ("provider", "mock")]), 2.0);
     assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
     remove_databases("oauth2_sign_in");
 }
@@ -210,7 +214,44 @@ async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
     assert_eq!(error["type"], json!("user_oauth2_state_invalid"));
     assert_eq!(error["code"], json!(401));
     assert_eq!(["success", "validation"].map(|result| stack.results(REDIRECT, result)), [0.0, 1.0]);
+
+    // The label takes the config's providers only: any other text would make a series of its own.
+    let unknown = get(&stack.platform, "/v1/account/sessions/oauth2/made-up/redirect?code=abcdef", &[]).await;
+    assert_eq!(unknown.status, 400, "{}", unknown.body);
+    assert_eq!(stack.results(REDIRECT, "validation"), 2.0);
+    assert_eq!(["mock", "made-up"].map(|provider| stack.counted(&[("provider", provider)])), [1.0, 0.0]);
     remove_databases("oauth2_state");
+}
+
+#[utopia_async::test]
+async fn a_state_that_cannot_be_read_is_a_bad_request() {
+    let stack = stack("oauth2_unreadable_state", "{}").await;
+    let redirect = "/v1/account/sessions/oauth2/mock/redirect?code=abcdef";
+    let sdk = [("x-sdk-name", "web")];
+    let too_long = format!("&state={}", "a".repeat(2561));
+    // Parameter validation refuses the last two before the state is read.
+    let success_list = "&state=%7B%22success%22%3A%5B%22a%22%5D%7D";
+    let failure_object =
+        "&state=%7B%22success%22%3A%22http%3A%2F%2Flocalhost%22%2C%22failure%22%3A%7B%22a%22%3A%22b%22%7D%7D";
+    for state in [
+        "&state=not-json",
+        "&state=5",
+        "&state=%7B%22success%22%3A",
+        success_list,
+        failure_object,
+        "&state=",
+        &too_long,
+    ] {
+        let answer = get(&stack.platform, &format!("{redirect}{state}"), &sdk).await;
+        assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{state}: {}", answer.body);
+        let page = get(&stack.platform, &format!("{redirect}{state}"), &[]).await;
+        assert_eq!(page.status, 400, "{state}");
+        assert!(page.body.as_str().is_some_and(|html| html.contains("Invalid `state` param")), "{}", page.body);
+    }
+    // Without a state the sign-in ends at the project's URL, which this project does not have.
+    let answer = get(&stack.platform, redirect, &sdk).await;
+    assert_eq!((answer.status, answer.kind()), (400, "project_invalid_success_url"), "{}", answer.body);
+    remove_databases("oauth2_unreadable_state");
 }
 
 #[utopia_async::test]

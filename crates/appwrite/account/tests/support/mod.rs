@@ -11,9 +11,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use appwrite_core::bus::events::{EmailVerified, RuleCreated, SessionCreated};
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Hooks, Platform, State};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -58,7 +60,7 @@ pub type Commands = Arc<Mutex<Vec<String>>>;
 pub type Arguments = Arc<Mutex<Vec<Vec<String>>>>;
 
 /// A Redis that answers every command (`GET` misses, `PUBLISH` reaches no
-/// subscriber, the rest `+OK`) and records them. Returns its port.
+/// subscriber, `LPUSH` queues one job, the rest `+OK`) and records them. Returns its port.
 pub fn fake_redis(commands: Commands) -> u16 {
     recording_redis(commands, Arguments::default())
 }
@@ -110,6 +112,7 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
+            "LPUSH" => b":1\r\n",
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
@@ -351,7 +354,7 @@ async fn user_collections(db: &Database) {
         Attribute::boolean("emailIsCorporate"),
         Attribute::boolean("emailIsDisposable"),
         Attribute::boolean("emailIsFree"),
-        filtered("prefs", "json"),
+        Attribute { size: Some(65535), ..filtered("prefs", "json") },
         filtered("sessions", "subQuerySessions"),
         filtered("tokens", "subQueryTokens"),
         filtered("authenticators", "subQueryAuthenticators"),
@@ -551,6 +554,11 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
     ];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
+        Attribute::string("type", 32),
+        Attribute::string("status", 128),
+        Attribute::string("search", 16384),
+        Attribute::string("owner", 16),
+        Attribute::string("region", 128),
         Attribute::string("domain", 256),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
@@ -861,6 +869,60 @@ pub async fn settle() {
     utopia_async::sleep(std::time::Duration::from_millis(300)).await;
 }
 
+/// CE's listeners, then one that keeps the events dispatched and whom or what each is about.
+#[derive(Clone, Default)]
+pub struct Dispatched(Arc<Mutex<Vec<(&'static str, String)>>>);
+
+impl Dispatched {
+    /// The events dispatched since the last call.
+    pub fn take(&self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+
+    /// The users whose address became verified since the last call.
+    pub fn verified(&self) -> Vec<String> {
+        self.take().into_iter().filter(|(event, _)| *event == "EmailVerified").map(|(_, id)| id).collect()
+    }
+}
+
+impl Listener for Dispatched {
+    fn name(&self) -> &'static str {
+        "dispatched"
+    }
+
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>(), event::<RuleCreated>(), event::<SessionCreated>()] }
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let any = event as &dyn std::any::Any;
+            let subject = if let Some(event) = any.downcast_ref::<EmailVerified>() {
+                assert_eq!(event.user.email_verification, Some(true));
+                event.user.id.clone()
+            } else if let Some(event) = any.downcast_ref::<RuleCreated>() {
+                appwrite_core::database::documents::Attributes::string_or_empty(&event.rule, "domain")
+            } else {
+                any.downcast_ref::<SessionCreated>().unwrap().user.id.clone()
+            };
+            self.0.lock().unwrap().push((event.name(), subject));
+            Ok(())
+        })
+    }
+}
+
+impl Hooks for Dispatched {
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        let mut listeners = appwrite_core::bus::listeners();
+        listeners.push(Box::new(self.clone()));
+        listeners
+    }
+}
+
 /// A platform of an edition that queues audits, over the databases of
 /// `test`, with what it sends to Redis and purges from the cache.
 pub struct Stack {
@@ -873,6 +935,7 @@ pub struct Stack {
     /// The databases' connections, for a second platform over them.
     pub pools: HashMap<String, Connections>,
     pub metrics: Arc<MemoryTelemetry>,
+    pub dispatched: Dispatched,
 }
 
 pub async fn stack(test: &str, auths: &str) -> Stack {
@@ -886,12 +949,13 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
+    let dispatched = Dispatched::default();
+    let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
     let metrics = Arc::new(MemoryTelemetry::new());
     let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
         .await
         .module(&appwrite_account::Account);
-    Stack { platform, console, db, cache, sent, pools, metrics }
+    Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
 }
 
 /// [`stack`] with the mock OAuth2 provider's routes too.
@@ -901,19 +965,24 @@ pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
+    let dispatched = Dispatched::default();
+    let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
     let metrics = Arc::new(MemoryTelemetry::new());
     let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), |_| {})
         .await
         .module(&appwrite_account::Account)
         .module(&appwrite_account::mock::Mock);
-    Stack { platform, console, db, cache, sent, pools, metrics }
+    Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
 }
 
 impl Stack {
     /// The requests to `route` counted (`rust.writes.results`) under `result`.
     pub fn results(&self, route: &str, result: &str) -> f64 {
-        let expected = [("http.route", route), ("result", result)];
+        self.counted(&[("http.route", route), ("result", result)])
+    }
+
+    /// The requests counted (`rust.writes.results`) under all of `expected`.
+    pub fn counted(&self, expected: &[(&str, &str)]) -> f64 {
         let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
         let counted = |point: &&utopia_telemetry::Point| {
             expected

@@ -231,6 +231,7 @@ mod tests {
             "/v1/health",
             "/v1/projects",
             "/v1/avatars",
+            "/v1/notifications",
             "/v1/ping",
             "/v1/presences",
             "/v1/presences/:presenceId",

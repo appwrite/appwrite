@@ -8,12 +8,13 @@ use utopia_async::net::{TcpStream, UdpSocket};
 use utopia_validators::object::{Ip, IpVersion, Validator};
 
 use crate::Error;
-use crate::message::Message;
+use crate::message::{MAX_SIZE, Message};
 
 /// Sends queries to one DNS server and decodes the answers.
 ///
-/// Over UDP the answer is read into 512 bytes (RFC 1035 §4.2.1); over TCP
-/// it is length-prefixed and complete. An answer whose id differs from the
+/// Over UDP the answer is as long as the server sends it, which is up to 512
+/// bytes unless the query has [`Edns`](crate::message::Edns); over TCP it is
+/// length-prefixed and complete. An answer whose id differs from the
 /// query's is refused.
 ///
 /// PHP: `Utopia\DNS\Client`.
@@ -80,7 +81,7 @@ impl Client {
             // PHP's client socket is AF_INET: an IPv6 server is a host it cannot look up.
             return Err(Error::exception("Failed to send data: No error information"));
         }
-        let mut buffer = [0u8; 512];
+        let mut buffer = vec![0u8; MAX_SIZE];
         let mut retry = self.udp_retry;
         let received = loop {
             match utopia_async::timeout(self.timeout, socket.send_to(&packet, target)).await {

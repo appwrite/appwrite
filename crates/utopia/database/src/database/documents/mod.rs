@@ -10,7 +10,8 @@
 //! | `cursors.rs` | `resolveCursor()` (`Trait\Cursors`) |
 //! | `create.rs` | `createDocument()`, `createDocuments()`, `prepareCreate()`, `createPrepared()`, `authorize*()` |
 //! | `update.rs` | `updateDocument()`, `updateDocuments()` |
-//! | `upsert.rs` | `upsertDocument()`, `upsertDocuments()` |
+//! | `upsert.rs` | `upsertDocument()`, `upsertDocuments()`, `upsertInBatches()`, `upsertBatch()`, `prepareUpsert()`, `lockDocumentsToUpsert()` |
+//! | `upsert_race/` | (tests) `UpsertRaceTest` and its `Interleaving` harness |
 //! | `numeric.rs` | `increaseDocumentAttribute()`, `decreaseDocumentAttribute()` |
 //! | `delete.rs` | `deleteDocument()`, `deleteDocuments()`, `deleteBatch()`, `stillMatching()`, `withoutStored()` |
 //! | `identities.rs` | (Rust only) the identities of documents whose independent decodes start with their read |
@@ -46,3 +47,7 @@ mod rows_tests;
 mod shared;
 mod update;
 mod upsert;
+#[cfg(all(test, feature = "sqlite"))]
+mod upsert_race;
+
+pub(crate) use upsert::{Given, Working};

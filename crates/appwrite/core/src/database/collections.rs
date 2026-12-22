@@ -62,6 +62,26 @@ pub const PRESENCES: Schema = Schema {
     ],
 };
 
+/// `Queries\Notifications` on the platform database.
+pub const NOTIFICATIONS: Schema = Schema {
+    attributes: &[
+        ("read", BOOLEAN, false),
+        ("type", STRING, false),
+        ("channel", STRING, false),
+        ("messageId", STRING, false),
+        ("projectId", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("firstSeen", DATETIME, false),
+        ("lastSeen", DATETIME, false),
+        ("subjectType", STRING, false),
+        ("subjectId", STRING, false),
+        ("status", STRING, false),
+    ],
+};
+
 /// `Queries\Schedules` on the platform database.
 pub const SCHEDULES: Schema = Schema {
     attributes: &[

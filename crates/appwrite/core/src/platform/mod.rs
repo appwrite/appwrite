@@ -861,10 +861,11 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
-    /// acceptance invokes them after the transaction commits and before the response.
-    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async { Ok(()) })
+    /// The listeners of the event bus, in the order they run, made once at boot
+    /// (`app/listeners.php`). An edition's list takes CE's from [`crate::bus::listeners`],
+    /// without the listeners it replaces, and adds its own after them.
+    fn listeners(&self) -> Vec<Box<dyn crate::bus::Listener>> {
+        crate::bus::listeners()
     }
 
     /// Sends a verified webhook this region has nothing to do for to the edition's other regions
