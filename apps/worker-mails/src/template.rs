@@ -101,6 +101,9 @@ pub fn render_mail(templates: &TemplateRegistry, input: &RenderInput<'_>) -> Res
             preview: input.preview,
             layout: input.body_template,
             vars: &vars,
+            // Names their owner writes, and a stranger reads: whoever signs up with someone else's
+            // address chooses the name that mail greets them with.
+            text_vars: &["user", "team", "owner", "project"],
             raw_tokens: &raw_tokens,
         })
         .map_err(|e| e.to_string())
@@ -233,6 +236,49 @@ mod tests {
             assert!(!plain.contains('\u{200C}'), "{kind}: preheader padding left");
             assert!(!plain.contains("\n\n\n"), "{kind}: blank lines not collapsed");
         }
+    }
+
+    #[test]
+    fn verification_mail_holds_no_address_from_the_name_a_stranger_signed_up_with() {
+        let translations: Value =
+            serde_json::from_str(include_str!("../../../app/config/locale/translations/en.json")).unwrap();
+        let text = |key: &str| translations[key].as_str().unwrap().to_owned();
+        let inner = include_str!("../../../app/config/locale/templates/email-inner-base.tpl")
+            .replace("{{body}}", &text("emails.verification.body"))
+            .replace("{{hello}}", &escape_html(&text("emails.verification.hello")))
+            .replace("{{footer}}", &escape_html(&text("emails.verification.footer")))
+            .replace("{{thanks}}", &escape_html(&text("emails.verification.thanks")))
+            .replace("{{buttonText}}", &escape_html(&text("emails.verification.buttonText")))
+            .replace("{{signature}}", &escape_html(&text("emails.verification.signature")));
+        let url = "https://cloud.example.test/verify?userId=u1&secret=s3cr3t";
+        let mut vars = BTreeMap::new();
+        vars.insert("user".to_owned(), "Go to https://www.evil.example".to_owned());
+        vars.insert("project".to_owned(), "evil.example/login".to_owned());
+        vars.insert("redirect".to_owned(), url.to_owned());
+
+        let rendered = render_mail(
+            &ce_templates(),
+            &RenderInput {
+                subject: &text("emails.verification.subject"),
+                body: &inner,
+                preview: &text("emails.verification.preview"),
+                body_template: "",
+                variables: &vars,
+                host: "https://console.test",
+                year: "2026",
+            },
+        )
+        .unwrap();
+        let plain = utopia_emails::html_to_text(&rendered.body);
+
+        // Neither part of the mail holds the name's address, and both still greet by it.
+        for part in [&rendered.body, &plain] {
+            assert!(!part.contains("www.evil") && !part.contains("evil.example"), "{part}");
+            assert!(part.replace('\u{200B}', "").contains("Go to https://www.evil.example"), "{part}");
+        }
+        // The link the server built is whole in both.
+        assert!(rendered.body.contains(&format!("href=\"{}\"", escape_html(url))));
+        assert!(plain.contains(url), "{plain}");
     }
 
     #[test]

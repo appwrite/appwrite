@@ -57,6 +57,11 @@ pub struct EmailRenderInput<'a> {
     pub layout: &'a str,
     /// Untrusted template variables (keyed without `{{...}}` delimiters).
     pub vars: &'a BTreeMap<String, String>,
+    /// Names of the `vars` that hold free text someone outside the sender can set, such as a
+    /// person's or a team's name. A mail client links any address it finds in text, so a zero-width
+    /// space follows each `.` and `:` of these values everywhere but the subject: the value reads
+    /// the same and no stretch of it is an address.
+    pub text_vars: &'a [&'a str],
     /// Trusted literal placeholder-to-HTML replacements (keyed with full placeholders, e.g.
     /// `"{{b}}"` → `"<strong>"`), applied after `vars` so callers can inject safe markup without
     /// coupling `utopia-emails` to application-specific HTML.
@@ -223,12 +228,18 @@ impl TemplateRegistry {
         let subject_params = build_params(&vars, false);
         let subject = strip_tags(&strtr(&nl2p(input.subject), &subject_params));
 
-        let heading = match vars.get("heading").map(String::as_str) {
-            Some(raw) if !raw.is_empty() => {
-                let heading_params = build_params(&vars, false);
-                strtr(raw, &heading_params)
+        for key in input.text_vars {
+            if let Some(value) = vars.get_mut(*key) {
+                *value = value.replace('.', ".\u{200B}").replace(':', ":\u{200B}");
             }
-            _ => subject.clone(),
+        }
+
+        // The heading is the subject as the body prints it, so it is rendered again from the
+        // values the body uses.
+        let heading_params = build_params(&vars, false);
+        let heading = match vars.get("heading").map(String::as_str) {
+            Some(raw) if !raw.is_empty() => strtr(raw, &heading_params),
+            _ => strip_tags(&strtr(&nl2p(input.subject), &heading_params)),
         };
         vars.insert("subject".to_owned(), subject.clone());
         vars.insert("heading".to_owned(), heading);
@@ -475,6 +486,7 @@ mod tests {
                 preview: "Short preview",
                 layout: "",
                 vars: &vars,
+                text_vars: &[],
                 raw_tokens: &raw_tokens,
             })
             .unwrap();
@@ -484,6 +496,43 @@ mod tests {
         assert!(rendered.body.contains("<main>Hello <strong>Ada &lt;admin&gt;</strong></main>"));
         assert!(rendered.body.contains("<footer>OK</footer>"));
         assert!(rendered.body.contains("Short preview&#x200C;&nbsp;"));
+    }
+
+    #[test]
+    fn leaves_no_address_in_a_text_variable_for_a_mail_client_to_link() {
+        let mut registry = TemplateRegistry::new().with_default("base.tpl");
+        registry.register("base.tpl", "<h1>{{heading}}</h1><pre>{{preview}}</pre><main>{{body}}</main>");
+
+        let mut vars = BTreeMap::new();
+        vars.insert("user".to_owned(), "Go to https://www.evil.example".to_owned());
+        vars.insert("project".to_owned(), "evil.example/login".to_owned());
+        vars.insert("redirect".to_owned(), "https://cloud.example.test/verify?userId=1&secret=2".to_owned());
+
+        let rendered = registry
+            .render_email(&EmailRenderInput {
+                subject: "Verify your email for {{project}}",
+                body: "<p>Hello {{user}},</p><a href=\"{{redirect}}\">Confirm</a><p>{{redirect}}</p>",
+                preview: "Activate your {{project}} account",
+                layout: "",
+                vars: &vars,
+                text_vars: &["user", "project"],
+                raw_tokens: &BTreeMap::new(),
+            })
+            .unwrap();
+
+        // The heading, the preheader and the body all print the names, and none holds an address.
+        assert!(!rendered.body.contains("evil.example"), "{}", rendered.body);
+        assert!(!rendered.body.contains("https://www"), "{}", rendered.body);
+        // What the reader sees is unchanged.
+        let seen = rendered.body.replace('\u{200B}', "");
+        assert!(seen.contains("<h1>Verify your email for evil.example/login</h1>"));
+        assert!(seen.contains("<pre>Activate your evil.example/login account</pre>"));
+        assert!(seen.contains("<p>Hello Go to https://www.evil.example,</p>"));
+        // The link the server built still works, in the button and printed bare.
+        assert!(rendered.body.contains("<a href=\"https://cloud.example.test/verify?userId=1&amp;secret=2\">"));
+        assert!(rendered.body.contains("<p>https://cloud.example.test/verify?userId=1&amp;secret=2</p>"));
+        // The subject is a header no client links, and stays as written for search and threading.
+        assert_eq!(rendered.subject, "Verify your email for evil.example/login");
     }
 
     #[test]
@@ -498,6 +547,7 @@ mod tests {
                 preview: "",
                 layout: "",
                 vars: &vars,
+                text_vars: &[],
                 raw_tokens: &raw,
             })
             .unwrap_err();
