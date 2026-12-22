@@ -5251,6 +5251,13 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertJwtRefused(['x-appwrite-jwt' => $jwt], 'user_jwt_invalid');
+
+        // Header parameters that are not strings are refused like any other invalid token
+        [, $payload, $signature] = \explode('.', $jwt);
+        foreach ([['alg' => 'HS256', 'kid' => ['key']], ['alg' => ['HS256']]] as $header) {
+            $header = \rtrim(\strtr(\base64_encode(\json_encode($header)), '+/', '-_'), '=');
+            $this->assertJwtRefused(['x-appwrite-jwt' => "$header.$payload.$signature"], 'user_jwt_invalid');
+        }
     }
 
     /** @param array<string, string> $headers */
