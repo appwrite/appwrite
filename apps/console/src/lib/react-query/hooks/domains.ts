@@ -1207,11 +1207,21 @@ export function useDomainReviewRecords(
   return useQuery({
     queryKey: ['dns-records', 'domain', domainId, 'review'],
     queryFn: async () => {
-      const { dnsRecords, total } = await sdk.forConsole.domains.listRecords({
-        domainId: domainId!,
-        queries: [Query.equal('review', ['provider']), Query.limit(100)],
-      })
-      return { records: dnsRecords as ReviewedDnsRecord[], total }
+      const [flagged, all] = await Promise.all([
+        sdk.forConsole.domains.listRecords({
+          domainId: domainId!,
+          queries: [Query.equal('review', ['provider']), Query.limit(100)],
+        }),
+        sdk.forConsole.domains.listRecords({
+          domainId: domainId!,
+          queries: [Query.limit(1)],
+        }),
+      ])
+      return {
+        records: flagged.dnsRecords as ReviewedDnsRecord[],
+        flagged: flagged.total,
+        total: all.total,
+      }
     },
     enabled: !!domainId && enabled,
     staleTime: DEFAULT_STALE_TIME,

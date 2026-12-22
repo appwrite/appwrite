@@ -325,16 +325,7 @@ export function View({ initialData }: ViewProps = {}) {
     delegation === 'review' || delegation === 'switched',
   )
   const reviewRecords = review?.records ?? []
-  const recordCount =
-    !hasRecordFilters && (recordsLoaded || canUseInitialRecords)
-      ? recordsTotal
-      : review?.total || null
-  const delegationState = getDelegationState(
-    domain,
-    review && recordCount !== null
-      ? { total: recordCount, flagged: review.total }
-      : null,
-  )
+  const delegationState = getDelegationState(domain, review ?? null)
 
   // Deleting the last rows of a later page leaves that page empty while
   // earlier pages still have records. Step back so the list and the count
