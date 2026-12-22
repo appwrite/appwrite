@@ -561,7 +561,7 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
 /// `Owner::getProject()`: the internal id of the project owning a row of `collection` read through
 /// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
 /// `platform` is whether `database` is the platform database ([`is_platform`]). Fails only when a
-/// backup schedule's project cannot be read.
+/// schedule's project, named by its ID, cannot be read.
 pub(crate) async fn get_project(
     database: &Database,
     platform: bool,
@@ -575,11 +575,15 @@ pub(crate) async fn get_project(
     let namespace = database.namespace();
     if platform {
         let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
-        // Backup schedules name their project only by its ID
-        if collection == "schedules" && text("resourceType") == "backup" {
+        let project = get_platform_project(collection, document);
+        // Backup schedules, and older schedules, name their project only by its ID
+        if collection == "schedules"
+            && project.is_empty()
+            && matches!(text("resourceType").as_str(), "backup" | "function" | "execution" | "message")
+        {
             return get_project_sequence(database, &text("projectId")).await;
         }
-        return Ok(get_platform_project(collection, document));
+        return Ok(project);
     }
     // A project with tables of its own is in namespace `_<project internal id>`.
     Ok(namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default())
@@ -632,7 +636,7 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
             "monitor" | "escalation" => Some(text("projectInternalId"))
                 .filter(|project| !project.is_empty())
                 .unwrap_or_else(|| CONSOLE_PROJECT.to_owned()),
-            // Backup schedules ([`get_project`] looks theirs up) and unknown types have none
+            // [`get_project`] looks up a backup schedule's; unknown types have none
             _ => String::new(),
         },
         "webhooks" | "installations" => text("projectInternalId"),
