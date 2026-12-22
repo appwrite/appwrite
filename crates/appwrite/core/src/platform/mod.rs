@@ -775,6 +775,12 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// Whether `route` echoes any CORS origin with credentials disabled
+    /// (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+    fn permissive_origin(&self, _route: &Route) -> bool {
+        false
+    }
+
     /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
     /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
     /// configures its own: every project allows them as origins, and they get no certificate.
@@ -1065,8 +1071,8 @@ pub struct Platform {
 }
 
 /// The routing table, shared by the platform's clones (one per request).
-struct Routes {
-    router: Router<Arc<Route>>,
+pub(in crate::platform) struct Routes {
+    pub(in crate::platform) router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
@@ -1187,7 +1193,7 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state.clone()))
+            .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(layers::ShedLayer::new(state.is_shadow()))

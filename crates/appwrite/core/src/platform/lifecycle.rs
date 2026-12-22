@@ -103,7 +103,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
     match routed_preflight(&mut context).await {
-        Ok(()) => preflight::preflight(&state, &context.request),
+        Ok(()) => preflight::preflight(&state, &platform.routes, &context.request),
         Err(error) => {
             let mut response = finalize(context, Err(error));
             response.extensions_mut().insert(Matched::default());
@@ -491,7 +491,11 @@ fn merge_s3_expose_headers(cors: &mut Vec<(&'static str, String)>) {
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
-    let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
+    let mut cors = if context.state.hooks.permissive_origin(&context.route) {
+        network::permissive_cors_headers(origin, context.state.hooks.cors())
+    } else {
+        network::cors_headers(origin, &allowed, context.state.hooks.cors())
+    };
     let s3 = context.route.has_group(Group::S3);
     if s3 {
         merge_s3_expose_headers(&mut cors);
@@ -574,6 +578,16 @@ fn send(context: Context, mut response: Response, api: bool, action: bool) -> Re
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
+        response.extensions_mut().insert(job);
+    } else if is_error
+        && api
+        && !context.failed
+        && scheduled
+        && (!context.events.batch.is_empty() || !context.events.deletes.is_empty() || !context.events.queued.is_empty())
+    {
+        // A multi-item operation (such as S3 DeleteObjects) may commit earlier items before a later
+        // item fails; flush only those explicitly queued side effects so committed deletes are not lost.
+        let job = shutdown::prepare_committed(context, response.status());
         response.extensions_mut().insert(job);
     }
     response
