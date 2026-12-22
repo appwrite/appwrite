@@ -37,8 +37,8 @@ Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-ter
 - `java-18.0`¹
 - No
 - Sep 2022
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
@@ -53,8 +53,8 @@ Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-ter
 - `java-22`
 - No
 - Sep 2024
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
@@ -69,8 +69,8 @@ Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-ter
 - `java-27`
 - Functions
 - Mar 2027
-- —
-- —
+- May 2027
+- Jul 2027
 
 {% /table %}
 

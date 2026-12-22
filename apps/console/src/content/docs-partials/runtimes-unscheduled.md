@@ -6,12 +6,6 @@
 
 ---
 
-- [Node.js](/docs/products/functions/runtimes#node)
-- 14.5, 16.0
-- 18.0, 19.0, 20.0, 21.0, 22, 23, 25
-
----
-
 - [Bun](/docs/products/functions/runtimes#bun)
 - —
 - 1.0, 1.1, 1.2, 1.3, 1.4
@@ -30,39 +24,15 @@
 
 ---
 
-- [Python](/docs/products/functions/runtimes#python)
-- 3.8
-- 3.9, 3.10
-
----
-
 - [Dart](/docs/products/functions/runtimes#dart)
 - 2.15, 2.16, 2.17
 - 2.18, 2.19, 3.0, 3.1, 3.3, 3.5, 3.8, 3.9, 3.10, 3.11, 3.12, 3.13
 
 ---
 
-- [PHP](/docs/products/functions/runtimes#php)
-- 8.0
-- 8.1, 8.2
-
----
-
 - [Ruby](/docs/products/functions/runtimes#ruby)
-- 3.0
-- 3.1, 3.2, 3.3, 3.4, 4.0
-
----
-
-- [.NET](/docs/products/functions/runtimes#dotnet)
-- 6.0, 7.0
-- 8.0
-
----
-
-- [Java](/docs/products/functions/runtimes#java)
-- 18.0
-- 22, 27
+- —
+- 3.4, 4.0
 
 ---
 

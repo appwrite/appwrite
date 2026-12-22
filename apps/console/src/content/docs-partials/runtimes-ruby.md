@@ -13,32 +13,32 @@ Ruby sets a version's end-of-life date a few years after its release. Versions w
 - `ruby-3.0`¹
 - Functions
 - Apr 2024
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `ruby-3.1`
 - No
 - Mar 2025
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `ruby-3.2`
 - No
 - Apr 2026
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `ruby-3.3`
 - Functions
 - Mar 2027
-- —
-- —
+- May 2027
+- Jul 2027
 
 ---
 

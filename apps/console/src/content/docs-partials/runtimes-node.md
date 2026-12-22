@@ -13,64 +13,64 @@ Even-numbered versions are long-term support (LTS) releases. Architectures: x86 
 - `node-14.5`¹ (LTS)
 - No
 - Apr 2023
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `node-16.0`¹ (LTS)
 - Functions, Sites
 - Sep 2023
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `node-18.0` (LTS)
 - Functions, Sites
 - Apr 2025
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `node-19.0`
 - Sites
 - Jun 2023
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `node-20.0` (LTS)
 - Sites
 - Apr 2026
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `node-21.0`
 - Sites
 - Jun 2024
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `node-22` (LTS)
 - Functions, Sites
 - Apr 2027
-- —
-- —
+- Jun 2027
+- Aug 2027
 
 ---
 
 - `node-23`
 - Sites
 - Jun 2025
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
@@ -85,8 +85,8 @@ Even-numbered versions are long-term support (LTS) releases. Architectures: x86 
 - `node-25`
 - Functions, Sites
 - Jun 2026
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 

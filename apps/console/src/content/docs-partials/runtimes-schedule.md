@@ -8,6 +8,30 @@
 
 ---
 
+- [Ruby](/docs/products/functions/runtimes#ruby)
+- `ruby-3.3`
+- Mar 2027
+- May 2027
+- Jul 2027
+
+---
+
+- [Java](/docs/products/functions/runtimes#java)
+- `java-27`
+- Mar 2027
+- May 2027
+- Jul 2027
+
+---
+
+- [Node.js](/docs/products/functions/runtimes#node)
+- `node-22` (LTS)
+- Apr 2027
+- Jun 2027
+- Aug 2027
+
+---
+
 - [Python](/docs/products/functions/runtimes#python)
 - `python-3.11`
 - Oct 2027

@@ -1724,8 +1724,9 @@ The version tables on the runtimes page and the runtime lifecycle page are gener
 - **Sites runtimes page:** `src/content/docs/products/sites/runtimes` has one section per runtime with a version in the Cloud Sites list, each including `runtimes-sites-<id>.md`. When Cloud enables Sites on another runtime, add its section there.
 - **After editing it:** run `bun run generate:runtime-docs` (`generate:docs` runs it too) and commit the regenerated partials.
 - **How stages are dated:**
-  - Dates come only for runtimes whose `policy` is `fixed` and whose end of life falls on or after `schedule.scheduledFromEol`.
-  - Builds are blocked `frozenAfterMonths` after end of life, and the version is migrated `migratedAfterMonths` after it.
+  - Dates come only for runtimes whose `policy` is `fixed` and whose version has an end of life.
+  - Stages count from the end of life, or from `schedule.announced` (the day the schedule was published) when that is later. Builds are blocked `frozenAfterMonths` after it, and the version is migrated `migratedAfterMonths` after it.
+  - Versions counted from the announcement month form the first cohort (`runtimes-cohort.md`), one row per runtime. Never move `announced` later once published: it would push the first cohort's dates back.
   - Every other version shows a dash.
 
 ### Static OG images

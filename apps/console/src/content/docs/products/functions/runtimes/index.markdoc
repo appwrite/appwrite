@@ -14,7 +14,7 @@ Each table below lists the versions of one runtime and when Appwrite retires eac
 - **Frozen** is the month from which new builds on the version fail.
 - **Migrated** is the month Appwrite moves functions and sites still on the version to a supported version and removes it from Appwrite Cloud.
 
-A dash means the version doesn't have dates yet. This covers versions that are already past or close to their end of life, and languages that don't publish end-of-life dates or that Appwrite hasn't scheduled yet. Their dates will be announced at least 2 months before they're frozen. **None** in the end-of-life column means the language doesn't publish end-of-life dates, and **Not set** means it hasn't set one for that version yet.
+Versions that were already past their end of life when Appwrite announced the schedule are counted from the announcement, and are the [first to be retired](/docs/products/functions/runtimes/lifecycle#first-cohort). A dash means the version doesn't have dates yet, because its language doesn't publish end-of-life dates or Appwrite hasn't scheduled it yet. Their dates will be announced at least 2 months before they're frozen. **None** in the end-of-life column means the language doesn't publish end-of-life dates, and **Not set** means it hasn't set one for that version yet.
 
 A version marked ¹ is deprecated: it still runs, but no longer receives runtime updates. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release.
 

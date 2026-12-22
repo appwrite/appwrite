@@ -54,7 +54,7 @@ interface Data {
   schedule: {
     frozenAfterMonths: number
     migratedAfterMonths: number
-    scheduledFromEol: string
+    announced: string
   }
   cloud: { functions: string[]; sites: string[] }
   runtimes: Runtime[]
@@ -85,6 +85,15 @@ function month(date: string, add = 0): string {
 const DEPRECATED = '¹'
 const DEPRECATED_NOTE = `${DEPRECATED} Deprecated: still runs, but no longer receives runtime updates.`
 
+function longMonth(date: string, add = 0): string {
+  const [year, m] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, m - 1 + add, 1)).toLocaleString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
 function row(cells: string[]): string {
   return cells.map((cell) => `- ${cell}`).join('\n')
 }
@@ -106,8 +115,7 @@ function table(head: string[], rows: string[][]): string {
 const data: Data = JSON.parse(await readFile(DATA_FILE, 'utf-8'))
 const functions = new Set(data.cloud.functions)
 const sites = new Set(data.cloud.sites)
-const { frozenAfterMonths, migratedAfterMonths, scheduledFromEol } =
-  data.schedule
+const { frozenAfterMonths, migratedAfterMonths, announced } = data.schedule
 
 function label(version: Version): string {
   const key = `\`${version.key}\`${version.deprecated ? DEPRECATED : ''}`
@@ -132,10 +140,20 @@ function scheduled(
   runtime: Runtime,
   version: Version,
 ): version is Version & { eol: string } {
+  return runtime.policy === 'fixed' && !!version.eol
+}
+
+// Stages count from the end of life, or from the announcement of the schedule
+// for versions already past it, whichever is later. Versions counted from the
+// announcement month, including those reaching end of life later that month,
+// form the first cohort: their dates are the same either way.
+function counted(version: Version & { eol: string }): string {
+  return version.eol > announced ? version.eol : announced
+}
+
+function firstCohort(runtime: Runtime, version: Version): boolean {
   return (
-    runtime.policy === 'fixed' &&
-    !!version.eol &&
-    version.eol >= scheduledFromEol
+    scheduled(runtime, version) && month(counted(version)) === month(announced)
   )
 }
 
@@ -144,8 +162,8 @@ function stages(runtime: Runtime, version: Version): string[] {
   if (!scheduled(runtime, version)) return [eol, '—', '—']
   return [
     eol,
-    month(version.eol, frozenAfterMonths),
-    month(version.eol, migratedAfterMonths),
+    month(counted(version), frozenAfterMonths),
+    month(counted(version), migratedAfterMonths),
   ]
 }
 
@@ -194,7 +212,7 @@ const runtimeById = new Map(
 
 files.set(
   `${PREFIX}summary.md`,
-  `The latest version of each runtime on Appwrite Cloud, and the next of its versions to reach end of life, as of ${new Date(data.asOf).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}.\n\n` +
+  `The latest version of each runtime on Appwrite Cloud, and the next of its versions to reach end of life, as of ${longMonth(data.asOf)}.\n\n` +
     table(
       ['Runtime', 'Latest on Appwrite Cloud', 'Next end of life'],
       data.runtimes.map((runtime) => {
@@ -260,13 +278,41 @@ files.set(
 )
 
 files.set(
+  `${PREFIX}cohort.md`,
+  `These versions reach their end of life no later than ${longMonth(announced)}, the month Appwrite announced this schedule. They're frozen in ${longMonth(announced, frozenAfterMonths)} and migrated in ${longMonth(announced, migratedAfterMonths)}.\n\n` +
+    table(
+      ['Runtime', 'Versions', 'Frozen', 'Migrated'],
+      data.runtimes.flatMap((runtime) => {
+        const versions = runtime.versions.filter((version) =>
+          firstCohort(runtime, version),
+        )
+        if (!versions.length) return []
+        const [, frozen, migrated] = stages(runtime, versions[0])
+        return [
+          [
+            link(runtime),
+            versions
+              .map((version) => version.key.slice(runtime.id.length + 1))
+              .join(', '),
+            frozen,
+            migrated,
+          ],
+        ]
+      }),
+    ),
+)
+
+files.set(
   `${PREFIX}schedule.md`,
   table(
     ['Runtime', 'Version', ...STAGE_HEAD],
     data.runtimes
       .flatMap((runtime) =>
         runtime.versions
-          .filter((version) => scheduled(runtime, version))
+          .filter(
+            (version) =>
+              scheduled(runtime, version) && !firstCohort(runtime, version),
+          )
           .map((version) => ({ runtime, version })),
       )
       .sort((a, b) => a.version.eol!.localeCompare(b.version.eol!))

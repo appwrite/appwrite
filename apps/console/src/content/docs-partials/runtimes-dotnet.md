@@ -13,24 +13,24 @@ LTS releases are supported for three years. Since .NET 9, standard-term support 
 - `dotnet-6.0`¹ (LTS)
 - No
 - Nov 2024
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `dotnet-7.0`¹ (STS)
 - No
 - May 2024
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `dotnet-8.0` (LTS)
 - No
 - Nov 2026
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
