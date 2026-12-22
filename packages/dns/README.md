@@ -189,6 +189,28 @@ Publish the DS record only once every nameserver signs and cached unsigned answe
 
 Missing names are proven with compact denial (RFC 9824), so clients that ask for signatures get `NOERROR` with a proof instead of `NXDOMAIN`.
 
+### Keep the main key in a KMS
+
+A key on every nameserver can be stolen there, and replacing the key a DS record names involves the registrar. With a `Keyset`, that main key stays in a KMS and only signs the list of keys. A working key on the nameservers signs the records, and can be replaced without the registrar.
+
+```php
+use Utopia\DNS\DNSSEC\Key;
+use Utopia\DNS\DNSSEC\Keyset;
+use Utopia\DNS\DNSSEC\PublicKey;
+use Utopia\DNS\DNSSEC\Signer;
+
+$main = PublicKey::fromPem($pem); // The DS record names this key
+$working = Key::decrypt($stored, $secret, 'example.com', Key::WORKING);
+
+// $sign returns the KMS's ECDSA SHA-256 signature of its argument, DER encoded
+$keyset = Keyset::sign('example.com', $main, [$working->publicKey], $sign);
+$text = $keyset->toString(); // Store this for the nameservers
+
+$signer = new Signer($working, Keyset::parse($text));
+```
+
+**Resolvers reject the whole zone once `$keyset->expiresAt` has passed**, 7 days after signing by default. Sign a new keyset daily and alert well before. To replace a working key, publish both, wait for the keyset's TTL, sign with the new one, wait for the longest TTL in the zone, then publish only the new one.
+
 ## Telemetry
 
 `Server::setTelemetry()` accepts any adapter from [`utopia-php/telemetry`](https://github.com/utopia-php/telemetry). Counters (`dns.queries.total`, `dns.responses.total`) and a histogram (`dns.query.duration`) are emitted automatically, enabling Prometheus or OpenTelemetry pipelines with minimal configuration.

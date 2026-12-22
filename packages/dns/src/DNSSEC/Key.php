@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Utopia\DNS\DNSSEC;
 
 use OpenSSLAsymmetricKey;
-use Utopia\DNS\Message\Domain;
 use Utopia\DNS\Message\Record;
 
 /**
- * A zone's DNSSEC key: ECDSA P-256 with SHA-256 (RFC 6605). One key signs both the zone's keys and its records.
+ * A zone's DNSSEC key: ECDSA P-256 with SHA-256 (RFC 6605). A zone has either one key for
+ * everything, or a main key that only signs its Keyset and a working key that signs its records.
  */
 final readonly class Key
 {
@@ -17,8 +17,10 @@ final readonly class Key
     public const int DIGEST_TYPE = 2;
 
     /** Zone key, and secure entry point: the parent's DS record names it. */
-    private const int FLAGS = 257;
-    private const int PROTOCOL = 3;
+    public const int MAIN = 257;
+    /** Zone key that the main key vouches for in a Keyset. */
+    public const int WORKING = 256;
+
     private const int COORDINATE_LENGTH = 32;
 
     private const string CIPHER = 'aes-256-gcm';
@@ -32,12 +34,15 @@ final readonly class Key
     /** Short number that signatures and DS records find the key by (RFC 4034 appendix B). */
     public int $tag;
 
+    public PublicKey $publicKey;
+
     private OpenSSLAsymmetricKey $key;
 
     /**
      * @param string $private The private key, PEM encoded
+     * @param int $flags self::MAIN or self::WORKING
      */
-    public function __construct(#[\SensitiveParameter] string $private)
+    public function __construct(#[\SensitiveParameter] string $private, int $flags = self::MAIN)
     {
         $key = openssl_pkey_get_private($private);
         $details = $key === false ? false : openssl_pkey_get_details($key);
@@ -47,13 +52,9 @@ final readonly class Key
         }
 
         $this->key = $key;
-        $this->public = pack('nCC', self::FLAGS, self::PROTOCOL, self::ALGORITHM) . self::pad($curve['x']) . self::pad($curve['y']);
-
-        $sum = 0;
-        foreach (str_split($this->public) as $i => $byte) {
-            $sum += $i % 2 === 0 ? \ord($byte[0]) << 8 : \ord($byte[0]);
-        }
-        $this->tag = ($sum + ($sum >> 16)) & 0xFFFF;
+        $this->publicKey = new PublicKey(self::pad($curve['x']) . self::pad($curve['y']), $flags);
+        $this->public = $this->publicKey->public;
+        $this->tag = $this->publicKey->tag;
     }
 
     /**
@@ -92,7 +93,7 @@ final readonly class Key
      *
      * @throws \InvalidArgumentException when the secret or the zone is not the one it was encrypted with
      */
-    public static function decrypt(string $encrypted, #[\SensitiveParameter] string $secret, string $zone): self
+    public static function decrypt(string $encrypted, #[\SensitiveParameter] string $secret, string $zone, int $flags = self::MAIN): self
     {
         self::assertSecret($secret);
 
@@ -110,7 +111,7 @@ final readonly class Key
             throw new \InvalidArgumentException('Failed to decrypt DNSSEC key');
         }
 
-        return new self($private);
+        return new self($private, $flags);
     }
 
     /**
@@ -118,12 +119,12 @@ final readonly class Key
      */
     public function digest(string $zone): string
     {
-        return strtoupper(hash('sha256', Domain::encode(strtolower($zone)) . $this->public));
+        return $this->publicKey->digest($zone);
     }
 
     public function toRecord(string $zone, int $ttl): Record
     {
-        return new Record($zone, Record::TYPE_DNSKEY, ttl: $ttl, rdata: bin2hex($this->public));
+        return $this->publicKey->toRecord($zone, $ttl);
     }
 
     /**
@@ -135,10 +136,7 @@ final readonly class Key
             throw new \RuntimeException('Failed to sign with DNSSEC key: ' . openssl_error_string());
         }
 
-        // SEQUENCE { INTEGER r, INTEGER s }, each under 128 bytes, so every length is one byte
-        $length = \ord($der[3]);
-
-        return self::pad(substr($der, 4, $length)) . self::pad(substr($der, 6 + $length));
+        return Signature::fromDer($der);
     }
 
     private static function assertSecret(#[\SensitiveParameter] string $secret): void

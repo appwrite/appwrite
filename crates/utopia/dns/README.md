@@ -104,6 +104,33 @@ Publish the DS record only once every nameserver signs and cached unsigned answe
 
 Missing names are proven with compact denial (RFC 9824), so clients that ask for signatures get `NOERROR` with a proof instead of `NXDOMAIN`.
 
+### Keep the main key in a KMS
+
+A key on every nameserver can be stolen there, and replacing the key a `DS` record names involves the registrar. With a `Keyset`, that main key stays in a KMS and only signs the list of keys. A working key on the nameservers signs the records, and can be replaced without the registrar.
+
+```rust
+use utopia_dns::dnssec::{Key, Keyset, PublicKey, Signer};
+use utopia_dns::Error;
+
+/// `pem` is the main key, which the `DS` record names. `kms` returns its ECDSA SHA-256 signature, DER encoded.
+async fn signer(
+    pem: &str,
+    working: Key,
+    kms: impl AsyncFnOnce(&[u8]) -> Result<Vec<u8>, Error>,
+) -> Result<Signer, Error> {
+    let main = PublicKey::from_pem(pem)?;
+    let working = working.with_flags(Key::WORKING);
+    let keys = [working.public_key().clone()];
+    let keyset = Keyset::sign("example.com", &main, &keys, Keyset::TTL, Keyset::VALIDITY, kms).await?;
+    // Store this for the nameservers
+    let text = keyset.to_string();
+
+    Signer::new(working).with_keyset(Keyset::parse(&text)?)
+}
+```
+
+**Resolvers reject the whole zone once `Keyset::expires_at` has passed**, 7 days after signing with `Keyset::VALIDITY`. Sign a new keyset daily and alert well before. To replace a working key, publish both, wait for the keyset's TTL, sign with the new one, wait for the longest TTL in the zone, then publish only the new one.
+
 ## Import a zone file
 
 `zone::import` reads the master file format; `zone::export` writes it back.

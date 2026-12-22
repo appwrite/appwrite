@@ -364,6 +364,15 @@ final class ClientTest extends TestCase
             $this->assertSame(30, $proof[0]->ttl, $name);
             $this->assertSigned(\array_slice($response->authority, -2), $key);
         }
+
+        // With a keyset, the main key signs only the keys, and the working key everything else
+        $keys = $ask('keyset.test', Record::TYPE_DNSKEY)->answers;
+        $this->assertSame([Record::TYPE_DNSKEY, Record::TYPE_DNSKEY, Record::TYPE_RRSIG], array_column($keys, 'type'));
+        [$main, $working] = [(string) hex2bin($keys[0]->rdata), (string) hex2bin($keys[1]->rdata)];
+        $this->assertSame([257, 256], [unpack('n', $main)[1] ?? null, unpack('n', $working)[1] ?? null]);
+        $this->assertSigned($keys, $main);
+        $this->assertSigned($ask('keyset.test', Record::TYPE_A)->answers, $working);
+        $this->assertSigned(\array_slice($ask('missing.keyset.test', Record::TYPE_A)->authority, -2), $working);
     }
 
     /**

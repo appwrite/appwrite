@@ -1,23 +1,21 @@
 //! A zone's DNSSEC key.
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
-use aws_lc_rs::digest::{SHA256, digest};
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
-use php_std::encoding::{base64_decode, base64_encode, bin2hex};
+use php_std::encoding::{base64_decode, base64_encode};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::pki_types::pem::PemObject;
 
+use super::PublicKey;
 use crate::Error;
-use crate::message::{Record, domain};
+use crate::message::Record;
 
-/// Zone key, and secure entry point: the parent's `DS` record names it.
-const FLAGS: u16 = 257;
-const PROTOCOL: u8 = 3;
 const TAG: usize = 16;
 
-/// A zone's DNSSEC key: ECDSA P-256 with SHA-256 (RFC 6605). One key signs
-/// both the zone's keys and its records.
+/// A zone's DNSSEC key: ECDSA P-256 with SHA-256 (RFC 6605). A zone has
+/// either one key for everything, or a main key that only signs its
+/// [`Keyset`](super::Keyset) and a working key that signs its records.
 ///
 /// PHP and Rust read the keys the other stored.
 ///
@@ -46,14 +44,13 @@ const TAG: usize = 16;
 /// PHP: `Utopia\DNS\DNSSEC\Key`.
 pub struct Key {
     pair: EcdsaKeyPair,
-    public: Vec<u8>,
-    tag: u16,
+    public: PublicKey,
 }
 
 impl std::fmt::Debug for Key {
     /// Writes the key's tag, never the key.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Key").field("tag", &self.tag).finish_non_exhaustive()
+        f.debug_struct("Key").field("tag", &self.tag()).finish_non_exhaustive()
     }
 }
 
@@ -62,6 +59,10 @@ impl Key {
     pub const ALGORITHM: u8 = 13;
     /// SHA-256, as DNSSEC numbers digests.
     pub const DIGEST_TYPE: u8 = 2;
+    /// Flags of a zone key that is a secure entry point: the parent's `DS` record names it.
+    pub const MAIN: u16 = 257;
+    /// Flags of a zone key that the main key vouches for in a [`Keyset`](super::Keyset).
+    pub const WORKING: u16 = 256;
 
     /// The key in `private`, PEM encoded (PKCS#8).
     ///
@@ -74,14 +75,17 @@ impl Key {
         let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, der.secret_pkcs8_der())
             .map_err(|_| invalid())?;
 
-        let mut public = FLAGS.to_be_bytes().to_vec();
-        public.extend_from_slice(&[PROTOCOL, Key::ALGORITHM]);
         // Without the byte that says the point is not compressed
-        public.extend_from_slice(&pair.public_key().as_ref()[1..]);
+        let public = PublicKey::new(&pair.public_key().as_ref()[1..])?;
+        Ok(Key { pair, public })
+    }
 
-        let sum: u32 = public.chunks(2).map(|word| u32::from(u16::from_be_bytes([word[0], word[1]]))).sum();
-        let tag = (sum + (sum >> 16)) as u16;
-        Ok(Key { pair, public, tag })
+    /// The same key with other flags: [`Key::MAIN`] unless set.
+    ///
+    /// PHP: `$flags`.
+    pub fn with_flags(mut self, flags: u16) -> Key {
+        self.public = self.public.with_flags(flags);
+        self
     }
 
     /// Creates a private key, PEM encoded.
@@ -144,13 +148,20 @@ impl Key {
 
     /// The key as the zone publishes it, in wire format.
     pub fn public(&self) -> &[u8] {
+        self.public.public()
+    }
+
+    /// The half of the key that everyone may see.
+    ///
+    /// PHP: `$publicKey`.
+    pub fn public_key(&self) -> &PublicKey {
         &self.public
     }
 
     /// The short number that signatures and `DS` records find the key by
     /// (RFC 4034 appendix B).
     pub fn tag(&self) -> u16 {
-        self.tag
+        self.public.tag()
     }
 
     /// The SHA-256 digest of the key, which the parent zone publishes in the
@@ -158,16 +169,14 @@ impl Key {
     ///
     /// PHP: `digest()`.
     pub fn digest(&self, zone: &str) -> Result<String, Error> {
-        let mut data = domain::encode(zone.to_ascii_lowercase().as_bytes())?;
-        data.extend_from_slice(&self.public);
-        Ok(bin2hex(digest(&SHA256, &data).as_ref()).to_ascii_uppercase())
+        self.public.digest(zone)
     }
 
     /// The `DNSKEY` record that publishes the key in `zone`.
     ///
     /// PHP: `toRecord()`.
     pub fn to_record(&self, zone: impl AsRef<[u8]>, ttl: i64) -> Record {
-        Record::new(zone, Record::TYPE_DNSKEY).with_ttl(ttl).with_rdata(bin2hex(&self.public))
+        self.public.to_record(zone, ttl)
     }
 
     /// Signs `data`: the two 32-byte integers DNSSEC uses.
