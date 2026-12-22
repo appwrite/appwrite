@@ -309,7 +309,7 @@ class Create extends Action
             ->setParam('{{optionButton}}', $locale->getText("emails.magicSession.optionButton"))
             ->setParam('{{buttonText}}', $locale->getText("emails.magicSession.buttonText"))
             ->setParam('{{optionUrl}}', $locale->getText("emails.magicSession.optionUrl"))
-            ->setParam('{{clientInfo}}', $locale->getText("emails.magicSession.clientInfo"))
+            ->setParam('{{clientInfo}}', $locale->getText('emails.magicSession.' . ($detector->isIdentified() ? 'clientInfo' : 'clientInfoUnknown')))
             ->setParam('{{thanks}}', $locale->getText("emails.magicSession.thanks"))
             ->setParam('{{signature}}', $locale->getText("emails.magicSession.signature"));
 
@@ -390,7 +390,7 @@ class Create extends Action
             'user' => $recipient->getAttribute('name'),
             'project' => $projectName,
             'redirect' => $url,
-            'agentDevice' => $agentDevice['deviceBrand'] ?? $agentDevice['deviceBrand'] ?? 'UNKNOWN',
+            'agentDevice' => $agentDevice['deviceBrand'] ?? '',
             'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
             'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
             'phrase' => !empty($phrase) ? $phrase : '',

@@ -257,7 +257,7 @@ class Create extends Action
                 $message
                     ->setParam('{{hello}}', $locale->getText("emails.mfaChallenge.hello"))
                     ->setParam('{{description}}', $locale->getText("emails.mfaChallenge.description"))
-                    ->setParam('{{clientInfo}}', $locale->getText("emails.mfaChallenge.clientInfo"))
+                    ->setParam('{{clientInfo}}', $locale->getText('emails.mfaChallenge.' . ($detector->isIdentified() ? 'clientInfo' : 'clientInfoUnknown')))
                     ->setParam('{{thanks}}', $locale->getText("emails.mfaChallenge.thanks"))
                     ->setParam('{{signature}}', $locale->getText("emails.mfaChallenge.signature"));
 
@@ -327,7 +327,7 @@ class Create extends Action
                     'user' => $user->getAttribute('name'),
                     'project' => $projectName,
                     'otp' => $code,
-                    'agentDevice' => $agentDevice['deviceBrand'] ?? 'UNKNOWN',
+                    'agentDevice' => $agentDevice['deviceBrand'] ?? '',
                     'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
                     'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
                 ];

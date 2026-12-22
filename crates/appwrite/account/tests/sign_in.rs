@@ -258,6 +258,9 @@ async fn an_email_code_signs_in_and_claims_the_account() {
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!((&mails[0]["template"], &mails[0]["recipient"]), (&json!("otp"), &json!("otp@example.com")));
     assert_eq!(mails[0]["variables"]["phrase"], json!(phrase));
+    // The request names no client or device, so the mail does not either.
+    let body = mails[0]["body"].as_str().unwrap();
+    assert!(body.contains("you can safely ignore this email") && !body.contains("{{agentClient}}"), "{body}");
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
     assert!(code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()), "{code}");
     let token = stack.document("tokens", &token_id).await;
