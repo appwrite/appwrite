@@ -40,7 +40,7 @@ final class AdapterTest extends TestCase
         // A purge reachable on an adapter but not through Cache would push callers
         // back to holding concrete adapters, which is what the interface avoids.
         foreach (self::OPERATIONS as $operation) {
-            $this->assertContains($operation, get_class_methods(Cache::class), 'Cache is missing ' . $operation . '()');
+            $this->assertTrue(method_exists(Cache::class, $operation), 'Cache is missing ' . $operation . '()');
         }
     }
 
@@ -49,7 +49,7 @@ final class AdapterTest extends TestCase
         // Same name either side, provider-specific number behind it. Fastly batches
         // keys and purges URLs one at a time, so only Cloudflare names a path ceiling.
         foreach ([Fastly::class, Cloudflare::class] as $adapter) {
-            $this->assertTrue(\defined($adapter . '::KEYS_PER_PURGE'), $adapter . ' must declare KEYS_PER_PURGE');
+            $this->assertArrayHasKey('KEYS_PER_PURGE', (new \ReflectionClass($adapter))->getConstants(), $adapter . ' must declare KEYS_PER_PURGE');
         }
 
         $this->assertSame(256, Fastly::KEYS_PER_PURGE);
