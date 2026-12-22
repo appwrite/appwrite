@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use appwrite_core::bus::events::{EmailVerified, RuleCreated, SessionCreated};
 use appwrite_core::bus::listeners::Mails;
-use appwrite_core::bus::{Event, Listener};
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
 use appwrite_core::shadow::Shadow;
@@ -34,7 +34,7 @@ enum Outcome {
 
 struct Step {
     name: &'static str,
-    events: &'static [&'static str],
+    events: &'static [EventType],
     outcome: Outcome,
     seen: Seen,
 }
@@ -44,7 +44,7 @@ impl Listener for Step {
         self.name
     }
 
-    fn events(&self) -> &'static [&'static str] {
+    fn events(&self) -> &'static [EventType] {
         self.events
     }
 
@@ -82,12 +82,12 @@ impl Hooks for Edition {
             Box::new(Step { name, events, outcome, seen: self.0.clone() })
         };
         vec![
-            step("first", &[SessionCreated::NAME, RuleCreated::NAME], Outcome::Succeeds),
-            step("refusing", &[SessionCreated::NAME, RuleCreated::NAME], Outcome::Fails),
-            step("lacking", &[SessionCreated::NAME], Outcome::Lacks),
-            step("other", &[EmailVerified::NAME], Outcome::Succeeds),
+            step("first", const { &[event::<SessionCreated>(), event::<RuleCreated>()] }, Outcome::Succeeds),
+            step("refusing", const { &[event::<SessionCreated>(), event::<RuleCreated>()] }, Outcome::Fails),
+            step("lacking", const { &[event::<SessionCreated>()] }, Outcome::Lacks),
+            step("other", const { &[event::<EmailVerified>()] }, Outcome::Succeeds),
             step("mails", Mails.events(), Outcome::Mails),
-            step("last", &[SessionCreated::NAME, RuleCreated::NAME], Outcome::Succeeds),
+            step("last", const { &[event::<SessionCreated>(), event::<RuleCreated>()] }, Outcome::Succeeds),
         ]
     }
 }

@@ -5,7 +5,7 @@ use utopia_database::Query;
 use utopia_database::datetime::Timestamp;
 
 use crate::bus::events::SessionCreated;
-use crate::bus::{Event, Listener};
+use crate::bus::{Event, EventType, Listener, event};
 use crate::mail::{self, Mail};
 use crate::platform::{BoxFuture, Context};
 use crate::{Error, Result};
@@ -22,8 +22,8 @@ impl Listener for Mails {
         "mails"
     }
 
-    fn events(&self) -> &'static [&'static str] {
-        &[SessionCreated::NAME]
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<SessionCreated>()] }
     }
 
     /// Its one effect is a job, which a shadow process refuses and a dry run records.

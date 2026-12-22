@@ -5,7 +5,6 @@
 
 mod support;
 
-use appwrite_core::bus::events::SessionCreated;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
 use serde_json::json;
@@ -183,10 +182,7 @@ async fn a_password_signs_in() {
     assert!(mails[0]["bodyTemplate"].as_str().unwrap().ends_with("/app/config/locale/templates/email-base.tpl"));
     assert_eq!(mails[0]["smtp"], json!([]));
     // Each sign-in is one event, and a password proves no address.
-    assert_eq!(
-        stack.dispatched.take(),
-        [(SessionCreated::NAME, "neo".to_owned()), (SessionCreated::NAME, "neo".to_owned())]
-    );
+    assert_eq!(stack.dispatched.take(), [("SessionCreated", "neo".to_owned()), ("SessionCreated", "neo".to_owned())]);
 
     // FAILURE: a wrong password, an unknown address, a session longer than the project's.
     let wrong = json!({"email": "neo@example.com", "password": "wrong horse battery"});

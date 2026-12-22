@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 use crate::bus::events::{ExecutionCompleted, ExecutionScheduled};
-use crate::bus::{Event, Listener};
+use crate::bus::{Event, EventType, Listener, event};
 use crate::platform::{BoxFuture, Context, State};
 
 /// Sends executions to the queue that stores their logs.
@@ -15,8 +15,8 @@ impl Listener for Log {
         "log"
     }
 
-    fn events(&self) -> &'static [&'static str] {
-        &[ExecutionCompleted::NAME, ExecutionScheduled::NAME]
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<ExecutionCompleted>(), event::<ExecutionScheduled>()] }
     }
 
     /// Its one effect is a job, which a shadow process refuses and a dry run records.

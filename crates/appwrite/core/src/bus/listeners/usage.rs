@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 use crate::bus::events::ExecutionCompleted;
-use crate::bus::{Event, Listener};
+use crate::bus::{Event, EventType, Listener, event};
 use crate::event::{self, Metric};
 use crate::platform::{BoxFuture, Context, State};
 
@@ -16,8 +16,8 @@ impl Listener for Usage {
         "usage"
     }
 
-    fn events(&self) -> &'static [&'static str] {
-        &[ExecutionCompleted::NAME]
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<ExecutionCompleted>()] }
     }
 
     /// Its one effect is a job, which a shadow process refuses and a dry run records.
