@@ -67,7 +67,8 @@ pub(super) type AfterFind = Arc<dyn Fn(&[Read]) -> Option<Write> + Send + Sync>;
 pub(super) struct Read {
     /// The collection read.
     pub(super) collection: String,
-    /// The document ids the find asked for (its `equal` queries on `$id` or `_uid`).
+    /// The document ids the find asked for (its `equal` queries on `$id` or `_uid`), or those of
+    /// the rows it returned when it asked for sequences.
     pub(super) ids: Vec<String>,
     /// The document ids of the rows it returned.
     pub(super) found: Vec<String>,
@@ -206,10 +207,11 @@ fn interleave(model: &Mutex<Model>, engine: &dyn Adapter, seen: &Seen<'_>) -> Op
         }
         ("find", Stage::After) => {
             let transaction = engine.in_transaction();
+            let found: Vec<String> = seen.found.iter().map(|document| document.id().to_owned()).collect();
             tracked.reads.push(Read {
                 collection: seen.name.unwrap_or_default().to_owned(),
-                ids: requested(seen.queries),
-                found: seen.found.iter().map(|document| document.id().to_owned()).collect(),
+                ids: if names_sequences(seen.queries) { found.clone() } else { requested(seen.queries) },
+                found,
                 tenant: engine.tenant(),
                 locked: seen.for_update && transaction,
                 transaction,
@@ -251,6 +253,11 @@ fn release(model: &mut Model, engine: &dyn Adapter) -> Option<Write> {
         }
         Ok(())
     }))
+}
+
+/// Whether `queries` ask for documents by sequence.
+fn names_sequences(queries: &[Query]) -> bool {
+    queries.iter().any(|query| query.method() == Method::Equal && matches!(query.attribute(), "$sequence" | "_id"))
 }
 
 /// The document ids `queries` ask for: the string values of their `equal` queries on `$id` or

@@ -1,6 +1,6 @@
 //! `upsertDocument()`, `upsertDocuments()` and `upsertInBatches()`, with
 //! `upsert()`, `upsertBatch()`, `prepareUpsert()`, `findDocumentsToUpsert()`,
-//! `lockDocumentsToUpsert()`, `returnWritten()` and `upsertKey()`.
+//! `checkUpsert()`, `mergeUpsert()`, `lockDocumentsToUpsert()`, `returnWritten()` and `upsertKey()`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,6 +30,10 @@ use crate::value::{Ext, Str, Value, to_text};
 /// How many times a batch whose create collided with a concurrent write runs
 /// again (`CREATE_RETRIES`).
 const CREATE_RETRIES: usize = 2;
+
+/// The most documents one locking read asks for (`LOCK_BATCH_SIZE`). For more, MariaDB scans and
+/// locks the whole table even when told which index to read.
+const LOCK_BATCH_SIZE: usize = 500;
 
 /// Handed, as each batch of [`Database::upsert_in_batches`] is written, how
 /// many of the documents given the batches written so far hold, and the
@@ -81,7 +85,11 @@ type OnSkip<'a> = &'a mut (dyn FnMut(&Document) + Send);
 /// cannot be confirmed, or one of a transaction begun on the adapter, leaves
 /// them as given.
 #[derive(Clone, Default)]
-pub(crate) struct Given(Arc<Mutex<Vec<Document>>>);
+pub(crate) struct Given {
+    documents: Arc<Mutex<Vec<Document>>>,
+    /// The stored id of a single document the upsert left unchanged.
+    unchanged: Arc<Mutex<Option<String>>>,
+}
 
 impl Given {
     /// The documents as they stand.
@@ -89,8 +97,14 @@ impl Given {
         self.lock().clone()
     }
 
+    /// The id the single document given is stored under when the upsert left
+    /// it unchanged, also when the caller may not read it.
+    pub(crate) fn unchanged(&self) -> Option<String> {
+        self.unchanged.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Vec<Document>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.documents.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn assign(&self, documents: Vec<Document>) {
@@ -144,6 +158,14 @@ enum Prepared {
     Unchanged(Document),
 }
 
+/// A document an upsert merged onto the stored one (`mergeUpsert()`'s result).
+enum Merged {
+    /// The encoded document to write.
+    Changed(Document),
+    /// The document as compared, which leaves the stored one unchanged.
+    Unchanged(Document),
+}
+
 impl Database {
     /// Creates the document, or updates the stored one of its id
     /// (`upsertDocument()`); returns it as written, or the stored one when
@@ -188,6 +210,9 @@ impl Database {
         }
 
         let Some((result, created)) = result else {
+            if let Some(given) = given {
+                *given.unchanged.lock().unwrap_or_else(PoisonError::into_inner) = Some(id.clone());
+            }
             return self.skip_query_hooks(self.get_document(collection, &id, Vec::new(), false)).await;
         };
 
@@ -347,6 +372,10 @@ impl Database {
             increase,
             kind,
         };
+        if input.len() > batch_size as usize {
+            self.check_upsert(&upsert, &input, batch_size as usize).await?;
+        }
+
         let mut resolved: HashSet<String> = HashSet::new();
         let mut count = 0;
         for input in input.chunks(batch_size as usize) {
@@ -447,6 +476,29 @@ impl Database {
         }
 
         Ok((created, updated, created_ids, updated_ids, written))
+    }
+
+    /// Checks every document of an upsert of several batches against the
+    /// stored documents, without locks, before the first batch is written
+    /// (`checkUpsert()`): each batch commits on its own, so a document
+    /// refused in a later one would leave the earlier ones written. Each
+    /// batch checks its documents again as locked, so only a concurrent
+    /// write can still fail a later batch.
+    async fn check_upsert(&self, upsert: &Upsert<'_>, input: &[(usize, Document)], batch_size: usize) -> Result<()> {
+        let mut identities: Vec<String> = Vec::with_capacity(input.len());
+        for batch in input.chunks(batch_size) {
+            let stored: HashMap<String, Document> =
+                self.find_documents_to_upsert(upsert.collection, batch, false).await?.into_iter().collect();
+            for (_, document) in batch {
+                let old = stored.get(&self.upsert_key(document)).cloned().unwrap_or_default();
+                identities.push(self.document_identity(if old.is_empty() { document } else { &old }));
+                self.merge_upsert(upsert, document.clone(), &old, &old).await?;
+            }
+        }
+        if has_duplicates(&identities) {
+            return Err(Error::duplicate("Duplicate document IDs found in the input array."));
+        }
+        Ok(())
     }
 
     /// Writes one batch of an upsert in a transaction of its own, merging
@@ -593,16 +645,8 @@ impl Database {
         Ok(BatchWrite { changes, has_operators, batch, identities, skipped, working })
     }
 
-    /// Merges a document an upsert was given onto the stored document it
-    /// updates (`old`, empty when it is created), whose locked row is `row`,
-    /// checks the caller may write it, and prepares it for the adapter
-    /// (`prepareUpsert()`).
-    ///
-    /// Fails ([`crate::Kind::Authorization`]) without create (or update)
-    /// permission, ([`crate::Kind::Database`]) for a tenant missing or
-    /// changed, ([`crate::Kind::Structure`]) for an invalid document, and
-    /// ([`crate::Kind::Conflict`]) for a stored document changed after the
-    /// request.
+    /// Merges a document an upsert was given ([`Database::merge_upsert`]),
+    /// relates it, and prepares it for the adapter (`prepareUpsert()`).
     async fn prepare_upsert(
         &self,
         upsert: &Upsert<'_>,
@@ -610,6 +654,39 @@ impl Database {
         old: &Document,
         row: &Document,
     ) -> Result<Prepared> {
+        let collection = upsert.collection;
+        let mut document = match self.merge_upsert(upsert, document, old, row).await? {
+            Merged::Changed(document) => document,
+            Merged::Unchanged(document) => return Ok(Prepared::Unchanged(document)),
+        };
+
+        if let Some(hook) = self.relationship_hook().filter(|hook| hook.is_enabled()) {
+            document = self.silent(hook.after_document_create(collection, document)).await?;
+        }
+
+        Ok(Prepared::Changed(Change::new(
+            self.cast_before(collection, old.clone())?,
+            self.cast_before(collection, document)?,
+        )))
+    }
+
+    /// Merges a document an upsert was given onto the stored document it
+    /// updates (`old`, empty when it is created), whose locked row is `row`,
+    /// and checks that the caller may write it and that it is valid
+    /// (`mergeUpsert()`). Writes nothing.
+    ///
+    /// Fails ([`crate::Kind::Authorization`]) without create (or update)
+    /// permission, ([`crate::Kind::Database`]) for a tenant missing or
+    /// changed, ([`crate::Kind::Structure`]) for an invalid document, and
+    /// ([`crate::Kind::Conflict`]) for a stored document changed after the
+    /// request.
+    async fn merge_upsert(
+        &self,
+        upsert: &Upsert<'_>,
+        document: Document,
+        old: &Document,
+        row: &Document,
+    ) -> Result<Merged> {
         let collection = upsert.collection;
         let adapter = &upsert.adapter;
         let mut document = document;
@@ -663,7 +740,7 @@ impl Database {
         }
 
         if !changed {
-            return Ok(Prepared::Unchanged(document));
+            return Ok(Merged::Unchanged(document));
         }
 
         let preserve_dates = self.is_preserving_dates();
@@ -744,14 +821,7 @@ impl Database {
             self.assert_not_updated_after_request(old.updated_at(), true)?;
         }
 
-        if let Some(hook) = self.relationship_hook().filter(|hook| hook.is_enabled()) {
-            document = self.silent(hook.after_document_create(collection, document)).await?;
-        }
-
-        Ok(Prepared::Changed(Change::new(
-            self.cast_before(collection, old.clone())?,
-            self.cast_before(collection, document)?,
-        )))
+        Ok(Merged::Changed(document))
     }
 
     /// Leaves each document given holding what was written of it
@@ -802,7 +872,7 @@ impl Database {
 
             let mut stored: HashMap<String, Document> = HashMap::new();
             for chunk in ids.chunks(size) {
-                for document in self.read_to_upsert(collection, chunk.to_vec(), tenant, lock).await? {
+                for document in self.read_to_upsert(collection, document::ID, chunk.to_vec(), tenant, lock).await? {
                     stored.insert(self.upsert_key(&document), document);
                 }
             }
@@ -829,11 +899,11 @@ impl Database {
             // batch already read, so a batch that read none has no variant.
             for chunk in missed.chunks(size) {
                 let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
-                if self.read_to_upsert(collection, chunk_ids, tenant, lock).await?.is_empty() {
+                if self.read_to_upsert(collection, document::ID, chunk_ids, tenant, lock).await?.is_empty() {
                     continue;
                 }
                 for (requested, id) in chunk {
-                    let found = self.read_to_upsert(collection, vec![id.clone()], tenant, lock).await?;
+                    let found = self.read_to_upsert(collection, document::ID, vec![id.clone()], tenant, lock).await?;
                     if let Some(variant) = found.into_iter().next() {
                         existing.push((requested.clone(), variant));
                     }
@@ -847,66 +917,79 @@ impl Database {
     /// Locks the stored documents an upsert batch found until the
     /// transaction it runs in ends, and reads them as locked, to merge onto
     /// (`lockDocumentsToUpsert()`): each with its relationships populated,
-    /// and as stored, by the same keys. Each locked row is matched to the
-    /// document that found it by its sequence, which a concurrent change of
-    /// its id's spelling keeps; a row gone since, or replaced under its id,
-    /// is not matched, so its document is created.
+    /// and as stored, by the same keys. The rows are locked by their
+    /// sequences, in ascending order, so that two batches of the same
+    /// documents wait for each other instead of deadlocking, and a
+    /// concurrent change of an id's spelling is kept. A row gone since,
+    /// replaced under its id, or renamed to another id is not matched, so
+    /// its document is created.
     async fn lock_documents_to_upsert(
         &self,
         collection: &Collection,
         stored: &[(String, Document)],
     ) -> Result<HashMap<String, (Document, Document)>> {
         let per_tenant = self.shared_tables() && self.tenant_per_document();
-        let tenant_key = |document: &Document| {
-            let tenant = if per_tenant { document.tenant().unwrap_or(Value::Null) } else { Value::Null };
-            if matches!(tenant, Value::Null) { String::new() } else { to_text(&tenant) }
+        let tenant_of =
+            |document: &Document| if per_tenant { document.tenant().unwrap_or(Value::Null) } else { Value::Null };
+        let sequence_of = |document: &Document| document.sequence().map(to_text).unwrap_or_default();
+        let locked_key = |document: &Document| {
+            let tenant = tenant_of(document);
+            let tenant = if matches!(tenant, Value::Null) { String::new() } else { to_text(&tenant) };
+            format!("{tenant}\0{}", sequence_of(document))
         };
-        let locked_key =
-            |key: &str, document: &Document| format!("{key}\0{}", document.sequence().map(to_text).unwrap_or_default());
 
         let mut batches: Vec<(String, Value, Vec<String>)> = Vec::new();
         for (_, document) in stored {
-            let tenant = if per_tenant { document.tenant().unwrap_or(Value::Null) } else { Value::Null };
-            push_id(&mut batches, tenant, document.id());
+            push_id(&mut batches, tenant_of(document), &sequence_of(document));
         }
 
-        let size = self.max_query_values().max(1) as usize;
-        let mut rows: Vec<(String, Document)> = Vec::new();
-        let mut positions: HashMap<String, usize> = HashMap::new();
-        for (key, tenant, ids) in &batches {
-            for chunk in unique(ids).chunks(size) {
-                let read = self.skip_relationships(self.read_to_upsert(collection, chunk.to_vec(), tenant, true));
-                for document in read.await? {
-                    let locked = locked_key(key, &document);
-                    match positions.get(&locked) {
-                        Some(&at) => rows[at].1 = document,
-                        None => {
-                            positions.insert(locked.clone(), rows.len());
-                            rows.push((locked, document));
-                        }
-                    }
-                }
+        let size = LOCK_BATCH_SIZE.min(self.max_query_values().max(1) as usize);
+        let mut rows: HashMap<String, (Document, Document)> = HashMap::with_capacity(stored.len());
+        for (_, tenant, sequences) in &batches {
+            let mut sequences = unique(sequences);
+            // Numbers of different lengths in number order; an id that is no number keeps text order.
+            sequences.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+
+            let mut locked: Vec<Document> = Vec::with_capacity(sequences.len());
+            for chunk in sequences.chunks(size) {
+                let read = self.read_to_upsert(collection, document::SEQUENCE, chunk.to_vec(), tenant, true);
+                locked.extend(self.skip_relationships(read).await?);
+            }
+            let populated = self.populate_to_upsert(collection, &locked, tenant).await?;
+            for (populated, row) in populated.into_iter().zip(locked) {
+                rows.insert(locked_key(&row), (populated, row));
             }
         }
-
-        let populated = self.populate_to_upsert(collection, &rows).await?;
 
         let mut existing = HashMap::with_capacity(stored.len());
         for (requested, document) in stored {
-            let locked = locked_key(&tenant_key(document), document);
-            if let Some(&at) = positions.get(&locked) {
-                existing.insert(requested.clone(), (populated[at].clone(), rows[at].1.clone()));
+            let Some((populated, row)) = rows.get(&locked_key(document)) else { continue };
+            if row.id() != document.id() {
+                // Only the engine can tell another spelling of the id from another id
+                let ids = vec![document.id().to_owned()];
+                let tenant = tenant_of(document);
+                let read = self.read_to_upsert(collection, document::ID, ids, &tenant, true);
+                let named = self.skip_relationships(read).await?;
+                if !named.iter().any(|named| locked_key(named) == locked_key(row)) {
+                    continue;
+                }
             }
+            existing.insert(requested.clone(), (populated.clone(), row.clone()));
         }
-
         Ok(existing)
     }
 
-    /// Copies of locked rows with their relationships populated, as a read
-    /// with relationships would hand them back, in the same order
-    /// (`populateToUpsert()`).
-    async fn populate_to_upsert(&self, collection: &Collection, rows: &[(String, Document)]) -> Result<Vec<Document>> {
-        let copies: Vec<Document> = rows.iter().map(|(_, row)| row.clone()).collect();
+    /// Copies of one tenant's locked rows with their relationships
+    /// populated, in the same order (`populateToUpsert()`): with every
+    /// related document, also one the caller cannot read, and of the tenant
+    /// that holds the rows.
+    async fn populate_to_upsert(
+        &self,
+        collection: &Collection,
+        rows: &[Document],
+        tenant: &Value,
+    ) -> Result<Vec<Document>> {
+        let copies = rows.to_vec();
         let Some(hook) = self.relationship_hook() else { return Ok(copies) };
         if copies.is_empty()
             || hook.is_in_batch_population()
@@ -916,28 +999,34 @@ impl Database {
             return Ok(copies);
         }
         let depth = hook.fetch_depth();
-        self.silent(self.skip_query_hooks(hook.populate_documents(copies, collection, depth, Vec::new()))).await
+        self.read_stored_for(tenant, hook.populate_documents(copies, collection, depth, Vec::new())).await
     }
 
-    /// The stored documents with the given ids, read for an upsert without
-    /// authorization, query hooks or events (`readToUpsert()`); with `lock`,
-    /// locked until the open transaction ends.
+    /// The stored documents whose `attribute` holds one of `values`, read
+    /// for an upsert (`readToUpsert()`); with `lock`, locked until the open
+    /// transaction ends.
     async fn read_to_upsert(
         &self,
         collection: &Collection,
-        ids: Vec<String>,
+        attribute: &str,
+        values: Vec<String>,
         tenant: &Value,
         lock: bool,
     ) -> Result<Vec<Document>> {
-        let queries = vec![Query::equal(document::ID, ids), Query::limit(self.max_query_values())];
+        let queries = vec![Query::equal(attribute, values), Query::limit(self.max_query_values())];
+        self.read_stored_for(tenant, self.fetch(collection, queries, PermissionType::Update, false, lock)).await
+    }
+
+    /// Runs a read of what an upsert merges onto, whatever the caller may
+    /// read, without query hooks or events, as the tenant that holds it
+    /// (`readStoredFor()`).
+    async fn read_stored_for(
+        &self,
+        tenant: &Value,
+        read: impl Future<Output = Result<Vec<Document>>> + Send,
+    ) -> Result<Vec<Document>> {
         let authorization = self.authorization();
-        let read = authorization.skip(self.silent(self.skip_query_hooks(self.fetch(
-            collection,
-            queries,
-            PermissionType::Update,
-            false,
-            lock,
-        ))));
+        let read = authorization.skip(self.silent(self.skip_query_hooks(read)));
         if self.shared_tables() && self.tenant_per_document() {
             self.with_tenant(tenant.clone(), read).await
         } else {

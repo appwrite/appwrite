@@ -6,6 +6,7 @@
 //! PHP: `tests/unit/MirrorTest.php` (the upsert additions of #1108).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -14,15 +15,37 @@ use super::{Filter, Mirror};
 use crate::adapter::sql::driver::Config;
 use crate::adapter::sql::{Engine, Sql};
 use crate::attribute::Attribute;
-use crate::collection::Collection;
+use crate::collection::{Collection, Update};
 use crate::database::Database;
+use crate::database::spy::{Spy, Stage};
 use crate::database::testing::block_on;
 use crate::database::testing_memory::{crud, database_on};
 use crate::document::Document;
-use crate::error::{Kind, Result};
+use crate::error::{Error, Kind, Result};
+use crate::permission::Permission;
+use crate::role::Role;
 use crate::value::Value;
 
 const COLLECTION: &str = "posts";
+
+/// A mirror as [`mirror`]'s, whose source's engine refuses the upsert
+/// statement of `number`, counted from now (`refuseUpsert()`).
+async fn refusing(number: usize) -> (Mirror, Database, Database) {
+    let spy = Spy::new(Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.expect("SQLite")));
+    let source = database_on(spy.clone(), "mirror").await;
+    let destination = sqlite().await;
+    let mirror = Mirror::new(source.clone(), Some(destination.clone()), Vec::new());
+    seed(&mirror).await;
+    let upserts = AtomicUsize::new(0);
+    spy.intercept(move |seen| {
+        let upserting = seen.stage == Stage::Before && matches!(seen.method, "upsertDocument" | "upsertDocuments");
+        if upserting && upserts.fetch_add(1, Ordering::SeqCst) + 1 == number {
+            return Err(Error::limit("Refused"));
+        }
+        Ok(())
+    });
+    (mirror, source, destination)
+}
 
 /// `self::sqlite()`.
 async fn sqlite() -> Database {
@@ -205,16 +228,13 @@ fn an_upsert_inside_a_transaction_replays_the_id_the_source_stores() {
 #[test]
 fn batches_the_source_committed_before_a_later_batch_failed_are_replicated() {
     block_on(async {
-        let (mirror, source, destination) = mirror(Vec::new()).await;
+        let (mirror, source, destination) = refusing(2).await;
         destination.update_document(COLLECTION, "first", titled("stale")).await.unwrap();
 
-        let documents = vec![
-            post("first", "first", None),
-            post("created", "created", None),
-            post("refused", &"x".repeat(65), None),
-        ];
+        let documents =
+            vec![post("first", "first", None), post("created", "created", None), post("refused", "refused", None)];
         let error = mirror.upsert_documents(COLLECTION, documents, 2, None, None).await.unwrap_err();
-        assert_eq!(error.kind(), Kind::Structure, "A title longer than the attribute allows must be refused");
+        assert_eq!(error.kind(), Kind::Limit, "The engine refuses the second batch");
 
         assert_eq!(
             stored(&destination, "created").await.get("title"),
@@ -235,12 +255,12 @@ fn batches_the_source_committed_before_a_later_batch_failed_are_replicated() {
 #[test]
 fn a_batch_the_source_left_unchanged_before_a_later_batch_failed_repairs_the_destination() {
     block_on(async {
-        let (mirror, _, destination) = mirror(Vec::new()).await;
+        let (mirror, _, destination) = refusing(1).await;
         destination.update_document(COLLECTION, "first", titled("stale")).await.unwrap();
 
-        let documents = vec![post("first", "first", None), post("refused", &"x".repeat(65), None)];
+        let documents = vec![post("first", "first", None), post("refused", "refused", None)];
         let error = mirror.upsert_documents(COLLECTION, documents, 1, None, None).await.unwrap_err();
-        assert_eq!(error.kind(), Kind::Structure, "A title longer than the attribute allows must be refused");
+        assert_eq!(error.kind(), Kind::Limit, "The engine refuses the second batch");
 
         assert_eq!(
             stored(&destination, "first").await.get("title"),
@@ -248,6 +268,69 @@ fn a_batch_the_source_left_unchanged_before_a_later_batch_failed_repairs_the_des
             "The committed batch that changed nothing repairs the destination"
         );
         assert!(stored(&destination, "refused").await.is_empty(), "The refused batch does not reach it");
+    });
+}
+
+/// PHP: `testBatchesBeforeAFailedOneReachTheDestinationOnlyWhenTheEnclosingTransactionCommits` and
+/// `testBatchesReplayedAtTheEnclosingCommitKeepTheAuthorizationTheyWereWrittenUnder`.
+#[test]
+fn batches_before_a_failed_one_reach_the_destination_only_when_the_enclosing_transaction_commits() {
+    for (commits, title) in [(true, "renamed"), (false, "first")] {
+        block_on(async {
+            let (mirror, source, destination) = refusing(2).await;
+            let read_only = Update { permissions: Some(vec![Permission::read(&Role::any())]), ..Default::default() };
+            mirror.update_collection(COLLECTION, read_only).await.unwrap();
+
+            let result = mirror
+                .with_transaction(|| {
+                    let (mirror, source, destination) = (mirror.clone(), source.clone(), destination.clone());
+                    async move {
+                        let documents = vec![post("first", "renamed", None), post("refused", "refused", None)];
+                        let authorization = source.authorization();
+                        let upsert = mirror.upsert_documents(COLLECTION, documents, 1, None, None);
+                        let error = authorization.skip(upsert).await.unwrap_err();
+                        assert_eq!(error.kind(), Kind::Limit, "The engine refuses the second batch");
+                        assert_eq!(
+                            stored(&destination, "first").await.get("title"),
+                            Some(&Value::from("first")),
+                            "Nothing reaches the destination before the commit"
+                        );
+                        if commits { Ok(()) } else { Err(Error::limit("Rolled back")) }
+                    }
+                })
+                .await;
+            assert_eq!(result.is_ok(), commits);
+
+            for database in [&source, &destination] {
+                assert_eq!(stored(database, "first").await.get("title"), Some(&Value::from(title)));
+            }
+            assert!(stored(&destination, "refused").await.is_empty());
+        });
+    }
+}
+
+/// PHP: `testAnUnchangedUpsertTheCallerCannotReadReplaysTheIdTheSourceStores`.
+#[test]
+fn an_unchanged_upsert_the_caller_cannot_read_replays_the_id_the_source_stores() {
+    block_on(async {
+        let (mirror, source, destination) = mirror(Vec::new()).await;
+        source.create_document(COLLECTION, post("abc", "stored", Some(1))).await.unwrap();
+        let any = Role::any();
+        let unreadable = Update {
+            permissions: Some(vec![Permission::create(&any), Permission::update(&any)]),
+            ..Default::default()
+        };
+        source.update_collection(COLLECTION, unreadable).await.unwrap();
+
+        mirror
+            .with_transaction(|| {
+                let mirror = mirror.clone();
+                async move { mirror.upsert_document(COLLECTION, post("ABC", "stored", None)).await.map(drop) }
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(stored(&destination, "abc").await.id(), "abc");
     });
 }
 

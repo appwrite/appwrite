@@ -16,7 +16,7 @@ use crate::operator::Operator;
 use crate::permission::Permission;
 use crate::query::Query;
 use crate::role::Role;
-use crate::value::{Array, Str, Value, list, string};
+use crate::value::{Array, Str, Value, list, string, to_text};
 
 /// A stored attribute definition (`new Document(['$id' => ..., 'type' => ...])`).
 fn attribute(key: &str, kind: &str, size: i64, required: bool, signed: bool) -> Value {
@@ -995,27 +995,30 @@ fn race_database(
             None
         }
         Call::Find { queries, options, .. } => {
-            let ids: Vec<String> = queries
-                .iter()
-                .filter(|query| query.method() == utopia_query::Method::Equal && query.attribute() == "$id")
-                .flat_map(|query| {
-                    query
-                        .values()
-                        .values()
-                        .filter_map(|value| match value {
-                            utopia_query::Value::Str(id) => id.as_str().map(str::to_owned),
-                            _ => None,
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect();
+            let named = |attribute: &str| -> Vec<String> {
+                queries
+                    .iter()
+                    .filter(|query| query.method() == utopia_query::Method::Equal && query.attribute() == attribute)
+                    .flat_map(|query| {
+                        query
+                            .values()
+                            .values()
+                            .map(|value| to_text(&crate::value::from_query(value)))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect()
+            };
+            let (ids, sequences) = (named("$id"), named("$sequence"));
             let inside = options.for_update && engine.depth.load(Ordering::SeqCst) > 0;
             let found = engine
                 .stored
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|stored| ids.iter().any(|id| id.eq_ignore_ascii_case(stored.id())))
+                .filter(|stored| {
+                    ids.iter().any(|id| id.eq_ignore_ascii_case(stored.id()))
+                        || stored.sequence().is_some_and(|sequence| sequences.contains(&to_text(sequence)))
+                })
                 .map(|stored| if inside { locked(stored.clone()) } else { stored.clone() })
                 .collect();
             Some(Reply::Documents(found))
@@ -1202,10 +1205,10 @@ fn a_create_colliding_on_every_attempt_fails_after_two_retries() {
 }
 
 /// PHP: `UpsertRaceTest`: an id a later batch spells another way resolves
-/// to the stored document an earlier batch wrote, a duplicate found once
-/// the earlier batch is written.
+/// to the stored document an earlier batch updates, a duplicate found before
+/// any batch is written.
 #[test]
-fn a_document_resolving_to_one_an_earlier_batch_wrote_is_a_duplicate() {
+fn a_document_resolving_to_one_in_an_earlier_batch_is_a_duplicate() {
     block_on(async {
         let engine = Arc::new(Engine::default());
         engine.stored.lock().unwrap().push(raced("abc", 1, "Stored", 1, "2024-01-01 00:00:00.000"));
@@ -1219,9 +1222,7 @@ fn a_document_resolving_to_one_an_earlier_batch_wrote_is_a_duplicate() {
             (error.kind(), error.message()),
             (Kind::Duplicate, "Duplicate document IDs found in the input array.")
         );
-        let changes = upserted_changes(&adapter);
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0][0].new.id(), "abc");
+        assert!(upserted_changes(&adapter).is_empty(), "refused before any batch is written");
     });
 }
 

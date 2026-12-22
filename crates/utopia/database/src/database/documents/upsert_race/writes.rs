@@ -16,6 +16,8 @@ use crate::database::testing::block_on;
 use crate::database::{BATCH_SIZE, Database};
 use crate::document::Document;
 use crate::error::{Error, Kind, Result};
+use crate::permission::Permission;
+use crate::role::Role;
 use crate::value::{Array, Value};
 
 const DEADLOCK: &str = "Deadlock found when trying to get lock";
@@ -119,8 +121,15 @@ fn a_write_between_two_batches_is_kept_by_the_later_batch() {
         assert_stored(&database, "c", 2, "banned", None, "the later batch").await;
         assert_eq!(
             reads(&engine),
-            vec![(false, ids(&["a", "b"])), (true, ids(&["a", "b"])), (false, ids(&["c"])), (true, ids(&["c"]))],
-            "Each batch reads its documents once, then locks the ones it found in one more read",
+            vec![
+                (false, ids(&["a", "b"])),
+                (false, ids(&["c"])),
+                (false, ids(&["a", "b"])),
+                (true, ids(&["a", "b"])),
+                (false, ids(&["c"])),
+                (true, ids(&["c"])),
+            ],
+            "Every document is checked first; then each batch reads its own once, and locks the ones it found",
         );
     });
 }
@@ -335,16 +344,16 @@ fn a_case_variant_of_a_stored_id_in_the_same_batch_is_refused_before_any_write()
     });
 }
 
-/// PHP: `UpsertRaceTest::testACaseVariantOfAStoredIdInALaterBatchIsRefusedAfterTheEarlierBatchCommits`.
+/// PHP: `UpsertRaceTest::testACaseVariantOfAStoredIdInALaterBatchIsRefusedBeforeAnyWrite`.
 #[test]
-fn a_case_variant_of_a_stored_id_in_a_later_batch_is_refused_after_the_earlier_batch_commits() {
+fn a_case_variant_of_a_stored_id_in_a_later_batch_is_refused_before_any_write() {
     block_on(async {
         let Race { database, .. } = race(false).await;
         seed(&database, &["abc"]).await;
 
         upsert_case_variants(&database, 1).await;
 
-        assert_stored(&database, "abc", 2, "active", None, "a later batch").await;
+        assert_stored(&database, "abc", 1, "active", None, "a later batch").await;
     });
 }
 
@@ -364,6 +373,63 @@ fn an_unchanged_stored_document_and_a_case_variant_of_it_are_refused() {
             assert_eq!(error.kind(), Kind::Duplicate, "batches of {batch_size}: {error:?}");
             assert_stored(&database, "abc", 1, "active", None, &format!("batches of {batch_size}")).await;
         }
+    });
+}
+
+/// PHP: `UpsertRaceTest::testADocumentRefusedInALaterBatchLeavesNoEarlierBatchWritten`.
+#[test]
+fn a_document_refused_in_a_later_batch_leaves_no_earlier_batch_written() {
+    block_on(async {
+        for expected in [Kind::Structure, Kind::Authorization, Kind::Conflict] {
+            let Race { database, engine, .. } = race(false).await;
+            seed(&database, &["player"]).await;
+            if expected == Kind::Authorization {
+                let any = Role::any();
+                let update = crate::collection::Update {
+                    permissions: Some(vec![Permission::create(&any), Permission::read(&any)]),
+                    ..Default::default()
+                };
+                database.update_collection(PLAYERS, update).await.expect("updated");
+            }
+            let mut documents: Vec<Document> = (0..BATCH_SIZE).map(|index| player(&format!("new{index}"), 1)).collect();
+            documents.push(match expected {
+                Kind::Structure => document(vec![("$id", string("last")), ("score", string("many"))]),
+                _ => player("player", 2),
+            });
+
+            let upsert = upsert_many(&database, documents, BATCH_SIZE);
+            let error = if expected == Kind::Conflict {
+                let hour_ago = php_std::datetime::DateTime::new(b"-1 hour", None, &php_std::datetime::TzInfo::utc());
+                database.with_request_timestamp(hour_ago.ok(), upsert).await
+            } else {
+                upsert.await
+            }
+            .expect_err("The last document must be refused");
+
+            assert_eq!(error.kind(), expected, "{error:?}");
+            assert_eq!(engine.upserts(), 0, "{expected:?}: no batch reaches the engine");
+            assert_eq!(database.count(PLAYERS, Vec::new(), None).await.expect("counted"), 1, "{expected:?}");
+        }
+    });
+}
+
+/// PHP: `UpsertRaceTest::testADocumentRenamedToAnotherIdAfterTheExistenceReadIsLeftAsItIs`.
+#[test]
+fn a_document_renamed_to_another_id_after_the_existence_read_is_left_as_it_is() {
+    block_on(async {
+        let Race { database, engine, peer } = race(false).await;
+        seed(&database, &["player"]).await;
+        after_existence_read(&engine, move || {
+            Box::pin(async move {
+                peer.update_document(PLAYERS, "player", document(vec![("$id", string("retired"))])).await.map(drop)
+            })
+        });
+
+        assert_eq!(upsert_many(&database, vec![player("player", 2)], BATCH_SIZE).await.expect("upserted"), 1);
+
+        assert_stored(&database, "retired", 1, "active", None, "the upsert named another document").await;
+        let created = database.get_document(PLAYERS, "player", Vec::new(), false).await.expect("read");
+        assert_eq!(created.get("score"), Some(&Value::Int(2)));
     });
 }
 

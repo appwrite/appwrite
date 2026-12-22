@@ -563,7 +563,12 @@ impl Sql {
                 && vector_queries.is_empty()
                 && adapter_filter_queries.is_empty()
                 && self.defers_page(&queries, &order_attributes, &order_types, limit, offset);
-            if deferred {
+            let locking = if for_update { self.locking_index(&queries) } else { None };
+            if let Some(index) = locking {
+                let mut statement = builder.build().map_err(crate::query::query_error)?;
+                self.force_index(&mut statement, &name, alias, index);
+                self.run_select(&statement, Event::DocumentFind, &name).await?
+            } else if deferred {
                 self.read_deferred_page(builder, &name, alias, &order_attributes, &order_types, cursor_direction)
                     .await?
             } else if !has_joins

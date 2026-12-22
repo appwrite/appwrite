@@ -9,12 +9,13 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::Database;
+use super::{BoxFuture, Database};
 use crate::cache::Tokens;
 use crate::capability::Capability;
 use crate::document::Document;
 use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event};
+use crate::state::Snapshot;
 use crate::value::Value;
 
 /// The state of an open invalidation scope: what its writes blocked and
@@ -87,7 +88,13 @@ pub(crate) enum AfterCommit {
     Purge(PurgeEvent),
     /// A callback run only after a confirmed commit.
     Confirmed(Box<dyn FnOnce() + Send + Sync>),
+    /// A replay run only after a confirmed commit, under the settings in
+    /// force when it was queued.
+    Replay(Arc<Snapshot>, Replay),
 }
+
+/// Starts a replay of what the transaction wrote.
+pub(crate) type Replay = Box<dyn FnOnce() -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
 /// A document purge to announce once the outermost transaction committed,
 /// under the tenant and the hook silences in force when it was written.
@@ -174,6 +181,17 @@ impl Database {
             && let Some(observer) = self.inner.write_observer.get()
         {
             (observer.notify)(outcome, &sequence);
+        }
+    }
+
+    /// Runs `replay` once the open transaction's commit is confirmed, under
+    /// the settings in force now; a rollback drops it, and so does a
+    /// transaction begun on the adapter, whose commit is not seen
+    /// (`onceCommitted()`).
+    pub(crate) fn once_committed(&self, replay: Replay) {
+        if let Some(context) = self.context() {
+            let snapshot = Arc::new(self.snapshot());
+            context.state().after_commit.push(AfterCommit::Replay(snapshot, replay));
         }
     }
 
@@ -354,6 +372,12 @@ impl Database {
                 AfterCommit::Confirmed(callback) => {
                     if confirmed {
                         callback();
+                    }
+                    continue;
+                }
+                AfterCommit::Replay(snapshot, replay) => {
+                    if confirmed && let Err(e) = self.with_snapshot(&snapshot, replay()).await {
+                        failure.get_or_insert(e);
                     }
                     continue;
                 }

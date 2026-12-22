@@ -169,6 +169,30 @@ async fn a_locking_page_of_users_keeps_the_index_hint_and_locks_last() {
     }
 }
 
+/// InnoDB locks every row it examines, so a locking read of given documents names the index that
+/// finds them, and never locks another tenant's rows. PHP: `testALockingFindUsesTheIndexOfTheIdsItNames`.
+#[utopia_async::test]
+async fn a_locking_find_of_given_documents_reads_their_index() {
+    let ids = |attribute: &str| vec![Query::equal(attribute, ["1", "2"])];
+    for engine in [Engine::MariaDb, Engine::MySql] {
+        for (queries, index) in [(ids("$sequence"), Some("`PRIMARY`")), (ids("$id"), Some("`_uid`")), (title(), None)] {
+            let locked = statements(engine, true, queries.clone(), locking()).await;
+            let plain = statements(engine, true, queries, Find::default()).await;
+            match index {
+                Some(index) => {
+                    let hint = format!(" FORCE INDEX ({index}) WHERE ");
+                    assert!(locked[0].contains(&hint), "{engine:?}: {locked:?}");
+                }
+                None => assert!(!locked[0].contains("FORCE INDEX"), "{engine:?}: {locked:?}"),
+            }
+            assert!(locks(&locked[0]), "{engine:?}: {locked:?}");
+            assert!(!plain[0].contains("FORCE INDEX"), "{engine:?}: a plain find leaves the index to the engine");
+        }
+    }
+    let postgres = statements(Engine::Postgres, true, ids("$sequence"), locking()).await;
+    assert!(!postgres[0].contains("FORCE INDEX"), "{postgres:?}");
+}
+
 async fn assert_refused(queries: Vec<Query>) {
     for engine in ENGINES {
         let (adapter, statements) = adapter(engine, false).await;

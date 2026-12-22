@@ -4,13 +4,15 @@
 //!
 //! PHP: `tests/unit/Documents/UpsertRaceTest.php`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::{PLAYERS, Race, Upsert, after_existence_read, assert_stored, document, player, race, reads, seed, string};
 use crate::adapter::Adapter;
+use crate::database::readback::{Verdict, capture};
 use crate::database::testing::block_on;
-use crate::database::{BATCH_SIZE, Database, Given, Hook};
+
+use crate::database::{BATCH_SIZE, CommitOutcome, Database, Given, Hook};
 use crate::document::Document;
 use crate::error::{Error, Kind, Result, UNIQUE_MESSAGE};
 use crate::event::{Domain, Event};
@@ -28,6 +30,26 @@ impl Lifecycle for Failing {
             return Err(self.1.clone());
         }
         Ok(())
+    }
+}
+
+/// Records every upsert it is handed: in the write's transaction, or after its commit.
+struct Recording {
+    transactional: bool,
+    upserts: Arc<Mutex<Vec<Domain>>>,
+}
+
+#[async_trait::async_trait]
+impl Lifecycle for Recording {
+    async fn handle(&self, event: &Domain) -> Result<()> {
+        if matches!(event.event(), Event::DocumentUpsert | Event::DocumentsUpsert) {
+            self.upserts.lock().unwrap().push(event.clone());
+        }
+        Ok(())
+    }
+
+    fn transactional(&self) -> bool {
+        self.transactional
     }
 }
 
@@ -91,6 +113,51 @@ fn an_upsert_creating_a_document_another_writer_created_first_merges_onto_it() {
                 2,
                 "{context}: the create failed on the stored document, and the retry updated it"
             );
+        }
+    });
+}
+
+/// The attempt that collided is rolled back, so only the update that replaced it is announced, notified as
+/// committed and read back.
+#[test]
+fn a_create_that_ends_as_an_update_is_announced_and_read_back_once() {
+    block_on(async {
+        for upsert in Upsert::ALL {
+            let Race { database, engine, peer } = race(false).await;
+            let [joined, announced] = [true, false].map(|transactional| {
+                let upserts = Arc::new(Mutex::new(Vec::new()));
+                let recording = Recording { transactional, upserts: upserts.clone() };
+                database.add_hook(Hook::lifecycle(Arc::new(recording))).expect("the hook is added");
+                upserts
+            });
+            after_existence_read(&engine, move || {
+                Box::pin(async move { peer.upsert_document(PLAYERS, banned("rookie")).await.map(drop) })
+            });
+            let commits = Arc::new(Mutex::new(Vec::new()));
+            let notified = commits.clone();
+
+            let write = upsert.run(&database, PLAYERS, player("rookie", 1));
+            let observed = database.observe_document_commit(
+                PLAYERS,
+                move |outcome, _| notified.lock().unwrap().push(outcome),
+                write,
+            );
+            let (result, snapshot) = capture(observed).await;
+            result.expect("the retry updates the document");
+
+            assert_eq!(engine.upserts(), 2, "{upsert:?}: the create collided once");
+            assert_eq!(*commits.lock().unwrap(), [CommitOutcome::Committed], "{upsert:?}");
+            for upserts in [joined, announced] {
+                let upserts = upserts.lock().unwrap();
+                assert_eq!(upserts.len(), 1, "{upsert:?}: {upserts:?}");
+                let created = match &upserts[0] {
+                    Domain::DocumentUpserted { created, .. } => i64::from(*created),
+                    Domain::DocumentBatchUpserted { created, .. } => *created,
+                    event => panic!("{upsert:?}: {event:?}"),
+                };
+                assert_eq!(created, 0, "{upsert:?}: the document was updated");
+            }
+            assert_eq!(snapshot.expect("a snapshot").verify().await.expect("read back"), Verdict::Match, "{upsert:?}");
         }
     });
 }
