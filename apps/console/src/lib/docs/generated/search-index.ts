@@ -5882,7 +5882,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/sites/runtime-lifecycle",
     "title": "Runtime lifecycle",
     "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
-    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. After the language version's end of life (EOL), it stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. Sites and Functions share the same runtimes and the same lifecycle. The…",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. After the language version's end of life (EOL), it stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. Sites that only serve static files use the runtime, which has no…",
     "breadcrumbs": [
       "Sites",
       "Concepts",
