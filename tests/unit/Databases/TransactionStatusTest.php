@@ -89,7 +89,7 @@ final class TransactionStatusTest extends TestCase
 
     public function testATransactionWhoseCommitResultIsUnknownKeepsTheStatusCommitting(): void
     {
-        $this->adapter->leaveNextCommitUnconfirmed(true);
+        $this->adapter->planCommits(true);
 
         try {
             $this->commit(fn (): Database => $this->dbForDatabases);
@@ -102,7 +102,8 @@ final class TransactionStatusTest extends TestCase
 
     public function testAnUnknownCommitResultReportedAsACauseKeepsTheStatusCommitting(): void
     {
-        $this->adapter->leaveNextCommitUnconfirmed(true, wrapped: true);
+        $this->adapter->planCommits(true);
+        $this->adapter->wrapUnconfirmed();
 
         try {
             $this->commit(fn (): Database => $this->dbForDatabases);

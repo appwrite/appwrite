@@ -110,15 +110,23 @@ class Delete extends Action
             throw new Exception(Exception::DEPLOYMENT_NOT_FOUND);
         }
 
-        try {
-            if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+        $attempts = 0;
+        while (true) {
+            // An attempt whose commit result is unknown may have deleted it already
+            if ($attempts > 0 && $dbForProject->getDocument('deployments', $deployment->getId())->isEmpty()) {
+                break;
             }
-        } catch (TransactionException | UnconfirmedException) {
-            $deploymentExists = !$dbForProject->getDocument('deployments', $deployment->getId())->isEmpty();
 
-            if ($deploymentExists && !$dbForProject->deleteDocument('deployments', $deployment->getId())) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+            try {
+                if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
+                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+                }
+
+                break;
+            } catch (TransactionException | UnconfirmedException $exception) {
+                if (++$attempts >= 3) {
+                    throw $exception;
+                }
             }
         }
 

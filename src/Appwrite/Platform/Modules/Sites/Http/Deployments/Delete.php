@@ -111,29 +111,30 @@ class Delete extends Action
         // Read under the row lock the screenshots worker's update also takes: its screenshot IDs are
         // either in the snapshot the Deletes worker gets, or the worker finds the deployment gone.
         $snapshot = $deployment;
-        try {
-            $dbForProject->withTransaction(function () use ($dbForProject, $deployment, &$snapshot) {
-                $snapshot = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
+        $attempts = 0;
+        while (true) {
+            try {
+                $dbForProject->withTransaction(function () use ($dbForProject, $deployment, $attempts, &$snapshot) {
+                    $current = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
 
-                if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
-                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+                    // An attempt whose commit result is unknown may have deleted it already: its locked read is the snapshot
+                    if ($attempts > 0 && $current->isEmpty()) {
+                        return;
+                    }
+
+                    $snapshot = $current;
+
+                    if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
+                        throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+                    }
+                });
+
+                break;
+            } catch (TransactionException | UnconfirmedException $exception) {
+                if (++$attempts >= 3) {
+                    throw $exception;
                 }
-            });
-        } catch (TransactionException | UnconfirmedException) {
-            // If the delete committed, the last locked read is the snapshot; otherwise lock and read again to delete.
-            $dbForProject->withTransaction(function () use ($dbForProject, $deployment, &$snapshot) {
-                $current = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
-
-                if ($current->isEmpty()) {
-                    return;
-                }
-
-                $snapshot = $current;
-
-                if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
-                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
-                }
-            });
+            }
         }
 
         if (!$snapshot->isEmpty()) {

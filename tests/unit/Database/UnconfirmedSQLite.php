@@ -14,13 +14,14 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 
 /**
- * SQLite whose next outermost commit ends with an unknown result.
+ * SQLite whose next outermost commits can end with an unknown result.
  */
 final class UnconfirmedSQLite extends SQLite
 {
-    private bool $unconfirmed = false;
-
-    private bool $stored = true;
+    /**
+     * @var list<?bool>
+     */
+    private array $commits = [];
 
     private bool $wrapped = false;
 
@@ -41,14 +42,20 @@ final class UnconfirmedSQLite extends SQLite
     }
 
     /**
-     * @param bool $stored Whether the commit took place on the server
-     * @param bool $wrapped Whether the adapter reports it as the cause of its own error
+     * Decide the next outermost commits in order: null is confirmed, a bool is an unknown result
+     * and says whether the commit was stored.
      */
-    public function leaveNextCommitUnconfirmed(bool $stored, bool $wrapped = false): void
+    public function planCommits(?bool ...$commits): void
     {
-        $this->unconfirmed = true;
-        $this->stored = $stored;
-        $this->wrapped = $wrapped;
+        $this->commits = \array_values($commits);
+    }
+
+    /**
+     * Report an unknown result as the cause of the adapter's own error.
+     */
+    public function wrapUnconfirmed(): void
+    {
+        $this->wrapped = true;
     }
 
     #[\Override]
@@ -64,12 +71,12 @@ final class UnconfirmedSQLite extends SQLite
     #[\Override]
     public function commitTransaction(): bool
     {
-        if (!$this->unconfirmed || $this->inTransaction !== 1) {
+        $stored = $this->inTransaction === 1 ? \array_shift($this->commits) : null;
+        if ($stored === null) {
             return parent::commitTransaction();
         }
 
-        $this->unconfirmed = false;
-        if ($this->stored) {
+        if ($stored) {
             parent::commitTransaction();
             // The caller still counts its transaction as open and rolls it back
             $this->startTransaction();
