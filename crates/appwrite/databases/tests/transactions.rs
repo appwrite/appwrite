@@ -1361,11 +1361,26 @@ async fn refused_stagings_stage_nothing() {
     remove_databases("tx-stage-refused");
 }
 
-/// A memory cache that holds each load of the book `b1` until two requests are at it.
+/// A memory cache that holds each load of the book `b1` until two requests are at it, and fails
+/// every purge of the transaction `t1` from the `refused`th on.
 struct Meeting {
     inner: Memory,
     barrier: utopia_async::sync::Barrier,
     met: AtomicUsize,
+    purges: AtomicUsize,
+    refused: AtomicUsize,
+}
+
+impl Meeting {
+    fn new() -> Arc<Meeting> {
+        Arc::new(Meeting {
+            inner: Memory::new(),
+            barrier: utopia_async::sync::Barrier::new(2),
+            met: AtomicUsize::new(0),
+            purges: AtomicUsize::new(0),
+            refused: AtomicUsize::new(usize::MAX),
+        })
+    }
 }
 
 impl Adapter for Meeting {
@@ -1388,6 +1403,9 @@ impl Adapter for Meeting {
         self.inner.list(key).await
     }
     async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        if key.ends_with(":t1") && self.purges.fetch_add(1, SeqCst) + 1 >= self.refused.load(SeqCst) {
+            return Err(utopia_cache::Error::Runtime("The cache refused the purge".into()));
+        }
         self.inner.purge(key, hash).await
     }
     async fn flush(&self) -> utopia_cache::Result<bool> {
@@ -1427,11 +1445,7 @@ impl Adapter for Meeting {
 /// first check has passed them, so only the check under the lock can refuse one.
 #[utopia_async::test]
 async fn concurrent_stagings_cannot_pass_the_limit() {
-    let cache = Arc::new(Meeting {
-        inner: Memory::new(),
-        barrier: utopia_async::sync::Barrier::new(2),
-        met: AtomicUsize::new(0),
-    });
+    let cache = Meeting::new();
     let stack = stack_over(pools_of("tx-stage-limit", 4).await, cache.clone()).await;
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
@@ -1458,6 +1472,34 @@ async fn concurrent_stagings_cannot_pass_the_limit() {
         assert_eq!(staged(&stack, &id).await, (100, 1));
     }
     remove_databases("tx-stage-limit");
+}
+
+/// An operation is staged once its transaction commits: a purge that fails after that is logged,
+/// and the write is answered as staged.
+#[utopia_async::test]
+async fn a_failed_purge_after_staging_is_not_answered() {
+    let cache = Meeting::new();
+    let stack = stack_over(pools_of("tx-stage-purge", 4).await, cache.clone()).await;
+    transaction_collections(&stack.seeded.db).await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let staging = |id: &str| json!({"documentId": id, "data": {"title": "Staged"}, "transactionId": "t1"});
+
+    // The first write shows how many purges one takes: the last is the one after the commit.
+    cache.purges.store(0, SeqCst);
+    assert_eq!(write(&stack, "POST", BOOKS, &keyed, staging("n1")).await.status, 201);
+    support::settle().await;
+    let purges = cache.purges.swap(0, SeqCst);
+    assert!(purges > 0, "a write purges its transaction");
+    cache.refused.store(purges, SeqCst);
+    let answer = write(&stack, "POST", BOOKS, &keyed, staging("n2")).await;
+    support::settle().await;
+    assert!(cache.purges.load(SeqCst) >= cache.refused.load(SeqCst), "a purge failed");
+    cache.refused.store(usize::MAX, SeqCst);
+    assert_eq!(answer.status, 201, "{}", answer.raw);
+    assert_eq!(staged(&stack, "t1").await, (2, 2));
+    remove_databases("tx-stage-purge");
 }
 
 /// A user's write the collection does not allow is refused before anything is staged.

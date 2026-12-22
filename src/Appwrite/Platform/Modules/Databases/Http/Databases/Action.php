@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Databases\Http\Databases;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action as AppwriteAction;
 use Appwrite\Utopia\Cache\ListCache;
+use Utopia\Console\Console;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Feature\Relationships as FeatureRelationships;
 use Utopia\Database\Adapter\Feature\Spatial as FeatureSpatial;
@@ -331,8 +332,13 @@ class Action extends AppwriteAction
             return $readBack ? $dbForProject->getDocument('transactions', $transactionId, forUpdate: true) : $updated;
         });
 
-        // The increment purges the cache before COMMIT, so a concurrent read can cache the old count again
-        $dbForProject->purgeCachedDocument('transactions', $transactionId);
+        // The increment purges the cache before COMMIT, so a concurrent read can cache the old count again.
+        // The operations are staged, so a failure is logged, not thrown.
+        try {
+            $dbForProject->purgeCachedDocument('transactions', $transactionId);
+        } catch (\Throwable $error) {
+            Console::warning('Failed to purge a transaction after staging its operations: ' . $error->getMessage());
+        }
 
         if ($current->getAttribute('status', '') !== 'pending') {
             throw new Exception(Exception::TRANSACTION_NOT_READY);
