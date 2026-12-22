@@ -1,0 +1,37 @@
+---
+layout: article
+title: Runtimes
+description: The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.
+---
+
+Each site builds on a runtime version, such as `node-22` or `bun-1.3`, which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each [framework](/docs/products/sites/frameworks#build-runtimes) has a default build runtime, which you can change in the site's **Settings**.
+
+The tables below list the versions available for Sites on Appwrite Cloud, and when Appwrite retires each of them. The [runtime lifecycle](/docs/products/sites/runtime-lifecycle) explains what each stage means.
+
+- **End of life** is the month the language project stops supporting the version. From that month the version is deprecated.
+- **Frozen** is the month from which new builds on the version fail.
+- **Migrated** is the month Appwrite moves sites still on the version to a supported version and removes it from Appwrite Cloud.
+
+A dash means the version doesn't have dates yet. Their dates will be announced at least 2 months before they're frozen. **None** in the end-of-life column means the language doesn't publish end-of-life dates, and **Not set** means it hasn't set one for that version yet. `(LTS)` marks a long-term support release.
+
+Self-hosted Appwrite can enable other runtimes with the `_APP_SITES_RUNTIMES` [environment variable](/docs/advanced/self-hosting/configuration/environment-variables). The [Functions runtimes](/docs/products/functions/runtimes) page lists every version of every runtime.
+
+# Node.js {% #node %}
+
+{% partial file="runtimes-sites-node.md" /%}
+
+# Bun {% #bun %}
+
+{% partial file="runtimes-sites-bun.md" /%}
+
+# Deno {% #deno %}
+
+{% partial file="runtimes-sites-deno.md" /%}
+
+# Flutter {% #flutter %}
+
+{% partial file="runtimes-sites-flutter.md" /%}
+
+# Static {% #static %}
+
+{% partial file="runtimes-sites-static.md" /%}
