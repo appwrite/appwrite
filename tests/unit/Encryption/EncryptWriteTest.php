@@ -399,6 +399,18 @@ final class EncryptWriteTest extends TestCase
         $this->assertSame(0, $this->skip(fn () => $this->dbForPlatform->count('projectKeys')));
     }
 
+    #[DataProvider('emptyValues')]
+    public function testADedicatedDatabasesOwnProjectsTableEncryptsEmptyValues(string $empty): void
+    {
+        $database = $this->dedicated();
+        $this->secrets($database, 'projects');
+
+        $this->skip(fn () => $database->createDocument('projects', new Document(['$id' => 'one', 'secret' => $empty])));
+
+        $this->assertSame('1', $this->stored($database, 'projects', 'one', 'secret')['version'] ?? null);
+        $this->assertSame($empty, $this->read($database, 'projects', 'one', 'secret'));
+    }
+
     public function testAValueOfAProjectThatDoesNotExistIsNeverWritten(): void
     {
         $this->assertWriteRefused($this->projectDatabase('999'));

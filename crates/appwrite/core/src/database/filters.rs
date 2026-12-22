@@ -245,10 +245,13 @@ impl Filter for Encrypt {
         collection: &str,
     ) -> Result<Value> {
         let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
+        // A dedicated database keeps the server key (cloud#9223), as `Owner::isDedicated()` tells it.
+        let dedicated = !database.shared_tables() && database.namespace().is_empty();
         // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives
         // it one: its empty values are stored as they are. Any other value is encrypted, an empty one too.
         if let Value::Str(text) = &value
             && super::project_keys::is_empty_value(text.as_bytes())
+            && !dedicated
             && (if collection.is_empty() { document.collection() } else { collection }) == "projects"
             && (document.sequence().is_none_or(|sequence| to_text(sequence).is_empty())
                 || super::project_keys::version(document) == 0)
@@ -256,8 +259,7 @@ impl Filter for Encrypt {
             return Ok(value);
         }
         let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
-        // A dedicated database keeps the server key (cloud#9223), as `Owner::isDedicated()` tells it.
-        if !database.shared_tables() && database.namespace().is_empty() {
+        if dedicated {
             return crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse);
         }
         // `(string) $value`, bytes and all, written with the owning project's key, never the server key.
