@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use appwrite_core::bus::events::{EmailVerified, RuleCreated, SessionCreated};
-use appwrite_core::bus::{Event, Listener};
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Hooks, Platform, State};
@@ -881,7 +881,7 @@ impl Dispatched {
 
     /// The users whose address became verified since the last call.
     pub fn verified(&self) -> Vec<String> {
-        self.take().into_iter().filter(|(event, _)| *event == EmailVerified::NAME).map(|(_, id)| id).collect()
+        self.take().into_iter().filter(|(event, _)| *event == "EmailVerified").map(|(_, id)| id).collect()
     }
 }
 
@@ -890,8 +890,8 @@ impl Listener for Dispatched {
         "dispatched"
     }
 
-    fn events(&self) -> &'static [&'static str] {
-        &[EmailVerified::NAME, RuleCreated::NAME, SessionCreated::NAME]
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>(), event::<RuleCreated>(), event::<SessionCreated>()] }
     }
 
     fn handle<'a>(

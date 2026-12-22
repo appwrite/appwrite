@@ -6,6 +6,7 @@ mod sync;
 use std::sync::OnceLock;
 
 use appwrite_compute::model::{self, EXECUTION};
+use appwrite_core::bus::events::ExecutionScheduled;
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::params::{Bool, Input as ParamInput, Parameter, ProjectUid, Text};
 use appwrite_core::platform::{ActionContext, Context, Labels, Route};
@@ -294,7 +295,7 @@ async fn enqueue(context: &mut ActionContext<'_>, function: &Document, job: Valu
     let id = document.id().to_owned();
     context.event_param("functionId", function.id());
     context.event_param("executionId", &id);
-    let snapshot = json!({"project": job["project"], "execution": execution});
+    let scheduled = ExecutionScheduled { project: job["project"].clone(), execution: execution.clone() };
 
     // The broker may have accepted the job even when it did not acknowledge it.
     context.commit();
@@ -303,9 +304,7 @@ async fn enqueue(context: &mut ActionContext<'_>, function: &Document, job: Valu
         context.execution_publish_failed("uncertain");
         return Err(Error::internal("Could not enqueue function execution"));
     }
-    if context.publisher().publish_value(&config.queue_executions, snapshot).await.is_err() {
-        context.execution_publish_failed("waiting");
-    }
+    context.dispatch(&scheduled).await;
     retain_executions(context, function).await;
 
     Ok(response)

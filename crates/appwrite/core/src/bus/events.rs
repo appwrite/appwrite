@@ -1,6 +1,7 @@
 //! The events routes dispatch (PHP: `src/Appwrite/Bus/Events`). PHP's also carry the project
 //! they happened in: here it is the [`Context`](crate::platform::Context)'s.
 
+use serde_json::Value;
 use utopia_database::Document;
 
 use super::Event;
@@ -16,10 +17,49 @@ pub struct EmailVerified {
     pub user: User,
 }
 
+impl Event for EmailVerified {}
+
+/// An execution ended: completed, failed or timed out.
+pub struct ExecutionCompleted {
+    /// The project as the execution's job carries it.
+    pub project: Value,
+    pub execution: Value,
+    /// The specification it ran with, in MB.
+    pub memory: i64,
+    pub cpus: f64,
+}
+
+impl Event for ExecutionCompleted {}
+
+/// An execution was accepted and waits for its worker.
+pub struct ExecutionScheduled {
+    /// The project as the execution's job carries it.
+    pub project: Value,
+    pub execution: Value,
+}
+
+impl Event for ExecutionScheduled {}
+
 /// A `rules` document was created.
 pub struct RuleCreated {
     pub rule: Document,
 }
+
+impl Event for RuleCreated {}
+
+/// A `rules` document was deleted.
+pub struct RuleDeleted {
+    pub rule: Document,
+}
+
+impl Event for RuleDeleted {}
+
+/// A `rules` document was updated.
+pub struct RuleUpdated {
+    pub rule: Document,
+}
+
+impl Event for RuleUpdated {}
 
 /// A user signed in.
 pub struct SessionCreated {
@@ -29,32 +69,4 @@ pub struct SessionCreated {
     pub locale: String,
 }
 
-impl EmailVerified {
-    pub const NAME: &str = r"Appwrite\Bus\Events\EmailVerified";
-}
-
-impl RuleCreated {
-    pub const NAME: &str = r"Appwrite\Bus\Events\RuleCreated";
-}
-
-impl SessionCreated {
-    pub const NAME: &str = r"Appwrite\Bus\Events\SessionCreated";
-}
-
-impl Event for EmailVerified {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-}
-
-impl Event for RuleCreated {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-}
-
-impl Event for SessionCreated {
-    fn name(&self) -> &'static str {
-        Self::NAME
-    }
-}
+impl Event for SessionCreated {}

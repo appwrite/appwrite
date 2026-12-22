@@ -152,6 +152,14 @@ pub struct Backends {
 }
 
 impl State {
+    /// Counts an execution's job that could not be published, by the `step` it belongs to.
+    pub(crate) fn execution_publish_failed(&self, step: &'static str) {
+        tracing::error!(step, "execution publish failed");
+        self.telemetry
+            .counter("functions.execution.publish.failures", None, None)
+            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+    }
+
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.

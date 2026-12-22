@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use appwrite_core::bus::events::EmailVerified;
-use appwrite_core::bus::{Event, Listener};
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Hooks, Platform, State};
@@ -545,8 +545,8 @@ impl Listener for VerifiedEmails {
         "verifiedEmails"
     }
 
-    fn events(&self) -> &'static [&'static str] {
-        &[EmailVerified::NAME]
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>()] }
     }
 
     fn handle<'a>(

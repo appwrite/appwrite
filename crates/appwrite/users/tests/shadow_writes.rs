@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use appwrite_core::bus::events::EmailVerified;
-use appwrite_core::bus::{Event, Listener};
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BootError, BoxFuture, Context, Hooks, Platform, State};
@@ -627,8 +627,8 @@ impl Listener for VerifiedEmails {
         "verifiedEmails"
     }
 
-    fn events(&self) -> &'static [&'static str] {
-        &[EmailVerified::NAME]
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>()] }
     }
 
     fn handle<'a>(
@@ -639,7 +639,7 @@ impl Listener for VerifiedEmails {
         Box::pin(async move {
             let event = (event as &dyn std::any::Any).downcast_ref::<EmailVerified>().unwrap();
             assert_eq!(event.user.email_verification, Some(true));
-            self.0.0.lock().unwrap().push((EmailVerified::NAME.to_owned(), json!(event.user.id)));
+            self.0.0.lock().unwrap().push(("EmailVerified".to_owned(), json!(event.user.id)));
             Ok(())
         })
     }
@@ -1433,7 +1433,7 @@ async fn an_admin_s_verification_dispatches_email_verified_once() {
     let path = "/v1/users/u2/verification";
     let (unverify, verify) = (r#"{"emailVerification":false}"#, r#"{"emailVerification":true}"#);
     let verified = |jobs: Vec<(String, Json)>| -> Vec<Json> {
-        jobs.into_iter().filter(|(name, _)| name == EmailVerified::NAME).map(|(_, id)| id).collect()
+        jobs.into_iter().filter(|(name, _)| name == "EmailVerified").map(|(_, id)| id).collect()
     };
     let (status, body, jobs, _) = rig.live("PATCH", path, unverify).await;
     assert_eq!(status, 200, "{body}");

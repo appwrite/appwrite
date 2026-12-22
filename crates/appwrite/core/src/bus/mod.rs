@@ -9,17 +9,48 @@
 pub mod events;
 pub mod listeners;
 
-use std::any::Any;
+use std::any::{Any, TypeId, type_name};
 
 use utopia_span::Span;
 
 use crate::Result;
 use crate::platform::{BoxFuture, Context};
 
-/// Something that happened, for the listeners that name it.
+/// Something that happened, for the listeners of its type.
 pub trait Event: Any + Send + Sync {
-    /// The PHP class of the event, which listeners name it by.
-    fn name(&self) -> &'static str;
+    /// The name of the type, which is PHP's class without its namespace. For logs and spans.
+    fn name(&self) -> &'static str {
+        short_name::<Self>()
+    }
+}
+
+/// The last segment of the path of `E`.
+fn short_name<E: ?Sized>() -> &'static str {
+    let path = type_name::<E>();
+    path.rsplit_once("::").map_or(path, |(_, name)| name)
+}
+
+/// A type of [`Event`], made by [`event`].
+#[derive(Clone, Copy)]
+pub struct EventType {
+    id: TypeId,
+    name: fn() -> &'static str,
+}
+
+/// The type `E`, for [`Listener::events`].
+pub const fn event<E: Event>() -> EventType {
+    EventType { id: TypeId::of::<E>(), name: short_name::<E> }
+}
+
+impl EventType {
+    fn is(self, event: &dyn Event) -> bool {
+        self.id == (event as &dyn Any).type_id()
+    }
+
+    /// The [`Event::name`] of its events.
+    pub fn name(self) -> &'static str {
+        (self.name)()
+    }
 }
 
 /// What an edition does when something happens, in a file of its own.
@@ -27,8 +58,8 @@ pub trait Listener: Send + Sync {
     /// PHP's `getName()`.
     fn name(&self) -> &'static str;
 
-    /// The [`Event::name`]s it handles (PHP: `getEvents()`).
-    fn events(&self) -> &'static [&'static str];
+    /// The events it handles (PHP: `getEvents()`): `const { &[event::<SessionCreated>()] }`.
+    fn events(&self) -> &'static [EventType];
 
     /// Whether it runs in shadow mode ([`crate::shadow`]). Only for a listener whose every
     /// effect is one shadow mode already refuses or records, as a write to a database or a job
@@ -45,7 +76,7 @@ pub trait Listener: Send + Sync {
 
 /// CE's listeners, in the order of `app/listeners.php`.
 pub fn listeners() -> Vec<Box<dyn Listener>> {
-    vec![Box::new(listeners::Mails)]
+    vec![Box::new(listeners::Log), Box::new(listeners::Mails), Box::new(listeners::Usage)]
 }
 
 /// The listeners of a process, in the order they run.
@@ -62,7 +93,8 @@ impl Bus {
     pub async fn dispatch(&self, context: &mut Context, event: &dyn Event) {
         let shadow = context.state.is_shadow();
         for listener in &self.0 {
-            if !listener.events().contains(&event.name()) || (shadow && !listener.shadow()) {
+            let listens = listener.events().iter().any(|kind| kind.is(event));
+            if !listens || (shadow && !listener.shadow()) {
                 continue;
             }
             let name = listener.name();
@@ -94,25 +126,17 @@ mod tests {
 
     use super::*;
 
-    /// PHP's listeners and the events of each that Rust does not handle yet, as no Rust code
-    /// dispatches them or, for the executions, still sends their messages without the bus.
-    const UNPORTED: [(&str, &str); 5] = [
-        ("executionCancelledCleanup", "ExecutionCancelled"),
-        ("log", "ExecutionCompleted"),
-        ("log", "ExecutionScheduled"),
-        ("usage", "ExecutionCompleted"),
-        ("usage", "RequestCompleted"),
-    ];
+    /// PHP's listeners and the events of each that Rust does not handle: PHP still serves the
+    /// route that cancels an execution, and the usage hook sends a request's usage itself.
+    const UNPORTED: [(&str, &str); 2] =
+        [("executionCancelledCleanup", "ExecutionCancelled"), ("usage", "RequestCompleted")];
 
     /// PHP's events with no Rust type yet.
-    const UNDISPATCHED: [&str; 6] = [
-        "ExecutionCancelled",
-        "ExecutionCompleted",
-        "ExecutionScheduled",
-        "RequestCompleted",
-        "RuleDeleted",
-        "RuleUpdated",
-    ];
+    const UNTYPED: [&str; 2] = ["ExecutionCancelled", "RequestCompleted"];
+
+    /// The type exists, no route dispatches it yet: one that updates or deletes a rule must,
+    /// with a test, before Rust serves it.
+    const UNDISPATCHED: [EventType; 2] = [event::<events::RuleDeleted>(), event::<events::RuleUpdated>()];
 
     fn php(path: &str) -> String {
         let path = format!("{}/../../../{path}", env!("CARGO_MANIFEST_DIR"));
@@ -151,23 +175,28 @@ mod tests {
         let mut listed = Vec::new();
         for listener in listeners() {
             for event in listener.events() {
-                let event = event.strip_prefix(r"Appwrite\Bus\Events\").unwrap();
-                listed.push((listener.name().to_owned(), event.to_owned()));
+                listed.push((listener.name().to_owned(), event.name().to_owned()));
             }
         }
         assert_eq!(listed, expected);
     }
 
     #[test]
-    fn the_events_are_php_s_but_for_the_undispatched() {
+    fn the_events_are_php_s_but_for_the_untyped() {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/Appwrite/Bus/Events");
         let php: BTreeSet<String> = std::fs::read_dir(directory)
             .unwrap()
             .map(|file| file.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
             .collect();
-        let ported = [events::EmailVerified::NAME, events::RuleCreated::NAME, events::SessionCreated::NAME];
-        let ported = ported.map(|name| name.strip_prefix(r"Appwrite\Bus\Events\").unwrap());
-        let known: BTreeSet<String> = ported.into_iter().chain(UNDISPATCHED).map(str::to_owned).collect();
+        let dispatched = [
+            event::<events::EmailVerified>(),
+            event::<events::ExecutionCompleted>(),
+            event::<events::ExecutionScheduled>(),
+            event::<events::RuleCreated>(),
+            event::<events::SessionCreated>(),
+        ];
+        let typed = dispatched.into_iter().chain(UNDISPATCHED).map(EventType::name);
+        let known: BTreeSet<String> = typed.chain(UNTYPED).map(str::to_owned).collect();
         assert_eq!(php, known);
     }
 }
