@@ -3,7 +3,7 @@
         "key": "analog",
         "name": "Analog",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -33,7 +33,7 @@
         "key": "angular",
         "name": "Angular",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -63,7 +63,7 @@
         "key": "nextjs",
         "name": "Next.js",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -92,7 +92,7 @@
         "key": "react",
         "name": "React",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -113,7 +113,7 @@
         "key": "nuxt",
         "name": "Nuxt",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -142,7 +142,7 @@
         "key": "vue",
         "name": "Vue.js",
         "screenshotSleep": 5000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -163,7 +163,7 @@
         "key": "sveltekit",
         "name": "SvelteKit",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -192,7 +192,7 @@
         "key": "astro",
         "name": "Astro",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -221,7 +221,7 @@
         "key": "tanstack-start",
         "name": "TanStack Start",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -250,7 +250,7 @@
         "key": "remix",
         "name": "Remix",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -279,7 +279,7 @@
         "key": "lynx",
         "name": "Lynx",
         "screenshotSleep": 5000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -300,7 +300,7 @@
         "key": "flutter",
         "name": "Flutter",
         "screenshotSleep": 5000,
-        "buildRuntime": "flutter-3.35",
+        "buildRuntime": "flutter-3.44",
         "runtimes": [
             "FLUTTER"
         ],
@@ -337,7 +337,7 @@
         "key": "react-native",
         "name": "React Native",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -358,7 +358,7 @@
         "key": "vite",
         "name": "Vite",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
@@ -378,7 +378,7 @@
         "key": "other",
         "name": "Other",
         "screenshotSleep": 3000,
-        "buildRuntime": "node-22",
+        "buildRuntime": "node-24",
         "runtimes": [
             "NODE",
             "BUN",
