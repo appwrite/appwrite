@@ -1708,6 +1708,29 @@ jobs:
               /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           test -s tests/junit-rust-sql.xml
 
+      - name: Run GitHub events on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name vcs-rust -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-rust -e _APP_CONSOLE_DOMAIN=vcs-rust -e _APP_RUST_FALLBACK_ENDPOINT= \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust
+          trap 'docker rm -f vcs-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://vcs-rust/v1 \
+            -e _APP_VCS_GITHUB_PRIVATE_KEY=unused \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/VCSGitHub/VCSGitHubConsoleClientTest.php \
+            --filter '/::testCreateEventWithoutLinkedRepository$/' --fail-on-skipped --fail-on-empty-test-suite
+          docker compose exec -T appwrite curl -s -o /dev/null -D - -X POST -H 'X-GitHub-Event: ping' -d '{}' \
+            http://vcs-rust/v1/vcs/github/events | tr -d '\r' | grep -ix 'x-appwrite-unported-reason: vcsSignature'
+
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

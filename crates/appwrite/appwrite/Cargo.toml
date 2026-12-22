@@ -28,6 +28,7 @@ sites = ["dep:appwrite-sites"]
 storage = ["dep:appwrite-storage"]
 teams = ["dep:appwrite-teams"]
 users = ["dep:appwrite-users"]
+vcs = ["dep:appwrite-vcs"]
 worker = ["dep:appwrite-worker"]
 php-std = ["dep:php-std"]
 task-stats-resources = ["dep:task-stats-resources"]
@@ -107,6 +108,7 @@ appwrite-sites = { workspace = true, optional = true }
 appwrite-storage = { workspace = true, optional = true }
 appwrite-teams = { workspace = true, optional = true }
 appwrite-users = { workspace = true, optional = true }
+appwrite-vcs = { workspace = true, optional = true }
 appwrite-worker = { path = "../worker", optional = true }
 php-std = { workspace = true, optional = true, default-features = true }
 task-stats-resources = { path = "../../../apps/task-stats-resources", optional = true }
