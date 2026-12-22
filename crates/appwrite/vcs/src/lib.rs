@@ -14,8 +14,9 @@ mod unported;
 pub struct Vcs;
 
 impl Module for Vcs {
+    /// `vcs` names the service's PHP declarations.
     fn name(&self) -> &'static str {
-        "vcs"
+        "vcsEvents"
     }
 
     fn routes(&self) -> Vec<Route> {
