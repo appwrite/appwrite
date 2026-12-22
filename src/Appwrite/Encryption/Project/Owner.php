@@ -100,7 +100,9 @@ final class Owner
             'projects' => $document->getSequence() ?? '',
             'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
             'schedules' => match ($document->getAttribute('resourceType')) {
-                SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE => (string) $document->getAttribute('projectInternalId', ''),
+                SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE => (string) $document->getAttribute('projectInternalId', '')
+                    // Older schedules name their project only by its ID
+                    ?: self::getProjectSequence($dbForPlatform, (string) $document->getAttribute('projectId', '')),
                 // An organization's monitor may have no project; its schedules are the console's
                 SCHEDULE_RESOURCE_TYPE_MONITOR, SCHEDULE_RESOURCE_TYPE_ESCALATION => (string) ($document->getAttribute('projectInternalId') ?: self::CONSOLE_PROJECT),
                 // Cloud's backup schedules name their project only by its ID
