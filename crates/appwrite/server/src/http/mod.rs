@@ -4,9 +4,6 @@ use appwrite_core::platform::params::{SdkOptions, StaticQueries};
 
 const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
 
-// Ping is registered before HTTP services by the general controller.
-pub mod ping;
-
 pub mod advisor;
 pub mod alerts;
 pub mod graphql;

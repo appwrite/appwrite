@@ -1,10 +1,12 @@
 //! Zones: the records a server is authoritative for, looking names up in
-//! them, and zone files.
+//! them, zone files, and reading a zone from its nameservers.
 
 mod file;
+mod reader;
 mod resolver;
 
 pub use file::{export, export_at, import};
+pub use reader::Reader;
 pub use resolver::{lookup, lookup_with};
 
 use php_std::Str;

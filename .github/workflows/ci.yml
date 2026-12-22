@@ -1555,7 +1555,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
-            --filter '/::test(HTTPSuccess|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
+            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1565,6 +1565,16 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
+
+      - name: Run pings on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/General/PingTest.php \
+            --filter testPing --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1791,8 +1801,10 @@ jobs:
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
+          # PHP records a project's first ping. The ping test checks that Rust declines it.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
+            /v1/ping first-ping
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk

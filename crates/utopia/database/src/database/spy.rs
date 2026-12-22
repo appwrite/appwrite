@@ -265,6 +265,10 @@ impl Adapter for Spy {
         self.added.lock().unwrap().contains(&capability) || self.inner.supports(capability)
     }
 
+    fn shares_reads(&self) -> bool {
+        self.inner.shares_reads()
+    }
+
     fn limits(&self) -> Arc<Limits> {
         self.inner.limits()
     }

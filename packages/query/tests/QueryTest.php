@@ -324,21 +324,21 @@ class QueryTest extends TestCase
 
     public function testMethodNoDuplicateValues(): void
     {
-        $values = array_map(fn (Method $m) => $m->value, Method::cases());
+        $values = array_map(fn (Method $m): string => $m->value, Method::cases());
         $this->assertSame(count($values), count(array_unique($values)));
     }
 
     public function testAggregateMethodsNoDuplicates(): void
     {
         $aggMethods = array_filter(Method::cases(), fn (Method $m): bool => $m->isAggregate());
-        $values = array_map(fn (Method $m) => $m->value, $aggMethods);
+        $values = array_map(fn (Method $m): string => $m->value, $aggMethods);
         $this->assertSame(count($values), count(array_unique($values)));
     }
 
     public function testJoinMethodsNoDuplicates(): void
     {
         $joinMethods = array_filter(Method::cases(), fn (Method $m): bool => $m->isJoin());
-        $values = array_map(fn (Method $m) => $m->value, $joinMethods);
+        $values = array_map(fn (Method $m): string => $m->value, $joinMethods);
         $this->assertSame(count($values), count(array_unique($values)));
     }
 

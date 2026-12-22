@@ -446,18 +446,22 @@ fn domain_list(value: &str) -> Vec<String> {
     value.split(',').filter(|d| !d.is_empty() && *d != "0").map(str::to_owned).collect()
 }
 
-/// `executionStore`'s DSN, from the variables PHP reads for it.
-fn executions_dsn() -> String {
+/// Usage always uses its own connection, even when execution storage is overridden.
+pub(crate) fn usage_dsn() -> String {
+    if let Some(dsn) = env("_APP_CONNECTIONS_DB_USAGE") {
+        return dsn;
+    }
     let password = env_or("_APP_USAGE_PASS", "");
-    let default = if password.is_empty() {
+    if password.is_empty() {
         String::new()
     } else {
         format!("http://appwrite:{}@clickhouse:8123/appwrite", php_std::encoding::rawurlencode(password.as_bytes()))
-    };
-    env("_APP_CONNECTIONS_DB_EXECUTIONS")
-        .or_else(|| env("_APP_CONNECTIONS_DB_USAGE"))
-        .filter(|dsn| !dsn.is_empty())
-        .unwrap_or(default)
+    }
+}
+
+/// `executionStore`'s DSN, from the variables PHP reads for it.
+fn executions_dsn() -> String {
+    env("_APP_CONNECTIONS_DB_EXECUTIONS").unwrap_or_else(usage_dsn)
 }
 
 /// The port a database server of `scheme` listens on unless told otherwise.
