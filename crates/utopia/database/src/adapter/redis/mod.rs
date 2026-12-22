@@ -47,7 +47,6 @@
 //! `Adapter\Redis\Write`.
 
 use std::any::Any;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
@@ -121,10 +120,6 @@ pub struct Redis<C = ConnectionManager> {
     client: C,
     /// `$journalStack`: one frame per open transaction.
     journal: Mutex<Vec<Vec<Entry>>>,
-    /// `$locked`: the payload of each document `find()` read for update in
-    /// the open transaction, by its key. Redis holds no row locks, so a write
-    /// that relies on one compares the stored payload with this read instead.
-    locked: Mutex<HashMap<String, Vec<u8>>>,
 }
 
 /// What a Redis error says, as phpredis reports it: a server error is its
@@ -295,7 +290,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
     ///
     /// PHP: `new Redis($client)`.
     pub fn new(client: C) -> Self {
-        Redis { state: State::default(), client, journal: Mutex::new(Vec::new()), locked: Mutex::new(HashMap::new()) }
+        Redis { state: State::default(), client, journal: Mutex::new(Vec::new()) }
     }
 
     /// The connection (`getDriver()`).
@@ -305,18 +300,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
 
     fn frames(&self) -> MutexGuard<'_, Vec<Vec<Entry>>> {
         self.journal.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn locks(&self) -> MutexGuard<'_, HashMap<String, Vec<u8>>> {
-        self.locked.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Forgets the documents read for update once the outermost transaction
-    /// ends (`releaseLocks()`).
-    fn release_locks(&self) {
-        if self.state.lock().in_transaction == 0 {
-            self.locks().clear();
-        }
     }
 
     /// Runs a command. A server error reply (`WRONGTYPE …`) is phpredis's
@@ -834,7 +817,6 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
             }
         }
         self.state.lock().in_transaction -= 1;
-        self.release_locks();
         Ok(true)
     }
 
@@ -847,13 +829,11 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Adapter for Redis<C> {
         match self.rollback_journal().await {
             Ok(()) => {
                 self.state.lock().in_transaction -= 1;
-                self.release_locks();
                 Ok(true)
             }
             Err(e) => {
                 self.state.lock().in_transaction = 0;
                 self.frames().clear();
-                self.release_locks();
                 Err(e)
             }
         }

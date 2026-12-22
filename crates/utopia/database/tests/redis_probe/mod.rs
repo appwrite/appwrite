@@ -1,9 +1,8 @@
 //! A real Redis connection the Redis adapter tests run over, instrumented
 //! as the PHP tests' fake clients are: it counts `SMEMBERS` reads, records
 //! `HSET` writes, can refuse `MEMORY USAGE`, can fail or nil a command on a
-//! key (a lost connection, or phpredis's `false`), and can run another
-//! writer just before the next write of a string or the next read of a key
-//! (another writer racing it).
+//! key (a lost connection, or phpredis's `false`), and can store a string
+//! just before the next `SET` (another writer racing it).
 //!
 //! The server is `UTOPIA_DATABASE_REDIS_URL`, by default the compat stack's
 //! `redis://127.0.0.1:16479/7`; when it is unreachable a test prints why and
@@ -12,8 +11,6 @@
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,9 +30,6 @@ pub enum Fault {
     Nil,
 }
 
-/// Another writer, given a connection of its own and the key it races.
-pub type Writer = Box<dyn FnOnce(MultiplexedConnection, String) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
-
 /// The instrumentation shared by every clone of a [`Probe`].
 #[derive(Default)]
 pub struct Recorder {
@@ -47,12 +41,9 @@ pub struct Recorder {
     pub no_memory: AtomicBool,
     /// `(command, key, fault)` triples.
     pub faults: Mutex<Vec<(String, String, Fault)>>,
-    /// Another writer that runs once, just before the next `SET`, or `EVAL`
-    /// of a script, given its (first) key.
-    pub before_set: Mutex<Option<Writer>>,
-    /// Another writer that runs once, just before the next `GET` of a key
-    /// ending in the suffix, given the key.
-    pub before_get: Mutex<Option<(String, Writer)>>,
+    /// What another writer stores under the key of the next `SET`, just
+    /// before it.
+    pub before_set: Mutex<Option<Vec<u8>>>,
     /// The key the other writer stored under.
     pub planted: Mutex<Option<String>>,
 }
@@ -75,42 +66,9 @@ impl Probe {
         std::mem::take(&mut *self.recorder.hash_writes.lock().unwrap())
     }
 
-    /// Stores `content` under the key of the next `SET` (or script), just
-    /// before it.
+    /// Stores `content` under the key of the next `SET`, just before it.
     pub fn before_next_set(&self, content: &str) {
-        let content = content.as_bytes().to_vec();
-        let recorder = self.recorder.clone();
-        self.before_next_write(move |mut connection, key| async move {
-            redis::cmd("SET").arg(&key).arg(content).query_async::<Reply>(&mut connection).await.unwrap();
-            *recorder.planted.lock().unwrap() = Some(key);
-        });
-    }
-
-    /// Runs `writer` once, just before the next `SET` (or script), given its
-    /// (first) key.
-    pub fn before_next_write<F, Fut>(&self, writer: F)
-    where
-        F: FnOnce(MultiplexedConnection, String) -> Fut + Send + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        *self.recorder.before_set.lock().unwrap() =
-            Some(Box::new(move |connection, key| Box::pin(writer(connection, key))));
-    }
-
-    /// Runs `writer` once, just before the next `GET` of a key ending in
-    /// `suffix`, given the key.
-    pub fn before_next_read<F, Fut>(&self, suffix: &str, writer: F)
-    where
-        F: FnOnce(MultiplexedConnection, String) -> Fut + Send + 'static,
-        Fut: Future<Output = ()> + Send + 'static,
-    {
-        *self.recorder.before_get.lock().unwrap() =
-            Some((suffix.to_owned(), Box::new(move |connection, key| Box::pin(writer(connection, key)))));
-    }
-
-    /// Whether the writers set to race the next write and read have run.
-    pub fn raced(&self) -> bool {
-        self.recorder.before_set.lock().unwrap().is_none() && self.recorder.before_get.lock().unwrap().is_none()
+        *self.recorder.before_set.lock().unwrap() = Some(content.as_bytes().to_vec());
     }
 
     /// The key [`Probe::before_next_set`] stored under, once it has.
@@ -123,31 +81,20 @@ impl Probe {
         self.recorder.members.load(Ordering::SeqCst)
     }
 
-    /// The writer to run before `cmd`, with the key it races, when `cmd` is
-    /// the write or read it waits for.
-    fn interleaving(&self, cmd: &Cmd) -> Option<(String, Writer)> {
-        let args: Vec<&[u8]> = cmd
-            .args_iter()
-            .map(|a| match a {
-                redis::Arg::Simple(b) => b,
-                _ => &[][..],
-            })
-            .collect();
-        let name = String::from_utf8_lossy(args.first()?).to_uppercase();
-        let key = match name.as_str() {
-            "SET" | "GET" => args.get(1)?,
-            "EVAL" => args.get(3)?,
-            _ => return None,
-        };
-        let key = String::from_utf8_lossy(key).into_owned();
-        if name == "GET" {
-            let mut before_get = self.recorder.before_get.lock().unwrap();
-            if !before_get.as_ref().is_some_and(|(suffix, _)| key.ends_with(suffix.as_str())) {
-                return None;
-            }
-            return before_get.take().map(|(_, writer)| (key, writer));
+    /// The key and content another writer stores before `cmd`, when `cmd`
+    /// is the `SET` [`Probe::before_next_set`] waits for.
+    fn plant(&self, cmd: &Cmd) -> Option<(String, Vec<u8>)> {
+        let mut args = cmd.args_iter().map(|a| match a {
+            redis::Arg::Simple(b) => b,
+            _ => &[][..],
+        });
+        if !args.next()?.eq_ignore_ascii_case(b"SET") {
+            return None;
         }
-        self.recorder.before_set.lock().unwrap().take().map(|writer| (key, writer))
+        let key = String::from_utf8_lossy(args.next()?).into_owned();
+        let content = self.recorder.before_set.lock().unwrap().take()?;
+        *self.recorder.planted.lock().unwrap() = Some(key.clone());
+        Some((key, content))
     }
 
     /// Records a command and answers its fault, if any.
@@ -190,10 +137,10 @@ fn lost(message: &'static str) -> RedisError {
 
 impl ConnectionLike for Probe {
     fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Reply> {
-        if let Some((key, writer)) = self.interleaving(cmd) {
-            let connection = self.inner.clone();
+        if let Some((key, content)) = self.plant(cmd) {
+            let mut writer = self.inner.clone();
             return Box::pin(async move {
-                writer(connection, key).await;
+                redis::cmd("SET").arg(key).arg(content).query_async::<Reply>(&mut writer).await?;
                 self.req_packed_command(cmd).await
             });
         }
@@ -211,23 +158,15 @@ impl ConnectionLike for Probe {
         count: usize,
     ) -> RedisFuture<'a, Vec<Reply>> {
         let mut failure = None;
-        let mut writers = Vec::new();
         for cmd in pipeline.cmd_iter() {
-            writers.extend(self.interleaving(cmd));
             if let Some(Fault::Lost(message)) = self.observe(cmd) {
                 failure = Some(message);
             }
         }
-        let connection = self.inner.clone();
-        Box::pin(async move {
-            for (key, writer) in writers {
-                writer(connection.clone(), key).await;
-            }
-            match failure {
-                Some(message) => Err(lost(message)),
-                None => self.inner.req_packed_commands(pipeline, offset, count).await,
-            }
-        })
+        match failure {
+            Some(message) => Box::pin(async move { Err(lost(message)) }),
+            None => self.inner.req_packed_commands(pipeline, offset, count),
+        }
     }
 
     fn get_db(&self) -> i64 {

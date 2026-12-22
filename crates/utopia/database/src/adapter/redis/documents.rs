@@ -1,15 +1,12 @@
 //! Documents of the [`Redis`] adapter: writes with their journal entries,
 //! permission sets and unique checks, and reads by id.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use redis::aio::ConnectionLike;
 
 use super::unique::Write;
-use super::{
-    Redis, lower, payload_of, raw_error, redis_message, relationship_keys, replied, reply_bytes, reply_pairs, string,
-    utf8,
-};
+use super::{Redis, lower, payload_of, relationship_keys, reply_bytes, reply_pairs, string, utf8};
 use crate::adapter::{Adapter, filter};
 use crate::change::Change;
 use crate::collection::Collection;
@@ -20,30 +17,6 @@ use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::validator::big_int::{BigInt, Operand};
 use crate::value::{Array, KeyRef, Value, to_text};
-
-/// `COMPARE_AND_SET`: sets every key to its new payload (`ARGV[2i]`) only
-/// when each holds its expected one (`ARGV[2i-1]`, `''` for absent);
-/// returns `0`, or the 1-based index of the first key that does not.
-const COMPARE_AND_SET: &str = r"for index, key in ipairs(KEYS) do
-    local stored = redis.call('GET', key)
-    if stored == false then
-        stored = ''
-    end
-    if stored ~= ARGV[index * 2 - 1] then
-        return index
-    end
-end
-for index, key in ipairs(KEYS) do
-    redis.call('SET', key, ARGV[index * 2])
-end
-return 0";
-
-const CHANGED_WHILE_UPSERTING: &str = "Document was changed while it was being upserted";
-
-/// A script reply that is not its result: the upsert wrote nothing.
-fn unwritten(error: &redis::RedisError) -> Error {
-    Error::database(format!("Failed to write the upserted documents: {}", redis_message(error)))
-}
 
 /// `empty($value)`.
 fn empty(value: Option<&Value>) -> bool {
@@ -354,12 +327,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
 
     /// `upsertDocuments()`: each change's new document created, or merged
     /// onto the stored one (with `increase`, that attribute summed), after
-    /// the batch's unique checks, written only while each stored document is
-    /// still the one read.
-    ///
-    /// Fails ([`Kind::Contention`]) when a document to update changed since
-    /// the transaction's locked read of it or since this read, and
-    /// ([`Kind::Duplicate`]) when a document to create is stored.
+    /// the batch's unique checks.
     pub(super) async fn upsert(
         &self,
         collection: &Collection,
@@ -372,38 +340,31 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
         let col = filter(collection.id());
         let attribute = increase.unwrap_or("");
         self.tx(async {
-            let keys: Vec<String> = changes
-                .iter()
-                .map(|change| self.doc_key(&col, change.new.id(), change.new.tenant().as_ref()))
-                .collect();
             let mut pipe = redis::pipe();
-            for key in &keys {
-                pipe.cmd("GET").arg(key);
+            for change in &changes {
+                pipe.cmd("GET").arg(self.doc_key(&col, change.new.id(), change.new.tenant().as_ref()));
             }
             let payloads = self.pipe(&pipe).await?;
-            let relationships = if col != database::METADATA {
+            let keys = if col != database::METADATA {
                 relationship_keys(&self.read_attributes(&self.meta_key(&col)).await?)
             } else {
                 Vec::new()
             };
             let mut writes = Vec::with_capacity(changes.len());
-            for (i, (change, key)) in changes.into_iter().zip(keys).enumerate() {
+            for (i, change) in changes.into_iter().enumerate() {
                 let creating = change.old.is_empty();
                 let document = change.new;
                 let id = document.id().to_owned();
                 let tenant = document.tenant();
-                let stored = payload_of(payloads.get(i));
-                if !creating && self.changed_since_locked(&key, stored.as_deref()) {
-                    return Err(Error::contention(CHANGED_WHILE_UPSERTING));
-                }
-                let Some(payload) = stored else {
+                let key = self.doc_key(&col, &id, tenant.as_ref());
+                let Some(payload) = payload_of(payloads.get(i)) else {
                     writes.push(Write { id, key, payload: None, document, tenant });
                     continue;
                 };
                 if creating {
                     return Err(Error::duplicate("Document already exists"));
                 }
-                let existing = surface_using(&relationships, Self::decode(&payload)?);
+                let existing = surface_using(&keys, Self::decode(&payload)?);
                 let existing_copy = existing.array_copy();
                 let resolved = self.apply_operators(document.array_copy(), &existing_copy)?;
                 let mut merged = array_replace(existing_copy, resolved);
@@ -416,112 +377,59 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
                 writes.push(Write { id, key, payload: Some(payload), document: Document::new(merged)?, tenant });
             }
             self.enforce_unique_in_order(&col, &writes).await?;
-            for write in &mut writes {
-                if write.payload.is_none() {
-                    self.prepare_create(&col, write).await?;
-                }
-            }
-            self.compare_and_set(&writes).await?;
-            for write in &writes {
-                match &write.payload {
-                    Some(payload) => self.journal(
+            let mut results = Vec::with_capacity(writes.len());
+            for write in writes {
+                let Write { id, key, payload, mut document, tenant } = write;
+                if let Some(payload) = payload {
+                    let _: redis::Value = self.run(redis::cmd("SET").arg(&key).arg(Self::encode(&document)?)).await?;
+                    self.journal(
                         "updateDoc",
                         vec![
                             ("collection", col.clone().into_bytes()),
-                            ("id", write.id.clone().into_bytes()),
-                            ("newId", write.id.clone().into_bytes()),
-                            ("payload", payload.clone()),
-                            ("docKey", write.key.clone().into_bytes()),
+                            ("id", id.clone().into_bytes()),
+                            ("newId", id.clone().into_bytes()),
+                            ("payload", payload),
+                            ("docKey", key.into_bytes()),
                         ],
-                    ),
-                    None => self.journal(
-                        "createDoc",
-                        vec![
-                            ("collection", col.clone().into_bytes()),
-                            ("id", write.id.clone().into_bytes()),
-                            ("docKey", write.key.clone().into_bytes()),
-                            ("idxKey", self.idx_key(&col, write.tenant.as_ref()).into_bytes()),
-                            ("permDocKey", self.perm_doc_key(&col, &write.id, write.tenant.as_ref()).into_bytes()),
-                        ],
-                    ),
+                    );
+                    self.clear_permissions(&col, &id, tenant.as_ref()).await?;
+                    self.write_permissions(&col, &id, &document).await?;
+                    results.push(document);
+                    continue;
                 }
-            }
-            let mut results = Vec::with_capacity(writes.len());
-            for write in writes {
-                if write.payload.is_some() {
-                    self.clear_permissions(&col, &write.id, write.tenant.as_ref()).await?;
-                } else {
-                    let idx_key = self.idx_key(&col, write.tenant.as_ref());
-                    let _: i64 = self.run(redis::cmd("SADD").arg(&idx_key).arg(lower(&write.id))).await?;
+                let idx_key = self.idx_key(&col, tenant.as_ref());
+                let seq_key = self.seq_key(&col, tenant.as_ref());
+                let sequence = self.next_sequence(&seq_key, document.sequence()).await?;
+                document.set(document::SEQUENCE, string(sequence))?;
+                for (attr, value) in self.apply_operators(document.array_copy(), &Array::new())? {
+                    let name = match attr.as_ref() {
+                        KeyRef::Int(i) => i.to_string(),
+                        KeyRef::Str(s) => utf8(s),
+                    };
+                    document.set(name, value)?;
                 }
-                self.write_permissions(&col, &write.id, &write.document).await?;
-                results.push(write.document);
+                let stored: redis::Value =
+                    self.run(redis::cmd("SET").arg(&key).arg(Self::encode(&document)?).arg("NX")).await?;
+                if stored != redis::Value::Okay {
+                    return Err(Error::duplicate("Document already exists"));
+                }
+                let _: i64 = self.run(redis::cmd("SADD").arg(&idx_key).arg(lower(&id))).await?;
+                self.write_permissions(&col, &id, &document).await?;
+                self.journal(
+                    "createDoc",
+                    vec![
+                        ("collection", col.clone().into_bytes()),
+                        ("id", id.clone().into_bytes()),
+                        ("docKey", key.into_bytes()),
+                        ("idxKey", idx_key.into_bytes()),
+                        ("permDocKey", self.perm_doc_key(&col, &id, tenant.as_ref()).into_bytes()),
+                    ],
+                );
+                results.push(document);
             }
             Ok(results)
         })
         .await
-    }
-
-    /// Whether the stored payload differs from the transaction's locked read
-    /// of the key, a missing document included; a key never read for update
-    /// has nothing to differ from.
-    fn changed_since_locked(&self, key: &str, stored: Option<&[u8]>) -> bool {
-        self.locks().get(key).is_some_and(|locked| stored != Some(locked.as_slice()))
-    }
-
-    /// `prepareCreate()`: the document to create given its `$sequence` and
-    /// its operators resolved.
-    async fn prepare_create(&self, collection: &str, write: &mut Write) -> Result<()> {
-        let seq_key = self.seq_key(collection, write.tenant.as_ref());
-        let sequence = self.next_sequence(&seq_key, write.document.sequence()).await?;
-        write.document.set(document::SEQUENCE, string(sequence))?;
-        for (attribute, value) in self.apply_operators(write.document.array_copy(), &Array::new())? {
-            let name = match attribute.as_ref() {
-                KeyRef::Int(i) => i.to_string(),
-                KeyRef::Str(s) => utf8(s),
-            };
-            write.document.set(name, value)?;
-        }
-        Ok(())
-    }
-
-    /// `compareAndSet()`: writes every document of a batch in one atomic
-    /// script, and only while each key still holds the payload its write
-    /// replaces, or is absent for a create, so a concurrent write in between
-    /// fails the batch with nothing written.
-    ///
-    /// Fails ([`Kind::Contention`]) when a document was changed or deleted
-    /// since it was read, and ([`Kind::Duplicate`]) when a document was
-    /// stored since it was read as missing.
-    async fn compare_and_set(&self, writes: &[Write]) -> Result<()> {
-        if writes.is_empty() {
-            return Ok(());
-        }
-        let mut script = redis::cmd("EVAL");
-        script.arg(COMPARE_AND_SET).arg(writes.len());
-        for write in writes {
-            script.arg(&write.key);
-        }
-        for write in writes {
-            script.arg(write.payload.as_deref().unwrap_or_default()).arg(Self::encode(&write.document)?);
-        }
-        let mut connection = self.client.clone();
-        let reply = match script.query_async::<redis::Value>(&mut connection).await {
-            Ok(redis::Value::ServerError(error)) => return Err(unwritten(&redis::RedisError::from(error))),
-            Ok(reply) => reply,
-            Err(error) if replied(&error) => return Err(unwritten(&error)),
-            Err(error) => return Err(raw_error(error)),
-        };
-        let failed = match reply {
-            redis::Value::Int(0) => return Ok(()),
-            redis::Value::Int(index) => usize::try_from(index - 1).ok().and_then(|index| writes.get(index)),
-            _ => None,
-        };
-        match failed {
-            Some(write) if write.payload.is_none() => Err(Error::duplicate("Document already exists")),
-            Some(_) => Err(Error::contention(CHANGED_WHILE_UPSERTING)),
-            None => Err(Error::database("Failed to write the upserted documents: unexpected reply")),
-        }
     }
 
     /// `getSequences()`: the stored `$sequence` of each document lacking one.
@@ -892,15 +800,8 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
 
     /// `loadCollectionDocuments()`: the documents of a collection the
     /// authorization may act on with `permission` and the tenant may see,
-    /// missing relationship attributes as `null`, in id set order. `sources`,
-    /// when given, is filled with the payload each document was decoded
-    /// from, by its key.
-    pub(super) async fn load(
-        &self,
-        collection: &str,
-        permission: PermissionType,
-        mut sources: Option<&mut HashMap<String, Vec<u8>>>,
-    ) -> Result<Vec<Document>> {
+    /// missing relationship attributes as `null`, in id set order.
+    pub(super) async fn load(&self, collection: &str, permission: PermissionType) -> Result<Vec<Document>> {
         let mut ids = self.members(&self.idx_key(collection, None)).await?;
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -933,25 +834,9 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
                     continue;
                 }
             }
-            let document = surface_using(&relationships, document);
-            if let Some(sources) = sources.as_deref_mut() {
-                sources.insert(self.doc_key(collection, document.id(), None), payload);
-            }
-            documents.push(document);
+            documents.push(surface_using(&relationships, document));
         }
         Ok(documents)
-    }
-
-    /// `lock()`: records the payload each document of a locked read was
-    /// decoded from, for the writes of the transaction to compare with.
-    pub(super) fn lock(&self, collection: &str, documents: &[Document], mut sources: HashMap<String, Vec<u8>>) {
-        let mut locked = self.locks();
-        for document in documents {
-            let key = self.doc_key(collection, document.id(), None);
-            if let Some(source) = sources.remove(&key) {
-                locked.insert(key, source);
-            }
-        }
     }
 }
 
