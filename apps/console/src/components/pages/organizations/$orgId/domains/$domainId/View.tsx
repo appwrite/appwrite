@@ -18,7 +18,6 @@ import {
   MoreHorizontal,
   Eye,
   EyeOff,
-  ArrowLeftRight,
   Info,
 } from 'lucide-react'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
@@ -34,13 +33,19 @@ import {
 import { useNow } from '@/hooks/use-now'
 import { getRegistrantVerification } from '@/lib/domains/registrant-verification'
 import {
-  DOMAIN_TRANSFER_IN_PROGRESS_DESCRIPTION,
   getDomainTransferStatusBadgeConfig,
   isDomainTransferInProgress,
   isPendingDomainTransferStatus,
   shouldShowDomainTransferStatus,
 } from '@/lib/domains/transfer-status'
+import {
+  getDelegationState,
+  isProviderForwarding,
+  type TransferredDomain,
+} from '@/lib/domains/delegation'
+import { DelegationBanner } from './DelegationBanner'
 import { RegistrantVerificationBanner } from './RegistrantVerificationBanner'
+import { ReviewRecords } from './ReviewRecords'
 import { ServiceHeader } from '@/components/pages/projects/$projectId/shared/ServiceHeader'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { InitialsAvatar } from '@/components/global/shared/Avatar'
@@ -124,6 +129,7 @@ import {
   useDeleteDnsRecord,
   deleteDnsRecord,
   useUpdateDomainZone,
+  useDomainReviewRecords,
   useUpdateDomainTeam,
   useDeleteOrganizationDomain,
   useOrganizations,
@@ -234,7 +240,9 @@ export function View({ initialData }: ViewProps = {}) {
 
   // Fetch domain data (use initialData on first paint so no "Domain not found" / "Loading DNS records" flash)
   const { data: domainFromHook, isLoading: domainLoading } = useDomain(domainId)
-  const domain = domainFromHook ?? initialData?.domain
+  const domain: TransferredDomain | undefined =
+    domainFromHook ?? initialData?.domain
+  const delegation = domain?.delegation
 
   const { data: transferStatusData } = useDomainTransferStatus(
     domainId,
@@ -309,6 +317,24 @@ export function View({ initialData }: ViewProps = {}) {
     canUseInitialRecords && initialData?.records
       ? initialData.records.total
       : (recordsTotalFromHook ?? 0)
+
+  // Copied records the owner still has to update. The switch may have happened
+  // without them, once the old nameservers stopped answering.
+  const { data: review } = useDomainReviewRecords(
+    domainId,
+    delegation === 'review' || delegation === 'switched',
+  )
+  const reviewRecords = review?.records ?? []
+  const recordCount =
+    !hasRecordFilters && (recordsLoaded || canUseInitialRecords)
+      ? recordsTotal
+      : review?.total || null
+  const delegationState = getDelegationState(
+    domain,
+    review && recordCount !== null
+      ? { total: recordCount, flagged: review.total }
+      : null,
+  )
 
   // Deleting the last rows of a later page leaves that page empty while
   // earlier pages still have records. Step back so the list and the count
@@ -902,33 +928,24 @@ export function View({ initialData }: ViewProps = {}) {
           activeTab={activeTab}
           fullWidthBorder
           contentAfterBorder={
-            transferInProgress ? (
-              <div className="border-b border-border bg-blue-500/5">
-                <div className="mx-auto w-full max-w-7xl px-4 py-3 sm:px-6">
-                  <Alert
-                    variant="default"
-                    className="border-blue-500/30 bg-transparent"
-                  >
-                    <ArrowLeftRight className="h-4 w-4 shrink-0 text-blue-500" />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <AlertTitle className="text-[13px] font-medium text-blue-600 dark:text-blue-400">
-                        {t('Domain transfer in progress')}
-                        {transferStatusBadge?.label
-                          ? ` · ${t(transferStatusBadge.label)}`
-                          : null}
-                      </AlertTitle>
-                      <AlertDescription className="text-[12px] leading-relaxed text-blue-600/80 dark:text-blue-400/80">
-                        {t(DOMAIN_TRANSFER_IN_PROGRESS_DESCRIPTION)}
-                        {transferStatusData?.reason ? (
-                          <span className="mt-2 block text-blue-600/90 dark:text-blue-400/90">
-                            {transferStatusData.reason}
-                          </span>
-                        ) : null}
-                      </AlertDescription>
-                    </div>
-                  </Alert>
-                </div>
-              </div>
+            delegationState && domain ? (
+              <DelegationBanner
+                domainId={domain.$id}
+                state={delegationState}
+                reason={transferStatusData?.reason}
+                extra={
+                  delegationState === 'empty' ||
+                  delegationState === 'heldEmpty' ? (
+                    <Button
+                      size="sm"
+                      className="h-8 px-3 text-[12px]"
+                      onClick={() => setImportZoneDialogOpen(true)}
+                    >
+                      {t('Import zone file')}
+                    </Button>
+                  ) : null
+                }
+              />
             ) : registrantVerification ? (
               <RegistrantVerificationBanner
                 domainId={domain?.$id ?? ''}
@@ -1111,6 +1128,16 @@ export function View({ initialData }: ViewProps = {}) {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {reviewRecords.length > 0 && (
+                <ReviewRecords
+                  records={reviewRecords}
+                  onUpdate={(record) => {
+                    setSelectedRecord(record)
+                    setUpdateRecordDialogOpen(true)
+                  }}
+                />
               )}
 
               <div className="mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
@@ -1419,6 +1446,15 @@ export function View({ initialData }: ViewProps = {}) {
                                     </>
                                   )}
                                 </div>
+                                {delegation &&
+                                  delegation !== 'external' &&
+                                  isProviderForwarding(record) && (
+                                    <p className="mt-1 max-w-[280px] text-[12px] text-amber-600 dark:text-amber-400">
+                                      {t(
+                                        "Looks like your previous provider's forwarding, which doesn't move with your domain",
+                                      )}
+                                    </p>
+                                  )}
                               </TableCell>
                               <TableCell className="px-4 py-3">
                                 <code className="text-[12px] font-mono text-muted-foreground">

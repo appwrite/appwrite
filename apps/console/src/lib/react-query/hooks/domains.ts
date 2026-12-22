@@ -20,6 +20,12 @@ import type { Models } from '@appwrite.io/console'
 import { buildAttributePrefixSearchQueries } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import {
+  isDelegationSettling,
+  updateDomainDelegation,
+  type DnsProviderChoice,
+  type ReviewedDnsRecord,
+} from '@/lib/domains/delegation'
 import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
 import { batchDomainPriceRequests } from '@/lib/domains/prices'
 import { DEFAULT_STALE_TIME, DEFAULT_PAGE_SIZE } from './constants'
@@ -28,6 +34,7 @@ import { Dependencies } from './dependencies'
 export { DOMAIN_PRICES_BATCH_SIZE } from '@/lib/domains/prices'
 
 const DOMAIN_TRANSFER_STATUS_POLL_MS = 15_000
+const DOMAIN_SETTLING_POLL_MS = 5_000
 
 // ============================================================================
 // QUERY FUNCTIONS
@@ -1169,7 +1176,64 @@ export function useDomainPrices(
  * @returns Domain details with loading state
  */
 export function useDomain(domainId: string | null | undefined) {
-  return useQuery(domainQueryOptions(domainId))
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    ...domainQueryOptions(domainId),
+    refetchInterval: (query) =>
+      isDelegationSettling(query.state.data) ? DOMAIN_SETTLING_POLL_MS : false,
+  })
+
+  // The worker copies records and switches nameservers on its own, so the
+  // records can change whenever the domain moves on.
+  const settling = isDelegationSettling(query.data)
+  const wasSettling = useRef(settling)
+  useEffect(() => {
+    if (wasSettling.current && !settling) {
+      void queryClient.invalidateQueries({
+        queryKey: ['dns-records', 'domain', domainId],
+      })
+    }
+    wasSettling.current = settling
+  }, [settling, domainId, queryClient])
+
+  return query
+}
+
+/** The records copied from the previous DNS provider that the owner still has to update. */
+export function useDomainReviewRecords(
+  domainId: string | null | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['dns-records', 'domain', domainId, 'review'],
+    queryFn: async () => {
+      const { dnsRecords, total } = await sdk.forConsole.domains.listRecords({
+        domainId: domainId!,
+        queries: [Query.equal('review', ['provider']), Query.limit(100)],
+      })
+      return { records: dnsRecords as ReviewedDnsRecord[], total }
+    },
+    enabled: !!domainId && enabled,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
+}
+
+/** Settle who serves a transferred domain's DNS. */
+export function useUpdateDomainDelegation(domainId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (provider: DnsProviderChoice) =>
+      updateDomainDelegation(domainId, provider),
+    onSuccess: (domain) => {
+      queryClient.setQueryData(['domain', domainId], domain)
+      void queryClient.invalidateQueries({ queryKey: ['domains'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['dns-records', 'domain', domainId],
+      })
+    },
+  })
 }
 
 /**
