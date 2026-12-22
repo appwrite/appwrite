@@ -17,6 +17,7 @@ use utopia_database::validator::key::Key;
 use utopia_database::{Database, Document, Kind, PermissionType, Query};
 use utopia_http::Response;
 use utopia_query::schema::ColumnType::{Boolean, Integer, String as TextType};
+use utopia_query::{Array, Method, Object, Value};
 
 use crate::Api;
 use crate::api::ALLOWED_TYPES;
@@ -179,8 +180,30 @@ impl Input for CatalogQueries {
         if self.0 == Resource::Database {
             context.db()?;
         }
-        let queries = context.queries(&self.0.schema(self.1))?;
+        let mut queries = context.queries(&self.0.schema(self.1))?;
+        if self.0 == Resource::Collection && self.1 == Api::Tables {
+            queries.iter_mut().for_each(|query| map_table_columns(query));
+        }
         Ok(CatalogPage { resource: self.0, api: self.1, queries })
+    }
+}
+
+/// Name the stored attribute in a table list's filters and orders, also inside `and` and `or`.
+///
+/// PHP: `Collections\XList::mapTableColumns()`.
+fn map_table_columns(query: &mut utopia_query::Query) {
+    if matches!(query.method(), Method::And | Method::Or) {
+        let mut values = Array::with_capacity(query.values().len());
+        for (index, value) in query.values().iter() {
+            let mut value = value.clone();
+            if let Value::Ext(Object::Query(child)) = &mut value {
+                map_table_columns(child);
+            }
+            values.set(index.to_owned(), value);
+        }
+        query.set_values(values);
+    } else if query.attribute() == "rowSecurity" {
+        query.set_attribute("documentSecurity");
     }
 }
 
@@ -200,8 +223,10 @@ impl Resource {
         Schema {
             attributes: match self {
                 Self::Database => &[("name", TextType, false)],
-                // Queries\\Tables allows rowSecurity, but the config only defines documentSecurity.
-                Self::Collection if api == Api::Tables => &[("name", TextType, false), ("enabled", Boolean, false)],
+                // Stored as documentSecurity; see map_table_columns().
+                Self::Collection if api == Api::Tables => {
+                    &[("name", TextType, false), ("enabled", Boolean, false), ("rowSecurity", Boolean, false)]
+                }
                 Self::Collection => {
                     &[("name", TextType, false), ("enabled", Boolean, false), ("documentSecurity", Boolean, false)]
                 }
