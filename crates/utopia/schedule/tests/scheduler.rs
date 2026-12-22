@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -55,6 +56,45 @@ async fn a_restart_on_shared_state_backfills_the_gap() {
     replacement.reconcile(false).await.unwrap();
 
     assert_eq!(dues(&replacement.tick().await.unwrap()), ["03:01:00", "03:02:00", "03:03:00"]);
+}
+
+#[tokio::test]
+async fn a_replacement_whose_first_load_fails_still_sends_the_gap_once() {
+    let clock = clock("2026-12-22 10:49:53");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", cron("* * * * *"))]));
+    let mut first = build(&table, &store, &clock, "first", options(1, 0));
+    first.reconcile(false).await.unwrap();
+    step(&mut first).await;
+
+    // The replacement starts after a due moment, and the source answers only its third listing.
+    clock.advance(secs(67));
+    table.broken.store(true, Ordering::Relaxed);
+    let listings = AtomicUsize::new(0);
+    table.before_snapshot(move |table| {
+        if listings.fetch_add(1, Ordering::Relaxed) == 2 {
+            table.broken.store(false, Ordering::Relaxed);
+        }
+    });
+    let mut replacement = build(&table, &store, &clock, "replacement", options(1, 0)).on_error(|_, _| ());
+
+    let stop = stopper();
+    let mut delivered = Vec::new();
+    replacement
+        .run(
+            async |batch| {
+                delivered.extend(dues(&batch));
+                if delivered.len() == 3 {
+                    stop.notify_one();
+                }
+                Ok(())
+            },
+            stop.notified(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(delivered, ["10:50:00", "10:51:00", "10:52:00"]);
 }
 
 #[tokio::test]
