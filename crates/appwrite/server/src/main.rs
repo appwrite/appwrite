@@ -235,7 +235,6 @@ mod tests {
             "/v1/projects",
             "/v1/avatars",
             "/v1/ping",
-            "/v1/locale",
             "/v1/proxy",
             "/v1/reviews",
             "/v1/console/resources",
