@@ -90,6 +90,11 @@ pub(crate) fn envelope(file: &Document) -> Option<Json> {
     metadata.get("encryption").filter(|envelope| !envelope.is_null()).cloned()
 }
 
+/// Whether the file's key is wrapped by its project's key, a null `projectKey` included.
+pub(crate) fn project_keyed(file: &Document) -> bool {
+    envelope(file).is_some_and(|envelope| envelope.get("projectKey").is_some())
+}
+
 /// Opens a file document's segmented encryption key from `metadata.encryption`.
 pub(crate) fn open_file(context: &Context, file: &Document) -> Result<Cipher> {
     let Some(envelope) = envelope(file) else {
