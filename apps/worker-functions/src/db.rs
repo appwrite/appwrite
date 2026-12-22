@@ -375,7 +375,11 @@ impl ScheduleStore for Databases {
     /// `data`, or `None` when it is missing or already claimed. The data decrypts before the claim,
     /// so a value that does not decrypt leaves the schedule active for the retried message.
     async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
-        let Some((stored, project)) = self.active_schedule(schedule_id).await? else { return Ok(None) };
+        let Some((stored, mut project, project_id)) = self.active_schedule(schedule_id).await? else { return Ok(None) };
+        // Older schedules name their project only by its ID, as PHP's `Owner` resolves them
+        if project.is_empty() {
+            project = self.get_project(&project_id).await?.map(|row| row.context.sequence).unwrap_or_default();
+        }
         let data = self.decode_encrypted_json_object(&stored, &project, schedule_id).await?;
         if !self.claim(schedule_id, now_sql).await? {
             return Ok(None);
@@ -466,9 +470,9 @@ impl ScheduleStore for Databases {
 }
 
 impl Databases {
-    /// The stored `data` and `projectInternalId` of an active schedule; `None` when it is missing
-    /// or already claimed.
-    async fn active_schedule(&self, schedule_id: &str) -> Result<Option<(String, String)>, String> {
+    /// The stored `data`, `projectInternalId` and `projectId` of an active schedule; `None` when it
+    /// is missing or already claimed.
+    async fn active_schedule(&self, schedule_id: &str) -> Result<Option<(String, String, String)>, String> {
         let table = self.platform_table("schedules");
         match &self.platform {
             Backend::Mongo(db) => {
@@ -478,30 +482,32 @@ impl Databases {
                     .collation(mongo::uid_collation())
                     .await
                     .map_err(mongo::error)?;
-                Ok(row.map(|row| (mongo::text(&row, "data"), mongo::text(&row, "projectInternalId"))))
+                Ok(row.map(|row| {
+                    (mongo::text(&row, "data"), mongo::text(&row, "projectInternalId"), mongo::text(&row, "projectId"))
+                }))
             }
             Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 let row: Option<MysqlRow> = conn
                     .exec_first(
-                        format!("SELECT `data`, `projectInternalId` FROM `{table}` WHERE `_uid` = ? AND `active` = 1 LIMIT 1"),
+                        format!("SELECT `data`, `projectInternalId`, `projectId` FROM `{table}` WHERE `_uid` = ? AND `active` = 1 LIMIT 1"),
                         (schedule_id,),
                     )
                     .await
                     .map_err(|e| format!("select schedule: {e}"))?;
-                Ok(row.map(|row| (mysql_str(&row, 0), mysql_str(&row, 1))))
+                Ok(row.map(|row| (mysql_str(&row, 0), mysql_str(&row, 1), mysql_str(&row, 2))))
             }
             Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let row = client
                     .query_opt(
-                        &format!(r#"SELECT COALESCE("data", ''), COALESCE("projectInternalId"::text, '') FROM "{table}" WHERE "_uid" = $1 AND "active" LIMIT 1"#),
+                        &format!(r#"SELECT COALESCE("data", ''), COALESCE("projectInternalId"::text, ''), COALESCE("projectId", '') FROM "{table}" WHERE "_uid" = $1 AND "active" LIMIT 1"#),
                         &[&schedule_id],
                     )
                     .await
                     .map_err(|e| format!("select schedule: {}", pg_err(&e)))?;
-                Ok(row.map(|row| (row.get(0), row.get(1))))
+                Ok(row.map(|row| (row.get(0), row.get(1), row.get(2))))
             }
         }
     }
@@ -1334,6 +1340,7 @@ mod tests {
 
     /// A one-shot schedule whose `data` names a project key the platform has no row for, on a
     /// table that refuses to set `active` back to true, as a database failing mid-release would.
+    /// An older schedule, `s2`, has no `projectInternalId`: its `projectId` tells whose key it names.
     #[tokio::test]
     #[ignore = "needs a Postgres server at POSTGRES_URL"]
     async fn a_schedule_that_does_not_decrypt_stays_active_when_its_release_would_fail() {
@@ -1344,7 +1351,9 @@ mod tests {
         client
             .batch_execute(&format!(
                 r#"
-                CREATE TABLE "{ns}_schedules" ("_uid" text, "active" boolean, "data" text, "projectInternalId" bigint, "resourceUpdatedAt" timestamp, "_updatedAt" timestamp);
+                CREATE TABLE "{ns}_schedules" ("_uid" text, "active" boolean, "data" text, "projectInternalId" bigint, "projectId" text, "resourceUpdatedAt" timestamp, "_updatedAt" timestamp);
+                CREATE TABLE "{ns}_projects" ("_uid" text, "_id" bigint, "_createdAt" timestamp, "teamId" text, "teamInternalId" text, "region" text, "database" text, "accessedAt" timestamp, "_permissions" text);
+                INSERT INTO "{ns}_projects" ("_uid", "_id", "_createdAt", "_permissions") VALUES ('p7', 7, NOW(), '["read(\"any\")"]');
                 CREATE TABLE "{ns}_projectKeys" ("_uid" text, "wrappedKey" text, "wrapper" text, "wrapperVersion" text, "algorithm" text);
                 CREATE FUNCTION "{ns}_refuse_release"() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'release refused'; END $$ LANGUAGE plpgsql;
                 CREATE TRIGGER "refuse_release" BEFORE UPDATE ON "{ns}_schedules" FOR EACH ROW
@@ -1356,7 +1365,7 @@ mod tests {
         let data = serde_json::json!({ "data": "AA==", "iv": "00".repeat(12), "tag": "00".repeat(16), "key": "7:1" });
         client
             .execute(
-                &format!(r#"INSERT INTO "{ns}_schedules" VALUES ('s1', TRUE, $1, 7, NOW(), NOW())"#),
+                &format!(r#"INSERT INTO "{ns}_schedules" VALUES ('s1', TRUE, $1, 7, 'p7', NOW(), NOW()), ('s2', TRUE, $1, NULL, 'p7', NOW(), NOW())"#),
                 &[&data.to_string()],
             )
             .await
@@ -1371,20 +1380,22 @@ mod tests {
         };
 
         let claimed = db.claim_schedule("s1", "2026-12-18 00:00:00").await;
+        let older = db.claim_schedule("s2", "2026-12-18 00:00:00").await;
         let Backend::Postgres { client, .. } = &db.platform else { unreachable!() };
         let guard = client.lock().await;
         let client = guard.as_ref().unwrap();
         let active: bool =
-            client.query_one(&format!(r#"SELECT "active" FROM "{ns}_schedules""#), &[]).await.unwrap().get(0);
+            client.query_one(&format!(r#"SELECT bool_and("active") FROM "{ns}_schedules""#), &[]).await.unwrap().get(0);
         client
             .batch_execute(&format!(
-                r#"DROP TABLE "{ns}_schedules"; DROP TABLE "{ns}_projectKeys"; DROP FUNCTION "{ns}_refuse_release"();"#
+                r#"DROP TABLE "{ns}_schedules"; DROP TABLE "{ns}_projects"; DROP TABLE "{ns}_projectKeys"; DROP FUNCTION "{ns}_refuse_release"();"#
             ))
             .await
             .unwrap();
 
         assert!(active, "the retried message must find the schedule still active");
         assert_eq!(claimed.unwrap_err(), "Project key 7-1 not found.");
+        assert_eq!(older.unwrap_err(), "Project key 7-1 not found.");
     }
 
     #[test]
