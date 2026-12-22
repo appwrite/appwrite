@@ -611,7 +611,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 Ok(true) => {}
                 Ok(false) => return,
                 // The next renewal may succeed, and the commit meets the same store.
-                Err(error) => drop(self.report(error, "lease", None)),
+                Err(_) => self.metrics.error("lease"),
             }
         }
     }
