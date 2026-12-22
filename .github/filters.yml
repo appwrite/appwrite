@@ -19,6 +19,7 @@ Identity:
   - 'src/Appwrite/Platform/Modules/Locale/**'
   - 'tests/e2e/Services/Locale/**'
   - 'src/Appwrite/Platform/Modules/Health/**'
+  - 'crates/appwrite/health/**'
   - 'tests/e2e/Services/Health/**'
   - 'src/Appwrite/Platform/Modules/Console/**'
   - 'tests/e2e/Services/Console/**'

@@ -39,9 +39,20 @@ trait HealthBase
 
     public function testAntiVirus(): void
     {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/anti-virus', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
         $response = $this->callGet('/health/anti-virus');
         $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertNotEmpty($response['body']['status']);
+        if (System::getEnv('_APP_STORAGE_ANTIVIRUS') === 'disabled') {
+            $this->assertSame('disabled', $response['body']['status']);
+            $this->assertSame('', $response['body']['version']);
+        } else {
+            $this->assertSame('pass', $response['body']['status']);
+            $this->assertStringStartsWith('ClamAV', $response['body']['version']);
+        }
         $this->assertIsString($response['body']['status']);
         $this->assertIsString($response['body']['version']);
     }

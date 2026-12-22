@@ -272,7 +272,7 @@
       "storage_antivirus": "enabled",
       "compose_profiles": "antivirus",
       "wait": "clamav",
-      "services": ["Events"]
+      "services": ["Events", "Identity"]
     },
     {
       "label": "S3 Storage",
