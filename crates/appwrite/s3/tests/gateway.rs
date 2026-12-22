@@ -1010,6 +1010,21 @@ async fn permissive_origin_hook_echoes_any_origin_without_credentials() {
     let env = setup("permissive_origin", Arc::new(PermissiveOriginHooks)).await;
     let origin = "https://presigned.example.test";
 
+    let (parts, ()) = http::Request::builder()
+        .method("OPTIONS")
+        .uri("/v1/s3/public-s3/cors.txt")
+        .header("host", "cloud.appwrite.test")
+        .header("origin", origin)
+        .header("access-control-request-method", "PUT")
+        .body(())
+        .unwrap()
+        .into_parts();
+    let preflight = send(&env.platform, utopia_http::Request::from_http(&parts, Bytes::new(), None)).await;
+    assert_eq!(preflight.status, 204);
+    assert_eq!(preflight.header("access-control-allow-origin"), origin);
+    assert_eq!(preflight.header("access-control-allow-credentials"), "false");
+    assert!(preflight.header("access-control-allow-methods").contains("PUT"));
+
     let put = send(
         &env.platform,
         sign_and_build("PUT", "/v1/s3/public-s3/cors.txt", "", b"hello", None, &[("origin", origin)]),

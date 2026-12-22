@@ -234,11 +234,12 @@ pub(super) fn shadow_refusal(state: &State) -> Response {
 #[derive(Clone)]
 pub(super) struct PreflightLayer {
     state: Arc<State>,
+    routes: Arc<super::Routes>,
 }
 
 impl PreflightLayer {
-    pub(super) fn new(state: Arc<State>) -> Self {
-        Self { state }
+    pub(super) fn new(state: Arc<State>, routes: Arc<super::Routes>) -> Self {
+        Self { state, routes }
     }
 }
 
@@ -246,7 +247,7 @@ impl<S> Layer<S> for PreflightLayer {
     type Service = Preflight<S>;
 
     fn layer(&self, inner: S) -> Preflight<S> {
-        Preflight { inner, state: self.state.clone() }
+        Preflight { inner, state: self.state.clone(), routes: self.routes.clone() }
     }
 }
 
@@ -254,6 +255,7 @@ impl<S> Layer<S> for PreflightLayer {
 pub(super) struct Preflight<S> {
     inner: S,
     state: Arc<State>,
+    routes: Arc<super::Routes>,
 }
 
 impl<S> Service<Request> for Preflight<S>
@@ -272,7 +274,7 @@ where
         // Another host than the platform's goes through the router first
         // ([`super::lifecycle::run`]), as PHP's `Http::options()` runs it.
         if request.method() == Method::OPTIONS && !routed(&self.state, &request) {
-            return Either::Left(ready(Ok(preflight::preflight(&self.state, &request))));
+            return Either::Left(ready(Ok(preflight::preflight(&self.state, &self.routes, &request))));
         }
         Either::Right(self.inner.call(request))
     }

@@ -103,7 +103,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
     match routed_preflight(&mut context).await {
-        Ok(()) => preflight::preflight(&state, &context.request),
+        Ok(()) => preflight::preflight(&state, &platform.routes, &context.request),
         Err(error) => {
             let mut response = finalize(context, Err(error));
             response.extensions_mut().insert(Matched::default());
