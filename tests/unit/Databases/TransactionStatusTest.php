@@ -100,6 +100,20 @@ final class TransactionStatusTest extends TestCase
         $this->assertSame('committing', $this->storedStatus());
     }
 
+    public function testAnUnknownCommitResultReportedAsACauseKeepsTheStatusCommitting(): void
+    {
+        $this->adapter->leaveNextCommitUnconfirmed(true, wrapped: true);
+
+        try {
+            $this->commit(fn (): Database => $this->dbForDatabases);
+            $this->fail('The unknown commit result is reported');
+        } catch (\RuntimeException $error) {
+            $this->assertInstanceOf(UnconfirmedException::class, $error->getPrevious());
+        }
+
+        $this->assertSame('committing', $this->storedStatus());
+    }
+
     public function testATransactionWhoseCommitFailsIsMarkedFailed(): void
     {
         try {

@@ -22,6 +22,8 @@ final class UnconfirmedSQLite extends SQLite
 
     private bool $stored = true;
 
+    private bool $wrapped = false;
+
     public static function memory(): self
     {
         return new self(new PDO('sqlite::memory:', options: [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]));
@@ -40,11 +42,23 @@ final class UnconfirmedSQLite extends SQLite
 
     /**
      * @param bool $stored Whether the commit took place on the server
+     * @param bool $wrapped Whether the adapter reports it as the cause of its own error
      */
-    public function leaveNextCommitUnconfirmed(bool $stored): void
+    public function leaveNextCommitUnconfirmed(bool $stored, bool $wrapped = false): void
     {
         $this->unconfirmed = true;
         $this->stored = $stored;
+        $this->wrapped = $wrapped;
+    }
+
+    #[\Override]
+    public function withTransaction(callable $callback): mixed
+    {
+        try {
+            return parent::withTransaction($callback);
+        } catch (UnconfirmedException $error) {
+            throw $this->wrapped ? new \RuntimeException('The adapter could not confirm the commit', previous: $error) : $error;
+        }
     }
 
     #[\Override]

@@ -419,9 +419,13 @@ class Update extends Action
                 ])));
                 throw new Exception(Exception::USER_UNAUTHORIZED, previous: $e);
             } catch (\Throwable $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                // An adapter may report an unknown commit result as the cause of its own error
+                if (!$e->getPrevious() instanceof UnconfirmedException) {
+                    $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
+                        'status' => 'failed',
+                    ])));
+                }
+
                 throw $e;
             }
 
