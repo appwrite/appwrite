@@ -236,6 +236,15 @@ trait LocaleBase
         $this->assertEquals($response['body']['continents'][0]['code'], 'NA');
         $this->assertEquals($response['body']['continents'][0]['name'], 'América del Norte');
 
+        // An unknown code is not shortened to its language
+        $response = $this->client->call(Client::METHOD_GET, '/locale/continents', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es-unknown',
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Africa', $response['body']['continents'][0]['name']);
 
         /**
          * Test for FAILURE
