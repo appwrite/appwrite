@@ -104,6 +104,6 @@ Even with "unsupported" frameworks, Appwrite will attempt to detect the correct 
 
 # Build runtimes {% #build-runtimes %}
 
-Each framework builds on a default runtime version, which you can change in your site's **Settings**. When a version reaches its end of life, it's retired in stages, and builds on it eventually stop. [Runtime lifecycle](/docs/products/functions/runtimes/lifecycle) explains the stages and how to switch.
+Each framework builds on a default runtime version, which you can change in your site's **Settings**. When a version reaches its end of life, it's retired in stages, and builds on it eventually stop. [Runtime lifecycle](/docs/products/sites/runtime-lifecycle) explains the stages and how to switch.
 
 {% partial file="runtimes-frameworks.md" /%}
