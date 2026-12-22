@@ -362,11 +362,19 @@ impl Databases {
             }
         }
     }
+}
 
+pub(crate) trait ScheduleStore {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String>;
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String>;
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String>;
+}
+
+impl ScheduleStore for Databases {
     /// Claims an active one-shot execution schedule (`active = false`) and returns its decrypted
     /// `data`, or `None` when it is missing or already claimed. The data decrypts before the claim,
     /// so a value that does not decrypt leaves the schedule active for the retried message.
-    pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
+    async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
         let Some((stored, project)) = self.active_schedule(schedule_id).await? else { return Ok(None) };
         let data = self.decode_encrypted_json_object(&stored, &project, schedule_id).await?;
         if !self.claim(schedule_id, now_sql).await? {
@@ -375,6 +383,89 @@ impl Databases {
         Ok(Some(ClaimedSchedule { data }))
     }
 
+    /// Releases a schedule claim (`active = true`) when publishing the follow-up message fails.
+    async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
+        let table = self.platform_table("schedules");
+        match &self.platform {
+            Backend::Mongo(db) => {
+                let now = mongo::date(now_sql)?;
+                mongo::update(
+                    db,
+                    &table,
+                    doc! { "_uid": schedule_id },
+                    doc! { "active": true, "resourceUpdatedAt": now, "_updatedAt": now },
+                )
+                .await
+            }
+            Backend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
+                conn.exec_drop(
+                    format!(
+                        "UPDATE `{table}` SET `active` = 1, `resourceUpdatedAt` = ?, `_updatedAt` = ? WHERE `_uid` = ?"
+                    ),
+                    (now_sql, now_sql, schedule_id),
+                )
+                .await
+                .map_err(|e| format!("release schedule: {e}"))
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                client
+                    .execute(
+                        &format!(
+                            r#"UPDATE "{table}" SET "active" = TRUE, "resourceUpdatedAt" = $1::text::timestamp, "_updatedAt" = $1::text::timestamp WHERE "_uid" = $2"#
+                        ),
+                        &[&now_sql, &schedule_id],
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| format!("release schedule: {}", pg_err(&e)))
+            }
+        }
+    }
+
+    /// Deletes a claimed schedule row (and its `_perms` rows).
+    async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
+        let table = self.platform_table("schedules");
+        let perms_table = self.platform_table("schedules_perms");
+        match &self.platform {
+            Backend::Mongo(db) => {
+                let result = db
+                    .collection::<Document>(&table)
+                    .delete_one(doc! { "_uid": schedule_id })
+                    .collation(mongo::uid_collation())
+                    .await
+                    .map_err(mongo::error)?;
+                Ok(result.deleted_count > 0)
+            }
+            Backend::Mysql(pool) => {
+                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
+                conn.exec_drop(format!("DELETE FROM `{table}` WHERE `_uid` = ?"), (schedule_id,))
+                    .await
+                    .map_err(|e| format!("delete schedule: {e}"))?;
+                let affected = conn.affected_rows();
+                let _ =
+                    conn.exec_drop(format!("DELETE FROM `{perms_table}` WHERE `_document` = ?"), (schedule_id,)).await;
+                Ok(affected > 0)
+            }
+            Backend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let affected = client
+                    .execute(&format!(r#"DELETE FROM "{table}" WHERE "_uid" = $1"#), &[&schedule_id])
+                    .await
+                    .map_err(|e| format!("delete schedule: {e}"))?;
+                let _ = client
+                    .execute(&format!(r#"DELETE FROM "{perms_table}" WHERE "_document" = $1"#), &[&schedule_id])
+                    .await;
+                Ok(affected > 0)
+            }
+        }
+    }
+}
+
+impl Databases {
     /// The stored `data` and `projectInternalId` of an active schedule; `None` when it is missing
     /// or already claimed.
     async fn active_schedule(&self, schedule_id: &str) -> Result<Option<(String, String)>, String> {
@@ -458,87 +549,6 @@ impl Databases {
                     .await
                     .map_err(|e| format!("claim schedule: {}", pg_err(&e)))?;
                 Ok(claimed > 0)
-            }
-        }
-    }
-
-    /// Releases a schedule claim (`active = true`) when publishing the follow-up message fails.
-    pub async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
-        let table = self.platform_table("schedules");
-        match &self.platform {
-            Backend::Mongo(db) => {
-                let now = mongo::date(now_sql)?;
-                mongo::update(
-                    db,
-                    &table,
-                    doc! { "_uid": schedule_id },
-                    doc! { "active": true, "resourceUpdatedAt": now, "_updatedAt": now },
-                )
-                .await
-            }
-            Backend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                conn.exec_drop(
-                    format!(
-                        "UPDATE `{table}` SET `active` = 1, `resourceUpdatedAt` = ?, `_updatedAt` = ? WHERE `_uid` = ?"
-                    ),
-                    (now_sql, now_sql, schedule_id),
-                )
-                .await
-                .map_err(|e| format!("release schedule: {e}"))
-            }
-            Backend::Postgres { cfg, client } => {
-                let guard = pg_guard(cfg, client).await?;
-                let client = guard.as_ref().expect("pg_guard ensures client");
-                client
-                    .execute(
-                        &format!(
-                            r#"UPDATE "{table}" SET "active" = TRUE, "resourceUpdatedAt" = $1::text::timestamp, "_updatedAt" = $1::text::timestamp WHERE "_uid" = $2"#
-                        ),
-                        &[&now_sql, &schedule_id],
-                    )
-                    .await
-                    .map(|_| ())
-                    .map_err(|e| format!("release schedule: {}", pg_err(&e)))
-            }
-        }
-    }
-
-    /// Deletes a claimed schedule row (and its `_perms` rows).
-    pub async fn delete_schedule(&self, schedule_id: &str) -> Result<bool, String> {
-        let table = self.platform_table("schedules");
-        let perms_table = self.platform_table("schedules_perms");
-        match &self.platform {
-            Backend::Mongo(db) => {
-                let result = db
-                    .collection::<Document>(&table)
-                    .delete_one(doc! { "_uid": schedule_id })
-                    .collation(mongo::uid_collation())
-                    .await
-                    .map_err(mongo::error)?;
-                Ok(result.deleted_count > 0)
-            }
-            Backend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                conn.exec_drop(format!("DELETE FROM `{table}` WHERE `_uid` = ?"), (schedule_id,))
-                    .await
-                    .map_err(|e| format!("delete schedule: {e}"))?;
-                let affected = conn.affected_rows();
-                let _ =
-                    conn.exec_drop(format!("DELETE FROM `{perms_table}` WHERE `_document` = ?"), (schedule_id,)).await;
-                Ok(affected > 0)
-            }
-            Backend::Postgres { cfg, client } => {
-                let guard = pg_guard(cfg, client).await?;
-                let client = guard.as_ref().expect("pg_guard ensures client");
-                let affected = client
-                    .execute(&format!(r#"DELETE FROM "{table}" WHERE "_uid" = $1"#), &[&schedule_id])
-                    .await
-                    .map_err(|e| format!("delete schedule: {e}"))?;
-                let _ = client
-                    .execute(&format!(r#"DELETE FROM "{perms_table}" WHERE "_document" = $1"#), &[&schedule_id])
-                    .await;
-                Ok(affected > 0)
             }
         }
     }

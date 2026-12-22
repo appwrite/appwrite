@@ -15,7 +15,6 @@ pub mod notifications;
 pub mod organization;
 pub mod presences;
 pub mod project;
-pub mod projects;
 pub mod tokens;
 pub mod usage;
 pub mod vcs;

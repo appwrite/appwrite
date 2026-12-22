@@ -10,7 +10,7 @@ permissions:
 jobs:
   scan-image:
     name: Scan Docker Image
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-scan-image/runner=build
     permissions:
       contents: read
       security-events: write
@@ -39,7 +39,7 @@ jobs:
 
   scan-code:
     name: Scan Code
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-scan-code/runner=standard
     permissions:
       contents: read
       security-events: write
@@ -64,7 +64,7 @@ jobs:
 
   scan-rules:
     name: Scan Rules
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-scan-rules/runner=standard
     permissions:
       contents: read
       security-events: write
@@ -76,8 +76,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install Semgrep
-        run: pipx install semgrep==1.179.0
+        run: pip install --quiet semgrep==1.179.0
 
       - name: Validate rule fixtures
         run: semgrep test .semgrep

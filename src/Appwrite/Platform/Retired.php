@@ -23,7 +23,7 @@ use Utopia\System\System;
  */
 final class Retired
 {
-    public const array MODULES = ['users', 'storage'];
+    public const array MODULES = ['users', 'storage', 'teams'];
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';
@@ -55,11 +55,36 @@ final class Retired
         $uri = $request->getURI();
         foreach (self::MODULES as $module) {
             if ($uri === "/v1/$module" || \str_starts_with($uri, "/v1/$module/")) {
-                return true;
+                // Cloud also registers installations and SSO under /v1/teams.
+                return $module !== 'teams' || self::servesTeams($request->getMethod(), $uri);
             }
         }
 
         return false;
+    }
+
+    private static function servesTeams(string $method, string $uri): bool
+    {
+        if (\str_contains($uri, '//')) {
+            return false;
+        }
+
+        // Only the segments after /v1/teams distinguish these routes.
+        $segments = \array_slice(\explode('/', \rtrim($uri, '/')), 3);
+        $read = $method === 'GET' || $method === 'HEAD';
+
+        return match (\count($segments)) {
+            0 => $read || $method === 'POST',
+            1 => $read || $method === 'PUT' || $method === 'DELETE',
+            2 => match ($segments[1]) {
+                'prefs' => $read || $method === 'PUT',
+                'memberships' => $read || $method === 'POST',
+                default => false,
+            },
+            3 => $segments[1] === 'memberships' && ($read || $method === 'PATCH' || $method === 'DELETE'),
+            4 => $segments[1] === 'memberships' && $segments[3] === 'status' && $method === 'PATCH',
+            default => false,
+        };
     }
 
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
@@ -210,15 +235,9 @@ final class Retired
             if (\in_array($name, self::HOP, true)) {
                 continue;
             }
-            // PSR-7 gives every header as a list; Swoole takes a string, and a cookie is one header line each.
+            // Preserve each Set-Cookie line, including attributes and commas in Expires.
             $values = \array_map('strval', (array) $values);
-            if ($name === 'set-cookie') {
-                foreach ($values as $cookie) {
-                    $response->rawcookie($cookie);
-                }
-                continue;
-            }
-            $response->header($name, \implode(', ', $values));
+            $response->header($name, $name === 'set-cookie' ? $values : \implode(', ', $values));
         }
     }
 
