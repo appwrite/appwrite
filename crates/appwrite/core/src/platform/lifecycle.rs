@@ -87,11 +87,13 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    let write = !crate::shadow::serves(request.method());
+    // A `GET` that declares an event writes too: the OAuth2 redirect creates the session.
+    let write = !crate::shadow::serves(request.method()) || (!state.is_shadow() && route.event().is_some());
     let path = route.path();
     let response = serve(platform, request, route, params).await;
     if write {
-        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
+        let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
+        let result = WriteResult::of(status, response.has_header(unported::HEADER));
         state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
     }
     response
@@ -228,6 +230,11 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     }
     enveloped
 }
+
+/// Left in the extensions of a response sent before its request failed (the OAuth2 redirect to the
+/// failure URL): the error's status, which the response does not show.
+#[derive(Clone, Copy)]
+struct Failed(u16);
 
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
@@ -510,7 +517,10 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     // security headers when they came before it); an error after it only
     // skips the shutdown hooks.
     if let Some(mut sent) = context.sent.take() {
-        context.failed |= result.is_err();
+        if let Err(error) = &result {
+            context.failed = true;
+            sent.extensions_mut().insert(Failed(error.code));
+        }
         if context.sent_secured {
             for (k, v) in &cors {
                 sent.add(k, v);
