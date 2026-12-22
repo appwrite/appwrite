@@ -1531,7 +1531,7 @@
                 "name": "_APP_FUNCTIONS_RUNTIMES",
                 "description": "This option allows you to enable or disable runtime environments for cloud functions. Disable unused runtimes to save disk space.\n\nTo enable cloud function runtimes, pass a list of enabled environments separated by a comma.\n\nCurrently, supported environments are: {runtimes}",
                 "introduction": "0.8.0",
-                "default": "node-24,php-8.4,python-3.14,ruby-4.0",
+                "default": "node-26,php-8.4,python-3.14,ruby-4.0",
                 "required": false,
                 "question": "",
                 "filter": ""
@@ -1786,7 +1786,7 @@
                 "name": "_APP_SITES_RUNTIMES",
                 "description": "This option allows you to enable or disable runtime environments for Sites. Disable unused runtimes to save disk space.\n\nTo enable cloud site runtimes, pass a list of enabled environments separated by a comma.\n\nCurrently, supported environments are: {runtimes}",
                 "introduction": "1.7.0",
-                "default": "static-1,node-24,flutter-3.44",
+                "default": "static-1,node-26,flutter-3.44",
                 "required": false,
                 "question": "",
                 "filter": ""

@@ -325,7 +325,7 @@ export function TemplateConfigView({ templateParam }: TemplateConfigViewProps) {
         buildCommand: defaults.buildCommand,
         startCommand: undefined,
         outputDirectory: defaults.outputDirectory,
-        buildRuntime: defaults.buildRuntime ?? 'node-24',
+        buildRuntime: defaults.buildRuntime ?? 'node-26',
         adapter: defaults.adapter ?? '',
         fallbackFile: defaults.fallbackFile ?? '',
         scopes: template.scopes?.length ? template.scopes : undefined,

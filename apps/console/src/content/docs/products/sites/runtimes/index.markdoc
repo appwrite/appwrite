@@ -4,7 +4,7 @@ title: Runtimes
 description: The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.
 ---
 
-Each site builds on a runtime version, such as `node-24` or `bun-1.3`, which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each [framework](/docs/products/sites/frameworks#build-runtimes) has a default build runtime, which you can change in the site's **Settings**.
+Each site builds on a runtime version, such as `node-26` or `bun-1.3`, which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each [framework](/docs/products/sites/frameworks#build-runtimes) has a default build runtime, which you can change in the site's **Settings**.
 
 The tables below list the versions available for Sites on Appwrite Cloud, and when Appwrite retires each of them. The [runtime lifecycle](/docs/products/sites/runtime-lifecycle) explains what each stage means.
 

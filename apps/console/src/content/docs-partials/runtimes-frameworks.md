@@ -8,78 +8,78 @@
 ---
 
 - Analog
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Angular
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Next.js
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - React
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Nuxt
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Vue.js
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - SvelteKit
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Astro
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - TanStack Start
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Remix
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Lynx
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
@@ -99,22 +99,22 @@
 ---
 
 - React Native
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Vite
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 ---
 
 - Other
-- [`node-24`](/docs/products/sites/runtimes#node) (LTS)
-- Apr 2028
+- [`node-26`](/docs/products/sites/runtimes#node) (LTS)
+- Apr 2029
 - [Bun](/docs/products/sites/runtimes#bun), [Deno](/docs/products/sites/runtimes#deno)
 
 {% /table %}

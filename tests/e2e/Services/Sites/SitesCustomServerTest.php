@@ -3379,7 +3379,7 @@ final class SitesCustomServerTest extends Scope
         $this->assertArrayHasKey('buildCommand', $framework['adapters'][0]);
         $this->assertArrayHasKey('outputDirectory', $framework['adapters'][0]);
 
-        // The test env enables static-1,node-22 only, so the node-24 default falls back to node-22.
+        // The test env enables static-1,node-22 only, so the node-26 default falls back to node-22.
         $nextjs = \array_values(\array_filter($frameworks['body']['frameworks'], fn (array $framework) => $framework['key'] === 'nextjs'))[0];
         $this->assertSame('node-22', $nextjs['buildRuntime']);
         $this->assertSame(['node-22'], $nextjs['runtimes']);
