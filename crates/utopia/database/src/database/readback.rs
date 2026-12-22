@@ -16,6 +16,7 @@ use crate::value::{Ext, Value, to_text};
 utopia_async::task_local! {
     static LINK: Link;
     static CAPTURE: RefCell<Capture>;
+    static ROW: RowCapture;
     static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
 }
@@ -42,7 +43,22 @@ pub struct Snapshot {
     engine: &'static str,
 }
 
+// Scoped to the sampled updateRow target. Never project grants into a
+// response, relationship, cache entry or write hook.
+struct RowCapture {
+    table: String,
+    id: String,
+    pre: RefCell<Option<GrantPreimage>>,
+}
+
+pub(super) enum GrantPreimage {
+    Coherent,
+    Drift(Vec<String>),
+    Unavailable,
+}
+
 struct Patch {
+    pre: Option<GrantPreimage>,
     old: Document,
     requested: Document,
     // Arithmetic returns the previous timestamp even though the adapter writes a new one.
@@ -142,6 +158,7 @@ pub(crate) fn capturing() -> bool {
 
 // Written by the successful SQL INSERT itself. A subsequent get_sequences
 // lookup by ID can already refer to a replacement, even before response flush.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn inserted(sequence: Option<u64>) {
     let _ = CAPTURE.try_with(|slot| slot.borrow_mut().inserted = sequence);
 }
@@ -201,12 +218,53 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
         .await
 }
 
-pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Document, requested: &Document) {
-    observe_patch(db, collection, old, Some(requested), None);
+/// Capture the grant projection only for this sampled row PATCH. Ordinary
+/// document updates, linked rows and arithmetic retain their existing checks.
+pub async fn capture_update_row(
+    table: &str,
+    id: &str,
+    write: impl Future<Output = Result<Document>>,
+) -> (Result<Document>, Option<Snapshot>) {
+    let row = RowCapture { table: table.to_owned(), id: id.to_owned(), pre: RefCell::default() };
+    ROW.scope(row, capture_update(write)).await
+}
+
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn project_grants(table: &str, id: &str) -> bool {
+    ROW.try_with(|row| row.table == table && row.id == id).unwrap_or(false)
+}
+
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn observe_locked_grants(document: &mut Document) {
+    // Remove the private projection even if decoding fails. A diagnostic
+    // parsing failure must not change the result of the write.
+    let pre = match (physical_grants(document), document.permissions()) {
+        (Ok(Some(mut physical)), Ok(mut inline)) => {
+            physical.dedup();
+            inline.sort_unstable();
+            if inline == physical { GrantPreimage::Coherent } else { GrantPreimage::Drift(physical) }
+        }
+        _ => GrantPreimage::Unavailable,
+    };
+    ROW.with(|row| row.pre.replace(Some(pre)));
+}
+
+pub(super) fn take_grants(table: &str, id: &str) -> Option<GrantPreimage> {
+    ROW.try_with(|row| if row.table == table && row.id == id { row.pre.take() } else { None }).ok().flatten()
+}
+
+pub(super) fn observe_update(
+    db: &Database,
+    collection: &Collection,
+    old: &Document,
+    requested: &Document,
+    pre: Option<GrantPreimage>,
+) {
+    observe_patch(db, collection, old, Some(requested), None, pre);
 }
 
 pub(super) fn observe_counter(db: &Database, collection: &Collection, old: &Document, time: &str) {
-    observe_patch(db, collection, old, None, Some(time));
+    observe_patch(db, collection, old, None, Some(time), None);
 }
 
 fn observe_patch(
@@ -215,10 +273,12 @@ fn observe_patch(
     old: &Document,
     requested: Option<&Document>,
     time: Option<&str>,
+    pre: Option<GrantPreimage>,
 ) {
     let _ = UPDATE.try_with(|slot| {
         let locked = db.adapter().locks_rows();
         let patch = Patch {
+            pre: if locked { pre } else { None },
             old: old.clone(),
             requested: requested.cloned().unwrap_or_default(),
             counter_time: time.map(str::to_owned),
@@ -233,6 +293,8 @@ fn observe_patch(
 pub enum Verdict {
     /// Same document and permissions.
     Match,
+    /// Both grant sets still equal their respective locked pre-images.
+    DriftPreserved,
     /// Same version with different contents.
     Mismatch,
     /// Replaced or updated since the write.
@@ -329,6 +391,15 @@ fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
 }
 
 impl Snapshot {
+    /// Grant consistency at the locked read, without any permission values.
+    pub fn grant_pre_state(&self) -> Option<&'static str> {
+        match self.patch.as_ref()?.pre.as_ref()? {
+            GrantPreimage::Coherent => Some("coherent"),
+            GrantPreimage::Drift(_) => Some("drift"),
+            GrantPreimage::Unavailable => Some("unknown"),
+        }
+    }
+
     /// The engine the write ran on (`mariadb`, `postgres`, ...), for the diagnostic line.
     pub fn engine(&self) -> &'static str {
         self.engine
@@ -362,7 +433,7 @@ impl Snapshot {
         Ok(self.diagnose().await?.0)
     }
 
-    /// Retain the first writer image only for a mismatch.
+    /// Retain the first writer image for mismatches and preserved grant drift.
     pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
         let (verdict, mismatch, _) = self.diagnose_retaining_missing().await?;
         Ok((verdict, mismatch))
@@ -403,7 +474,11 @@ impl Snapshot {
         }
         let mut fields = Vec::new();
         let verdict = self.compare(first.clone(), &mut fields).await?;
-        let detail = (verdict == Verdict::Mismatch).then_some(Mismatch { snapshot: self, first, fields });
+        let detail = matches!(verdict, Verdict::Mismatch | Verdict::DriftPreserved).then_some(Mismatch {
+            snapshot: self,
+            first,
+            fields,
+        });
         Ok((verdict, detail, None))
     }
 
@@ -440,8 +515,24 @@ impl Snapshot {
         if grants != stored_grants {
             fields.push(("permissions", "$permissions".into()));
         }
+        let mut preserved = None;
         if let Some(patch) = &self.patch {
-            if physical_grants(&mut actual)?.is_some_and(|physical| physical != grants) {
+            let mut physical = physical_grants(&mut actual)?;
+            if let Some(pre) = &patch.pre {
+                let rows = physical.as_mut().ok_or_else(|| crate::Error::database("Missing grant projection"))?;
+                rows.dedup();
+                if matches!(pre, GrantPreimage::Unavailable) {
+                    return Err(crate::Error::database("Invalid grant pre-image"));
+                }
+                if let GrantPreimage::Drift(previous) = pre
+                    && *rows != grants
+                {
+                    let mut old = patch.old.permissions()?;
+                    old.sort_unstable();
+                    preserved = Some(*rows == *previous && old == grants);
+                }
+            }
+            if physical.as_ref().is_some_and(|rows| *rows != grants) {
                 fields.push(("grant_rows", "$permissions".into()));
             }
             let mut intended = if patch.requested.has("$permissions") {
@@ -559,6 +650,13 @@ impl Snapshot {
         }
         Ok(if fields.is_empty() {
             Verdict::Match
+        } else if let Some(preserved) = preserved
+            && fields.len() == 1
+        {
+            if !preserved {
+                return Err(crate::Error::database("Grant drift changed during update"));
+            }
+            Verdict::DriftPreserved
         } else if fields.iter().all(|(kind, _)| *kind == "relationship") {
             Verdict::Changed
         } else {

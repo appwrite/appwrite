@@ -40,7 +40,7 @@ use utopia_span::{Exporter, Failure, Level, Sentry, Span, Stdout};
 use utopia_telemetry::OtlpExporter;
 
 use crate::config::{Config, OpenSslKeys};
-use crate::db::Databases;
+use crate::db::{Databases, ScheduleStore};
 use crate::events::{
     ALLOWLIST_HEADERS_REQUEST, ALLOWLIST_HEADERS_RESPONSE, DeploymentPayload, FunctionMessage, FunctionRecord,
     ProjectContext, Publishers, Redelivery, UserContext, build_execution_message, build_function_event_message,
@@ -305,9 +305,17 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
     // One-shot scheduled execution claiming (`type == "schedule"` && `execution.scheduleId != ""`).
     let schedule_id = msg.schedule_id();
     if msg.msg_type == "schedule" && !schedule_id.is_empty() {
-        enqueue_scheduled_execution(state, &project, &msg.execution_id(), &schedule_id, &msg.function_id)
-            .await
-            .map_err(|e| (QueueFailure::Retry, e))?;
+        enqueue_scheduled_execution(
+            &state.db,
+            async |payload| state.publishers.publish_function(payload).await,
+            resolve_platform(state, &Map::new()),
+            &project,
+            &msg.execution_id(),
+            &schedule_id,
+            &msg.function_id,
+        )
+        .await
+        .map_err(|e| (QueueFailure::Retry, e))?;
         return Ok(());
     }
 
@@ -478,14 +486,16 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
 /// Claims a one-shot execution schedule (`active = false`), enqueues a
 /// runnable `type: "schedule"` message, and deletes the schedule row.
 async fn enqueue_scheduled_execution(
-    state: &AppState,
+    db: &impl ScheduleStore,
+    publish: impl AsyncFnOnce(&Value) -> Result<String, String>,
+    platform: Map<String, Value>,
     project: &ProjectContext,
     execution_id: &str,
     schedule_id: &str,
     fallback_function_id: &str,
 ) -> Result<(), String> {
     let now = datetime::now();
-    let Some(claimed) = state.db.claim_schedule(schedule_id, &now).await? else {
+    let Some(claimed) = db.claim_schedule(schedule_id, &now).await? else {
         return Ok(());
     };
     let function_id = claimed
@@ -496,7 +506,7 @@ async fn enqueue_scheduled_execution(
         .unwrap_or(fallback_function_id);
 
     if function_id.is_empty() {
-        let _ = state.db.delete_schedule(schedule_id).await;
+        let _ = db.delete_schedule(schedule_id).await;
         return Ok(());
     }
 
@@ -516,18 +526,22 @@ async fn enqueue_scheduled_execution(
         "path": claimed.data.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("/"),
         "headers": claimed.data.get("headers").cloned().unwrap_or_else(|| json!([])),
         "method": claimed.data.get("method").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("POST"),
-        "platform": resolve_platform(state, &Map::new()),
+        "platform": platform,
         "eventId": "",
     });
 
-    if let Err(err) = state.publishers.publish_function(&follow_up).await {
+    if let Err(err) = publish(&follow_up).await {
         // Publish failed: release the claim so a later retry can publish it.
-        let _ = state.db.release_schedule(schedule_id, &datetime::now()).await;
+        if let Err(release) = db.release_schedule(schedule_id, &datetime::now()).await {
+            return Err(format!(
+                "Failed to publish execution {execution_id}: {err}. Recovery failed for schedule {schedule_id}: {release}"
+            ));
+        }
         return Err(err);
     }
 
     // Once published, keep the schedule inactive even if cleanup fails so it cannot double-fire.
-    if !state.db.delete_schedule(schedule_id).await? {
+    if !db.delete_schedule(schedule_id).await? {
         return Err("Failed to remove claimed execution schedule".to_owned());
     }
     Ok(())
@@ -1076,4 +1090,95 @@ fn parse_sentry_dsn(raw: &str) -> Result<String, String> {
         return Err("missing Sentry host".to_owned());
     }
     Ok(format!("https://{}@{host}/{}", String::from_utf8_lossy(key), String::from_utf8_lossy(project_id)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::db::ClaimedSchedule;
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    enum Schedule {
+        #[default]
+        Active,
+        Claimed,
+        Deleted,
+    }
+
+    #[derive(Default)]
+    struct Schedules {
+        state: Cell<Schedule>,
+        fail_release: bool,
+    }
+
+    impl ScheduleStore for Schedules {
+        async fn claim_schedule(&self, id: &str, _: &str) -> Result<Option<ClaimedSchedule>, String> {
+            assert_eq!(id, "sched-1");
+            if self.state.get() != Schedule::Active {
+                return Ok(None);
+            }
+            self.state.set(Schedule::Claimed);
+            let mut data = Map::new();
+            data.insert("functionId".into(), json!("function"));
+            Ok(Some(ClaimedSchedule { data }))
+        }
+
+        async fn release_schedule(&self, id: &str, _: &str) -> Result<(), String> {
+            assert_eq!(id, "sched-1");
+            if self.fail_release {
+                return Err("database unavailable".into());
+            }
+            self.state.set(Schedule::Active);
+            Ok(())
+        }
+
+        async fn delete_schedule(&self, id: &str) -> Result<bool, String> {
+            assert_eq!(id, "sched-1");
+            Ok(self.state.replace(Schedule::Deleted) != Schedule::Deleted)
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_publish_releases_schedule_for_redelivery() {
+        let db = Schedules::default();
+        let project = ProjectContext::default();
+        let mut accepted = Vec::new();
+        let mut offline = true;
+        let mut publish = async |message: &Value| {
+            assert_eq!(db.state.get(), Schedule::Claimed);
+            if std::mem::take(&mut offline) {
+                return Err("queue unavailable".to_owned());
+            }
+            accepted.push(message["execution"]["$id"].clone());
+            Ok("queued".to_owned())
+        };
+
+        let first = enqueue_scheduled_execution(&db, &mut publish, Map::new(), &project, "exec-1", "sched-1", "").await;
+        assert_eq!(first.unwrap_err(), "queue unavailable");
+        assert_eq!(db.state.get(), Schedule::Active);
+
+        enqueue_scheduled_execution(&db, &mut publish, Map::new(), &project, "exec-1", "sched-1", "").await.unwrap();
+        assert_eq!(db.state.get(), Schedule::Deleted);
+        assert_eq!(accepted, ["exec-1"]);
+    }
+
+    #[tokio::test]
+    async fn reports_both_publish_and_release_failures() {
+        let db = Schedules { fail_release: true, ..Default::default() };
+        let error = enqueue_scheduled_execution(
+            &db,
+            async |_| Err("queue unavailable".to_owned()),
+            Map::new(),
+            &ProjectContext::default(),
+            "exec-1",
+            "sched-1",
+            "",
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("exec-1: queue unavailable"), "{error}");
+        assert!(error.contains("sched-1: database unavailable"), "{error}");
+    }
 }

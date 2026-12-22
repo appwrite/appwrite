@@ -517,6 +517,35 @@ impl Databases {
         &self.cache
     }
 
+    /// Ping every configured alias, reporting failed pools together without driver details.
+    pub(crate) async fn health(&self, names: Vec<String>) -> Result<Vec<(String, u64)>> {
+        use utopia_database::adapter::Connection;
+
+        let mut statuses = Vec::with_capacity(names.len());
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(connections) = self.pools.get(&name) else {
+                failures.push(name);
+                continue;
+            };
+            let pool = Pool::new(connections.pool.clone());
+            let start = std::time::Instant::now();
+            if matches!(pool.ping().await, Ok(true)) {
+                let ping = (start.elapsed().as_secs_f64() * 1000.0).round() as u64;
+                statuses.push((name, ping));
+            } else {
+                failures.push(name);
+            }
+        }
+        if !failures.is_empty() {
+            return Err(Error::with_message(
+                ErrorType::GeneralServerError,
+                format!("DB failure on: {}", failures.join(", ")),
+            ));
+        }
+        Ok(statuses)
+    }
+
     pub fn pools(&self) -> impl Iterator<Item = (&String, &Connections)> {
         self.pools.iter()
     }
@@ -1272,6 +1301,32 @@ mod tests {
                 db.cache_keys("users", Some("u1"), &[]).await.unwrap().1,
                 "default-cache-database_db_main:appwrite:_7::collection:users:u1"
             );
+        });
+    }
+
+    #[test]
+    fn database_health_collects_failures_alongside_a_working_sqlite_pool() {
+        filters::tests::serial(async {
+            let mut databases = databases().await;
+            let healthy = databases.health(vec!["console".into()]).await.unwrap();
+            assert_eq!(healthy[0].0, "console");
+
+            // A successful Console ping cannot mask a failed connection or a missing pool.
+            let pool = utopia_pools::Pool::new(
+                utopia_pools::Channel::new(),
+                "database_down",
+                1,
+                || async { Err::<Pooled, _>(std::io::Error::other("private driver detail")) },
+                1.0,
+            )
+            .unwrap();
+            databases.pools.insert("database_down".into(), Connections { pool });
+            let names = ["database_down", "console", "database_missing"].map(String::from);
+            let error = databases.health(names.into()).await.unwrap_err();
+            assert_eq!(error.kind, ErrorType::GeneralServerError);
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "DB failure on: database_down, database_missing");
+            assert_eq!(error.public_message(), "Server Error");
         });
     }
 
