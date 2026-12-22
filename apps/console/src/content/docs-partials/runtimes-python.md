@@ -13,24 +13,24 @@ Architectures: x86, arm64, armv7 and armv8. `python-3.15`: x86 and arm64. Images
 - `python-3.8`¹
 - No
 - Oct 2024
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `python-3.9`
 - Functions
 - Oct 2025
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `python-3.10`
 - No
 - Oct 2026
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 

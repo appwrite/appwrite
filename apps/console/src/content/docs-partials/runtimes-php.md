@@ -13,24 +13,24 @@ Architectures: x86, arm64, armv7 and armv8. Images: [openruntimes/php](https://h
 - `php-8.0`¹
 - Functions
 - Nov 2023
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `php-8.1`
 - No
 - Dec 2025
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 
 - `php-8.2`
 - No
 - Dec 2026
-- —
-- —
+- Feb 2027
+- Apr 2027
 
 ---
 

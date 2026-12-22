@@ -12,7 +12,7 @@ The tables below list the versions available for Sites on Appwrite Cloud, and wh
 - **Frozen** is the month from which new builds on the version fail.
 - **Migrated** is the month Appwrite moves sites still on the version to a supported version and removes it from Appwrite Cloud.
 
-A dash means the version doesn't have dates yet. Their dates will be announced at least 2 months before they're frozen. **None** in the end-of-life column means the language doesn't publish end-of-life dates, and **Not set** means it hasn't set one for that version yet. `(LTS)` marks a long-term support release.
+Versions that were already past their end of life when Appwrite announced the schedule are counted from the announcement, and are the [first to be retired](/docs/products/functions/runtimes/lifecycle#first-cohort). A dash means the version doesn't have dates yet, because its language doesn't publish end-of-life dates or Appwrite hasn't scheduled it yet. Their dates will be announced at least 2 months before they're frozen. **None** in the end-of-life column means the language doesn't publish end-of-life dates, and **Not set** means it hasn't set one for that version yet. `(LTS)` marks a long-term support release.
 
 Self-hosted Appwrite can enable other runtimes with the `_APP_SITES_RUNTIMES` [environment variable](/docs/advanced/self-hosting/configuration/environment-variables). The [Functions runtimes](/docs/products/functions/runtimes) page lists every version of every runtime.
 
