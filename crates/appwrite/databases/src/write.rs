@@ -927,17 +927,6 @@ pub(crate) async fn list_cache(db: &Database, database: &Document, collection_id
     ListCache::new(db.cache(), crate::list_cache::key(db, database, collection_id).await)
 }
 
-/// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
-/// without it.
-pub(crate) fn parse_timestamp(header: &str) -> Result<Option<php_std::datetime::DateTime>> {
-    if header.is_empty() {
-        return Ok(None);
-    }
-    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc()).map(Some).map_err(
-        |_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"),
-    )
-}
-
 /// The keys of the collection's relationships: what realtime leaves out of the payload
 /// (`sensitive`).
 pub(crate) fn sensitive(collection: &Document) -> Vec<String> {
