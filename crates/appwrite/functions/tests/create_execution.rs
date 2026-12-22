@@ -278,14 +278,9 @@ async fn job_snapshot_and_caller() {
     let key = key(&["executions.write"]);
     for caller in [ADA, ("x-appwrite-jwt", &token), ("x-appwrite-key", &key)] {
         let start = php_std::datetime::time();
-        let reply = dry(
-            &api,
-            "fn1",
-            &[caller],
-            json!({"async":true,"method":"PATCH","path":"/test?q=x",
-            "headers":{"Content-Type":"text/plain","X-Test":"private","agent":false,"empty":null},"body":"0"}),
-        )
-        .await;
+        let form = json!({"async":true,"method":"PATCH","path":"/test?q=x",
+            "headers":{"Content-Type":"text/plain","X-Test":"private","agent":false,"empty":null},"body":"0"});
+        let reply = dry(&api, "fn1", &[caller], form.clone()).await;
         assert_eq!(reply["status"], 202, "{}", reply["body"]["type"]);
         let queue = &reply["effects"]["queues"];
         assert_eq!(queue[0]["queue"], "v1-functions");
@@ -348,6 +343,16 @@ async fn job_snapshot_and_caller() {
             && m["region"] == api.state().config.region
             && m["resourcePath"] == "function/fn1"
             && m["status"] == 202));
+        // Another run of the same request sends as many bytes but for the time it took.
+        let again = dry(&api, "fn1", &[caller], form.clone()).await;
+        let sent = |reply: &Value| {
+            let jobs = reply["effects"]["queues"].as_array().unwrap();
+            let usage = jobs.iter().find(|job| job["queue"] == "v1-stats-usage").unwrap();
+            let metrics = usage["payload"]["metrics"].as_array().unwrap();
+            let outbound = metrics.iter().find(|m| m["key"] == "network.outbound").unwrap();
+            outbound["value"].as_u64().unwrap() - reply["speed"].as_str().unwrap().len() as u64
+        };
+        assert_eq!(sent(&reply), sent(&again));
     }
     assert_eq!(all_rows(&seeded.platform, &seeded.project).await, before);
     assert_eq!(shadow.blocked_total(), 0);
@@ -358,15 +363,21 @@ struct Failure {
     at: &'static str,
     calls: std::sync::Mutex<Vec<String>>,
     finished: utopia_async::sync::Notify,
+    messages: std::sync::Mutex<Vec<Value>>,
 }
 impl appwrite_core::queue::Broker for Failure {
-    fn publish<'a>(&'a self, queue: &'a str, _: &'a Value) -> BoxFuture<'a, Result<(), String>> {
+    fn publish<'a>(&'a self, queue: &'a str, message: &'a Value) -> BoxFuture<'a, Result<(), String>> {
         self.calls.lock().unwrap().push(queue.to_owned());
+        self.messages.lock().unwrap().push(message.clone());
         Box::pin(async move { if queue == self.at { Err("no acknowledgement".into()) } else { Ok(()) } })
     }
 }
 struct Failing(Arc<Failure>);
 impl Hooks for Failing {
+    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
+        Box::pin(async move { message["edition"] = json!(context.project.id) })
+    }
+
     fn shutdown<'a>(&'a self, _: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
         Box::pin(async { self.0.finished.notify_one() })
     }
@@ -411,7 +422,12 @@ async fn no_retry_or_decline_once_publish_starts() {
         ("v1-webhooks", 202, "event"),
         ("v1-stats-usage", 202, "usage"),
     ] {
-        let recorder = Arc::new(Failure { at, calls: Default::default(), finished: Default::default() });
+        let recorder = Arc::new(Failure {
+            at,
+            calls: Default::default(),
+            finished: Default::default(),
+            messages: Default::default(),
+        });
         let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
         let api = support::configured_platform(
             &pools,
@@ -512,7 +528,12 @@ async fn a_failed_subscriber_lookup_is_retried_counted_and_not_cached() {
     seeded.project.delete_attribute("functions", "events").await.unwrap();
 
     for (failures, sent) in [(1, 1), (0, 2)] {
-        let recorder = Arc::new(Failure { at: "none", calls: Default::default(), finished: Default::default() });
+        let recorder = Arc::new(Failure {
+            at: "none",
+            calls: Default::default(),
+            finished: Default::default(),
+            messages: Default::default(),
+        });
         let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
         let api = support::configured_platform(
             &pools,
@@ -734,7 +755,12 @@ async fn sync_executions_run_on_the_executor() {
     let (url, seen) = executor(
         r#"{"statusCode":201,"body":"hello","headers":{"content-type":"text/plain","x-private":"1"},"logs":"log","errors":""}"#,
     );
-    let recorder = Arc::new(Failure { at: "", calls: Default::default(), finished: Default::default() });
+    let recorder = Arc::new(Failure {
+        at: "",
+        calls: Default::default(),
+        finished: Default::default(),
+        messages: Default::default(),
+    });
     let api = support::configured_platform(
         &pools,
         None,
@@ -785,5 +811,11 @@ async fn sync_executions_run_on_the_executor() {
     let calls = recorder.calls.lock().unwrap();
     assert!(calls.starts_with(&["v1-executions".to_owned(), "v1-stats-usage".to_owned()]), "{calls:?}");
     assert!(!calls.contains(&"v1-functions".to_owned()));
+    // The edition completes the execution's usage. The request's own goes through `Hooks::usage`.
+    let messages = recorder.messages.lock().unwrap();
+    let usage: Vec<_> = messages.iter().filter(|message| message["metrics"].is_array()).collect();
+    assert_eq!(usage.len(), 2);
+    assert_eq!((&usage[0]["metrics"][0]["key"], &usage[0]["edition"]), (&json!("executions"), &json!("p1")));
+    assert!(usage[1].get("edition").is_none());
     remove_databases("sync");
 }

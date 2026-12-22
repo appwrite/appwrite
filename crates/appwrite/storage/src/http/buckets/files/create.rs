@@ -19,6 +19,7 @@ use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::event::BucketContext;
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
+use appwrite_core::unported::refuse;
 use appwrite_core::validators::{CustomId, uid};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -197,9 +198,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         created_in_request: false,
     };
 
-    // Past this point the lock, storage device and database may be mutated: never fall back to PHP.
-    context.commit();
-
     let lock_key = format!("storage:file:{}:{}:{}", context.project.id, bucket.id(), session.file_id);
     let lock = Distributed::new(context.state.lock.redis().clone(), lock_key, LOCK_TTL_SECONDS);
     let acquired = lock
@@ -251,6 +249,17 @@ impl UploadSession<'_> {
             .authorization()
             .skip(self.db.get_document(&self.collection, &self.file_id, Vec::new(), false))
             .await?;
+        // An unfinished upload whose key a project key wraps is PHP's to continue. Only the lock is taken so
+        // far, and it is released before the refusal leaves.
+        if encryption::project_keyed(&existing)
+            && contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0)
+                != contents::int(&existing, file_attr::CHUNKS_TOTAL, 1)
+        {
+            return Err(refuse(context, contents::ProjectKey));
+        }
+        // Past this point the storage device and database may be mutated: never fall back to PHP.
+        context.commit();
+
         if !existing.is_empty() {
             self.chunks = contents::int(&existing, file_attr::CHUNKS_TOTAL, 1);
             let uploaded = contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0);

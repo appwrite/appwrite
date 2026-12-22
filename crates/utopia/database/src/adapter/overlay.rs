@@ -517,6 +517,9 @@ impl Adapter for Overlay {
     fn as_any(&self) -> &dyn Any {
         self
     }
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
     fn capabilities(&self) -> crate::capability::Capabilities {
         self.inner.capabilities()
     }

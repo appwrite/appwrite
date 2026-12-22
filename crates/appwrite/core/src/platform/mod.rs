@@ -895,6 +895,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
+    /// Edits the usage message of an execution that ran within the request `context` serves,
+    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
+    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
+    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
     /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
     /// the route's params and the response, is each metric's `resourcePath`, and the metrics

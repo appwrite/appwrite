@@ -12,6 +12,7 @@ use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\DateTime;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 
 final class PresencesCustomServerTest extends Scope
 {
@@ -80,6 +81,21 @@ final class PresencesCustomServerTest extends Scope
                 (new \DateTime())->getTimestamp()
             );
         }, 30000, 50);
+
+        // Reads hide the expired presence while its row is still stored.
+        $get = $this->readPresences('/presences/' . $presenceIdServer, $headers);
+        $this->assertSame(404, $get['headers']['status-code']);
+        $this->assertSame('presence_not_found', $get['body']['type']);
+
+        foreach ([0, 60] as $ttl) {
+            $list = $this->readPresences('/presences', $headers, [
+                'queries' => [Query::equal('userId', [$userId])->toString()],
+                'ttl' => $ttl,
+            ]);
+            $this->assertSame(200, $list['headers']['status-code']);
+            $this->assertSame(0, $list['body']['total']);
+            $this->assertSame([], $list['body']['presences']);
+        }
 
         $stdout = '';
         $stderr = '';

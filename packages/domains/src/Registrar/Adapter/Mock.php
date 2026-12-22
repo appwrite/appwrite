@@ -472,6 +472,13 @@ class Mock extends Adapter
     }
 
     /**
+     * Turn off DNSSEC. Mock domains never have DS records.
+     */
+    public function removeDnssec(string $domain): void
+    {
+    }
+
+    /**
      * Cancel pending purchase orders
      */
     public function cancelPurchase(): bool

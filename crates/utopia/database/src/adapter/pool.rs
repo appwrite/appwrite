@@ -1108,6 +1108,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         self
     }
 
+    fn pool_name(&self) -> Option<&str> {
+        Some(self.pool.name())
+    }
+
     fn capabilities(&self) -> Capabilities {
         if let Some(known) = *lock(&self.answers.capabilities) {
             return known;

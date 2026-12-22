@@ -226,7 +226,8 @@ pub(super) async fn run(
     let body = execution.as_object_mut().and_then(|e| e.remove("responseBody")).unwrap_or_else(|| json!(""));
     execution["$updatedAt"] = json!(datetime::now());
     let snapshot = json!({"project": project, "execution": execution.clone()});
-    let usage = usage(context, function, execution, spec.memory, spec.cpus);
+    let mut usage = usage(context, function, execution, spec.memory, spec.cpus);
+    context.execution_usage(&mut usage).await;
     let config = context.config();
     let publisher = context.publisher();
     for (queue, message) in [(&config.queue_executions, snapshot), (&config.queue_usage, usage)] {
