@@ -236,6 +236,15 @@ trait LocaleBase
         $this->assertEquals($response['body']['continents'][0]['code'], 'NA');
         $this->assertEquals($response['body']['continents'][0]['name'], 'América del Norte');
 
+        // An unknown code is not shortened to its language
+        $response = $this->client->call(Client::METHOD_GET, '/locale/continents', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'es-unknown',
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Africa', $response['body']['continents'][0]['name']);
 
         /**
          * Test for FAILURE
@@ -461,6 +470,7 @@ trait LocaleBase
         foreach ($lists as $path => $key) {
             $response = $this->client->call(Client::METHOD_GET, $path, $headers, ['total' => true]);
             $this->assertEquals(200, $response['headers']['status-code'], $path);
+            $this->assertSame(['total', $key], \array_keys($response['body']), $path);
             $this->assertEquals(\count($response['body'][$key]), $response['body']['total'], $path);
             $this->assertGreaterThan(0, $response['body']['total'], $path);
 

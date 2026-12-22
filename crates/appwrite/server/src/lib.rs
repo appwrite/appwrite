@@ -46,7 +46,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_locale::Locale, Routing::Shadow(10)),
     (&appwrite_messaging::Messaging, Routing::Live(6)),
     (&appwrite_account::mock::Mock, Routing::Development(9)),
-    (&PhpService("notifications", http::notifications::ROUTES), Routing::Php),
+    (&appwrite_notifications::Notifications, Routing::Shadow(20)),
     (&appwrite_sites::Sites, Routing::Shadow(7)),
     (&appwrite_console::Console, Routing::Shadow(13)),
     (&appwrite_proxy::Proxy, Routing::Shadow(11)),

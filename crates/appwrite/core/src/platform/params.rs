@@ -4,6 +4,7 @@ mod account;
 mod databases;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
+mod notifications;
 mod static_list;
 mod usage;
 

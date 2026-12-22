@@ -8,7 +8,6 @@ pub mod advisor;
 pub mod alerts;
 pub mod graphql;
 pub mod migrations;
-pub mod notifications;
 pub mod organization;
 pub mod project;
 pub mod tokens;
