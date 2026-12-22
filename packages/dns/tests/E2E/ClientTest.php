@@ -384,6 +384,7 @@ final class ClientTest extends TestCase
             ['other.test 3600', $lines[1], $lines[2], $lines[3]],
             ['keyset.test 60', $lines[1], $lines[2], $lines[3]],
             [$lines[0], $lines[1], $lines[3]],
+            [$lines[0], substr($lines[1], 0, -2), $lines[2], $lines[3]],
             [$lines[0], $lines[1], $lines[2], substr($lines[3], 0, -2) . ($lines[3][-1] === '0' ? '01' : '00')],
         ] as $changed) {
             $this->assertFalse(Keyset::parse(implode("\n", $changed))->verify(), $changed[0]);

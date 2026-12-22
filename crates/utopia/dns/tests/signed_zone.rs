@@ -181,6 +181,7 @@ async fn a_main_key_kept_elsewhere_signs_only_the_keys() {
         text.replacen("3600", "60", 1),
         text.lines().enumerate().filter(|(line, _)| *line != 2).map(|(_, line)| line).collect::<Vec<_>>().join("\n"),
         format!("{}{last}", &text[..text.len() - 1]),
+        text.lines().enumerate().map(|(i, line)| if i == 1 { &line[2..] } else { line }).collect::<Vec<_>>().join("\n"),
     ] {
         assert!(!Keyset::parse(&changed).unwrap().verify(), "{changed}");
     }

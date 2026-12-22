@@ -101,7 +101,11 @@ final readonly class Keyset
      */
     public function verify(): bool
     {
-        return Signature::verify($this->signature, $this->keys, $this->main(), $this->zone);
+        try {
+            return Signature::verify($this->signature, $this->keys, $this->main(), $this->zone);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
     }
 
     public function contains(Key|PublicKey $key): bool
