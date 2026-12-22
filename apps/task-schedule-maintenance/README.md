@@ -1,4 +1,4 @@
-# schedule-maintenance
+# task-schedule-maintenance
 
 The maintenance scheduler of the inactive cohort in Rust, on [`utopia-schedule`](../../crates/utopia/schedule): every five minutes it publishes one slot of the inactive period to the maintenance queue, so each inactive project is maintained once per period.
 
@@ -7,11 +7,11 @@ Replicas elect a leader through a claim in Redis, and only the leader publishes.
 ## Build and test
 
 ```sh
-cargo build --manifest-path apps/schedule-maintenance/Cargo.toml
-cargo test --manifest-path apps/schedule-maintenance/Cargo.toml
+cargo build --manifest-path apps/task-schedule-maintenance/Cargo.toml
+cargo test --manifest-path apps/task-schedule-maintenance/Cargo.toml
 ```
 
-In the development stack the service sits behind a profile: `docker compose --profile schedule-maintenance up -d`. The compose service passes only what the PHP scheduler receives there (`_APP_REDIS_*`), so both resolve the same region, claim and queue; the connection variables below are for deployments whose PHP side reads them too, as Appwrite Cloud's does.
+In the development stack the service sits behind a profile: `docker compose --profile task-schedule-maintenance up -d`. The compose service passes only what the PHP scheduler receives there (`_APP_REDIS_*`), so both resolve the same region, claim and queue; the connection variables below are for deployments whose PHP side reads them too, as Appwrite Cloud's does.
 
 ## Configuration
 
@@ -23,7 +23,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_MAINTENANCE_QUEUE_NAME` | `queue.name` | `v1-maintenance` | Queue name |
 | `_APP_CONNECTIONS_QUEUE_MAINTENANCE` | `queue.dsn` | `_APP_REDIS_*` | `nats://` or `redis://` queue DSN, or a connection's name in `_APP_CONNECTIONS_QUEUE` |
 | `_APP_CONNECTIONS_QUEUE` | `connections.queue` | | Shared queue connections, `name=dsn[,name=dsn]`; the `queue` one unless the variable above names another |
-| `_APP_CONNECTIONS_LOCKS` | `connections.locks` | `_APP_REDIS_*` | Lock connections, `name=dsn[,name=dsn]`; the last one holds the claim, as in PHP |
+| `_APP_CONNECTIONS_LOCKS` | `connections.locks` | `_APP_REDIS_*` | Lock connections, `name=dsn[,name=dsn]`; the last one holds the claim, as in PHP. `redis://` or `redis-multiplexing://` only |
 | `_APP_REDIS_HOST` / `_APP_REDIS_PORT` / `_APP_REDIS_USER` / `_APP_REDIS_PASS` | `redis.*` (`_APP_REDIS_PASS` env-only) | `redis:6379` | Self-hosted Redis fallback for queue and claim |
 | `_APP_REDIS_TIMEOUT` | `redis.timeout` | `3` | Seconds the claim's Redis may take to connect or reply, unless the lock DSN sets `connectTimeout` / `readTimeout` |
 | `_APP_REGION` | `region` | `default` | Claim key suffix, message `region` and `region` span attribute |

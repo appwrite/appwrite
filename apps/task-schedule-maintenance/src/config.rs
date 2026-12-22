@@ -77,28 +77,21 @@ impl Config {
         })
     }
 
-    /// DSN of the Redis the claim lives in, the one the PHP schedulers' `lock` pool connects to:
-    /// the last entry of `_APP_CONNECTIONS_LOCKS` whatever its name (PHP registers every entry as
-    /// `lock`, so each replaces the one before), otherwise the `_APP_REDIS_*` server.
-    pub fn lock_dsn(&self) -> String {
-        match self.lock.dsn.as_ref().and_then(|list| utopia_dsn::list::last(list.expose())) {
+    /// The Redis the claim lives in, the one the PHP schedulers' `lock` pool connects to: the last
+    /// entry of `_APP_CONNECTIONS_LOCKS` whatever its name (PHP registers every entry as `lock`,
+    /// so each replaces the one before), otherwise the `_APP_REDIS_*` server. A connect or a reply
+    /// may take the DSN's `connectTimeout` and `readTimeout` seconds, as that pool reads them,
+    /// otherwise `_APP_REDIS_TIMEOUT`.
+    pub fn lock_redis(&self) -> Result<utopia_schedule::RedisConfig, String> {
+        let dsn = match self.lock.dsn.as_ref().and_then(|list| utopia_dsn::list::last(list.expose())) {
             Some(dsn) => dsn.to_owned(),
             None => self.redis.dsn(),
-        }
-    }
-
-    /// How long the claim's Redis may take to connect and to reply: the lock DSN's `connectTimeout`
-    /// and `readTimeout` in seconds, as the PHP `lock` pool reads them, otherwise
-    /// `_APP_REDIS_TIMEOUT`. A value that is not a positive number falls back too.
-    pub fn lock_timeouts(&self) -> (Duration, Duration) {
-        let seconds = |value: &str| {
-            let seconds: f64 = value.trim().parse().ok()?;
-            Duration::try_from_secs_f64(seconds).ok().filter(|timeout| !timeout.is_zero())
         };
-        let fallback = seconds(&self.redis.timeout).unwrap_or(Redis::TIMEOUT);
-        let dsn = utopia_dsn::Dsn::parse(&self.lock_dsn()).ok();
-        let param = |key: &str| seconds(std::str::from_utf8(dsn.as_ref()?.param(key).ok()??).ok()?);
-        (param("connectTimeout").unwrap_or(fallback), param("readTimeout").unwrap_or(fallback))
+        let mut redis = utopia_schedule::RedisConfig::parse(&dsn).map_err(|error| error.to_string())?;
+        let timeout = self.redis.timeout();
+        redis.connect_timeout.get_or_insert(timeout);
+        redis.response_timeout.get_or_insert(timeout);
+        Ok(redis)
     }
 }
 
@@ -123,6 +116,15 @@ pub struct Redis {
 impl Redis {
     /// PHP's default `_APP_REDIS_TIMEOUT`, also used when the value is not a positive number.
     const TIMEOUT: Duration = Duration::from_secs(3);
+
+    /// `_APP_REDIS_TIMEOUT` as a duration.
+    fn timeout(&self) -> Duration {
+        let seconds: Option<f64> = self.timeout.trim().parse().ok();
+        seconds
+            .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+            .filter(|timeout| !timeout.is_zero())
+            .unwrap_or(Self::TIMEOUT)
+    }
 
     /// The `redis://` URL, credentials percent-encoded so reserved characters stay in them.
     pub fn dsn(&self) -> String {
@@ -162,7 +164,7 @@ mod tests {
         assert_eq!(config.period, 604_800);
         assert_eq!(config.region(), "default");
         assert_eq!(config.queue_dsn().unwrap(), "redis://redis:6379");
-        assert_eq!(config.lock_dsn(), "redis://redis:6379");
+        assert_eq!(config.lock_redis().unwrap().url, "redis://redis:6379");
     }
 
     #[test]
@@ -175,7 +177,7 @@ mod tests {
         ]);
 
         assert_eq!(config.queue_dsn().unwrap(), "redis://app:p%40ss%3Aw%2Frd@cache.internal:6380");
-        assert_eq!(config.lock_dsn(), config.queue_dsn().unwrap());
+        assert_eq!(config.lock_redis().unwrap().url, config.queue_dsn().unwrap());
     }
 
     #[test]
@@ -211,11 +213,13 @@ mod tests {
         ]);
 
         assert_eq!(config.queue_dsn().unwrap(), "nats://nats:4222");
-        assert_eq!(config.lock_dsn(), "redis://locks:6379");
+        assert_eq!(config.lock_redis().unwrap().url, "redis://locks:6379");
         assert_eq!(config.region(), "fra");
-        assert_eq!(load([("_APP_CONNECTIONS_LOCKS", "redis://locks:6379")]).lock_dsn(), "redis://locks:6379");
-        let several = load([("_APP_CONNECTIONS_LOCKS", "lock=redis://first:6379,other=redis://last:6379")]);
-        assert_eq!(several.lock_dsn(), "redis://last:6379");
+        let lock = |list: &str| load([("_APP_CONNECTIONS_LOCKS", list)]).lock_redis();
+        assert_eq!(lock("redis://locks:6379").unwrap().url, "redis://locks:6379");
+        assert_eq!(lock("lock=redis://first:6379,other=redis://last:6379").unwrap().url, "redis://last:6379");
+        assert_eq!(lock("lock=redis-multiplexing://locks?persistent=1").unwrap().url, "redis://locks:6379");
+        assert!(lock("lock=rediss://locks:6379").is_err());
     }
 
     #[test]
@@ -228,21 +232,26 @@ mod tests {
 
     #[test]
     fn the_lock_timeouts_come_from_the_dsn_or_the_redis_timeout() {
+        let timeouts = |config: &Config| {
+            let redis = config.lock_redis().unwrap();
+            (redis.connect_timeout.unwrap(), redis.response_timeout.unwrap())
+        };
+
         let config = load([]);
-        assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)));
+        assert_eq!(timeouts(&config), (Duration::from_secs(3), Duration::from_secs(3)));
 
         let config = load([
             ("_APP_REDIS_TIMEOUT", "5"),
             ("_APP_CONNECTIONS_LOCKS", "lock=redis://locks:6379?readTimeout=0.5&connectTimeout=0"),
         ]);
-        assert_eq!(config.lock_timeouts(), (Duration::from_secs(5), Duration::from_millis(500)));
+        assert_eq!(timeouts(&config), (Duration::from_secs(5), Duration::from_millis(500)));
 
         let config = load([("_APP_REDIS_TIMEOUT", "0.5")]);
-        assert_eq!(config.lock_timeouts(), (Duration::from_millis(500), Duration::from_millis(500)));
+        assert_eq!(timeouts(&config), (Duration::from_millis(500), Duration::from_millis(500)));
 
         for value in ["soon", "0", "-1", "1e20", "inf", "nan"] {
             let config = load([("_APP_REDIS_TIMEOUT", value)]);
-            assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)), "{value}");
+            assert_eq!(timeouts(&config), (Duration::from_secs(3), Duration::from_secs(3)), "{value}");
         }
     }
 }

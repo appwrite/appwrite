@@ -1762,17 +1762,17 @@ services:
   # The inactive cohort's maintenance scheduler in Rust. It shares the claim of the PHP scheduler's
   # inactive loop, so beside it one of the two publishes and the other stands by. It gets only the
   # variables the PHP scheduler gets, so the two agree on the region, the claim and the queue.
-  appwrite-schedule-maintenance:
+  appwrite-task-schedule-maintenance:
     profiles:
-      - schedule-maintenance
+      - task-schedule-maintenance
     restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
-    container_name: appwrite-schedule-maintenance
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-schedule-maintenance
+    container_name: appwrite-task-schedule-maintenance
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-task-schedule-maintenance
     networks:
       - appwrite
     depends_on:

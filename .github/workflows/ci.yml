@@ -733,9 +733,9 @@ jobs:
                 fi
               done &&
               [ -z "$ring" ] &&
-              cargo fmt --all --check --manifest-path apps/schedule-maintenance/Cargo.toml &&
-              cargo clippy --manifest-path apps/schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/schedule-maintenance/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
@@ -835,7 +835,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks apps/schedule-maintenance app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -875,18 +875,18 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
-          - name: Build and push schedule-maintenance
+          - name: Build and push task-schedule-maintenance
             if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
             with:
               context: .
-              file: apps/schedule-maintenance/Dockerfile
+              file: apps/task-schedule-maintenance/Dockerfile
               push: true
-              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:schedule-maintenance-${{ github.sha }}
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-maintenance-${{ github.sha }}
               cache-from: |
-                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-schedule-maintenance
-                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-schedule-maintenance
-              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}

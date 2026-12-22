@@ -1239,26 +1239,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "schedule-maintenance"
-version = "0.1.0"
-dependencies = [
- "appwrite-worker",
- "getrandom 0.3.4",
- "redis",
- "serde_json",
- "time",
- "tokio",
- "utopia-config",
- "utopia-dsn",
- "utopia-php-std",
- "utopia-queue",
- "utopia-schedule",
- "utopia-span",
- "utopia-telemetry",
- "utopia-validators",
-]
-
-[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1488,6 +1468,25 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "task-schedule-maintenance"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "getrandom 0.3.4",
+ "serde_json",
+ "time",
+ "tokio",
+ "utopia-config",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-schedule",
+ "utopia-span",
+ "utopia-telemetry",
+ "utopia-validators",
 ]
 
 [[package]]

@@ -22,7 +22,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use redis::aio::ConnectionManagerConfig;
 use utopia_queue::Publisher;
 use utopia_schedule::{Options, RedisStore, Scheduler, SystemClock};
 use utopia_span::{Failure, Span, Stdout};
@@ -107,7 +106,9 @@ fn telemetry(config: &Config) -> Result<Option<OpenTelemetry>, utopia_telemetry:
         return Ok(None);
     };
     let instance = config.worker.hostname.as_deref().unwrap_or_default();
-    OpenTelemetry::new(endpoint, &config.worker.edition, SERVICE, instance).map(Some)
+    let telemetry = OpenTelemetry::new(endpoint, &config.worker.edition, SERVICE, instance)?;
+    telemetry.install();
+    Ok(Some(telemetry))
 }
 
 /// This replica's identity in the claim.
@@ -121,12 +122,10 @@ fn token(config: &Config) -> String {
 async fn connect(config: &Config, cycle: Cycle, telemetry: &dyn Telemetry) -> Result<(Loop, Publisher), Failure> {
     let failure = |error: &dyn std::error::Error| Failure::from_error(error);
 
-    let redis = redis::Client::open(config.lock_dsn()).map_err(|error| failure(&error))?;
-    let (connect, reply) = config.lock_timeouts();
-    let timeouts =
-        ConnectionManagerConfig::new().set_connection_timeout(Some(connect)).set_response_timeout(Some(reply));
-    let redis = redis.get_connection_manager_with_config(timeouts).await.map_err(|error| failure(&error))?;
-    let store = RedisStore::new(redis, format!("{KEY}{}", config.region()));
+    let lock = config.lock_redis().map_err(|message| Failure::new("process.start", message))?;
+    let store = RedisStore::connect_config(&lock, format!("{KEY}{}", config.region()))
+        .await
+        .map_err(|error| failure(&error))?;
     let queue = config.queue_dsn().map_err(|message| Failure::new("process.start", message))?;
     let publisher = Publisher::connect(&queue).await.map_err(|error| failure(&error))?;
 
