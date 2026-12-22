@@ -148,6 +148,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-ping",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -424,6 +425,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-ping"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "utopia-database",
+ "utopia-http",
+]
+
+[[package]]
 name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
@@ -516,6 +526,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-ping",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",

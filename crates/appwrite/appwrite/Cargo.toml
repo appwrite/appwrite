@@ -18,6 +18,7 @@ functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
 locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
+ping = ["dep:appwrite-ping"]
 projects = ["dep:appwrite-projects"]
 proxy = ["dep:appwrite-proxy"]
 reviews = ["dep:appwrite-reviews"]
@@ -95,6 +96,7 @@ appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
 appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
+appwrite-ping = { workspace = true, optional = true }
 appwrite-projects = { workspace = true, optional = true }
 appwrite-proxy = { workspace = true, optional = true }
 appwrite-reviews = { workspace = true, optional = true }
