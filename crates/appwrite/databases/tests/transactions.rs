@@ -1626,7 +1626,12 @@ async fn bulk_operations_validate_access_and_stage_one_log_per_action() {
     let mut related = create.clone();
     related["collectionId"] = json!("posts");
     let bad = write(&stack, "POST", &target, &keyed, json!({"operations":[create,related]})).await;
-    assert_eq!(bad.body["message"], "Bulk operations are not supported for collectionId with relationship attributes");
+    assert_eq!(bad.body["message"], "Bulk create is not supported for collectionId with relationship attributes");
+    for mut related in [upsert.clone(), update.clone(), delete.clone()] {
+        related["collectionId"] = json!("posts");
+        let refused = write(&stack, "POST", &target, &keyed, json!({"operations":[create,related]})).await;
+        assert_eq!(refused.headers["x-appwrite-unported-reason"], "transaction");
+    }
     assert_eq!(staged(&stack, id).await, (0, 0));
     let answer = write(&stack, "POST", &target, &keyed, json!({"operations":[create,upsert]})).await;
     assert_eq!(answer.status, 201);

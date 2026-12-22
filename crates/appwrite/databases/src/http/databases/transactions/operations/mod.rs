@@ -188,20 +188,21 @@ pub(crate) async fn stage(
                 slot.insert(api::collection(context, api, &db, database.clone(), collection_id).await?)
             }
         };
-        if bulk(action) {
-            if parents.has_relationships() {
+        if parents.has_relationships() {
+            // PHP checks whether the other bulk operations touch a relationship.
+            if action == "bulkCreate" {
                 return Err(Error::with_message(
                     ErrorType::GeneralBadRequest,
-                    format!("Bulk operations are not supported for {} with relationship attributes", api.group_param()),
+                    format!("Bulk create is not supported for {} with relationship attributes", api.group_param()),
                 ));
             }
+            return Err(context.refuse(Unported::Transaction));
+        }
+        if bulk(action) {
             let data = bulk_data(context, action, &operation["data"])?;
             let id = operation.get(api.resource_param()).and_then(Json::as_str);
             known.push(staging::log(parents, &transaction, id, action, data));
             continue;
-        }
-        if parents.has_relationships() {
-            return Err(context.refuse(Unported::Transaction));
         }
 
         let document = if action == "create" {
