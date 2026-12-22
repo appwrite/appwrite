@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::git::{self, normalize_repository_path};
 use crate::github::{concat, joined, settle};
 use crate::php::{self, at, each, empty, object, or, path, s};
+use crate::smart_http::SmartHttpRemote;
 use crate::transport::{Call, Method, Params, Response, Transport};
 use crate::webhook;
 
@@ -426,6 +427,14 @@ impl Bitbucket {
             php::set(&mut run, key, value);
         }
         run
+    }
+
+    /// Git Smart HTTP remote authenticated with the credential: an `email:token` pair as it is, a
+    /// bare token under the username Bitbucket pairs it with.
+    pub fn smart_http_remote(&self, owner: &str, repository_name: &str) -> Result<SmartHttpRemote> {
+        let (user, password) = self.token()?.split_once(':').unwrap_or(("x-token-auth", self.token()?));
+        let url = format!("{}/{owner}/{repository_name}.git", self.bitbucket_url);
+        Ok(SmartHttpRemote::basic_auth(url, user, password))
     }
 }
 

@@ -10,6 +10,7 @@ use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, c
 use crate::error::{Error, Result};
 use crate::git::{self, normalize_repository_path};
 use crate::php::{self, at, each, empty, object, or, path, s};
+use crate::smart_http::SmartHttpRemote;
 use crate::transport::{Call, Method, Transport};
 use crate::{jwt, time, webhook};
 
@@ -280,6 +281,11 @@ impl GitHub {
             .values()
             .map(|b| Ok(or(at(closure_array(b, CLASS, "listBranches", 857, "branch")?, "name"), "")))
             .collect()
+    }
+
+    /// Git Smart HTTP remote authenticated with the installation token.
+    pub fn smart_http_remote(&self, owner: &str, repository_name: &str) -> SmartHttpRemote {
+        SmartHttpRemote::basic_auth(self.repository_url(owner, repository_name), owner, &self.access_token)
     }
 }
 

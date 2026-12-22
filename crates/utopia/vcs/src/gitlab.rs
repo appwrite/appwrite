@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 use crate::git::{self, normalize_repository_path};
 use crate::github::concat_if_both;
 use crate::php::{self, at, each, empty, object, or, path, s};
+use crate::smart_http::SmartHttpRemote;
 use crate::transport::{Call, Method, Response, Transport};
 
 /// The class PHP names in errors about this adapter's state.
@@ -122,6 +123,12 @@ impl GitLab {
         let id = php::string(&or(response.at("id"), ""));
         let group = php::string(&or(response.at("path"), ""));
         Ok(php::text(&[id.as_bytes(), b":", group.as_bytes()].concat()))
+    }
+
+    /// Git Smart HTTP remote authenticated with the access token.
+    pub fn smart_http_remote(&self, owner: &str, repository_name: &str) -> Result<SmartHttpRemote> {
+        let url = format!("{}/{}/{repository_name}.git", self.gitlab_url, owner_path(owner));
+        Ok(SmartHttpRemote::basic_auth(url, "oauth2", self.token()?))
     }
 }
 

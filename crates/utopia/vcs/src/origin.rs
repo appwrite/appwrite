@@ -521,7 +521,7 @@ impl Origin {
     }
 
     /// Pure-Rust Git Smart HTTP remote authenticated with the installation token.
-    async fn smart_http_remote(&self, owner: &str, repository_name: &str) -> Result<SmartHttpRemote> {
+    pub async fn smart_http_remote(&self, owner: &str, repository_name: &str) -> Result<SmartHttpRemote> {
         let url = Git::repository_clone_url(self, owner, repository_name).await?;
         Ok(SmartHttpRemote::from_url(&url, Git::repository_clone_headers(self)))
     }

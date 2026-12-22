@@ -5,8 +5,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use php_std::Value;
 use utopia_cache::Cache;
 use utopia_vcs::{Adapter, Bitbucket, Entire, Error as VcsError, Git, GitHub, GitLab, Gitea, Origin};
@@ -328,34 +326,16 @@ impl ProviderAdapter {
         pairs.into_iter().collect()
     }
 
-    /// Builds a `SmartHttpRemote` (stripping inline userinfo into an `Authorization: Basic` header
-    /// and registering secrets for error redaction) for pure-Rust Smart HTTP pushes.
+    /// The authenticated remote a template is pushed to.
     pub async fn smart_http_remote(&self, owner: &str, repo: &str) -> Result<SmartHttpRemote, VcsError> {
-        let raw_url = self.clone_url(owner, repo).await?;
-        let mut headers: Vec<(String, String)> = self.clone_headers().into_iter().collect();
-        let mut secrets = Vec::new();
-        for (_, v) in &headers {
-            if let Some(tok) = v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("Basic ")) {
-                secrets.push(tok.to_owned());
-            }
+        match self {
+            Self::GitHub(a) => Ok(a.smart_http_remote(owner, repo)),
+            Self::GitLab(a) => a.smart_http_remote(owner, repo),
+            Self::Bitbucket(a) => a.smart_http_remote(owner, repo),
+            Self::Gitea(a) => a.smart_http_remote(owner, repo),
+            Self::Origin(a) => a.smart_http_remote(owner, repo).await,
+            Self::Entire(a) => a.smart_http_remote(owner, repo).await,
         }
-
-        // Convert `entire://host/path` to `https://host/path` if Entire cell accepts Smart HTTP.
-        let normalized =
-            if let Some(rest) = raw_url.strip_prefix("entire://") { format!("https://{rest}") } else { raw_url };
-
-        // Extract `https://user:pass@host/path` into `https://host/path` + `Authorization: Basic`.
-        let (clean_url, basic) = split_url_userinfo(&normalized);
-        if let Some((user, pass)) = basic {
-            if !pass.is_empty() {
-                secrets.push(pass.clone());
-            }
-            let encoded = STANDARD.encode(format!("{user}:{pass}"));
-            secrets.push(encoded.clone());
-            headers.push(("Authorization".to_owned(), format!("Basic {encoded}")));
-        }
-
-        Ok(SmartHttpRemote { url: clean_url, headers, secrets })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -546,36 +526,51 @@ impl ProviderAdapter {
     }
 }
 
-fn split_url_userinfo(url: &str) -> (String, Option<(String, String)>) {
-    let Some(scheme_end) = url.find("://") else {
-        return (url.to_owned(), None);
-    };
-    let scheme = &url[..scheme_end + 3];
-    let rest = &url[scheme_end + 3..];
-    let authority_end = rest.find('/').unwrap_or(rest.len());
-    let authority = &rest[..authority_end];
-    let path = &rest[authority_end..];
-    let Some(at) = authority.rfind('@') else {
-        return (url.to_owned(), None);
-    };
-    let userinfo = &authority[..at];
-    let host = &authority[at + 1..];
-    let (user, pass) = match userinfo.split_once(':') {
-        Some((u, p)) => (u.to_owned(), p.to_owned()),
-        None => (userinfo.to_owned(), String::new()),
-    };
-    (format!("{scheme}{host}{path}"), Some((user, pass)))
-}
-
 #[cfg(test)]
 mod tests {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
     use super::*;
 
-    #[test]
-    fn splits_inline_userinfo_cleanly() {
-        let (clean, creds) = split_url_userinfo("https://x-access-token:ghs_secret@github.com/acme/web.git");
-        assert_eq!(clean, "https://github.com/acme/web.git");
-        assert_eq!(creds, Some(("x-access-token".into(), "ghs_secret".into())));
+    #[tokio::test]
+    async fn every_provider_has_an_authenticated_push_remote() {
+        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        let mut gitlab = GitLab::new(cache.clone());
+        gitlab.set_endpoint("https://gitlab.test/");
+        gitlab.initialize("", "", None, Some("token"), None).await.unwrap();
+        let mut gitea = Gitea::new(cache.clone());
+        gitea.set_endpoint("https://gitea.test/");
+        gitea.initialize("", "", None, Some("token"), None).await.unwrap();
+        let mut bitbucket = Bitbucket::new(cache.clone());
+        bitbucket.initialize("", "", None, Some("token"), None).await.unwrap();
+        let mut atlassian = Bitbucket::new(cache.clone());
+        atlassian.initialize("", "", None, Some("me@acme.test:token"), None).await.unwrap();
+        let tokens = r#"{"jwtToken":"jwt","accessToken":"token"}"#;
+        cache.save("7", &tokens.into(), "", 0).await.unwrap();
+        let mut github = GitHub::new(cache);
+        github.initialize("7", "key", Some("1"), None, None).await.unwrap();
+
+        for (adapter, url, login) in [
+            (ProviderAdapter::GitHub(Box::new(github)), "https://github.com/acme/web", "acme:token"),
+            (ProviderAdapter::GitLab(Box::new(gitlab)), "https://gitlab.test/acme/web.git", "oauth2:token"),
+            (ProviderAdapter::Gitea(Box::new(gitea)), "https://gitea.test/acme/web.git", "acme:token"),
+            (
+                ProviderAdapter::Bitbucket(Box::new(bitbucket)),
+                "https://bitbucket.org/acme/web.git",
+                "x-token-auth:token",
+            ),
+            (
+                ProviderAdapter::Bitbucket(Box::new(atlassian)),
+                "https://bitbucket.org/acme/web.git",
+                "me@acme.test:token",
+            ),
+        ] {
+            let remote = adapter.smart_http_remote("acme", "web").await.unwrap();
+            assert_eq!(remote.url, url);
+            assert_eq!(remote.headers, [("Authorization".to_owned(), format!("Basic {}", STANDARD.encode(login)))]);
+            assert!(remote.secrets.contains(&"token".to_owned()));
+        }
     }
 
     /// An account in several workspaces: the first it lists is not the one with the repository.

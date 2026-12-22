@@ -366,9 +366,8 @@ impl Gitea {
             .collect())
     }
 
-    /// Builds a pure-Rust Git Smart HTTP remote authenticated with the access token, for the
-    /// writes Gogs' REST API cannot perform.
-    fn smart_http_remote(&self, owner: &str, repository_name: &str) -> Result<SmartHttpRemote> {
+    /// Git Smart HTTP remote authenticated with the access token.
+    pub fn smart_http_remote(&self, owner: &str, repository_name: &str) -> Result<SmartHttpRemote> {
         let token = self.token()?;
         let url = format!("{}/{owner}/{repository_name}.git", self.gitea_url.trim_end_matches('/'));
         Ok(SmartHttpRemote::basic_auth(url, owner, token))
