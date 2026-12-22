@@ -113,12 +113,24 @@ assert_eq!(response.answers()[1].ty(), Record::TYPE_RRSIG);
 ```php
 use Utopia\DNS\DNSSEC\Key;
 use Utopia\DNS\DNSSEC\Signer;
+use Utopia\DNS\Message;
+use Utopia\DNS\Message\Edns;
+use Utopia\DNS\Message\Question;
+use Utopia\DNS\Message\Record;
+use Utopia\DNS\Zone;
 
+$zone = new Zone(
+    'example.com',
+    [new Record('www.example.com', Record::TYPE_A, ttl: 60, rdata: '192.0.2.1')],
+    new Record('example.com', Record::TYPE_SOA, ttl: 3600, rdata: 'ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300'),
+);
+$secret = random_bytes(32);
 $stored = Key::encrypt(Key::generate(), $secret, 'example.com');
 
 $key = Key::decrypt($stored, $secret, 'example.com');
 $signer = new Signer($key, published: [$key]);
-$response = $signer->lookup($query->message, $zone);
+$query = Message::query(new Question('www.example.com', Record::TYPE_A), edns: new Edns(dnssec: true));
+var_dump($signer->lookup($query, $zone)->answers[1]->type === Record::TYPE_RRSIG); // bool(true)
 ```
 
 Publish the DS record only once every nameserver signs and cached unsigned answers have expired. To turn signing off, remove the DS record and keep signing until its TTL has passed. To replace a key, publish both keys, then both DS records, then sign with the new key, and only then remove the old ones (RFC 6781 section 4.1.2).
