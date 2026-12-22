@@ -315,7 +315,7 @@ class Create extends Action
         return $limit === null ? $found : \array_slice($found, 0, $limit);
     }
 
-    private function isProjectInCurrentRegion(Document $project): bool
+    protected function isProjectInCurrentRegion(Document $project): bool
     {
         try {
             $dsn = new DSN($project->getAttribute('database'));
