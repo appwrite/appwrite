@@ -29,7 +29,6 @@ use Utopia\Cache\Cache;
 use Utopia\Cdn\Certificates\Provider as Certificates;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter\Memory;
-use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -88,10 +87,7 @@ final class DeletesTest extends TestCase
         foreach (['projects' => $collections['console']['projects'], 'schedules' => $collections['console']['schedules'], 'functions' => $collections['projects']['functions']] as $id => $collection) {
             $this->database->createCollection(Collection::create(
                 id: $id,
-                // Not a schedule's encrypted data, which would need the project keys of a platform database
-                attributes: $id === 'schedules'
-                    ? \array_values(\array_filter($collection['attributes'], static fn (Attribute $attribute): bool => !\in_array('encrypt', $attribute->filters, true)))
-                    : $collection['attributes'],
+                attributes: $collection['attributes'],
                 indexes: $collection['indexes'],
             ));
         }
