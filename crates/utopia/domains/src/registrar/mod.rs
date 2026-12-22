@@ -367,6 +367,9 @@ pub trait Registrar: Send + Sync {
     async fn update_domain(&self, domain: &str, details: UpdateDetails) -> Result<bool>;
     /// Change delegation.
     async fn update_nameservers(&self, domain: &str, hosts: &[String]) -> Result<Nameservers>;
+    /// Turn off DNSSEC by removing every DS record from the registry.
+    /// Resolvers can keep the removed records until their TTL expires.
+    async fn remove_dnssec(&self, domain: &str) -> Result<()>;
     /// List pending verifications if supported.
     async fn get_unverified_contacts(&self) -> Result<Vec<Verification>> {
         Ok(vec![])
@@ -429,6 +432,7 @@ enum Operation {
     Renew,
     Update,
     Nameservers,
+    Dnssec,
     Resend,
     Cancel,
 }
@@ -441,6 +445,7 @@ impl Operation {
             Self::Renew => "renew",
             Self::Update => "updateDomain",
             Self::Nameservers => "updateNameservers",
+            Self::Dnssec => "removeDnssec",
             Self::Resend => "resendVerification",
             Self::Cancel => "cancelPurchase",
         };
