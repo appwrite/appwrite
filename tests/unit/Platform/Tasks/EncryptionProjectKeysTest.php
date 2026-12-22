@@ -264,6 +264,19 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame($keyed, $this->dbForProject->skipFilters(fn () => $this->dbForProject->getDocument('variables', 'keyed'))->getAttribute('value'));
     }
 
+    public function testAValueWithANullKeyIsNeitherMovedNorRotated(): void
+    {
+        // Readers treat any key field as naming a project key, so both modes must leave it too
+        $value = (string) \json_encode(['key' => null, 'version' => '1'] + (array) \json_decode($this->legacy('one'), true), JSON_UNESCAPED_SLASHES);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'null', 'value' => $value]);
+
+        $moved = $this->move(commit: false);
+        $rotated = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
+
+        $this->assertSame(0, $moved);
+        $this->assertSame(0, $rotated);
+    }
+
     public function testASecondRunHasNothingLeftToMove(): void
     {
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);

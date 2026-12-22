@@ -157,6 +157,25 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->download($database));
     }
 
+    public function testAnEnvelopeWithANullProjectKeyIsNeverRotated(): void
+    {
+        // Readers treat any projectKey field as a project envelope, so rotation must leave it too
+        $envelope = ['key' => \base64_encode(Cipher::generate()->wrap('first-key')), 'version' => '1', 'projectKey' => null];
+        $file = [
+            'path' => $this->root . '/bucket/photo.png',
+            'openSSLVersion' => '1',
+            'openSSLCipher' => Cipher::NAME,
+            'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
+        ];
+
+        $found = new Encryption()->action('false', '', 100, 'files', 'current-version', 0, $this->bucket($file), fn () => $this->bucket($file), $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        $database = $this->bucket($file);
+        $this->reencrypt($database);
+
+        $this->assertSame(0, $found);
+        $this->assertSame([], $database->stored);
+    }
+
     public function testAFileDeletedMidRewriteLeavesNoNewObject(): void
     {
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));

@@ -454,9 +454,10 @@ class Encryption extends Action
             $stale = [Query::isNotNull('openSSLCipher'), Query::notEqual('openSSLVersion', $version)];
 
             foreach ($dbForProject->cursor($collection, $stale, batchSize: $batch) as $file) {
-                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here
+                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here.
+                // A null projectKey counts, as it does for the readers.
                 $metadata = $file->getAttribute('metadata', []);
-                if ($file->getAttribute('openSSLCipher', '') === '' || isset($metadata['encryption']['projectKey'])) {
+                if ($file->getAttribute('openSSLCipher', '') === '' || \array_key_exists('projectKey', $metadata['encryption'] ?? [])) {
                     continue;
                 }
 
@@ -547,7 +548,7 @@ class Encryption extends Action
         $envelope = $this->envelope($value);
 
         // A value under a project key records the master key version that wraps that key, not a global key version
-        return $envelope !== null && !isset($envelope['key']) && (string) $envelope['version'] !== $version;
+        return $envelope !== null && !\array_key_exists('key', $envelope) && (string) $envelope['version'] !== $version;
     }
 
     /**
@@ -561,7 +562,7 @@ class Encryption extends Action
 
         $envelope = $this->envelope($value);
 
-        return $envelope !== null && !isset($envelope['key']) ? 1 : 0;
+        return $envelope !== null && !\array_key_exists('key', $envelope) ? 1 : 0;
     }
 
     /**
