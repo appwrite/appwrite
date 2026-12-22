@@ -68,7 +68,7 @@ async fn databases() -> (Database, Database) {
     }
     reader.create(None).await.unwrap();
     for (id, attributes) in [
-        ("customers", vec![Attribute::string("name", 64), bound("secret")]),
+        ("customers", vec![Attribute::string("name", 64), Attribute::integer("rank"), bound("secret")]),
         ("notes", vec![Attribute::string("customerId", 64), bound("secret")]),
     ] {
         let collection = Collection::create(id, id, attributes, vec![], None, false, Default::default()).unwrap();
@@ -84,6 +84,9 @@ async fn databases() -> (Database, Database) {
         document.put("$id", Value::from(id));
         for (key, value) in pairs {
             document.put(key, Value::from(value));
+        }
+        if collection == "customers" {
+            document.put("rank", Value::Int(if id == "c1" { 1 } else { 2 }));
         }
         writer.create_document(collection, document).await.unwrap();
     }
@@ -160,10 +163,7 @@ async fn group_by_refuses_a_bound_attribute() {
         queries.push(Query::count("*", "total"));
         let refused = reader.aggregate("customers", queries).await.unwrap_err();
         assert_eq!(refused.kind(), Kind::Query, "{attribute}: {refused}");
-        assert!(
-            refused.to_string().contains(&format!("Cannot group by encrypted attribute: {attribute}")),
-            "{attribute}: {refused}"
-        );
+        assert_eq!(refused.to_string(), format!("Invalid query: Cannot group by encrypted attribute: {attribute}"));
     }
 
     let rows = reader
@@ -207,6 +207,51 @@ async fn distinct_refuses_a_bound_selection() {
         secrets.sort();
         assert_eq!(secrets, ["blue", "red"]);
     }
+}
+
+/// `count()` and `sum()` over distinct rows read the rows `find()` returns, so they refuse the selections it refuses,
+/// also when validation is skipped (`testCountAndSumRefuseADistinctEncryptedSelection`).
+#[utopia_async::test]
+async fn count_and_sum_refuse_a_distinct_bound_selection() {
+    let (reader, _writer) = databases().await;
+    for (attribute, queries) in [
+        ("secret", vec![Query::distinct(), Query::select(["rank", "secret"])]),
+        ("note.secret", vec![note(), Query::distinct(), Query::select(["rank", "note.secret"])]),
+    ] {
+        let message = format!("Cannot select distinct encrypted attribute: {attribute}");
+        let read = utopia_database::PermissionType::Read;
+        let results = [
+            ("count", reader.count("customers", queries.clone(), None).await.map(|_| ())),
+            ("sum", reader.sum("customers", "rank", queries.clone(), None).await.map(|_| ())),
+            (
+                "unvalidated find",
+                reader.skip_validation(reader.find("customers", queries.clone(), read)).await.map(|_| ()),
+            ),
+            (
+                "unvalidated count",
+                reader.skip_validation(reader.count("customers", queries.clone(), None)).await.map(|_| ()),
+            ),
+            (
+                "unvalidated sum",
+                reader.skip_validation(reader.sum("customers", "rank", queries, None)).await.map(|_| ()),
+            ),
+        ];
+        let accepted: Vec<&str> =
+            results.iter().filter(|(_, result)| result.is_ok()).map(|(method, _)| *method).collect();
+        assert!(accepted.is_empty(), "{accepted:?} read distinct {attribute}");
+        for (method, refused) in results {
+            let refused = refused.unwrap_err();
+            assert_eq!(refused.kind(), Kind::Query, "{method}: {refused}");
+            assert_eq!(refused.to_string(), message, "{method}");
+        }
+    }
+
+    let distinct = |attribute: &str| vec![Query::distinct(), Query::select([attribute])];
+    assert_eq!(reader.count("customers", distinct("name"), None).await.unwrap(), 2);
+    assert_eq!(reader.count("customers", distinct("*"), None).await.unwrap(), 2);
+    assert_eq!(reader.count("customers", vec![Query::select(["secret"])], None).await.unwrap(), 2);
+    let sum = reader.sum("customers", "rank", distinct("rank"), None).await.unwrap();
+    assert_eq!(utopia_database::value::to_text(&sum), "3");
 }
 
 #[utopia_async::test]
