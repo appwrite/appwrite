@@ -74,6 +74,7 @@ use Utopia\Storage\Device;
 use Utopia\Storage\Device\AWS;
 use Utopia\Storage\Device\Backblaze;
 use Utopia\Storage\Device\DOSpaces;
+use Utopia\Storage\Device\Fallback;
 use Utopia\Storage\Device\Linode;
 use Utopia\Storage\Device\Local;
 use Utopia\Storage\Device\S3;
@@ -447,7 +448,8 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
     $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
 
     // Function and site code can have a connection of its own, apart from every other file.
-    if ($connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'))) {
+    $isCode = $connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'));
+    if ($isCode) {
         $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
     }
 
@@ -508,7 +510,7 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
                 // A configured bucket may carry a key prefix (`bucket/prefix`); the bucket is its first segment.
                 $bucketName = \explode('/', \trim($bucket, '/'))[0];
 
-                return new S3(
+                $storage = new S3(
                     $bucketRoot,
                     $accessKey,
                     $accessSecret,
@@ -523,20 +525,41 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
                         default => null,
                     },
                 );
+                break;
             }
 
-            return new AWS($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            $storage = new AWS($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            break;
         case DeviceType::DoSpaces:
-            return new DOSpaces($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            $storage = new DOSpaces($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            break;
         case DeviceType::Backblaze:
-            return new Backblaze($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            $storage = new Backblaze($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            break;
         case DeviceType::Linode:
-            return new Linode($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            $storage = new Linode($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            break;
         case DeviceType::Wasabi:
-            return new Wasabi($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            $storage = new Wasabi($root, $accessKey, $accessSecret, $bucket, $region, client: $client);
+            break;
         case DeviceType::Local:
-            return new Local($root);
+            $storage = new Local($root);
+            break;
     }
+
+    // While code moves to another bucket, what the one in use does not have is looked up in the other.
+    $fallback = $isCode ? System::getEnv('_APP_CONNECTIONS_STORAGE_CODE_FALLBACK', '') : '';
+    if ($fallback === '') {
+        return $storage;
+    }
+
+    $fallback = getDevice($root, $fallback, $client);
+    // Builds write to the local device themselves, so its files are only read through checks a fallback would skip.
+    if ($storage instanceof Local || $fallback instanceof Local) {
+        throw new \Exception('_APP_CONNECTIONS_STORAGE_CODE_FALLBACK cannot be used with local storage');
+    }
+
+    return new Fallback($storage, $fallback);
 }
 
 // Read by the response cache only. Reused connections keep a read near the cost of a

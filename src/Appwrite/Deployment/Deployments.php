@@ -37,6 +37,7 @@ use Utopia\Database\Role;
 use Utopia\DSN\DSN;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Device;
+use Utopia\Storage\Device\Fallback;
 use Utopia\Storage\Device\Local;
 use Utopia\Storage\DeviceType;
 use Utopia\System\System;
@@ -934,6 +935,10 @@ readonly class Deployments
         $cacheKey = static::cacheKey($projectId, $resource->getId(), $runtime['image'] ?? '');
         $cachePath = static::cachePath($projectId, $cacheKey);
         $device = static::device($projectId);
+        if ($device instanceof Fallback) {
+            // The sidecar is given one bucket, so a cache only the other one has cannot be pulled.
+            $device = $device->getDevice();
+        }
 
         $volume = System::getEnv('_APP_BUILDS_VOLUME', 'appwrite-builds');
         $outputDirectory = static::outputDirectory($projectId, $deploymentId);
