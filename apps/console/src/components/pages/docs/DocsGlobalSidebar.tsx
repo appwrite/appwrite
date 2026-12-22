@@ -571,7 +571,7 @@ export function DocsGlobalSidebar({
     if (!hasMounted) return
     // During a navigation the location is the pending one. A redirected path
     // is never rendered: the docs route forwards it and gates its target.
-    if (getDocsRedirectTarget(pathname.replace(/^\/docs\/?/, ''))) return
+    if (getDocsRedirectTarget(pathname.slice('/docs/'.length))) return
     if (!features.partnersDocs && isPartnersDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
       return
