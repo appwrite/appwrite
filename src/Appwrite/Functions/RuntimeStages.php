@@ -1,0 +1,195 @@
+<?php
+
+namespace Appwrite\Functions;
+
+use Appwrite\Extend\Exception;
+use Utopia\Config\Config;
+
+/**
+ * Where each runtime version is in its lifecycle: supported, deprecated,
+ * frozen, migrated or removed. The schedule comes from
+ * `_APP_COMPUTE_RUNTIME_STAGES`, a JSON object keyed by runtime version:
+ *
+ *     {"node-16.0": {"deprecatedAt": "2026-12-22", "frozenAt": "2027-02-01",
+ *                    "migratedAt": "2027-04-01", "replacement": "node-26"}}
+ *
+ * A version without an entry, or before its first date, is supported. Stages
+ * are evaluated at the time given, so a published date takes effect without a
+ * deploy.
+ */
+final readonly class RuntimeStages
+{
+    public const string SUPPORTED = 'supported';
+    public const string DEPRECATED = 'deprecated';
+    public const string FROZEN = 'frozen';
+    public const string MIGRATED = 'migrated';
+    public const string REMOVED = 'removed';
+
+    /**
+     * Each stage after supported, in order, with the schedule field that starts it.
+     */
+    private const array DATES = [
+        self::DEPRECATED => 'deprecatedAt',
+        self::FROZEN => 'frozenAt',
+        self::MIGRATED => 'migratedAt',
+        self::REMOVED => 'removedAt',
+    ];
+
+    /**
+     * @param array<string, array{dates: array<string, \DateTimeImmutable>, replacement: ?string}> $schedule
+     */
+    private function __construct(private array $schedule)
+    {
+    }
+
+    /**
+     * Parses the schedule. An empty value schedules nothing; an invalid one
+     * throws, so a bad configuration stops the server from starting instead of
+     * silently enforcing nothing.
+     */
+    public static function fromJson(string $json): self
+    {
+        if (\trim($json) === '') {
+            return new self([]);
+        }
+
+        try {
+            $entries = \json_decode($json, true, 8, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $error) {
+            throw new \InvalidArgumentException('_APP_COMPUTE_RUNTIME_STAGES is not valid JSON: ' . $error->getMessage(), previous: $error);
+        }
+
+        if (!\is_array($entries) || \array_is_list($entries) && $entries !== []) {
+            throw new \InvalidArgumentException('_APP_COMPUTE_RUNTIME_STAGES must be an object keyed by runtime version.');
+        }
+
+        $schedule = [];
+        foreach ($entries as $runtime => $entry) {
+            if (!\is_array($entry)) {
+                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}] must be an object.");
+            }
+
+            $unknown = \array_diff(\array_keys($entry), [...\array_values(self::DATES), 'replacement']);
+            if ($unknown !== []) {
+                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}] has unknown fields: " . \implode(', ', $unknown) . '.');
+            }
+
+            $dates = [];
+            $previous = null;
+            foreach (self::DATES as $stage => $field) {
+                if (!isset($entry[$field])) {
+                    continue;
+                }
+
+                $date = \is_string($entry[$field]) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $entry[$field], new \DateTimeZone('UTC')) : false;
+                if ($date === false || $date->format('Y-m-d') !== $entry[$field]) {
+                    throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}].{$field} must be a date such as 2027-02-01.");
+                }
+                if ($previous !== null && $date < $previous) {
+                    throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}].{$field} is earlier than the stage before it.");
+                }
+
+                $dates[$stage] = $previous = $date;
+            }
+
+            $replacement = $entry['replacement'] ?? null;
+            if ($replacement !== null && (!\is_string($replacement) || $replacement === '' || $replacement === $runtime)) {
+                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}].replacement must name another runtime version.");
+            }
+
+            $schedule[(string) $runtime] = ['dates' => $dates, 'replacement' => $replacement];
+        }
+
+        return new self($schedule);
+    }
+
+    /**
+     * The schedule this server was started with (`runtime-stages` in the config).
+     */
+    public static function current(): self
+    {
+        $stages = Config::getParam('runtime-stages');
+
+        return $stages instanceof self ? $stages : new self([]);
+    }
+
+    /**
+     * The stage a runtime version is in at a point in time.
+     */
+    public function stage(string $runtime, \DateTimeInterface $at): string
+    {
+        $current = self::SUPPORTED;
+        foreach ($this->schedule[$runtime]['dates'] ?? [] as $stage => $date) {
+            if ($date <= $at) {
+                $current = $stage;
+            }
+        }
+
+        return $current;
+    }
+
+    /**
+     * Whether a runtime version has reached a stage, or one after it.
+     */
+    public function reached(string $runtime, string $stage, \DateTimeInterface $at): bool
+    {
+        $order = [self::SUPPORTED, ...\array_keys(self::DATES)];
+
+        return \array_search($this->stage($runtime, $at), $order, true) >= \array_search($stage, $order, true);
+    }
+
+    /**
+     * The date a runtime version enters a stage, if one is scheduled.
+     */
+    public function date(string $runtime, string $stage): ?\DateTimeImmutable
+    {
+        return $this->schedule[$runtime]['dates'][$stage] ?? null;
+    }
+
+    /**
+     * The version a runtime version's resources move to at migration, if one is set.
+     */
+    public function replacement(string $runtime): ?string
+    {
+        return $this->schedule[$runtime]['replacement'] ?? null;
+    }
+
+    /**
+     * Refuses picking a deprecated version for a new function or site, or
+     * switching one to it.
+     *
+     * @throws Exception
+     */
+    public function assertSelectable(string $runtime, \DateTimeInterface $at, string $resourceType): void
+    {
+        if ($this->reached($runtime, self::DEPRECATED, $at)) {
+            throw new Exception(Exception::FUNCTION_RUNTIME_DEPRECATED, $this->reason($runtime, $this->stage($runtime, $at), 'pick a supported version instead', $resourceType));
+        }
+    }
+
+    /**
+     * Refuses building on a frozen version.
+     *
+     * @throws Exception
+     */
+    public function assertBuildable(string $runtime, \DateTimeInterface $at, string $resourceType): void
+    {
+        if ($this->reached($runtime, self::FROZEN, $at)) {
+            throw new Exception(Exception::FUNCTION_RUNTIME_FROZEN, $this->reason($runtime, $this->stage($runtime, $at), 'switch to a supported version to build again', $resourceType));
+        }
+    }
+
+    /**
+     * @param string $resourceType `functions` or `sites`, for the lifecycle page to link
+     */
+    private function reason(string $runtime, string $stage, string $action, string $resourceType): string
+    {
+        $since = $this->date($runtime, $stage)?->format('F j, Y');
+        $replacement = $this->replacement($runtime);
+
+        return 'Runtime "' . $runtime . '" is ' . $stage . ($since === null ? '' : ' since ' . $since)
+            . ' because it has reached its end of life. '
+            . \ucfirst($replacement === null ? $action : $action . ', such as "' . $replacement . '"') . '.'
+            . ' See https://appwrite.io/docs/products/' . ($resourceType === 'sites' ? 'sites/runtime-lifecycle' : 'functions/runtimes/lifecycle');
+    }
+}

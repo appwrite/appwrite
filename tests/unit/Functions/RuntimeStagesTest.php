@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Functions;
+
+use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+final class RuntimeStagesTest extends TestCase
+{
+    private const string SCHEDULE = '{
+        "node-16.0": {"deprecatedAt": "2026-12-22", "frozenAt": "2027-02-01", "migratedAt": "2027-04-01", "replacement": "node-26"},
+        "python-3.9": {"deprecatedAt": "2026-12-22"}
+    }';
+
+    private static function at(string $date): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable($date, new \DateTimeZone('UTC'));
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function stages(): array
+    {
+        return [
+            'before the first date' => ['node-16.0', '2026-12-21T23:59:59', RuntimeStages::SUPPORTED],
+            'on the deprecation date' => ['node-16.0', '2026-12-22T00:00:00', RuntimeStages::DEPRECATED],
+            'the day before the freeze' => ['node-16.0', '2027-01-31T23:59:59', RuntimeStages::DEPRECATED],
+            'on the freeze date' => ['node-16.0', '2027-02-01T00:00:00', RuntimeStages::FROZEN],
+            'after migration' => ['node-16.0', '2027-06-01T00:00:00', RuntimeStages::MIGRATED],
+            'only deprecation scheduled' => ['python-3.9', '2030-01-01T00:00:00', RuntimeStages::DEPRECATED],
+            'not scheduled' => ['node-26', '2030-01-01T00:00:00', RuntimeStages::SUPPORTED],
+        ];
+    }
+
+    #[DataProvider('stages')]
+    public function testStage(string $runtime, string $at, string $stage): void
+    {
+        $this->assertSame($stage, RuntimeStages::fromJson(self::SCHEDULE)->stage($runtime, self::at($at)));
+    }
+
+    public function testEmptyScheduleSupportsEverything(): void
+    {
+        $stages = RuntimeStages::fromJson('');
+
+        $this->assertSame(RuntimeStages::SUPPORTED, $stages->stage('node-16.0', self::at('2030-01-01')));
+        $stages->assertSelectable('node-16.0', self::at('2030-01-01'), 'functions');
+        $stages->assertBuildable('node-16.0', self::at('2030-01-01'), 'functions');
+        $this->assertSame(RuntimeStages::SUPPORTED, RuntimeStages::fromJson('{}')->stage('node-16.0', self::at('2030-01-01')));
+    }
+
+    public function testDatesAndReplacement(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+
+        $this->assertSame('2027-02-01T00:00:00+00:00', $stages->date('node-16.0', RuntimeStages::FROZEN)?->format(\DATE_ATOM));
+        $this->assertNull($stages->date('node-16.0', RuntimeStages::REMOVED));
+        $this->assertNull($stages->date('node-26', RuntimeStages::DEPRECATED));
+        $this->assertSame('node-26', $stages->replacement('node-16.0'));
+        $this->assertNull($stages->replacement('python-3.9'));
+    }
+
+    public function testDeprecatedVersionCannotBeSelectedButStillBuilds(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+        $deprecated = self::at('2027-01-15');
+
+        $stages->assertBuildable('node-16.0', $deprecated, 'functions');
+
+        try {
+            $stages->assertSelectable('node-16.0', $deprecated, 'sites');
+            $this->fail('A deprecated version was selectable.');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::FUNCTION_RUNTIME_DEPRECATED, $error->getType());
+            $this->assertSame(400, $error->getCode());
+            $this->assertStringContainsString('"node-16.0" is deprecated since December 22, 2026', $error->getMessage());
+            $this->assertStringContainsString('"node-26"', $error->getMessage());
+            $this->assertStringContainsString('/docs/products/sites/runtime-lifecycle', $error->getMessage());
+        }
+    }
+
+    public function testFrozenVersionCannotBuild(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+
+        try {
+            $stages->assertBuildable('node-16.0', self::at('2027-02-01'), 'functions');
+            $this->fail('A frozen version could build.');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::FUNCTION_RUNTIME_FROZEN, $error->getType());
+            $this->assertStringContainsString('"node-16.0" is frozen since February 1, 2027', $error->getMessage());
+            $this->assertStringContainsString('/docs/products/functions/runtimes/lifecycle', $error->getMessage());
+        }
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidSchedules(): array
+    {
+        return [
+            'not JSON' => ['{node'],
+            'a list' => ['["node-16.0"]'],
+            'entry not an object' => ['{"node-16.0": "2027-02-01"}'],
+            'unknown field' => ['{"node-16.0": {"frozen": "2027-02-01"}}'],
+            'not a date' => ['{"node-16.0": {"frozenAt": "February"}}'],
+            'a date and time' => ['{"node-16.0": {"frozenAt": "2027-02-01T00:00:00Z"}}'],
+            'impossible date' => ['{"node-16.0": {"frozenAt": "2027-02-30"}}'],
+            'out of order' => ['{"node-16.0": {"deprecatedAt": "2027-03-01", "frozenAt": "2027-02-01"}}'],
+            'replacement is itself' => ['{"node-16.0": {"replacement": "node-16.0"}}'],
+            'replacement not a string' => ['{"node-16.0": {"replacement": 26}}'],
+        ];
+    }
+
+    #[DataProvider('invalidSchedules')]
+    public function testInvalidScheduleIsRefused(string $json): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        RuntimeStages::fromJson($json);
+    }
+}
