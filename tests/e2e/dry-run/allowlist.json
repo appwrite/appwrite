@@ -138,5 +138,10 @@
         "route": "POST /v1/functions/:functionId/executions",
         "condition": "never-requested",
         "reason": "The Users and Account pair suites do not create executions. ExecutionReplayTest.php checks the immediate async POST and both recorded jobs directly on the shadow API."
+    },
+    {
+        "route": "POST /v1/vcs/github/events",
+        "condition": "never-requested",
+        "reason": "The Users and Account pair suites send no webhooks. GitHubEventsReplayTest.php sends deliveries directly to the shadow API."
     }
 ]
