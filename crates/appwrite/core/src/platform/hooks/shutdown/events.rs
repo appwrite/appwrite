@@ -3,11 +3,12 @@
 //! triggers `$queueForEvents`; hooks.json `events`).
 
 use bytes::Bytes;
+use futures_util::TryStreamExt;
 use php_std::json::Flags;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use utopia_database::value::to_text;
-use utopia_database::{PermissionType, Query};
+use utopia_database::{Database, PermissionType, Query};
 
 use super::{Job, raw};
 use crate::database::Databases;
@@ -143,46 +144,38 @@ impl Job {
         }
         // Read before the database, so a purge in between rejects the save.
         let generation = self.state.cache.lease(&key).await.ok();
-        // `EventProcessor::getFunctionsEvents`: every function's events, by
-        // pages of 100.
-        let mut events: Vec<String> = Vec::new();
-        let limit = 100;
-        let mut offset = 0;
-        loop {
-            let page = db
-                .find(
-                    "functions",
-                    vec![
-                        Query::select(["$id", "events"]),
-                        Query::limit(limit),
-                        Query::offset(offset),
-                        Query::order_asc("$sequence", None),
-                    ],
-                    PermissionType::Read,
-                )
-                .await;
-            let functions = match page {
-                Ok(functions) => functions,
-                Err(e) => {
-                    tracing::warn!(error = %e, "functions events lookup failed");
-                    return Vec::new();
-                }
-            };
-            for function in &functions {
-                for event in function.strings("events") {
-                    if !events.contains(&event) {
-                        events.push(event);
-                    }
-                }
+        let events = match subscriber_events(&db).await {
+            Ok(events) => events,
+            Err(e) => {
+                tracing::warn!(error = %e, "functions events lookup failed");
+                return Vec::new();
             }
-            if (functions.len() as i64) < limit {
-                break;
-            }
-            offset += limit;
-        }
+        };
         if let Some(generation) = generation {
             let _ = self.state.cache.save_native_with_lease(&key, &events, FIELD, &generation).await;
         }
         events
     }
+}
+
+// Continue from the last sequence so deleting an earlier function cannot
+// shift an unchanged subscriber past the next page.
+async fn subscriber_events(db: &Database) -> utopia_database::Result<Vec<String>> {
+    let mut functions = db
+        .cursor(
+            "functions",
+            vec![Query::select(["$id", "events"]), Query::order_asc("$sequence", None)],
+            100,
+            PermissionType::Read,
+        )
+        .await?;
+    let mut events = Vec::new();
+    while let Some(function) = functions.try_next().await? {
+        for event in function.strings("events") {
+            if !events.contains(&event) {
+                events.push(event);
+            }
+        }
+    }
+    Ok(events)
 }

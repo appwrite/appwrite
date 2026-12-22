@@ -153,8 +153,8 @@ function SiteLayoutContent() {
   const showUsageTab = features.usageStats && canSeeUsageNav(access, features)
   const showFirewallTab =
     isCloudProfile() && canSeeProjectNavItem(access, features, 'firewall')
-  // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
-  const showRuntimeLogsTab = isCloudProfile() && features.runtimeLogs
+  // Cloud only: self-hosted doesn't serve `/v1/logs`.
+  const showRuntimeLogsTab = isCloudProfile()
   const { visible: showReviewsTab } = useReviewsAccess(projectId)
 
   const [cancelBuildDialogOpen, setCancelBuildDialogOpen] = useState(false)

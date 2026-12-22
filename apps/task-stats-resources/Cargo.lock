@@ -3102,6 +3102,8 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "utopia-dsn",
+ "utopia-php-std",
  "utopia-telemetry",
 ]
 

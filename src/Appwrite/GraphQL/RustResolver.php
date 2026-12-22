@@ -58,6 +58,7 @@ final class RustResolver
         array $args,
         array $objects = [],
         bool $multipart = false,
+        ?Response $outer = null,
     ): ?\stdClass {
         try {
             $outgoing = $this->buildRequest($request, $method, $path, $args, $objects, $multipart);
@@ -74,6 +75,18 @@ final class RustResolver
                 throw new \UnexpectedValueException();
             }
             if ($status >= 200 && $status < 300) {
+                // Guest invitation acceptance also establishes a session on the GraphQL response.
+                if ($outer !== null && $method === 'PATCH' && $path === '/v1/teams/:teamId/memberships/:membershipId/status') {
+                    foreach ($response->getHeader('Set-Cookie') as $cookie) {
+                        $outer->addHeader('Set-Cookie', $cookie);
+                    }
+                    if ($response->hasHeader('X-Fallback-Cookies')) {
+                        $outer->removeHeader('X-Fallback-Cookies');
+                        foreach ($response->getHeader('X-Fallback-Cookies') as $value) {
+                            $outer->addHeader('X-Fallback-Cookies', $value);
+                        }
+                    }
+                }
                 return $payload;
             }
             if (!\is_string($payload->message ?? null) || !\is_int($payload->code ?? null)) {

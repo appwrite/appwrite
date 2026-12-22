@@ -460,6 +460,65 @@ async fn create_file_chunked_upload_resumes_and_completes_idempotently() {
     remove_databases(name);
 }
 
+/// A chunked upload PHP started with a key wrapped by the project's key goes back to PHP before
+/// anything is written, whether or not the request has a range.
+#[utopia_async::test]
+async fn create_file_refuses_to_continue_a_project_keyed_upload() {
+    let _uploads = configure_uploads_env();
+    let name = "create_project_keyed";
+    let pools = pools(name).await;
+    let (_, db) = seed(&pools).await;
+    set_bucket_fields(&db, "public", &[("allowedFileExtensions", list(std::iter::empty::<Value>()))]).await;
+
+    let commands = Commands::default();
+    let app =
+        platform(&pools, Arc::new(Memory::new()), recording_redis(commands.clone(), Arguments::default()), None).await;
+    let write_key = key(&["files.write"]);
+    let range = format!("bytes {}-{}/{}", 5 * 1024 * 1024, 5 * 1024 * 1024 + 3, 5 * 1024 * 1024 + 4);
+
+    for metadata in [
+        r#"{"encryption":{"key":"a2V5","projectKey":"1:1"}}"#,
+        r#"{"encryption":{"key":"a2V5","version":"1","projectKey":null}}"#,
+    ] {
+        let path = temp_file(name, "pending.txt", b"first chunk");
+        set_file_fields(
+            &db,
+            "bucket_1",
+            "a",
+            &[
+                ("path", Value::from(path.to_string_lossy().as_ref())),
+                ("sizeOriginal", Value::Int(5 * 1024 * 1024 + 4)),
+                ("chunksTotal", Value::Int(2)),
+                ("chunksUploaded", Value::Int(1)),
+                ("metadata", Value::from(metadata)),
+            ],
+        )
+        .await;
+        for headers in [
+            vec![("x-appwrite-key", write_key.as_str()), ("content-range", &range), ("x-appwrite-id", "a")],
+            vec![("x-appwrite-key", write_key.as_str())],
+        ] {
+            let answer = send_multipart(
+                &app,
+                "/v1/storage/buckets/public/files",
+                &headers,
+                &[("fileId", "a")],
+                Some(("file", "pending.txt", "text/plain", b"tail")),
+            )
+            .await;
+            assert_eq!(answer.kind(), "general_not_implemented", "{:?}", answer.body);
+            assert_eq!(answer.headers["x-appwrite-unported-reason"], "projectKey");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), b"first chunk");
+        let stored = db.get_document("bucket_1", "a", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.raw("chunksUploaded"), Some(&Value::Int(1)));
+    }
+    settle().await;
+    assert!(!commands.lock().unwrap().iter().any(|c| c.contains("storage:file:")), "the upload lock must not be taken");
+
+    remove_databases(name);
+}
+
 #[utopia_async::test]
 async fn create_file_enforces_validators_permissions_extensions_and_signatures() {
     let _uploads = configure_uploads_env();

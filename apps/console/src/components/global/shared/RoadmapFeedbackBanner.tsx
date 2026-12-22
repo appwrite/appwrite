@@ -41,9 +41,9 @@ const ENTRANCE_MS = 300
 let entrancePlayed = false
 
 /**
- * Header strip asking Pro customers who signed up at least 90 days ago what
- * the 2027 roadmap should hold. Sending answers or dismissing the strip hides
- * it for good on that account.
+ * Header strip asking customers on every plan who signed up at least 90 days
+ * ago what the 2027 roadmap should hold. Sending answers or dismissing the
+ * strip hides it for good on that account.
  */
 export function RoadmapFeedbackBanner() {
   const t = useT()

@@ -30,6 +30,30 @@ final class RetiredTest extends TestCase
         $storage->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $this->assertTrue(Retired::serves(new Request($storage)));
 
+        $teams = new SwooleRequest();
+        foreach ([
+            '' => ['GET', 'HEAD', 'POST'],
+            '/t' => ['GET', 'HEAD', 'PUT', 'DELETE'],
+            '/t/prefs' => ['GET', 'HEAD', 'PUT'],
+            '/t/memberships' => ['GET', 'HEAD', 'POST'],
+            '/t/memberships/m' => ['GET', 'HEAD', 'PATCH', 'DELETE'],
+            '/t/memberships/m/status' => ['PATCH'],
+            '/t/sso/domains/d/status' => [],
+            '/t/installations' => [],
+            '/t/installations/i' => [],
+            '/t/memberships//status' => [],
+            '/t/memberships/m/extra' => [],
+            '/t//prefs' => [],
+        ] as $path => $methods) {
+            foreach (['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as $method) {
+                foreach (['', '/'] as $suffix) {
+                    $uri = '/v1/teams' . $path . $suffix;
+                    $teams->server = ['request_method' => $method, 'request_uri' => $uri];
+                    $this->assertSame(\in_array($method, $methods, true), Retired::serves(new Request($teams)), "$method $uri");
+                }
+            }
+        }
+
         $fallback = new SwooleRequest();
         $fallback->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $fallback->header = ['x-appwrite-fallback' => '1'];
@@ -64,6 +88,24 @@ final class RetiredTest extends TestCase
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
             \putenv($prevStorage === false ? '_APP_RUST_STORAGE_ENDPOINT' : "_APP_RUST_STORAGE_ENDPOINT={$prevStorage}");
         }
+    }
+
+    public function testForwardsMembershipCookiesSeparately(): void
+    {
+        $incoming = new SwooleRequest();
+        $incoming->server = ['request_method' => 'PATCH', 'request_uri' => '/v1/teams/t/memberships/m/status'];
+        $cookies = [
+            'session=first; Path=/; Expires=Wed, 21 Oct 2037 07:28:00 GMT; HttpOnly',
+            'session_legacy=second; Path=/; Secure; SameSite=None',
+        ];
+        $client = new CapturingClient([(new HttpResponse(200))->withHeader('Set-Cookie', $cookies)]);
+        $log = [];
+        $response = $this->recordingResponse($log);
+
+        $status = (new Retired('http://rust.test', $client))->forward(new Request($incoming), $response);
+
+        $this->assertSame(200, $status);
+        $this->assertSame($cookies, $log['headers']['set-cookie']);
     }
 
     public function testReconstructsMultipartUploadsAndChunksLargeResponses(): void
@@ -225,9 +267,10 @@ final class RetiredTest extends TestCase
 
             public function header(string $key, array|string|\Stringable $value, bool $format = true): bool
             {
-                $val = \is_array($value) ? \implode(', ', $value) : (string)$value;
-                $this->log['headers'][\strtolower($key)] = $val;
-                $this->log['events'][] = 'header:' . \strtolower($key) . '=' . $val;
+                $this->log['headers'][\strtolower($key)] = $value;
+                foreach ((array) $value as $line) {
+                    $this->log['events'][] = 'header:' . \strtolower($key) . '=' . $line;
+                }
                 return true;
             }
 

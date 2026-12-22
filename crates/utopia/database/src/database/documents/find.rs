@@ -277,7 +277,7 @@ impl Database {
 
         let cursor: Array = match cursor {
             Some(c) => {
-                let c = self.encode(collection, c, true).await?;
+                let c = self.encode_cursor(collection, c, true).await?;
                 let c = self.cast_before(collection, c)?;
                 let c = self.encode_joins(&c, &joined_collections).await?;
                 c.array_copy()
