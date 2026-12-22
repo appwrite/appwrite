@@ -43,8 +43,8 @@ impl From<&Document> for Phone {
 
 #[derive(Serialize)]
 pub struct PhoneList {
-    phones: Vec<Phone>,
     total: i64,
+    phones: Vec<Phone>,
 }
 
 pub struct Phones(Vec<Phone>);

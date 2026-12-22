@@ -29,8 +29,8 @@ pub enum Catalog {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum PlaceList {
-    Continents { continents: Vec<Place>, total: i64 },
-    Countries { countries: Vec<Place>, total: i64 },
+    Continents { total: i64, continents: Vec<Place> },
+    Countries { total: i64, countries: Vec<Place> },
 }
 
 pub struct Places {

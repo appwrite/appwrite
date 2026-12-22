@@ -66,8 +66,8 @@ impl Currency {
 
 #[derive(Serialize)]
 pub struct CurrencyList<'a> {
-    currencies: Cow<'a, [Currency]>,
     total: i64,
+    currencies: Cow<'a, [Currency]>,
 }
 
 pub async fn list(currencies: &[Currency], queries: StaticList, total: bool) -> Result<CurrencyList<'_>> {

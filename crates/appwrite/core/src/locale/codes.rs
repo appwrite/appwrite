@@ -31,8 +31,8 @@ impl Code {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeList<'a> {
-    locale_codes: Cow<'a, [Code]>,
     total: i64,
+    locale_codes: Cow<'a, [Code]>,
 }
 
 pub async fn list(codes: &[Code], queries: StaticList, total: bool) -> Result<CodeList<'_>> {

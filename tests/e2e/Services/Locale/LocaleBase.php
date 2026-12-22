@@ -461,6 +461,7 @@ trait LocaleBase
         foreach ($lists as $path => $key) {
             $response = $this->client->call(Client::METHOD_GET, $path, $headers, ['total' => true]);
             $this->assertEquals(200, $response['headers']['status-code'], $path);
+            $this->assertSame(['total', $key], \array_keys($response['body']), $path);
             $this->assertEquals(\count($response['body'][$key]), $response['body']['total'], $path);
             $this->assertGreaterThan(0, $response['body']['total'], $path);
 
