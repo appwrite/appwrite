@@ -277,7 +277,15 @@ impl Database {
 
         let cursor: Array = match cursor {
             Some(c) => {
-                let c = self.encode(collection, c, true).await?;
+                // With filtering off the cursor was read without decoding, so its filtered
+                // attributes are already stored values: encoding them again would double-encode
+                // them, or fail on a filter this handle never registered.
+                let skip: Vec<String> = if self.is_filtering() {
+                    Vec::new()
+                } else {
+                    collection.attributes()?.iter().filter(|a| !a.filters.is_empty()).map(|a| a.key.clone()).collect()
+                };
+                let c = self.encode_skipping(collection, c, true, &skip).await?;
                 let c = self.cast_before(collection, c)?;
                 let c = self.encode_joins(&c, &joined_collections).await?;
                 c.array_copy()

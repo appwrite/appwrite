@@ -485,3 +485,45 @@ fn sparse_update_with_filtering_off_preserves_unregistered_filtered_attribute() 
         );
     });
 }
+
+#[test]
+fn cursor_with_filtering_off_skips_unregistered_filters() {
+    block_on(async {
+        let adapter = Arc::new(Memory::new());
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+        let namespace = format!("toggles_{}", crate::id::unique().unwrap());
+        let any = Role::any();
+        let permissions = vec![Permission::create(&any), Permission::read(&any)];
+
+        // The writer has "cipher" registered; the reader, like a scheduler, does not.
+        let cipher = Arc::new(Callback::new("cipher", |v: Value| Ok(v), |v: Value| Ok(v)));
+        let writer = Database::with_filters(adapter.clone(), cache.clone(), vec![cipher]).unwrap();
+        writer.set_authorization(Arc::new(Authorization::new(true)));
+        writer.set_database("toggles").set_namespace(&namespace);
+        writer.create(None).await.unwrap();
+        let secret = Attribute::string("secret", 256)
+            .filters(["json", "cipher"])
+            .default(Value::Array([("k".into(), s("v"))].into_iter().collect()));
+        collection(&writer, NOTES, vec![Attribute::string("title", 64), secret], permissions, true).await;
+        for id in ["n1", "n2", "n3"] {
+            writer.create_document(NOTES, doc(vec![("$id", s(id)), ("title", s(id))])).await.unwrap();
+        }
+
+        let reader = Database::new(adapter, cache);
+        reader.set_authorization(Arc::new(Authorization::new(false)));
+        reader.set_database("toggles").set_namespace(&namespace);
+        reader.set_filtering(false);
+
+        let page = |cursor: Option<Document>| {
+            let mut queries = vec![Query::order_asc("$sequence", None), Query::limit(2)];
+            if let Some(cursor) = cursor.as_ref() {
+                queries.push(Query::cursor_after(cursor));
+            }
+            reader.find(NOTES, queries, PermissionType::Read)
+        };
+        let first = page(None).await.unwrap();
+        assert_eq!(first.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>(), ["n1", "n2"]);
+        let second = page(first.last().cloned()).await.unwrap();
+        assert_eq!(second.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>(), ["n3"]);
+    });
+}
