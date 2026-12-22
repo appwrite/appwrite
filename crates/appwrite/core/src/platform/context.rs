@@ -486,9 +486,10 @@ impl Context {
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
+        let pattern = "users.[userId].sessions.delete";
         let params = [("userId".to_owned(), user_id.to_owned())];
-        let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
-        let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
+        let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
@@ -520,9 +521,10 @@ impl Context {
             {
                 presence.remove(attribute);
             }
+            let pattern = "presences.[presenceId].delete";
             let params = [("presenceId".to_owned(), presence.id().to_owned())];
-            let Ok(events) = crate::event::generate_events("presences.[presenceId].delete", &params) else { continue };
-            let Some(mut target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else {
+            let Ok(events) = crate::event::generate_events(pattern, &params) else { continue };
+            let Some(mut target) = crate::event::realtime_target(pattern, &params, None) else {
                 continue;
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();

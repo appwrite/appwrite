@@ -101,6 +101,8 @@ fn location(answer: &Answer) -> &str {
     answer.headers.get("location").map(String::as_str).unwrap_or_default()
 }
 
+const REDIRECT: &str = "/v1/account/sessions/oauth2/:provider/redirect";
+
 /// Starts a flow at `start` and follows the provider back to the redirect with code `abcdef`.
 async fn sign_in(platform: &Platform, start: &str, headers: &[(&str, &str)]) -> Answer {
     let started = get(platform, start, headers).await;
@@ -186,6 +188,8 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
+    assert_eq!(stack.results(REDIRECT, "success"), 2.0);
+    assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
     remove_databases("oauth2_sign_in");
 }
 
@@ -205,6 +209,7 @@ async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
     let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
     assert_eq!(error["type"], json!("user_oauth2_state_invalid"));
     assert_eq!(error["code"], json!(401));
+    assert_eq!(["success", "validation"].map(|result| stack.results(REDIRECT, result)), [0.0, 1.0]);
     remove_databases("oauth2_state");
 }
 

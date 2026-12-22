@@ -177,18 +177,22 @@ fn expand_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<Strin
     patterns.push(join(&[kind, resource]));
     let patterns = unique(patterns);
 
-    let replace_all = |subject: &str, with_values: bool| -> String {
-        let mut out = subject.to_owned();
-        for (k, v) in params {
-            out = out.replace(k.as_str(), if with_values { v.as_str() } else { "*" });
-        }
-        out
+    // Filled in together: one after another, an id that holds the name of a later param would be
+    // changed.
+    let filled = |subject: &str| -> String {
+        let fill = |part: &str| {
+            let key = part.strip_prefix('[').and_then(|part| part.strip_suffix(']'));
+            let value = key.and_then(|key| params.iter().find(|(name, _)| name == key));
+            value.map_or_else(|| part.to_owned(), |(_, value)| value.clone())
+        };
+        subject.split('.').map(fill).collect::<Vec<_>>().join(".")
     };
+    let wildcard = |subject: &str| keys.iter().fold(subject.to_owned(), |out, key| out.replace(key, "*"));
 
     let mut events: Vec<String> = Vec::new();
     for pattern in &patterns {
-        events.push(replace_all(pattern, true));
-        events.push(replace_all(pattern, false));
+        events.push(filled(pattern));
+        events.push(wildcard(pattern));
         let mut wildcards: Vec<String> = Vec::new();
         let mut add = |w: String| {
             if !wildcards.contains(&w) {
@@ -217,7 +221,7 @@ fn expand_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<Strin
             }
         }
         for w in wildcards {
-            events.push(replace_all(&w, true));
+            events.push(filled(&w));
         }
     }
     let events: Vec<String> = events.into_iter().map(|e| e.replace(['[', ']'], "")).collect();
@@ -301,42 +305,51 @@ const ACTIONS: [&str; 4] = ["create", "update", "upsert", "delete"];
 const RESOURCE_LEAF_NAMES: [&str; 9] =
     ["documents", "rows", "files", "executions", "functions", "account", "teams", "memberships", "presences"];
 
-/// The target of `event`; `user_id` is the payload's `userId` (the member of
-/// a deleted membership).
-pub fn realtime_target(event: &str, user_id: Option<&str>) -> Option<RealtimeTarget> {
-    let parts: Vec<&str> = event.split('.').collect();
+/// The whole id that the `[key]` at `index` of an event's pattern stands for. An id may contain
+/// dots, or the name of another param, so it is never read back from the event's name.
+fn known<'a>(pattern: &[&str], index: usize, params: &'a [(String, String)]) -> Option<&'a str> {
+    let key = pattern.get(index)?.strip_prefix('[')?.strip_suffix(']')?;
+    let id = params.iter().find(|(name, _)| name == key).map(|(_, id)| id.as_str()).filter(|id| !id.is_empty());
+    if id.is_none() {
+        tracing::warn!(pattern = pattern.join("."), key, "realtime event without its id, sent to nobody");
+    }
+    id
+}
+
+/// Whether events of `pattern` are about a team's membership.
+pub fn is_membership(pattern: &str) -> bool {
+    let mut parts = pattern.split('.');
+    parts.next() == Some("teams") && parts.nth(1) == Some("memberships")
+}
+
+/// The target of an event of `pattern` (`users.[userId].update.email`) made with `params`;
+/// `member` is the payload's `userId` (the member of a deleted membership). `None` when `params`
+/// lack an id the pattern names.
+pub fn realtime_target(pattern: &str, params: &[(String, String)], member: Option<&str>) -> Option<RealtimeTarget> {
+    let parts: Vec<&str> = pattern.split('.').collect();
     let (mut channels, roles, permissions_changed) = match parts.first().copied() {
         Some("users") if parts.len() > 1 => {
-            let id = parts[1];
+            let id = known(&parts, 1, params)?;
             let suffix = &parts[2..];
-            let mut permissions_changed = true;
-            for pattern in USER_EVENTS_WITHOUT_ACCESS_CHANGE {
+            let changed = !USER_EVENTS_WITHOUT_ACCESS_CHANGE.iter().any(|pattern| {
                 let segments: Vec<&str> = pattern.split('.').collect();
-                if segments.len() != suffix.len() {
-                    continue;
-                }
-                if segments.iter().zip(suffix).all(|(s, p)| *s == "*" || s == p) {
-                    permissions_changed = false;
-                    break;
-                }
-            }
-            let channels = vec!["account".to_owned(), format!("account.{id}")];
-            (channels, vec![format!("user:{id}")], permissions_changed)
+                segments.len() == suffix.len() && segments.iter().zip(suffix).all(|(s, p)| *s == "*" || s == p)
+            });
+            (vec!["account".to_owned(), format!("account.{id}")], vec![format!("user:{id}")], changed)
         }
         Some("teams") if parts.len() > 2 => {
-            let id = parts[1];
+            let id = known(&parts, 1, params)?;
             let mut roles = vec![format!("team:{id}")];
             if parts[2] == "memberships" {
-                let changed = parts.get(4).is_some_and(|a| !a.is_empty() && *a != "0");
-                let membership = parts.get(3).copied().unwrap_or("");
+                let membership = known(&parts, 3, params)?;
                 // The member of a deleted membership no longer holds the team
                 // role: the delete is addressed to them too.
                 if parts.get(4) == Some(&"delete")
-                    && let Some(user) = user_id.filter(|u| !u.is_empty())
+                    && let Some(user) = member.filter(|user| !user.is_empty())
                 {
                     roles.push(format!("user:{user}"));
                 }
-                (vec!["memberships".to_owned(), format!("memberships.{membership}")], roles, changed)
+                (vec!["memberships".to_owned(), format!("memberships.{membership}")], roles, parts.len() > 4)
             } else {
                 (vec!["teams".to_owned(), format!("teams.{id}")], roles, parts[2] == "create")
             }
@@ -344,7 +357,8 @@ pub fn realtime_target(event: &str, user_id: Option<&str>) -> Option<RealtimeTar
         // The roles are the presence's read permissions, which the caller
         // sets from the payload.
         Some("presences") if parts.len() > 1 => {
-            (vec!["presences".to_owned(), format!("presences.{}", parts[1])], Vec::new(), false)
+            let id = known(&parts, 1, params)?;
+            (vec!["presences".to_owned(), format!("presences.{id}")], Vec::new(), false)
         }
         _ => return None,
     };
@@ -368,7 +382,9 @@ pub fn realtime_target(event: &str, user_id: Option<&str>) -> Option<RealtimeTar
             let count = segments.len();
             let leaf = RESOURCE_LEAF_NAMES.contains(&segments[count - 1]);
             let parent = count >= 2 && RESOURCE_LEAF_NAMES.contains(&segments[count - 2]);
-            if leaf || parent {
+            // An id with dots pushes the resource out of the last two segments.
+            let keyed = ["account", "teams", "memberships", "presences"].contains(&segments[0]);
+            if leaf || parent || keyed {
                 augmented.push(format!("{channel}.{action}"));
             }
         }
@@ -1069,43 +1085,170 @@ mod tests {
         assert!(generate_events("users.[userId].create", &[]).is_err());
     }
 
+    fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+    }
+
+    fn ids() -> Vec<(String, String)> {
+        params(&[("userId", "u1"), ("teamId", "t1"), ("membershipId", "m1")])
+    }
+
     #[test]
     fn realtime() {
-        let t = realtime_target("users.u1.update.name", None).unwrap();
+        let t = realtime_target("users.[userId].update.name", &ids(), None).unwrap();
         assert!(!t.permissions_changed);
         assert_eq!(t.channels, vec!["account", "account.u1", "account.update", "account.u1.update"]);
         assert_eq!(
-            realtime_target("users.u1.create", None).unwrap().channels,
+            realtime_target("users.[userId].create", &ids(), None).unwrap().channels,
             vec!["account", "account.u1", "account.create", "account.u1.create"]
         );
         // Nested events keep the plain channels.
         assert_eq!(
-            realtime_target("users.u1.sessions.s1.create", None).unwrap().channels,
+            realtime_target("users.[userId].sessions.[sessionId].create", &ids(), None).unwrap().channels,
             vec!["account", "account.u1"]
         );
-        assert!(realtime_target("users.u1.update.email", None).unwrap().permissions_changed);
-        assert!(!realtime_target("users.u1.targets.t1.create", None).unwrap().permissions_changed);
+        assert!(realtime_target("users.[userId].update.email", &ids(), None).unwrap().permissions_changed);
+        assert!(
+            !realtime_target("users.[userId].targets.[targetId].create", &ids(), None).unwrap().permissions_changed
+        );
         // Enabling MFA can leave an open session short of its factors: PHP revalidates it
         // (0ec62a66220), while recovery codes and removing MFA change no access.
-        assert!(realtime_target("users.u1.update.mfa", None).unwrap().permissions_changed);
-        assert!(!realtime_target("users.u1.update.mfa.recovery-codes", None).unwrap().permissions_changed);
-        assert!(!realtime_target("users.u1.delete.mfa", None).unwrap().permissions_changed);
+        assert!(realtime_target("users.[userId].update.mfa", &ids(), None).unwrap().permissions_changed);
+        assert!(
+            !realtime_target("users.[userId].update.mfa.recovery-codes", &ids(), None).unwrap().permissions_changed
+        );
+        assert!(!realtime_target("users.[userId].delete.mfa", &ids(), None).unwrap().permissions_changed);
     }
 
     #[test]
     fn realtime_teams() {
-        let t = realtime_target("teams.t1.create", None).unwrap();
+        let t = realtime_target("teams.[teamId].create", &ids(), None).unwrap();
         assert_eq!(t.channels, vec!["teams", "teams.t1", "teams.create", "teams.t1.create"]);
         assert_eq!(t.roles, vec!["team:t1"]);
         assert!(t.permissions_changed);
-        assert!(!realtime_target("teams.t1.update.prefs", None).unwrap().permissions_changed);
-        let m = realtime_target("teams.t1.memberships.m1.delete", Some("u1")).unwrap();
+        assert!(!realtime_target("teams.[teamId].update.prefs", &ids(), None).unwrap().permissions_changed);
+        let m = realtime_target("teams.[teamId].memberships.[membershipId].delete", &ids(), Some("u1")).unwrap();
         assert_eq!(m.channels, vec!["memberships", "memberships.m1", "memberships.delete", "memberships.m1.delete"]);
         assert_eq!(m.roles, vec!["team:t1", "user:u1"]);
         assert!(m.permissions_changed);
-        let s = realtime_target("teams.t1.memberships.m1.update.status", Some("u1")).unwrap();
+        let s = realtime_target("teams.[teamId].memberships.[membershipId].update.status", &ids(), Some("u1")).unwrap();
         assert_eq!(s.roles, vec!["team:t1"]);
         assert_eq!(s.channels, vec!["memberships", "memberships.m1", "memberships.update", "memberships.m1.update"]);
+    }
+
+    /// An event is addressed by the whole ids it was made with, dots and the names of other params
+    /// included.
+    #[test]
+    fn realtime_ids_with_dots() {
+        for (user, team, membership) in [
+            ("john.doe", "acme.eu", "m.1"),
+            ("john.sessionId", "acme.membershipId", "m.teamId"),
+            ("john.userId", "acme.teamId", "m.membershipId"),
+            ("john.create", "acme.memberships", "m.delete"),
+        ] {
+            let ids = params(&[
+                ("userId", user),
+                ("sessionId", "s1"),
+                ("targetId", "g1"),
+                ("teamId", team),
+                ("membershipId", membership),
+            ]);
+            let target = |pattern: &str| realtime_target(pattern, &ids, Some("jane.roe")).unwrap();
+
+            let t = target("users.[userId].sessions.[sessionId].create");
+            assert_eq!(t.channels, vec!["account".to_owned(), format!("account.{user}")]);
+            assert_eq!(t.roles, vec![format!("user:{user}")]);
+            assert!(t.permissions_changed);
+            let t = target("users.[userId].create");
+            assert_eq!(
+                t.channels[1..],
+                [format!("account.{user}"), "account.create".into(), format!("account.{user}.create")]
+            );
+            assert!(!target("users.[userId].update.name").permissions_changed);
+            assert!(!target("users.[userId].targets.[targetId].create").permissions_changed);
+
+            let t = target("teams.[teamId].create");
+            assert_eq!(
+                t.channels[1..],
+                [format!("teams.{team}"), "teams.create".into(), format!("teams.{team}.create")]
+            );
+            assert_eq!(t.roles, vec![format!("team:{team}")]);
+            assert!(t.permissions_changed);
+            assert!(!target("teams.[teamId].update.prefs").permissions_changed);
+
+            let t = target("teams.[teamId].memberships.[membershipId].delete");
+            assert_eq!(
+                t.channels[1..],
+                [
+                    format!("memberships.{membership}"),
+                    "memberships.delete".into(),
+                    format!("memberships.{membership}.delete")
+                ]
+            );
+            assert_eq!(t.roles, vec![format!("team:{team}"), "user:jane.roe".into()]);
+            assert!(t.permissions_changed);
+        }
+    }
+
+    /// Without its id an event is sent to nobody.
+    #[test]
+    fn realtime_unknown_ids() {
+        for ids in [params(&[]), params(&[("userId", ""), ("teamId", ""), ("presenceId", "")])] {
+            assert!(realtime_target("users.[userId].create", &ids, None).is_none());
+            assert!(realtime_target("teams.[teamId].create", &ids, None).is_none());
+            assert!(realtime_target("presences.[presenceId].delete", &ids, None).is_none());
+        }
+        let team = params(&[("teamId", "acme.eu")]);
+        assert!(realtime_target("teams.[teamId].memberships.[membershipId].create", &team, None).is_none());
+        // A finished name says nothing about where its id ends.
+        assert!(realtime_target("users.john.doe.create", &params(&[("userId", "john.doe")]), None).is_none());
+    }
+
+    #[test]
+    fn realtime_presences() {
+        let t = realtime_target("presences.[presenceId].upsert", &params(&[("presenceId", "p.1")]), None).unwrap();
+        assert_eq!(t.channels, vec!["presences", "presences.p.1", "presences.upsert", "presences.p.1.upsert"]);
+        assert!(t.roles.is_empty());
+    }
+
+    /// These targets take their ids and roles from the payload and context, not from the event's
+    /// name.
+    #[test]
+    fn realtime_payload_ids_with_dots() {
+        let read = ["user:john.doe".to_owned()];
+        let document = json!({"$id": "d.1", "$collectionId": "c1", "$permissions": ["read(\"user:jane.roe\")"]});
+        let t =
+            database_realtime_target("databases.db.collections.c1.documents.d.1.create", "db", &document, &read, true)
+                .unwrap();
+        assert!(t.channels.contains(&"databases.db.collections.c1.documents.d.1".to_owned()));
+        assert!(!t.channels.contains(&"databases.db.collections.c1.documents.d".to_owned()));
+        assert_eq!(t.roles, vec!["user:john.doe", "user:jane.roe"]);
+
+        let file = json!({"$id": "f.1", "bucketId": "b1", "$permissions": ["read(\"user:jane.roe\")"]});
+        let t = bucket_realtime_target("buckets.b1.files.f.1.create", &file, &read, true).unwrap();
+        assert!(t.channels.contains(&"buckets.b1.files.f.1".to_owned()));
+        assert!(!t.channels.contains(&"buckets.b1.files.f".to_owned()));
+        assert_eq!(t.roles, vec!["user:john.doe", "user:jane.roe"]);
+
+        let execution = json!({"$id": "e1", "resourceId": "fn1", "$permissions": ["read(\"user:jane.roe\")"]});
+        let t = execution_realtime_target("functions.fn1.executions.e1.create", "p", &execution).unwrap();
+        assert_eq!(t.roles, vec!["user:jane.roe"]);
+
+        // As in PHP, a parent id with dots tells nobody.
+        assert!(
+            database_realtime_target("databases.d.b.collections.c1.documents.d1.create", "d.b", &document, &read, true)
+                .is_none()
+        );
+        assert!(bucket_realtime_target("buckets.b.1.files.f1.create", &file, &read, true).is_none());
+        assert!(execution_realtime_target("functions.f.n.executions.e1.create", "p", &execution).is_none());
+    }
+
+    /// Webhooks and functions match whole event names, which carry the whole id.
+    #[test]
+    fn event_names_with_dots() {
+        let events = generate_events("users.[userId].update.name", &params(&[("userId", "john.doe")])).unwrap();
+        assert_eq!(events[0], "users.john.doe.update.name");
+        assert!(!events.iter().any(|event| event == "users.john" || event.starts_with("users.john.update")));
     }
 
     #[test]
