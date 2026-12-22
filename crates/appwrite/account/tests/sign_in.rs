@@ -181,6 +181,8 @@ async fn a_password_signs_in() {
     assert_eq!((&mails[0]["variables"]["user"], &mails[0]["variables"]["device"]), (&json!("Neo"), &json!("UNKNOWN")));
     assert!(mails[0]["bodyTemplate"].as_str().unwrap().ends_with("/app/config/locale/templates/email-base.tpl"));
     assert_eq!(mails[0]["smtp"], json!([]));
+    // Each sign-in is one event, and a password proves no address.
+    assert_eq!(stack.dispatched.take(), [("SessionCreated", "neo".to_owned()), ("SessionCreated", "neo".to_owned())]);
 
     // FAILURE: a wrong password, an unknown address, a session longer than the project's.
     let wrong = json!({"email": "neo@example.com", "password": "wrong horse battery"});
@@ -284,6 +286,7 @@ async fn an_email_code_signs_in_and_claims_the_account() {
     assert_eq!((&answer.body["userId"], &answer.body["provider"]), (&json!("otp"), &json!("token")));
     assert_eq!(answer.body["factors"], json!(["email"]));
     // The code proved the address, and claimed the account it was registered with.
+    assert_eq!(stack.dispatched.verified(), ["otp"]);
     assert_eq!(stack.document("users", "otp").await.boolean("emailVerification"), Some(true));
     assert!(stack.document("tokens", &token_id).await.is_empty(), "the token outlives its session");
     let events: Vec<String> = stack.events().await.into_iter().map(|(name, _)| name).collect();

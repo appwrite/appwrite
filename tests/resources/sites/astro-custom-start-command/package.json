@@ -4,6 +4,7 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "rolldown --version || npm ci",
     "build": "astro build && cp custom-server.js dist/custom-server.js && rm -rf node_modules && npm install --production",
     "preview": "astro preview",
     "astro": "astro"

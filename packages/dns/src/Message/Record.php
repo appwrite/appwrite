@@ -29,6 +29,13 @@ final readonly class Record
     public const int TYPE_TXT = 16;
     public const int TYPE_AAAA = 28;
     public const int TYPE_SRV = 33;
+    public const int TYPE_OPT = 41;
+    public const int TYPE_DS = 43;
+    public const int TYPE_RRSIG = 46;
+    public const int TYPE_NSEC = 47;
+    public const int TYPE_DNSKEY = 48;
+    public const int TYPE_NXNAME = 128;
+    public const int TYPE_ANY = 255;
     public const int TYPE_CAA = 257;
 
     public const int CLASS_IN = 1;
@@ -357,6 +364,22 @@ final readonly class Record
     }
 
     /**
+     * Create a new record with the same data but a different TTL.
+     */
+    public function withTTL(int $ttl): self
+    {
+        return new self($this->name, $this->type, $this->class, $ttl, $this->rdata, $this->priority, $this->weight, $this->port);
+    }
+
+    /**
+     * Create a new record with the same name and type but different record data.
+     */
+    public function withRdata(string $rdata): self
+    {
+        return new self($this->name, $this->type, $this->class, $this->ttl, $rdata, $this->priority, $this->weight, $this->port);
+    }
+
+    /**
      * Encode this record into DNS packet format.
      *
      * @return string Binary representation of the record
@@ -389,7 +412,7 @@ final readonly class Record
     /**
      * Encode RDATA based on record type.
      */
-    private function encodeRdata(): string
+    public function encodeRdata(): string
     {
         switch ($this->type) {
             case self::TYPE_A:

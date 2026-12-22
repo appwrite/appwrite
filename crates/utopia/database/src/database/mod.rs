@@ -102,6 +102,7 @@ pub use futures_util::future::BoxFuture;
 pub use futures_util::stream::BoxStream;
 
 pub use consts::*;
+pub(crate) use documents::{Given, Working};
 pub use filters::Filter;
 pub use hooks::Hook;
 pub use transactions::{CommitOutcome, Context};
@@ -482,8 +483,6 @@ impl Database {
             None => Vec::new(),
         }
     }
-
-    // ---- Adapter passthroughs ------------------------------------------
 
     /// `setDatabase()`.
     pub fn set_database(&self, name: &str) -> &Self {

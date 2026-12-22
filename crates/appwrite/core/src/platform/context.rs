@@ -618,6 +618,13 @@ impl Context {
         }
     }
 
+    /// `$bus->dispatch(...)`: runs the listeners of `event` and waits for them. None can fail the
+    /// request.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        let bus = self.state.bus.clone();
+        bus.dispatch(self, event).await;
+    }
+
     /// Records a usage metric (database listener equivalent).
     pub fn metric(&mut self, key: &str, value: i64) {
         self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(UsageMetric::new(key, value));

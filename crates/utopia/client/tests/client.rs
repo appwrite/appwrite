@@ -9,13 +9,13 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{AUTHORIZATION, CONTENT_TYPE, COOKIE, LOCATION, RETRY_AFTER};
-use http::{Request, Response, StatusCode};
+use http::{Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::service::service_fn;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use utopia_async::hyper::Io;
 use utopia_client::{Backoff, Client, Error, HyperAdapter, IpRange, PublicInternet, Retry, SendError, Tls};
@@ -196,6 +196,39 @@ async fn sends_requests_with_headers_query_auth_and_body() {
     assert_eq!(response.status(), StatusCode::ACCEPTED);
     assert_eq!(response.headers().get(CONTENT_TYPE).unwrap(), "text/plain;charset=UTF-8");
     assert_eq!(response.body().as_ref(), b"POST:/v1/echo?q=a%20b:sent:Bearer tok:hello");
+}
+
+/// Google's token endpoint answers `411 Length Required` to a `POST` that names no length.
+#[utopia_async::test]
+async fn names_the_length_of_an_empty_body_where_the_method_expects_one() {
+    for (method, body, expected) in [
+        (Method::POST, "", Some("0")),
+        (Method::PUT, "", Some("0")),
+        (Method::PATCH, "", Some("0")),
+        (Method::POST, "a=b", Some("3")),
+        (Method::GET, "", None),
+        (Method::DELETE, "", None),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut head = Vec::new();
+            while !head.windows(4).any(|window| window == b"\r\n\r\n") {
+                assert_ne!(socket.read_buf(&mut head).await.unwrap(), 0, "the request ended early");
+            }
+            socket.write_all(b"HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n").await.unwrap();
+            String::from_utf8_lossy(&head).to_ascii_lowercase()
+        });
+
+        let response =
+            Client::new().request(method.clone(), format!("http://{address}/")).body(body).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+        let head = server.await.unwrap();
+        let lengths: Vec<&str> = head.lines().filter_map(|line| line.strip_prefix("content-length: ")).collect();
+        assert_eq!(lengths, expected.into_iter().collect::<Vec<_>>(), "{method} with body {body:?}");
+    }
 }
 
 #[utopia_async::test]

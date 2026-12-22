@@ -388,7 +388,8 @@ pub struct Find {
     pub cursor_direction: CursorDirection,
     /// The permission the rows are read under (`$forPermission`).
     pub for_permission: PermissionType,
-    /// Lock the matching rows for a mutation inside the current transaction.
+    /// Whether to lock the rows found until the transaction ends
+    /// (`$forUpdate`).
     pub for_update: bool,
 }
 
@@ -401,8 +402,8 @@ impl Default for Find {
             order_types: Vec::new(),
             cursor: Array::new(),
             cursor_direction: CursorDirection::After,
-            for_update: false,
             for_permission: PermissionType::Read,
+            for_update: false,
         }
     }
 }
