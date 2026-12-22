@@ -3467,7 +3467,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/network/proxy",
     "title": "Proxy API",
-    "description": "Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.",
+    "description": "Point custom domains at your Appwrite project's API, functions, and sites with the Proxy API, then verify them over DNS.",
     "layout": "article",
     "readingTimeMinutes": 5
   },

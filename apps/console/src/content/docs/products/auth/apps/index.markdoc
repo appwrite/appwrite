@@ -18,7 +18,7 @@ This section is for apps that build on top of Appwrite itself. To make your own 
 Your app authenticates the user once and then acts on their Appwrite resources with the scopes they granted.
 
 - **Dashboards and monitors** that read usage, logs, and data across the projects a user selects.
-- **Deployment tools** that push functions and sites into a customer's project without holding a key.
+- **Deployment tools** that push functions and sites into a user's project without holding a key.
 - **CLIs and devices** that sign in with a short user code instead of a browser redirect.
 - **AI agents and MCP clients** that operate under scopes the user can narrow to read-only.
 

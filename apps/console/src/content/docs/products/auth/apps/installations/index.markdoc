@@ -37,7 +37,7 @@ Each installation copies your app's scopes at the moment the owner creates or up
 
 # Install an app {% #install %}
 
-Installation happens in the Appwrite Console, on your customer's side. Only members with the owner role can install an app, and each app installs once per organization.
+Installation happens in the Appwrite Console, in the organization that installs your app. Only members with the owner role can install an app, and each app installs once per organization.
 
 The owner finds your app in their organization's **Marketplace** tab and opens its listing. The **Install app** action on the listing starts the installation.
 

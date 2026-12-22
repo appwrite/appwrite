@@ -5408,10 +5408,11 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "products/network/proxy",
     "title": "Proxy API",
-    "description": "Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.",
-    "excerpt": "The Proxy API attaches a custom domain to a resource inside one Appwrite project. A rule maps one hostname to one target, and the target is the project API, a function, a site, or a redirect to another URL. Partner platforms use the Proxy API to give each customer a branded hostname. When a customer sets in your product, your backend creates a rule on that customer's project and reports the verification state back to your UI. Authentication Proxy rules…",
+    "description": "Point custom domains at your Appwrite project's API, functions, and sites with the Proxy API, then verify them over DNS.",
+    "excerpt": "The Proxy API attaches a custom domain to a resource inside one Appwrite project. A rule maps one hostname to one target, and the target is the project API, a function, a site, or a redirect to another URL. Use the Proxy API to manage custom domains from your own code instead of the Console. For example, a product built on Appwrite can let each of its users bring their own domain: when a user sets in your product, your…",
     "breadcrumbs": [
       "Network",
+      "Features",
       "Proxy API"
     ]
   },
