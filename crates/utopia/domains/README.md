@@ -47,6 +47,75 @@ assert!(local.is_test() && !local.is_known());
 assert_eq!(local.registerable(), "");
 ```
 
+## Optional features
+
+Both are off by default.
+
+| Feature | What it adds |
+|---|---|
+| `validators` | `validator::registrable_domain` accepts a lowercase host under a known suffix. `validator::public_domain` accepts a host or URL with a known suffix, or one you explicitly allow. |
+| `registrar` | An async interface to buy, transfer and manage domains, with adapters for Name.com and OpenSRS and an in-memory mock. |
+
+## Work with a registrar
+
+Every adapter implements the `Registrar` trait. Use `Mock` in tests:
+
+```rust
+use utopia_domains::registrar::{Mock, Registrar, Registration};
+
+let registrar = Mock::default();
+let quote = registrar.get_price("example.com", 1, Registration::New, 3600).await?;
+assert_eq!(quote.price, 12.99);
+```
+
+Use `NameCom` or `OpenSrs` for real domains:
+
+```rust
+use std::time::Duration;
+use utopia_domains::registrar::{NameCom, OpenSrs};
+
+let namecom = NameCom::new("username", "token").with_timeout(Duration::from_secs(20));
+let opensrs = OpenSrs::new("key", "username", "password");
+```
+
+`NameCom` uses the live API by default. `OpenSrs` uses the Horizon test environment, so set `https://rr-n1-tor.opensrs.net:55443` for production.
+
+- `with_endpoint` sets the HTTPS address.
+- `with_timeout` sets the total time a request may take. The default is ten seconds.
+- `with_client` sets your own HTTP client. It must not retry, because a repeated request could buy a domain twice.
+
+### What each registrar supports
+
+| | Name.com | OpenSRS |
+|---|---|---|
+| Ask for WHOIS privacy on purchases and transfers | Yes | Yes |
+| Change WHOIS privacy later | Yes | No, returns an error |
+| Cancel pending orders | No, returns `false` | Yes, all pending and declined orders in the account |
+| Turn DNSSEC off with `remove_dnssec` | Yes | Yes |
+| List, add and remove single DS records | Yes | No, returns an error |
+
+DS records turn on DNSSEC for a domain. Manage them with `get_delegation_signers`, `add_delegation_signer` and `remove_delegation_signer`.
+
+### Handle errors
+
+`Error::Unconfirmed` means the change may already have happened. Check the domain or order at the registrar before you try again. If its order ID is empty, the registrar's response had no order number.
+
+Name.com error messages leave out the registrar's own text, because it can contain contact details.
+
+### Cache prices
+
+Give each registrar its own cache. They store prices differently:
+
+- **Name.com** keeps separate prices for each number of years, and for new registrations, renewals and transfers. Checking availability also caches the price for the shortest term.
+- **OpenSRS** keeps one price per domain, number of years and order type. To clear one, purge a key such as `example.net_5_renewal`.
+- **Mock** keeps one price per domain. Purge it before you ask for another term or order type.
+
+### Differences from PHP
+
+- **Name.com:** cancelling returns `false`, since nothing is cancelled. PHP returns `true`.
+- **OpenSRS prices:** PHP caches one price per domain, so a renewal can get the price of a new registration.
+- **OpenSRS renewals:** PHP always sends 2022 as the current expiry year. Rust looks up the real year first, and stops before paying if it can't find it.
+
 ## Contributing
 
 ### Test
@@ -68,30 +137,6 @@ The utopia PHP extension serves this crate as `Utopia\Domains\Domain`, which no 
 ```bash
 php packages/domains/data/import.php
 ```
-
-## Optional features
-
-Enable `validators` for `validator::registrable_domain` (lowercase host under a known suffix) and `validator::public_domain` (known suffix or explicitly allowed host, including URLs). Enable `registrar` for the async registrar interface. Both are off by default.
-
-```rust
-use utopia_domains::registrar::{Mock, Registrar, Registration};
-
-let registrar = Mock::default();
-let quote = registrar.get_price("example.com", 1, Registration::New, 3600).await?;
-assert_eq!(quote.price, 12.99);
-```
-
-Treat `Error::Unconfirmed` as a change that may already have happened. Check provider records before trying again. An empty order ID in that error means the response lacked an order number. Use a separate cache per registrar. Like PHP, the mock caches by domain alone, so purge it before changing the term or registration type.
-
-### Name.com
-
-With `registrar`, construct `NameCom::new(username, token)`. Use `with_client` for a single-attempt transport and `with_timeout` for the total deadline (default ten seconds). Availability primes the price cache for the minimum term. Each term records separate prices for new registrations, renewals and transfers. Cancellation returns false without sending a request. PHP reports success for this no-op. Purchases and transfers request WHOIS privacy. Changes require explicit confirmation, including the returned nameservers or changed domain fields. `get_delegation_signers`, `add_delegation_signer` and `remove_delegation_signer` manage the DS records that turn on DNSSEC. Provider diagnostics are filtered to avoid exposing contact details.
-
-### OpenSRS
-
-`OpenSrs::new(key, username, password)` uses Horizon by default. It signs the complete XCP envelope. Use `with_endpoint` to select an HTTPS origin and `with_client` for a single-attempt transport. Privacy changes are unsupported. Cancellation applies to the account's pending and declined orders. PHP caches by domain alone. Rust deliberately keys each quote by domain, term and order type to prevent a renewal or multi-year lookup from reusing a one-year registration price. Purge individual quotes with keys such as `example.net_5_renewal`.
-
-PHP sends 2022 for every renewal. Rust first looks up the domain and sends the year from `registry_expiredate` as `currentexpirationyear`. A failed lookup or a missing or invalid date stops the renewal before any paid request. A successful order requires a complete response with a positive acknowledgement and an ID.
 
 ## License
 
