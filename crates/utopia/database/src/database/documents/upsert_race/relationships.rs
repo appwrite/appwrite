@@ -261,6 +261,27 @@ fn a_retried_upsert_stores_its_related_documents_once() {
     });
 }
 
+/// PHP: `Database::upsertBatch()`, which skips relationships in the existence read, as it populates the locked rows.
+#[test]
+fn an_upsert_reads_related_documents_only_for_the_rows_it_locked() {
+    block_on(async {
+        let Race { database, engine, .. } = related(ONE_TO_MANY).await;
+        database.create_document(MEMBERS, named("first")).await.expect("the member is created");
+        let team = document(vec![("$id", string(TEAM)), ("name", string("old")), (MEMBERS, list([string("first")]))]);
+        database.create_document(TEAMS, team).await.expect("the team is created");
+        engine.forget_reads();
+
+        let team = document(vec![("$id", string(TEAM)), ("name", string("renamed"))]);
+        database.upsert_documents(TEAMS, vec![team], BATCH_SIZE, None, None).await.expect("the upsert is written");
+
+        let reads = engine.reads();
+        let locked = reads.iter().position(|read| read.collection == TEAMS && read.locked).expect("the team is locked");
+        let related = |reads: &[Read]| reads.iter().filter(|read| read.collection == MEMBERS).count();
+        assert_eq!(related(&reads[..locked]), 0, "The existence read populates nothing: {reads:?}");
+        assert!(related(&reads[locked..]) > 0, "The locked team is populated: {reads:?}");
+    });
+}
+
 /// PHP: `UpsertRaceTest::testAnUpsertLeavingOutARelationshipKeepsTheLinksAConcurrentWriteMade`, on PHP's
 /// one-to-many parent and on each other side that stores nothing.
 #[test]

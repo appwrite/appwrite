@@ -281,6 +281,37 @@ fn a_create_refused_by_a_unique_index_is_retried_as_a_duplicate() {
     });
 }
 
+/// PHP: `Database::lockSize()`, which also bounds the locking existence read of a retried batch: for more ids in
+/// one read, MariaDB scans and locks the whole table.
+#[test]
+fn a_retried_batch_asks_for_at_most_500_documents_per_locking_read() {
+    block_on(async {
+        for enclosed in [false, true] {
+            let Race { database, engine, peer } = race(false).await;
+            let fired = after_existence_read(&engine, move || {
+                Box::pin(async move { peer.upsert_document(PLAYERS, banned("rookie0")).await.map(drop) })
+            });
+            let upsert = || async {
+                let players = (0..501).map(|index| player(&format!("rookie{index}"), 1)).collect();
+                upsert_many(&database, players, BATCH_SIZE).await
+            };
+
+            let written = if enclosed { database.with_transaction(upsert).await } else { upsert().await };
+
+            assert_eq!(written.expect("the retry is written"), 501, "enclosed {enclosed}");
+            assert!(fired.load(Ordering::SeqCst), "enclosed {enclosed}: the other writer created a document first");
+            let asked: Vec<usize> =
+                engine.reads().iter().filter(|read| read.locking).map(|read| read.ids.len()).collect();
+            assert_eq!(
+                asked,
+                [500, 1, 500, 1],
+                "enclosed {enclosed}: the retry asks for every id, then for the 500 it missed, then locks the one found"
+            );
+            assert_stored(&database, "rookie0", 1, "banned", None, "merged").await;
+        }
+    });
+}
+
 /// PHP: `Database::upsertBatch()`, which runs a colliding batch again at
 /// most `CREATE_RETRIES` times, then rethrows the duplicate.
 #[test]

@@ -380,7 +380,6 @@ impl Database {
                     && collection.id() != METADATA
                     && adapter.supports(Capability::Caching)
                     && !adapter.in_transaction()
-                    && !for_update
                     && joins.is_empty()
                 {
                     let field =

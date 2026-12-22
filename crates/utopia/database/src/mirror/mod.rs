@@ -1048,8 +1048,9 @@ impl Parts {
     /// Upserts on the source, then replays on the destination what each
     /// document was given, as the source wrote it. When a batch fails, the
     /// batches the source committed before it are replayed before the error
-    /// is returned, or, in an enclosing transaction, which the caller can
-    /// still commit or roll back, once that commits.
+    /// is returned. In an open transaction nothing is: it can still be rolled
+    /// back, and replaying at its commit would overwrite what the caller
+    /// writes to the same documents until then.
     async fn upsert_documents_with(
         &self,
         mirror: &Database,
@@ -1087,39 +1088,13 @@ impl Parts {
                 Ok(modified)
             }
             Err(error) => {
-                if committed == 0 {
-                    return Err(error);
-                }
-                let (keys, written) = (&keys[..committed], &written[..committed]);
-                if self.source.adapter().in_transaction() {
-                    self.replay_once_committed(mirror, collection, keys, written, batch_size, increase);
-                } else {
+                if committed > 0 && !self.source.adapter().in_transaction() {
+                    let (keys, written) = (&keys[..committed], &written[..committed]);
                     self.replicate_upserts(mirror, collection, keys, written, batch_size, increase).await?;
                 }
                 Err(error)
             }
         }
-    }
-
-    /// [`Parts::replicate_upserts`] once the source's open transaction
-    /// commits.
-    fn replay_once_committed(
-        &self,
-        mirror: &Database,
-        collection: &str,
-        keys: &[HashSet<ArrayKey>],
-        upserted: &[Document],
-        batch_size: i64,
-        increase: Option<&str>,
-    ) {
-        let (mirror, collection) = (mirror.clone(), collection.to_owned());
-        let (keys, upserted, increase) = (keys.to_vec(), upserted.to_vec(), increase.map(str::to_owned));
-        self.source.once_committed(Box::new(move || {
-            Box::pin(async move {
-                let Some(parts) = mirror.mirror_parts() else { return Ok(()) };
-                parts.replicate_upserts(&mirror, &collection, &keys, &upserted, batch_size, increase.as_deref()).await
-            })
-        }));
     }
 
     /// Replays upserted documents on the destination as the caller gave

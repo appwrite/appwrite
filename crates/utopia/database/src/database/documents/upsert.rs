@@ -83,7 +83,8 @@ type OnSkip<'a> = &'a mut (dyn FnMut(&Document) + Send);
 /// once its batch's transaction commits, or the enclosing one does, as
 /// written, or the stored document when it changed nothing. A commit that
 /// cannot be confirmed, or one of a transaction begun on the adapter, leaves
-/// them as given.
+/// them as given. An attribute given an operator still holds an operator, not
+/// the value it resolved to.
 #[derive(Clone, Default)]
 pub(crate) struct Given {
     documents: Arc<Mutex<Vec<Document>>>,
@@ -145,6 +146,10 @@ struct BatchWrite {
     skipped: Vec<Document>,
     working: Vec<(usize, Document)>,
 }
+
+/// The [`Working`] documents of a batch, and the positions of those it changed, once its own
+/// transaction committed, so that a purge listener failing after it does not lose them (`$committed`).
+type Committed = Arc<Mutex<Option<(Working, HashSet<usize>)>>>;
 
 /// The duplicate a batch's create collided with, and the [`Database::upsert_key`]
 /// of each document the batch created (`Exception\Collision`).
@@ -379,10 +384,30 @@ impl Database {
         let mut resolved: HashSet<String> = HashSet::new();
         let mut count = 0;
         for input in input.chunks(batch_size as usize) {
-            let BatchWrite { changes, has_operators, batch, identities, skipped, working } =
-                self.upsert_batch(&upsert, input, &resolved).await?;
-            resolved.extend(identities);
             count += input.len();
+            let committed: Option<Committed> = (given.is_some() || on_batch.is_some()).then(Committed::default);
+            let result = self.upsert_batch(&upsert, input, &resolved, committed.as_ref()).await;
+            let BatchWrite { changes, has_operators, batch, identities, skipped, working } = match result {
+                Ok(written) => written,
+                Err(error) => {
+                    let committed =
+                        committed.and_then(|held| held.lock().unwrap_or_else(PoisonError::into_inner).take());
+                    if let Some((working, changed)) = committed {
+                        let mut documents = working.documents();
+                        for (_, document) in documents.iter_mut().filter(|(position, _)| changed.contains(position)) {
+                            let cast = self.cast_after_document(&collection, document.clone())?;
+                            *document = self.decode(&collection, cast, &[]).await?;
+                        }
+                        let working = Working::new(documents);
+                        if let Some(on_batch) = on_batch.as_deref_mut() {
+                            on_batch(count, &working);
+                        }
+                        self.return_written(given, working.documents());
+                    }
+                    return Err(error);
+                }
+            };
+            resolved.extend(identities);
             let working = Working::new(working);
             working.hold(&changes, &batch);
 
@@ -518,11 +543,14 @@ impl Database {
         upsert: &Upsert<'_>,
         input: &[(usize, Document)],
         resolved: &HashSet<String>,
+        committed: Option<&Committed>,
     ) -> Result<BatchWrite> {
         let mut failure: Option<Collided> = None;
         let mut attempt = 0;
         loop {
-            let stored = self.find_documents_to_upsert(upsert.collection, input, failure.is_some()).await?;
+            // Populated from the locked rows instead
+            let find = self.find_documents_to_upsert(upsert.collection, input, failure.is_some());
+            let stored = self.skip_relationships(find).await?;
             if let Some((duplicate, created)) = failure.take()
                 && !stored.iter().any(|(key, _)| created.contains(key))
             {
@@ -530,7 +558,7 @@ impl Database {
             }
 
             let collision: Mutex<Option<Collided>> = Mutex::new(None);
-            let write = || self.write_upsert_batch(upsert, input, &stored, resolved, &collision);
+            let write = || self.write_upsert_batch(upsert, input, &stored, resolved, &collision, committed);
             match self.with_invalidation_scope(self.with_adapter_transaction(write)).await {
                 Ok(written) => return Ok(written),
                 Err(error) if error.kind() == Kind::Collision => {
@@ -560,6 +588,7 @@ impl Database {
         stored: &[(String, Document)],
         resolved: &HashSet<String>,
         collision: &Mutex<Option<Collided>>,
+        committed: Option<&Committed>,
     ) -> Result<BatchWrite> {
         let collection = upsert.collection;
         let existing = self.lock_documents_to_upsert(collection, stored).await?;
@@ -641,6 +670,14 @@ impl Database {
         }
 
         self.queue_document_purges(collection.id(), &batch).await?;
+
+        if let (Some(committed), Some(context)) = (committed, self.context()) {
+            let (committed, written) = (committed.clone(), Working::new(working.clone()));
+            written.hold(&changes, &batch);
+            let changed = changes.iter().map(|(position, _)| *position).collect();
+            let keep = move || *committed.lock().unwrap_or_else(PoisonError::into_inner) = Some((written, changed));
+            context.state().after_commit.push(AfterCommit::Confirmed(Box::new(keep)));
+        }
 
         Ok(BatchWrite { changes, has_operators, batch, identities, skipped, working })
     }
@@ -865,7 +902,7 @@ impl Database {
             push_id(&mut batches, tenant, document.id());
         }
 
-        let size = self.max_query_values().max(1) as usize;
+        let size = if lock { self.lock_size() } else { self.max_query_values().max(1) as usize };
         let mut existing: Vec<(String, Document)> = Vec::new();
         for (key, tenant, ids) in &batches {
             let ids = unique(ids);
@@ -943,7 +980,7 @@ impl Database {
             push_id(&mut batches, tenant_of(document), &sequence_of(document));
         }
 
-        let size = LOCK_BATCH_SIZE.min(self.max_query_values().max(1) as usize);
+        let size = self.lock_size();
         let mut rows: HashMap<String, (Document, Document)> = HashMap::with_capacity(stored.len());
         for (_, tenant, sequences) in &batches {
             let mut sequences = unique(sequences);
@@ -1000,6 +1037,11 @@ impl Database {
         }
         let depth = hook.fetch_depth();
         self.read_stored_for(tenant, hook.populate_documents(copies, collection, depth, Vec::new())).await
+    }
+
+    /// How many documents one locking read asks for (`lockSize()`).
+    fn lock_size(&self) -> usize {
+        LOCK_BATCH_SIZE.min(self.max_query_values().max(1) as usize)
     }
 
     /// The stored documents whose `attribute` holds one of `values`, read

@@ -930,7 +930,6 @@ fn find_options(a: &Args) -> R<Find> {
         order_types,
         cursor: a.array("cursor")?,
         cursor_direction: a.enum_::<CursorDirection>("cursorDirection")?.unwrap_or(CursorDirection::After),
-        for_update: false,
         for_permission: a.enum_::<PermissionType>("forPermission")?.unwrap_or(PermissionType::Read),
         for_update: a.bool_or("forUpdate", false)?,
     })
@@ -1122,7 +1121,6 @@ async fn fuzz_find(adapter: &dyn Adapter, a: &Args) -> R<Obj> {
         cursor: a.array("cursor")?,
         cursor_direction: CursorDirection::try_from_value(&a.string_or("cursor_direction", "after")?)
             .unwrap_or(CursorDirection::After),
-        for_update: false,
         for_permission: PermissionType::Read,
         for_update: false,
     };

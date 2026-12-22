@@ -16,12 +16,14 @@ use crate::adapter::sql::driver::Config;
 use crate::adapter::sql::{Engine, Sql};
 use crate::attribute::Attribute;
 use crate::collection::{Collection, Update};
-use crate::database::Database;
 use crate::database::spy::{Spy, Stage};
 use crate::database::testing::block_on;
 use crate::database::testing_memory::{crud, database_on};
+use crate::database::{Database, Hook};
 use crate::document::Document;
 use crate::error::{Error, Kind, Result};
+use crate::event::{Domain, Event};
+use crate::hook::Lifecycle;
 use crate::permission::Permission;
 use crate::role::Role;
 use crate::value::Value;
@@ -271,42 +273,81 @@ fn a_batch_the_source_left_unchanged_before_a_later_batch_failed_repairs_the_des
     });
 }
 
-/// PHP: `testBatchesBeforeAFailedOneReachTheDestinationOnlyWhenTheEnclosingTransactionCommits` and
-/// `testBatchesReplayedAtTheEnclosingCommitKeepTheAuthorizationTheyWereWrittenUnder`.
+/// Upserts the seeded post as `title` in one batch, then a post the engine refuses in the next.
+async fn upsert_until_refused(mirror: &Mirror, title: &str) {
+    let documents = vec![post("first", title, None), post("refused", "refused", None)];
+    let error = mirror.upsert_documents(COLLECTION, documents, 1, None, None).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Limit, "The engine refuses the second batch");
+}
+
+/// PHP: `testBatchesBeforeAFailedOneInAnEnclosingTransactionAreNotReplicated`.
 #[test]
-fn batches_before_a_failed_one_reach_the_destination_only_when_the_enclosing_transaction_commits() {
+fn batches_before_a_failed_one_in_an_enclosing_transaction_are_not_replicated() {
     for (commits, title) in [(true, "renamed"), (false, "first")] {
         block_on(async {
             let (mirror, source, destination) = refusing(2).await;
-            let read_only = Update { permissions: Some(vec![Permission::read(&Role::any())]), ..Default::default() };
-            mirror.update_collection(COLLECTION, read_only).await.unwrap();
 
             let result = mirror
-                .with_transaction(|| {
-                    let (mirror, source, destination) = (mirror.clone(), source.clone(), destination.clone());
-                    async move {
-                        let documents = vec![post("first", "renamed", None), post("refused", "refused", None)];
-                        let authorization = source.authorization();
-                        let upsert = mirror.upsert_documents(COLLECTION, documents, 1, None, None);
-                        let error = authorization.skip(upsert).await.unwrap_err();
-                        assert_eq!(error.kind(), Kind::Limit, "The engine refuses the second batch");
-                        assert_eq!(
-                            stored(&destination, "first").await.get("title"),
-                            Some(&Value::from("first")),
-                            "Nothing reaches the destination before the commit"
-                        );
-                        if commits { Ok(()) } else { Err(Error::limit("Rolled back")) }
-                    }
+                .with_transaction(|| async {
+                    upsert_until_refused(&mirror, "renamed").await;
+                    if commits { Ok(()) } else { Err(Error::limit("Rolled back")) }
                 })
                 .await;
             assert_eq!(result.is_ok(), commits);
 
-            for database in [&source, &destination] {
-                assert_eq!(stored(database, "first").await.get("title"), Some(&Value::from(title)));
-            }
+            assert_eq!(stored(&source, "first").await.get("title"), Some(&Value::from(title)));
+            assert_eq!(stored(&destination, "first").await.get("title"), Some(&Value::from("first")));
             assert!(stored(&destination, "refused").await.is_empty());
         });
     }
+}
+
+/// PHP: `testAWriteAfterACaughtBatchFailureStaysTheLastOneOnTheDestination`.
+#[test]
+fn a_write_after_a_caught_batch_failure_stays_the_last_one_on_the_destination() {
+    block_on(async {
+        let (mirror, source, destination) = refusing(2).await;
+
+        mirror
+            .with_transaction(|| async {
+                upsert_until_refused(&mirror, "earlier").await;
+                mirror.upsert_documents(COLLECTION, vec![post("first", "later", None)], 100, None, None).await.map(drop)
+            })
+            .await
+            .unwrap();
+
+        for database in [&source, &destination] {
+            assert_eq!(stored(database, "first").await.get("title"), Some(&Value::from("later")));
+        }
+    });
+}
+
+/// Fails every document purge (`Tests\Unit\Event\FailingLifecycle`).
+struct FailingPurge;
+
+#[async_trait]
+impl Lifecycle for FailingPurge {
+    async fn handle(&self, event: &Domain) -> Result<()> {
+        if event.event() == Event::DocumentPurge { Err(Error::limit("A purge listener failed")) } else { Ok(()) }
+    }
+}
+
+/// PHP: `testABatchWhosePurgeListenerFailsAfterTheCommitIsReplicated`.
+#[test]
+fn a_batch_whose_purge_listener_fails_after_the_commit_is_replicated() {
+    block_on(async {
+        let (mirror, source, destination) = mirror(Vec::new()).await;
+        source.add_hook(Hook::lifecycle(Arc::new(FailingPurge))).unwrap();
+
+        let documents = vec![post("first", "renamed", None), post("unreached", "unreached", None)];
+        let error = mirror.upsert_documents(COLLECTION, documents, 1, None, None).await.unwrap_err();
+
+        assert_eq!(error.message(), "A purge listener failed");
+        for database in [&source, &destination] {
+            assert_eq!(stored(database, "first").await.get("title"), Some(&Value::from("renamed")));
+            assert!(stored(database, "unreached").await.is_empty());
+        }
+    });
 }
 
 /// PHP: `testAnUnchangedUpsertTheCallerCannotReadReplaysTheIdTheSourceStores`.

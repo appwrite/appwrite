@@ -76,6 +76,8 @@ pub(super) struct Read {
     pub(super) tenant: Value,
     /// Whether it locked the rows it returned until the open transaction ends.
     pub(super) locked: bool,
+    /// Whether it asked for a lock, also outside a transaction, where the lock ends with the read.
+    pub(super) locking: bool,
     /// Whether it ran in an open transaction.
     pub(super) transaction: bool,
 }
@@ -214,6 +216,7 @@ fn interleave(model: &Mutex<Model>, engine: &dyn Adapter, seen: &Seen<'_>) -> Op
                 found,
                 tenant: engine.tenant(),
                 locked: seen.for_update && transaction,
+                locking: seen.for_update,
                 transaction,
             });
             let after = tracked.after_find.clone()?;
