@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Functions\Http\Runtimes;
 
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -59,6 +60,10 @@ class XList extends Base
     {
         $allowList = \array_filter(\explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
 
+        $stages = RuntimeStages::current();
+        $now = new \DateTimeImmutable();
+        $date = fn (string $id, string $stage): ?string => $stages->date($id, $stage)?->format(\DateTimeInterface::RFC3339_EXTENDED);
+
         $runtimes = [];
         foreach (Config::getParam('runtimes') as $id => $runtime) {
             if (!empty($allowList) && !\in_array($id, $allowList)) {
@@ -74,6 +79,12 @@ class XList extends Base
                 'image' => $runtime['image'],
                 'logo' => $runtime['logo'],
                 'supports' => $runtime['supports'],
+                'stage' => $stages->stage($id, $now),
+                'deprecatedAt' => $date($id, RuntimeStages::DEPRECATED),
+                'frozenAt' => $date($id, RuntimeStages::FROZEN),
+                'migratedAt' => $date($id, RuntimeStages::MIGRATED),
+                'removedAt' => $date($id, RuntimeStages::REMOVED),
+                'replacement' => $stages->replacement($id),
             ]);
         }
 
