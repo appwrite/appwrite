@@ -312,7 +312,7 @@ impl Sql {
 /// no scalar: a list or object in the first string function that reads it
 /// (`str_ends_with()` in `applySelectionProjection()` for `find()`, given
 /// as `first`, else `strpos()` in `mapSelectionsToColumns()`), and `null`
-/// in `filter()` (`Adapter/SQL.php` line 4275 at 10.5.3), unless `find()`'s
+/// in `filter()` (`Adapter/SQL.php` line 4288 at 10.5.4), unless `find()`'s
 /// `array_unique()` dropped it as a repeat of an earlier text.
 pub(crate) fn php_selections(
     values: &[utopia_query::Value],
@@ -350,7 +350,7 @@ pub(crate) fn php_selections(
         if matches!(v, Q::Null) && !duplicate {
             return Err(Error::new(
                 Kind::TypeError,
-                "Utopia\\Database\\Adapter::filter(): Argument #1 ($value) must be of type string, null given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 4275",
+                "Utopia\\Database\\Adapter::filter(): Argument #1 ($value) must be of type string, null given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 4288",
             ));
         }
     }
