@@ -11,10 +11,10 @@ This guide covers how to configure sites in your self-hosted Appwrite instance. 
 Not all site runtimes are enabled by default. Enable the runtimes that you need and disable unused runtimes to save disk space on your server.
 To enable a runtime, add it to the `_APP_SITES_RUNTIMES` environment variable as a comma-separated list.
 
-Any runtime on the [runtimes list](/docs/products/functions/runtimes) can be enabled here. Flutter and Static are for Sites only. This example enables Static, Node.js 22, and Flutter 3.41:
+Any runtime on the [runtimes list](/docs/products/functions/runtimes) can be enabled here. Flutter and Static are for Sites only. This example enables Static, Node.js 24, and Flutter 3.44:
 
 ```bash
-_APP_SITES_RUNTIMES=static-1,node-22,flutter-3.41
+_APP_SITES_RUNTIMES=static-1,node-24,flutter-3.44
 ```
 
 You can also configure the maximum timeout that can be set on individual Appwrite Sites. The maximum configurable timeout can be increased by changing the `_APP_SITES_TIMEOUT` environment variable. This environment variable changes the configurable maximum but does not alter existing configurations of individual sites.
