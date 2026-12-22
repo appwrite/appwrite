@@ -90,7 +90,8 @@ pub(crate) struct Commit(Arc<Mutex<Option<Outcome>>>);
 
 impl Commit {
     /// The check of a replayed transaction, armed once its database transaction has committed.
-    /// `created` is the row to read back when the commit created it.
+    /// `created` is the row to read back when the commit created or upserted it. As on the single
+    /// upsert route, an upsert counts as a create.
     pub(crate) fn transaction(context: &impl ObserveWrite, created: Option<(&str, &str)>, sampled: bool) -> Self {
         let context = context.write_observation();
         if context.config.edition != "cloud" || context.shadow || appwrite_core::shadow::dry_run().is_some() {

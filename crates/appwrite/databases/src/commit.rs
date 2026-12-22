@@ -13,7 +13,7 @@ use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
 use php_std::json::Flags;
 use utopia_database::database::BATCH_SIZE;
-use utopia_database::database::readback::{Snapshot, capture, capture_update, capture_update_row};
+use utopia_database::database::readback::{Snapshot, capture, capture_create, capture_update, capture_update_row};
 use utopia_database::value::{ArrayKey, Str};
 use utopia_database::{Array, Database, Document, Kind, PermissionType, Query, Value};
 
@@ -143,8 +143,10 @@ impl Plan {
         let mut bulk = HashSet::new();
         let mut last = Vec::new();
         for (index, operation) in self.operations.iter().enumerate().rev() {
-            if operation.action.bulk() {
-                // It may have changed any row of the collection written before it.
+            if let Action::BulkCreate(documents) | Action::BulkUpsert(documents) = &operation.action {
+                written.extend(documents.iter().map(|document| (operation.collection, document.id())));
+            } else if operation.action.bulk() {
+                // Its queries may match any row of the collection written before it.
                 bulk.insert(operation.collection);
             } else if written.insert((operation.collection, operation.document_id.as_str()))
                 && !bulk.contains(&operation.collection)
@@ -157,10 +159,10 @@ impl Plan {
         last.get(random.checked_rem(last.len())?).copied()
     }
 
-    /// The table and ID of the row `operation` creates.
+    /// The table and ID of the row `operation` creates or upserts.
     pub fn created(&self, operation: usize) -> Option<(&str, &str)> {
         let operation = &self.operations[operation];
-        matches!(operation.action, Action::Create)
+        matches!(operation.action, Action::Create | Action::Upsert)
             .then(|| (self.collections[operation.collection].table.as_str(), operation.document_id.as_str()))
     }
 }
@@ -369,13 +371,19 @@ pub(crate) struct Failure<'a> {
     missing_field: bool,
 }
 
-/// Run a create or upsert. With a `slot`, keep the image it wrote there.
+/// Run an upsert, or the create of the row `create` names. With a `slot`, keep the image it wrote
+/// there.
 async fn insert(
     slot: Option<&mut Option<Snapshot>>,
     write: impl Future<Output = utopia_database::Result<Document>>,
+    create: Option<(&str, &str)>,
 ) -> utopia_database::Result<Document> {
     let Some(slot) = slot else { return write.await };
-    let (result, snapshot) = capture(Box::pin(write)).await;
+    let write = Box::pin(write);
+    let (result, snapshot) = match create {
+        Some((table, id)) => capture_create(table, id, write).await,
+        None => capture(write).await,
+    };
     *slot = snapshot;
     result
 }
@@ -478,7 +486,7 @@ pub(crate) async fn replay<'a>(
                         }
                         Action::Create => {
                             let create = db.create_document(table, operation.document(None)?);
-                            insert(slot, db.with_request_timestamp(stamp, create)).await?
+                            insert(slot, db.with_request_timestamp(stamp, create), Some((table.as_str(), id))).await?
                         }
                         Action::Update => {
                             let write = db.update_document(table, id, operation.document(None)?);
@@ -492,7 +500,7 @@ pub(crate) async fn replay<'a>(
                         }
                         Action::Upsert => {
                             let upsert = db.upsert_document(table, operation.document(prior)?);
-                            insert(slot, db.with_request_timestamp(stamp, upsert)).await?
+                            insert(slot, db.with_request_timestamp(stamp, upsert), None).await?
                         }
                         Action::Change { increase, attribute, value, bound } => {
                             let change = async {

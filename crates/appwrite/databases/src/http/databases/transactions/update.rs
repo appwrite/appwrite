@@ -131,8 +131,9 @@ pub(crate) async fn update(
         }
         if let (Some(plan), Some(target)) = (plan, target) {
             {
-                let slot = crate::readback::sample(context);
                 let operation = plan.readback();
+                // A commit without a row to check takes no permit.
+                let slot = if operation.is_some() { crate::readback::sample(context) } else { Err("bulk") };
                 let checked = operation.filter(|_| slot.is_ok());
                 let outcome = replay::replay(&target, api, &plan, checked).await;
                 match outcome {
@@ -140,7 +141,6 @@ pub(crate) async fn update(
                         // Armed before anything else is awaited: the writes stand from here on.
                         let created = operation.and_then(|operation| plan.created(operation));
                         let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
-                        let slot = slot.and_then(|slot| operation.map(|_| slot).ok_or("bulk"));
                         readback = Some((check, slot, done.snapshot.take()));
                         let writes = done.writes;
                         context.events().batch = replay::emissions(&target, api, &plan, done).await;

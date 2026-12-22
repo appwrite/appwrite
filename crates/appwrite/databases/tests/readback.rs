@@ -413,6 +413,7 @@ async fn a_committed_transaction_reads_one_row_back() {
     let pools = support::pools(test).await;
     let seeded = support::seed(&pools).await;
     let db = &seeded.db;
+    support::transaction_collections(db).await;
     // Change just the stored value after one insert, preserving the version.
     let table = format!("{}_{}", db.namespace(), seeded.books);
     let trigger = format!(
@@ -463,8 +464,22 @@ async fn a_committed_transaction_reads_one_row_back() {
             vec![("increment", "b1", json!({"column": "pages", "value": 1}))],
             Some(("match", "none")),
         ),
+        ("upserted", "commit", vec![("upsert", "n5", book("New"))], Some(("match", "none"))),
         ("corrupt", "commit", vec![("create", "altered", book("Sent"))], Some(("mismatch", "none"))),
         ("bulk", "commit", vec![("bulkCreate", "", json!([{"$id": "n3", "title": "New"}]))], Some(("skipped", "bulk"))),
+        // A bulk write that lists its rows leaves the others to check.
+        (
+            "beside",
+            "commit",
+            vec![("create", "n6", book("New")), ("bulkCreate", "", json!([{"$id": "n7", "title": "New"}]))],
+            Some(("match", "none")),
+        ),
+        (
+            "over",
+            "commit",
+            vec![("create", "n8", book("New")), ("bulkUpsert", "", json!([{"$id": "n8", "title": "Newer"}]))],
+            Some(("skipped", "bulk")),
+        ),
         ("undone", "rollback", vec![("create", "n4", book("New"))], None),
     ];
     let mut checked = 0;
@@ -510,7 +525,11 @@ async fn a_committed_transaction_reads_one_row_back() {
                 }
             })
             .await
-            .unwrap_or_else(|_| panic!("{id}: no {word} {reason}"));
+            .unwrap_or_else(|_| {
+                let recorded = telemetry.points(Kind::Counter, "databases.creates.readback").unwrap_or_default();
+                let recorded: Vec<_> = recorded.iter().map(|p| &p.attributes).collect();
+                panic!("{id}: no {word} {reason} in {recorded:?}")
+            });
         } else {
             utopia_async::sleep(Duration::from_millis(100)).await;
         }
