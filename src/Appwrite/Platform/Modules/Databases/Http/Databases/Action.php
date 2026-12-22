@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Databases\Http\Databases;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action as AppwriteAction;
 use Appwrite\Utopia\Cache\ListCache;
+use Appwrite\Utopia\Database\Attribute;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Feature\Relationships as FeatureRelationships;
 use Utopia\Database\Adapter\Feature\Spatial as FeatureSpatial;
@@ -17,6 +18,7 @@ use Utopia\Database\Exception\Relationship as RelationshipException;
 use Utopia\Database\Exception\Structure as StructureException;
 use Utopia\Database\Operator;
 use Utopia\Database\Query;
+use Utopia\Query\Method;
 use Utopia\Query\Schema\ColumnType;
 
 class Action extends AppwriteAction
@@ -207,6 +209,45 @@ class Action extends AppwriteAction
         }
 
         return $data;
+    }
+
+    /**
+     * Whether a bulk write sets a relationship attribute, or one of its queries names one or a path through one.
+     *
+     * @param array<mixed> $documents
+     * @param array<Query> $queries
+     */
+    protected function touchesRelationships(Document $collection, array $documents = [], array $queries = []): bool
+    {
+        $relationships = Attribute::relationships($collection);
+
+        foreach ($documents as $document) {
+            if ($document instanceof Document) {
+                $document = $document->getArrayCopy();
+            }
+            if (\is_array($document) && \array_intersect_key($relationships, $document) !== []) {
+                return true;
+            }
+        }
+
+        foreach ($queries as $query) {
+            $method = $query->getMethod();
+            if ($method === Method::And || $method === Method::Or) {
+                if ($this->touchesRelationships($collection, queries: $query->getValues())) {
+                    return true;
+                }
+                continue;
+            }
+
+            $attributes = $method === Method::Select ? $query->getValues() : [$query->getAttribute()];
+            foreach ($attributes as $attribute) {
+                if (\is_string($attribute) && isset($relationships[\explode('.', $attribute, 2)[0]])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -28087,6 +28087,175 @@ trait DatabasesBase
     }
 
     /**
+     * Bulk writes work on a collection with relationships as long as they leave the relationships alone.
+     */
+    public function testBulkOperationsWithRelationships(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $containers = [];
+        foreach (['Books', 'Authors', 'Reviews'] as $name) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => $name,
+            ]);
+            $this->assertEquals(201, $container['headers']['status-code']);
+            $containers[$name] = $container['body']['$id'];
+
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containers[$name], 'string'), $headers, [
+                'key' => 'title',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+        }
+        ['Books' => $booksId, 'Authors' => $authorsId, 'Reviews' => $reviewsId] = $containers;
+
+        foreach ([
+            [$authorsId, RelationshipType::ManyToOne, 'author', 'books', RelationshipDeleteAction::SetNull],
+            [$reviewsId, RelationshipType::OneToMany, 'reviews', 'book', RelationshipDeleteAction::Cascade],
+        ] as [$relatedId, $type, $key, $twoWayKey, $onDelete]) {
+            $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+                $this->getRelatedIdParam() => $relatedId,
+                'type' => $type->value,
+                'twoWay' => true,
+                'key' => $key,
+                'twoWayKey' => $twoWayKey,
+                'onDelete' => $onDelete->value,
+            ]);
+            $this->assertEquals(202, $relationship['headers']['status-code']);
+        }
+        foreach ($containers as $containerId) {
+            $this->waitForAllAttributes($databaseId, $containerId);
+        }
+
+        foreach (['book1', 'book2', 'book3'] as $id) {
+            $book = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $booksId), $headers, [
+                $this->getRecordIdParam() => $id,
+                'data' => [
+                    'title' => 'Draft',
+                    'author' => ['$id' => "author-{$id}", 'title' => 'Author'],
+                    'reviews' => [['$id' => "review-{$id}", 'title' => 'Review']],
+                ],
+            ]);
+            $this->assertEquals(201, $book['headers']['status-code']);
+        }
+
+        $assertBook = function (string $id, string $title) use ($databaseId, $booksId, $headers): void {
+            $book = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $booksId, $id), $headers, [
+                'queries' => [Query::select(['title', 'author.title', 'reviews.title'])->toString()],
+            ]);
+            $this->assertEquals(200, $book['headers']['status-code']);
+            $this->assertSame($title, $book['body']['title']);
+            $this->assertSame("author-{$id}", $book['body']['author']['$id']);
+            $this->assertSame(["review-{$id}"], \array_column($book['body']['reviews'], '$id'));
+        };
+
+        /**
+         * Test for SUCCESS
+         */
+        $updated = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $booksId), $headers, [
+            'data' => ['title' => 'Updated'],
+            'queries' => [Query::equal('title', ['Draft'])->toString()],
+        ]);
+        $this->assertEquals(200, $updated['headers']['status-code']);
+        $this->assertEquals(3, $updated['body']['total']);
+        $assertBook('book1', 'Updated');
+
+        $upserted = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $booksId), $headers, [
+            $this->getRecordResource() => [
+                ['$id' => 'book1', 'title' => 'Upserted'],
+                ['$id' => 'book4', 'title' => 'New'],
+            ],
+        ]);
+        $this->assertEquals(200, $upserted['headers']['status-code']);
+        $this->assertEquals(2, $upserted['body']['total']);
+        $assertBook('book1', 'Upserted');
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $booksId), $headers, [
+            'queries' => [Query::equal('title', ['Upserted', 'New'])->toString()],
+        ]);
+        $this->assertEquals(200, $deleted['headers']['status-code']);
+        $this->assertEquals(2, $deleted['body']['total']);
+
+        // The delete rule of each relationship applies as it does to a single delete
+        $review = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $reviewsId, 'review-book1'), $headers);
+        $this->assertEquals(404, $review['headers']['status-code']);
+        $author = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $authorsId, 'author-book1'), $headers);
+        $this->assertEquals(200, $author['headers']['status-code']);
+        $assertBook('book2', 'Updated');
+
+        // The same writes, staged in a transaction
+        $operation = fn (string $action, array $data): array => [
+            'action' => $action,
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $booksId,
+            'data' => $data,
+        ];
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                $operation('bulkUpdate', ['queries' => [Query::equal('$id', ['book2'])->toString()], 'data' => ['title' => 'Staged']]),
+                $operation('bulkUpsert', [['$id' => 'book2', 'title' => 'Committed']]),
+                $operation('bulkDelete', ['queries' => [Query::equal('$id', ['book3'])->toString()]]),
+            ],
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $assertBook('book2', 'Updated');
+
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertEquals(200, $committed['headers']['status-code']);
+        $assertBook('book2', 'Committed');
+        $review = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $reviewsId, 'review-book3'), $headers);
+        $this->assertEquals(404, $review['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $byAuthor = Query::equal('author.title', ['Author']);
+        $refused = [
+            [Client::METHOD_PATCH, ['data' => ['title' => 'Linked', 'author' => 'author-book1']]],
+            [Client::METHOD_PATCH, ['data' => ['title' => 'Linked'], 'queries' => [$byAuthor->toString()]]],
+            [Client::METHOD_PUT, [$this->getRecordResource() => [['$id' => 'book2', 'title' => 'Linked', 'reviews' => []]]]],
+            [Client::METHOD_DELETE, ['queries' => [Query::or([Query::equal('title', ['Linked']), $byAuthor])->toString()]]],
+        ];
+        foreach ($refused as [$method, $params]) {
+            $response = $this->client->call($method, $this->getRecordUrl($databaseId, $booksId), $headers, $params);
+            $this->assertEquals(400, $response['headers']['status-code']);
+            $this->assertStringEndsWith('relationship attributes', $response['body']['message']);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        foreach ([
+            $operation('bulkCreate', [['$id' => 'book5', 'title' => 'Linked']]),
+            $operation('bulkUpdate', ['queries' => [], 'data' => ['author' => null]]),
+            $operation('bulkUpsert', [['$id' => 'book2', 'author' => 'author-book1']]),
+            $operation('bulkDelete', ['queries' => [$byAuthor->toString()]]),
+        ] as $refusedOperation) {
+            $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', $headers, [
+                'operations' => [$refusedOperation],
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code']);
+            $this->assertStringEndsWith('relationship attributes', $response['body']['message']);
+        }
+        $assertBook('book2', 'Committed');
+    }
+
+    /**
      * Reject bulkUpdate/bulkDelete with decoded query arrays.
      */
     public function testCreateBulkOperationsWithArrayQueries(): void
