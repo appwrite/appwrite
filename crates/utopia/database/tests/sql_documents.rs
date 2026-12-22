@@ -1345,7 +1345,13 @@ mod upsert_new_document_operator {
             fx.adapter.create_document(&c, row("first", "a")).await.unwrap();
             let error = upsert_new(&fx, &c, "second", vec![("email", s("a"))]).await.unwrap_err();
             assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
-            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1242));
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1062), "a create is a plain insert");
+            assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
+
+            let gone = Change::new(row("second", "z"), row("second", "a"));
+            let error = Upserts::upsert_document(&fx.adapter, &c, gone).await.unwrap_err();
+            assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1242), "an update meets the guard");
             assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
             assert_eq!(fx.adapter.get_document(&c, "first", vec![], false).await.unwrap().get("email"), Some(&s("a")));
 
