@@ -40,6 +40,7 @@ impl Database {
 
             let collection = self.silent(self.get_collection(collection)).await?;
 
+            self.check_nesting(&collection, &document).await?;
             let document = self.prepare_document(&collection, document).await?;
             let preparation = self.nested_preparation(None, true);
 
@@ -170,6 +171,9 @@ impl Database {
         let mut ids: Vec<String> = Vec::new();
         let mut written: Vec<Written> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
+        for document in &documents {
+            self.check_nesting(&collection, document).await?;
+        }
 
         super::super::readback::begin_links(&collection);
         let mut documents = documents;
@@ -409,6 +413,7 @@ impl Database {
         }
 
         if let Some(hook) = self.relationship_hook().filter(|h| h.is_enabled()) {
+            self.check_nesting(&definition, document).await?;
             let preparation = self.nested_preparation(resolve.clone(), false);
             let prepared = self.prepare_nested_copy(&definition, document.clone(), preparation.as_ref()).await?;
             hook.authorize(&definition, &prepared, None, resolve).await?;
@@ -441,6 +446,7 @@ impl Database {
         }
 
         if let Some(hook) = self.relationship_hook().filter(|h| h.is_enabled()) {
+            self.check_nesting(&definition, document).await?;
             let preparation = self.nested_preparation(resolve.clone(), false);
             let prepared = self.prepare_nested_copy(&definition, document.clone(), preparation.as_ref()).await?;
             hook.authorize(&definition, &prepared, Some(old), resolve).await?;
@@ -468,6 +474,7 @@ impl Database {
 
         let definition = self.silent(self.get_collection(collection)).await?;
 
+        self.check_nesting(&definition, document).await?;
         let preparation = self.nested_preparation(resolve, false);
         self.prepare_nested_copy(&definition, document.clone(), preparation.as_ref()).await?;
         Ok(())
@@ -492,6 +499,17 @@ impl Database {
             return None;
         }
         Some(Preparation { hooks, check, lock, resolve })
+    }
+
+    /// Checks, before anything is written, that `document` nests no more
+    /// levels of related documents than one write may.
+    ///
+    /// Fails ([`crate::Kind::Relationship`]) when it does.
+    pub(crate) async fn check_nesting(&self, collection: &Collection, document: &Document) -> Result<()> {
+        match self.relationship_hook().filter(|hook| hook.is_enabled()) {
+            Some(hook) => self.silent(Box::pin(hook.check_nesting(self, collection, document))).await,
+            None => Ok(()),
+        }
     }
 
     /// The related documents of `document` prepared (`prepareNested()`).
