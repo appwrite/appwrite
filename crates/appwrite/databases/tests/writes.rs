@@ -1333,6 +1333,31 @@ async fn timestamps_are_validated_after_params_before_the_action() {
             );
         }
     }
+    // A delete reads the header before it looks for the database or the document.
+    for target in [
+        target,
+        &format!("{BOOKS}/missing"),
+        &format!("{BOOKS}/b1"),
+        "/v1/tablesdb/missing/tables/books/rows/b1",
+        &format!("{PEOPLE}/missing"),
+    ] {
+        for body in [json!({}), json!({"transactionId": "tx"})] {
+            let refused = call(&stack, "DELETE", target, &headers, body).await;
+            assert_eq!(
+                refused.error(),
+                (400, "general_argument_invalid", 400, "Invalid X-Appwrite-Timestamp header value"),
+                "{target}"
+            );
+        }
+        let long = call(&stack, "DELETE", &format!("{target}{}", "a".repeat(37)), &headers, json!({})).await;
+        assert!(long.body["message"].as_str().unwrap().contains("Invalid `"), "{target}: {}", long.raw);
+    }
+    // PHP's `empty()` skips "0" as it does a missing header.
+    let zero = [("x-appwrite-key", key.as_str()), ("x-appwrite-timestamp", "0")];
+    for method in ["PATCH", "DELETE"] {
+        let answer = call(&stack, method, target, &zero, json!({"data": {"pages": 42}})).await;
+        assert_eq!(answer.body["type"], "database_not_found", "{method}: {}", answer.raw);
+    }
     assert!(!stack.usage().await.iter().any(|metric| metric.0 == "databases.operations.writes"));
     remove_databases("timestamp-order");
 }
