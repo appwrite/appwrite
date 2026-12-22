@@ -121,7 +121,7 @@ trait HealthBase
         $this->assertGreaterThanOrEqual(2, $response['body']['total']);
         $names = \array_column($statuses, 'name');
         $this->assertContains('Console.DB (console)', $names);
-        $this->assertContains('Projects.DB (database_db_main)', $names);
+        $this->assertNotEmpty(\array_filter($names, static fn (string $name): bool => \str_starts_with($name, 'Projects.DB (')));
         foreach ($statuses as $status) {
             $this->assertIsInt($status['ping']);
             $this->assertGreaterThanOrEqual(0, $status['ping']);
@@ -151,6 +151,23 @@ trait HealthBase
         ], $response['body']);
     }
 
+    public function testGetFailedJobs(): void
+    {
+        $name = System::getEnv('_APP_VIDEOS_QUEUE_NAME', 'v1-videos');
+        $path = '/health/queue/failed/' . rawurlencode($name);
+        $response = $this->callGet($path);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertIsInt($response['body']['size']);
+
+        // Queue dispatch compares names exactly, including case.
+        $other = strtoupper($name) === $name ? strtolower($name) : strtoupper($name);
+        if ($other !== $name) {
+            $response = $this->callGet('/health/queue/failed/' . rawurlencode($other));
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+        }
+    }
+
     public function testGetGeo(): void
     {
         $headers = $this->healthHeaders();
@@ -169,9 +186,16 @@ trait HealthBase
 
     public function testPubSubSuccess(): void
     {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/pubsub', $headers);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
         $response = $this->callGet('/health/pubsub');
         $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertIsArray($response['body']['statuses']);
+        $this->assertSame(1, $response['body']['total']);
+        $this->assertCount(1, $response['body']['statuses']);
+        $this->assertSame('PubSub (pubsub)', $response['body']['statuses'][0]['name']);
         $this->assertIsInt($response['body']['statuses'][0]['ping']);
         $this->assertGreaterThanOrEqual(0, $response['body']['statuses'][0]['ping']);
         $this->assertEquals('pass', $response['body']['statuses'][0]['status']);

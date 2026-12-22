@@ -462,6 +462,10 @@ async fn no_retry_or_decline_once_publish_starts() {
 async fn subscribers_get_only_the_rendered_execution() {
     let pools = pools("subscribers").await;
     let seeded = seed(&pools).await;
+    // Put the only subscriber beyond the first page of the sequence cursor.
+    for i in 0..100 {
+        seeded.project.create_document("functions", document(&format!("other{i}"), &[], &[])).await.unwrap();
+    }
     let events = strings(&["functions.*.executions.*.create"]);
     seeded.project.create_document("functions", document("listener", &[], &[("events", events)])).await.unwrap();
     subscribe_webhook(&seeded).await;
@@ -485,6 +489,11 @@ async fn subscribers_get_only_the_rendered_execution() {
     for queue in ["v1-functions", "v1-webhooks"] {
         let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
         assert_eq!(event["payload"]["payload"], reply["body"]);
+        if queue == "v1-functions" {
+            for field in ["function", "functionId", "deployment", "execution"] {
+                assert_eq!(event["payload"].get(field), Some(&Value::Null), "{field}");
+            }
+        }
         assert_eq!(
             event["payload"]["events"][0],
             format!("functions.fn1.executions.{}.create", reply["body"]["$id"].as_str().unwrap())
@@ -492,6 +501,73 @@ async fn subscribers_get_only_the_rendered_execution() {
         assert!(!event.to_string().contains("private"));
     }
     remove_databases("subscribers");
+}
+
+#[utopia_async::test]
+async fn a_failed_subscriber_lookup_is_retried_counted_and_not_cached() {
+    let pools = pools("lookup").await;
+    let seeded = seed(&pools).await;
+    subscribe_webhook(&seeded).await;
+    // The invoked function still loads. Only the subscriber scan selects this attribute.
+    seeded.project.delete_attribute("functions", "events").await.unwrap();
+
+    for (failures, sent) in [(1, 1), (0, 2)] {
+        let recorder = Arc::new(Failure { at: "none", calls: Default::default(), finished: Default::default() });
+        let telemetry = Arc::new(utopia_telemetry::MemoryTelemetry::new());
+        let api = support::configured_platform(
+            &pools,
+            None,
+            fake_redis(Commands::default()),
+            None,
+            Arc::new(Failing(recorder.clone())),
+            telemetry.clone(),
+            |_| {},
+        )
+        .await;
+        let reply = send_body(
+            &api,
+            "POST",
+            "/v1/functions/fn1/executions",
+            &[("content-type", "application/json")],
+            r#"{"async":true}"#.into(),
+        )
+        .await;
+        assert_eq!(reply.status, 202, "{}", reply.kind());
+        utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+            .await
+            .expect("execution shutdown did not finish");
+
+        // The job itself, then the subscriber message once the lookup works.
+        let calls = recorder.calls.lock().unwrap().clone();
+        assert_eq!(calls.iter().filter(|q| *q == "v1-functions").count(), sent, "{calls:?}");
+        for queue in ["v1-webhooks", "v1-stats-usage"] {
+            assert_eq!(calls.iter().filter(|q| *q == queue).count(), 1, "{calls:?}");
+        }
+        // Each try reads the cached list first, and only a full scan is saved.
+        let operations = |name: &str| {
+            let points = telemetry.points(utopia_telemetry::Kind::Histogram, "cache.operation.duration").unwrap();
+            points.iter().filter(|p| p.attributes.contains(&("operation".to_owned(), name.into()))).count()
+        };
+        assert_eq!(operations("loadNative"), failures + 1);
+        assert_eq!(operations("saveNativeWithLease"), 1 - failures);
+        let points =
+            telemetry.points(utopia_telemetry::Kind::Counter, "functions.events.lookup.failures").unwrap_or_default();
+        assert_eq!(points.len(), failures);
+        if let [point] = points.as_slice() {
+            assert_eq!(point.value, utopia_telemetry::Number::Int(1));
+            let attributes = [("route".to_owned(), "createExecution".into()), ("reason".to_owned(), "error".into())];
+            assert_eq!(point.attributes, attributes);
+
+            seeded.project.create_attribute("functions", Attribute::string("events", 256).array(true)).await.unwrap();
+            let events = strings(&["functions.*.executions.*.create"]);
+            seeded
+                .project
+                .create_document("functions", document("listener", &[], &[("events", events)]))
+                .await
+                .unwrap();
+        }
+    }
+    remove_databases("lookup");
 }
 
 fn normalized(job: &Value) -> Value {

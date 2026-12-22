@@ -604,6 +604,9 @@ impl Database {
         if cacheable && definition {
             let described = self.cache_base_keys(id, None).await?.0;
             state = self.load_document_cache_state(&described).await;
+            // A failed epoch read shows no writer. Saved, it would stop every
+            // reader from caching the collection's documents.
+            fill_definition = fill_definition && (state.value.is_some() || state.blocked_at.is_some());
         }
 
         document = self.cast_after_document(collection, document)?;

@@ -141,7 +141,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
 /// The `files` collection schema (`app/config/collections/common.json` → `files`), instantiated as
 /// `bucket_<sequence>`.
-pub(crate) fn files_collection(id: &str, permissions: Vec<String>, document_security: bool) -> Result<Collection> {
+pub fn files_collection(id: &str, permissions: Vec<String>, document_security: bool) -> Result<Collection> {
     let attributes = vec![
         Attribute::string("bucketId", 255),
         Attribute::string("bucketInternalId", 255).required(true),

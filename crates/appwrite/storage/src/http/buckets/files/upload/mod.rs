@@ -1,7 +1,7 @@
 //! Upload helpers shared by `POST /v1/storage/buckets/:bucketId/files`.
 
 pub(crate) mod clamav;
-pub(crate) mod metadata;
+pub mod metadata;
 pub(crate) mod transform;
 
 use std::io;
@@ -31,10 +31,10 @@ const UPLOAD_RETENTION_SECONDS: i64 = 60 * 60 * 24 * 7;
 const FOLDER_MAX_LENGTH: usize = 2048;
 
 /// `Appwrite\Utopia\Database\Validator\Folder`.
-pub(crate) struct Folder;
+pub struct Folder;
 
 impl Folder {
-    pub(crate) fn normalize(value: &str) -> String {
+    pub fn normalize(value: &str) -> String {
         if value.is_empty() {
             return String::new();
         }
@@ -73,7 +73,7 @@ impl Validator for Folder {
 }
 
 /// `Appwrite\Utopia\Database\Validator\Filename(0, 0)`: any string without ASCII control chars.
-pub(crate) struct UnrestrictedFilename;
+pub struct UnrestrictedFilename;
 
 impl Validator for UnrestrictedFilename {
     fn description(&self) -> String {
@@ -109,7 +109,7 @@ pub(crate) fn extract_upload(value: &Json) -> Result<(String, String, Option<i64
     Ok((name, tmp_name, size))
 }
 
-pub(crate) fn path_extension(filename: &str) -> &str {
+pub fn path_extension(filename: &str) -> &str {
     let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
     match base.rsplit_once('.') {
         Some((_, ext)) => ext,
@@ -117,7 +117,7 @@ pub(crate) fn path_extension(filename: &str) -> &str {
     }
 }
 
-pub(crate) fn insert_bucket_after_root(path: &str, root: &str, bucket_id: &str) -> String {
+pub fn insert_bucket_after_root(path: &str, root: &str, bucket_id: &str) -> String {
     if root.is_empty() {
         return path.to_owned();
     }

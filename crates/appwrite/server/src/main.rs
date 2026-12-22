@@ -299,6 +299,7 @@ mod tests {
             "/v1/health",
             "/v1/health/version",
             "/v1/health/cache",
+            "/v1/health/pubsub",
             "/v1/health/db",
             "/v1/health/geo",
             "/v1/health/time",
