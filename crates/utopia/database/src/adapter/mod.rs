@@ -1396,20 +1396,12 @@ async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
     if let Some(observer) = observer {
         match &committed {
-            Err(error) if commit_rolled_back(error) => {}
+            Err(error) if sql::transaction::rolled_back(error) => {}
             Ok(true) => observer(true),
             Ok(false) | Err(_) => observer(false),
         }
     }
     committed
-}
-
-/// A MySQL or MariaDB deadlock rolls back the transaction. Contention
-/// alone is insufficient: it also covers statement lock wait timeouts.
-fn commit_rolled_back(error: &Error) -> bool {
-    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
-        cause.kind() == Kind::Driver && cause.state() == Some("40001") && cause.driver_code() == Some(1213)
-    })
 }
 
 /// The attempts of [`with_transaction`] on `adapter`.
