@@ -69,6 +69,8 @@ pub struct Probe {
     pause: Mutex<Option<Pause>>,
     /// What the next commits fail with ([`Probe::fail_commits`]).
     commit_failures: Mutex<Vec<utopia_database::Error>>,
+    /// The commit whose result stays unknown, counted down to 1 ([`Probe::unconfirm_commit`]).
+    unconfirmed_commit: AtomicUsize,
     /// How long each `find` and `count` takes before it runs ([`Probe::slow_reads`]).
     slow_reads: Mutex<std::time::Duration>,
 }
@@ -91,6 +93,7 @@ impl Probe {
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
             commit_failures: Mutex::new(Vec::new()),
+            unconfirmed_commit: AtomicUsize::new(0),
             slow_reads: Mutex::new(std::time::Duration::ZERO),
         }
     }
@@ -143,6 +146,11 @@ impl Probe {
     /// The next commits fail with `errors`, the last one first.
     pub fn fail_commits(&self, errors: Vec<utopia_database::Error>) {
         *self.commit_failures.lock().unwrap() = errors;
+    }
+
+    /// The result of the `nth` transaction committed from here stays unknown.
+    pub fn unconfirm_commit(&self, nth: usize) {
+        self.unconfirmed_commit.store(nth, Ordering::SeqCst);
     }
 
     pub fn mutate_on_next_ping(&self, mutation: impl FnOnce(&Probe) + Send + 'static) {
@@ -272,7 +280,17 @@ impl Adapter for Probe {
         if let Some(error) = self.commit_failures.lock().unwrap().pop() {
             return Err(error);
         }
-        self.inner.commit_transaction().await
+        let committed = self.inner.commit_transaction().await?;
+        if self.inner.in_transaction() {
+            return Ok(committed);
+        }
+        let left = self.unconfirmed_commit.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1));
+        if left == Ok(1) {
+            // the caller still counts the transaction as open and rolls it back
+            self.inner.start_transaction().await?;
+            return Err(utopia_database::Error::unconfirmed("The commit could not be confirmed"));
+        }
+        Ok(committed)
     }
 
     async fn rollback_transaction(&self) -> Result<bool> {
