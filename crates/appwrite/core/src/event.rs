@@ -503,6 +503,14 @@ pub fn bucket_realtime_target(
     Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
 }
 
+/// Who hears of a presence: those its payload's read permissions name.
+pub fn presence_realtime_target(pattern: &str, params: &[(String, String)], payload: &Value) -> Option<RealtimeTarget> {
+    let mut document = utopia_database::Document::empty();
+    document.put("$permissions", utopia_database::Value::from_json(payload.get("$permissions")?));
+    let roles = document.permissions_by_type("read").ok()?;
+    Some(RealtimeTarget { roles, ..realtime_target(pattern, params, None)? })
+}
+
 /// Messaging/Adapter/Realtime.php, functions.executions. Guests and project keys
 /// have no read permissions on a waiting execution and get no broadcast.
 pub fn execution_realtime_target(event: &str, project: &str, payload: &Value) -> Option<RealtimeTarget> {
@@ -1209,6 +1217,10 @@ mod tests {
         let t = realtime_target("presences.[presenceId].upsert", &params(&[("presenceId", "p.1")]), None).unwrap();
         assert_eq!(t.channels, vec!["presences", "presences.p.1", "presences.upsert", "presences.p.1.upsert"]);
         assert!(t.roles.is_empty());
+        let payload = serde_json::json!({"$permissions": ["read(\"user:u1\")", "update(\"user:u2\")"]});
+        let params = params(&[("presenceId", "p1")]);
+        let t = presence_realtime_target("presences.[presenceId].update", &params, &payload).unwrap();
+        assert_eq!(t.roles, vec!["user:u1"]);
     }
 
     /// These targets take their ids and roles from the payload and context, not from the event's

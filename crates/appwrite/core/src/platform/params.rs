@@ -242,6 +242,11 @@ impl<'a> ActionContext<'a> {
         self.0.is_key()
     }
 
+    /// Whether the GraphQL API made the request for its caller.
+    pub fn is_graphql(&self) -> bool {
+        self.0.request.header_or_empty("x-appwrite-source") == "graphql"
+    }
+
     pub fn is_privileged(&self) -> bool {
         self.0.is_privileged()
     }
