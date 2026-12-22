@@ -1928,6 +1928,22 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
+      - name: Replay GitHub events on the shadow API
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose run -d --no-deps --name vcs-shadow -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-shadow -e _APP_CONSOLE_DOMAIN=vcs-shadow \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust-shadow
+          trap 'docker rm -f vcs-shadow' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-shadow /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/GitHubEventsReplayTest.php
+
       - name: Run Account with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20

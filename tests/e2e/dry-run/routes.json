@@ -348,5 +348,10 @@
         "method": "POST",
         "path": "/v1/functions/:functionId/executions",
         "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/vcs/github/events",
+        "aliases": []
     }
 ]
