@@ -2084,8 +2084,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'לא הצלחנו להעתיק את הרשומות שלכם, ומעבר בלעדיהן ישבית את האתר ואת האימייל. שרתי השמות שלכם לא השתנו.',
   'Switching DNS to Appwrite':
     'ה-DNS עובר ל-Appwrite',
-  'This usually takes less than a minute.':
-    'בדרך כלל זה לוקח פחות מדקה.',
+  'This usually takes less than a minute. If DNSSEC was on, it can take a day or two, and your current provider serves DNS until then.':
+    'זה לוקח בדרך כלל פחות מדקה. אם DNSSEC היה פעיל, זה עשוי לקחת יום או יומיים, ועד אז הספק הנוכחי ממשיך לספק את ה-DNS.',
   'Transfer complete. DNS switch failed.':
     'ההעברה הושלמה. מעבר ה-DNS נכשל.',
   "The nameservers couldn't be changed and are still the ones you had before.":

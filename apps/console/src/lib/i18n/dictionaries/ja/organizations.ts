@@ -2106,8 +2106,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'レコードをコピーできませんでした。レコードがないまま切り替えると、ウェブサイトとメールが停止します。ネームサーバーは変更されていません。',
   'Switching DNS to Appwrite':
     'DNS を Appwrite に切り替えています',
-  'This usually takes less than a minute.':
-    '通常は 1 分以内に完了します。',
+  'This usually takes less than a minute. If DNSSEC was on, it can take a day or two, and your current provider serves DNS until then.':
+    '通常は 1 分以内に完了します。DNSSEC が有効だった場合は 1〜2 日かかることがあり、それまでは現在のプロバイダーが DNS を提供します。',
   'Transfer complete. DNS switch failed.':
     '移管が完了しました。DNS の切り替えに失敗しました。',
   "The nameservers couldn't be changed and are still the ones you had before.":

@@ -80,7 +80,8 @@ const BANNERS: Record<
   },
   switching: {
     title: 'Switching DNS to Appwrite',
-    description: 'This usually takes less than a minute.',
+    description:
+      'This usually takes less than a minute. If DNSSEC was on, it can take a day or two, and your current provider serves DNS until then.',
   },
   switchFailed: {
     title: 'Transfer complete. DNS switch failed.',
