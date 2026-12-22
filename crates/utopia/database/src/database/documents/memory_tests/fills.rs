@@ -236,6 +236,38 @@ fn reads_of_a_blocked_collection_share_their_database_reads() {
     });
 }
 
+/// Dry runs of one process share a cache handle but not their rows. With nothing cached, only a
+/// shared database read could hand one the other's.
+#[cfg(feature = "overlay")]
+#[test]
+fn dry_runs_reading_the_same_document_at_once_each_read_their_own_row() {
+    use crate::adapter::overlay::{Buffer, Overlay};
+    block_on(async {
+        let (live, spy, _reads) = movies("fills-dry-runs", false).await;
+        block(&live).await;
+        let stored = live.get_document(MOVIES, "m1", Vec::new(), false).await.unwrap();
+        let run = |name: &'static str| {
+            let buffer = Buffer::new();
+            let mut seed = stored.clone();
+            seed.put("name", s(name));
+            buffer.seed(MOVIES, "m1", Some(seed));
+            let delayed = Spy::new(Arc::new(Overlay::new(spy.inner().clone(), buffer)));
+            delayed.delay(LATENCY);
+            let dry = Database::new(delayed, live.cache());
+            dry.set_authorization(live.authorization());
+            (name, dry)
+        };
+        let runs = [run("Before"), run("After")];
+        let reads = (0..READS).map(|read| {
+            let (name, dry) = &runs[read % runs.len()];
+            async move { (*name, dry.get_document(MOVIES, "m1", Vec::new(), false).await.unwrap()) }
+        });
+        for (name, document) in futures_util::future::join_all(reads).await {
+            assert_eq!(document.get("name"), Some(&s(name)));
+        }
+    });
+}
+
 /// A read that begins after a write was acknowledged must not be answered by a database read
 /// that began before it.
 #[test]
@@ -273,9 +305,11 @@ fn a_read_that_arrives_after_a_write_does_not_take_an_older_shared_read() {
 #[test]
 fn a_dropped_shared_read_is_read_by_the_next_caller() {
     block_on(async {
-        let (db, _spy, reads) = movies("fills-dropped", false).await;
+        let (db, spy, reads) = movies("fills-dropped", false).await;
         block(&db).await;
-        let dropped = utopia_async::timeout(LATENCY / 5, db.get_document(MOVIES, "m1", Vec::new(), false));
+        // Every other read arrives long before the first is dropped, however busy the machine.
+        spy.delay(LATENCY * 4);
+        let dropped = utopia_async::timeout(LATENCY * 2, db.get_document(MOVIES, "m1", Vec::new(), false));
         let others = async {
             utopia_async::sleep(LATENCY / 10).await;
             burst(&db, "m1").await

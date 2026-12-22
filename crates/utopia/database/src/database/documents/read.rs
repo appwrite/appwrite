@@ -528,7 +528,8 @@ impl Database {
             && !in_transaction
             && filling.is_none()
             && queries.is_empty()
-            && (skip_auth || definition || !authorization.status());
+            && (skip_auth || definition || !authorization.status())
+            && self.inner.adapter.shares_reads();
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
         let read_once = || async { if skip_auth { authorization.skip(read()).await } else { read().await } };
