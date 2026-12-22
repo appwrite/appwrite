@@ -254,7 +254,7 @@ fn validate_date(date: &str, credential_date: &str) -> Result<()> {
 
 fn parse_amz_timestamp(raw: &str) -> Result<OffsetDateTime> {
     let b = raw.as_bytes();
-    if b.len() != 16 || b[8] != b'T' || b[15] != b'Z' {
+    if !raw.is_ascii() || b.len() != 16 || b[8] != b'T' || b[15] != b'Z' {
         return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 timestamp."));
     }
     let parse_u = |range: std::ops::Range<usize>| -> Result<u32> {
@@ -718,5 +718,10 @@ mod tests {
         assert!(verify(&old, &project, &["files.read"]).is_err());
         let future = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", Some(amz_now(901)), &[]);
         assert!(verify(&future, &project, &["files.read"]).is_err());
+
+        // Malformed 16-byte UTF-8 multibyte X-Amz-Date must return Unauthorized without panicking.
+        let utf8_date = "20260101T0000\u{00E9}Z";
+        assert_eq!(utf8_date.len(), 16);
+        assert!(parse_amz_timestamp(utf8_date).is_err());
     }
 }

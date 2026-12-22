@@ -28,6 +28,7 @@ use crate::xml;
 
 const LIST_BATCH_SIZE: i64 = 1000;
 const READ_AHEAD: usize = 4;
+const LOCAL_STREAM_CHUNK_SIZE: usize = 512 * 1024;
 
 pub const ROUTE: Route = appwrite_core::route! {
     Method::GET, "/v1/s3",
@@ -115,7 +116,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         }
         let files = unique_objects(all_files);
 
-        let max_keys = query(&context.request, "max-keys", "1000").parse::<i64>().unwrap_or(1000);
+        let max_keys = parse_php_int(&query(&context.request, "max-keys", "1000"));
         let prefix = query(&context.request, "prefix", "");
         let delimiter = query(&context.request, "delimiter", "");
 
@@ -378,17 +379,65 @@ async fn deliver_object(
     let small = length <= MAX_OUTPUT_CHUNK_SIZE;
 
     if storage.kind() == DeviceType::Local {
-        let body = local_body.ok_or_else(|| {
+        let mut body = local_body.ok_or_else(|| {
             S3Error::Appwrite(Error::with_message(ErrorType::GeneralServerError, "Missing object stream."))
         })?;
-        let bytes = body.bytes().await?;
-        if bytes.len() != expected {
-            return Err(S3Error::Appwrite(Error::with_message(
-                ErrorType::GeneralServerError,
-                "Incomplete object read.",
-            )));
+        if small {
+            let bytes = body.bytes().await?;
+            if bytes.len() != expected {
+                return Err(S3Error::Appwrite(Error::with_message(
+                    ErrorType::GeneralServerError,
+                    "Incomplete object read.",
+                )));
+            }
+            return Ok(ObjectPayload::Whole(bytes));
         }
-        return Ok(ObjectPayload::Whole(bytes));
+
+        let (tx, mut rx) = utopia_async::sync::mpsc::channel::<S3Result<Bytes>>(READ_AHEAD);
+        utopia_async::spawn(async move {
+            let mut remaining = expected;
+            while remaining > 0 {
+                let to_read = remaining.min(LOCAL_STREAM_CHUNK_SIZE);
+                match body.read(to_read).await {
+                    Ok(chunk) if chunk.is_empty() => {
+                        let _ = tx
+                            .send(Err(S3Error::Appwrite(Error::with_message(
+                                ErrorType::GeneralServerError,
+                                "Incomplete object read.",
+                            ))))
+                            .await;
+                        return;
+                    }
+                    Ok(chunk) if chunk.len() > remaining => {
+                        let _ = tx
+                            .send(Err(S3Error::Appwrite(Error::with_message(
+                                ErrorType::GeneralServerError,
+                                "Object read exceeded its captured size.",
+                            ))))
+                            .await;
+                        return;
+                    }
+                    Ok(chunk) => {
+                        remaining -= chunk.len();
+                        if tx.send(Ok(chunk)).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(err) => {
+                        let _ = tx.send(Err(S3Error::from(err))).await;
+                        return;
+                    }
+                }
+            }
+        });
+
+        return match rx.recv().await {
+            None => {
+                Err(S3Error::Appwrite(Error::with_message(ErrorType::GeneralServerError, "Incomplete object read.")))
+            }
+            Some(Err(err)) => Err(err),
+            Some(Ok(first)) => Ok(ObjectPayload::Streamed { first, rest: rx, length: expected }),
+        };
     }
 
     let offset = range.map_or(0u64, |(start, _)| start as u64);
@@ -576,5 +625,59 @@ fn json_to_header(val: &Json) -> Option<String> {
         Json::Bool(b) => Some(if *b { "1".into() } else { String::new() }),
         Json::Null => Some(String::new()),
         _ => None,
+    }
+}
+
+/// PHP `(int)` cast for query values like `max-keys`: parses leading signed ASCII digits,
+/// returning `0` for non-numeric input such as `"oops"`.
+fn parse_php_int(raw: &str) -> i64 {
+    let s = raw.trim_start();
+    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let digits_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits_len == 0 {
+        return 0;
+    }
+    let val = rest[..digits_len].parse::<i64>().unwrap_or(i64::MAX);
+    if neg { val.saturating_neg() } else { val }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_php_int_matches_php_cast() {
+        assert_eq!(parse_php_int("1000"), 1000);
+        assert_eq!(parse_php_int("0"), 0);
+        assert_eq!(parse_php_int("oops"), 0);
+        assert_eq!(parse_php_int(""), 0);
+        assert_eq!(parse_php_int(" 42abc"), 42);
+        assert_eq!(parse_php_int("-5"), -5);
+    }
+
+    #[utopia_async::test]
+    async fn deliver_object_streams_large_local_files_without_buffering_whole() {
+        let len = (MAX_OUTPUT_CHUNK_SIZE as usize) + 1024;
+        let data = Bytes::from(vec![b'x'; len]);
+        let body = utopia_storage::Body::from(data.clone());
+        let local = Arc::new(utopia_storage::Local::new("/tmp"));
+
+        let payload = deliver_object(local, "/tmp/ignored", Some(body), None, len as i64).await.unwrap();
+        let ObjectPayload::Streamed { first, mut rest, length } = payload else {
+            panic!("expected streamed payload for local object above MAX_OUTPUT_CHUNK_SIZE");
+        };
+        assert_eq!(length, len);
+        assert!(first.len() <= LOCAL_STREAM_CHUNK_SIZE);
+        let mut received = first.len();
+        while let Some(chunk) = rest.recv().await {
+            received += chunk.unwrap().len();
+        }
+        assert_eq!(received, len);
     }
 }
