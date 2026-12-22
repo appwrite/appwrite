@@ -2,6 +2,8 @@
 //! `app/controllers/shared/api.php`, the `api` group's shutdown hook that
 //! triggers `$queueForEvents`; hooks.json `events`).
 
+use std::time::Duration;
+
 use bytes::Bytes;
 use futures_util::TryStreamExt;
 use php_std::json::Flags;
@@ -15,6 +17,9 @@ use crate::database::Databases;
 use crate::database::documents::Attributes;
 use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
 use crate::event::{self, FunctionMessage, WebhookMessage};
+
+/// For both tries of the functions events lookup together.
+const FUNCTION_EVENTS_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl Job {
     pub(super) async fn realtime(&self, events: &[String], user_id: Option<&str>, payload: &RawValue) {
@@ -120,41 +125,77 @@ impl Job {
         }
         let db = self.state.databases.project(&self.project, Databases::unchecked()).ok()?;
         Databases::scope(&db, &self.scope);
-        Some(format!(
+        Some(self.events_key(&db).await)
+    }
+
+    async fn events_key(&self, db: &Database) -> String {
+        format!(
             "{}-cache-{}:{}:{}:project:{}:functions:events",
             db.cache_name(),
             db.hostname().await.ok().flatten().unwrap_or_default(),
             db.namespace(),
             to_text(&db.tenant()),
             self.project.id
-        ))
+        )
+    }
+
+    /// The events the project's functions subscribe to. The request has
+    /// already taken effect, so a failed lookup is retried once, then counted
+    /// and read as no subscribers. It never fails the request.
+    async fn function_events(&self) -> Vec<String> {
+        if self.project.is_console() {
+            return Vec::new();
+        }
+        let lookup = async {
+            match self.load_function_events().await {
+                Ok(events) => Ok(events),
+                // From the start, with a new lease: a purge may have come in between.
+                Err(_) => self.load_function_events().await,
+            }
+        };
+        let reason = match utopia_async::timeout(FUNCTION_EVENTS_TIMEOUT, lookup).await {
+            Ok(Ok(events)) => return events,
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "functions events lookup failed");
+                "error"
+            }
+            Err(_) => {
+                tracing::warn!("functions events lookup timed out");
+                "timeout"
+            }
+        };
+        // A dry run sends nothing, so it lost no event.
+        if crate::shadow::dry_run().is_none() {
+            self.state.telemetry.counter("functions.events.lookup.failures", Some("{request}"), None).add(
+                1,
+                &[
+                    ("route", utopia_telemetry::Value::from(self.route.name())),
+                    ("reason", utopia_telemetry::Value::from(reason)),
+                ],
+            );
+        }
+        Vec::new()
     }
 
     /// Union of `functions.events` for the project, cached in the same Redis
     /// hash PHP uses (`...:project:<id>:functions:events`), so PHP's purges
     /// drop it, under a field only Rust reads: a native entry.
-    async fn function_events(&self) -> Vec<String> {
-        let Some(key) = self.function_events_key().await else { return Vec::new() };
-        let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return Vec::new() };
+    async fn load_function_events(&self) -> crate::Result<Vec<String>> {
+        let db = self.state.databases.project(&self.project, Databases::unchecked())?;
         Databases::scope(&db, &self.scope);
+        let key = self.events_key(&db).await;
         // `v2` held a PHP array; `v3` is a native `Vec<String>`.
         const FIELD: &str = "rust:functions:events:v3";
         if let Ok(Some(cached)) = self.state.cache.load_native::<Vec<String>>(&key, 3600, FIELD).await {
-            return cached;
+            return Ok(cached);
         }
         // Read before the database, so a purge in between rejects the save.
         let generation = self.state.cache.lease(&key).await.ok();
-        let events = match subscriber_events(&db).await {
-            Ok(events) => events,
-            Err(e) => {
-                tracing::warn!(error = %e, "functions events lookup failed");
-                return Vec::new();
-            }
-        };
+        let events = subscriber_events(&db).await?;
         if let Some(generation) = generation {
             let _ = self.state.cache.save_native_with_lease(&key, &events, FIELD, &generation).await;
         }
-        events
+        Ok(events)
     }
 }
 

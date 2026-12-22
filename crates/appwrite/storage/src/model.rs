@@ -133,7 +133,7 @@ fn output_with(document: &Document, rules: &[Rule], filtered: impl Fn(&str) -> O
 
 /// `output($bucket, MODEL_BUCKET)`, with `totalSize` set to `0` as both
 /// bucket reads set it.
-pub(crate) fn bucket(document: &Document) -> Array {
+pub fn bucket(document: &Document) -> Array {
     let mut document = document.clone();
     document.put(bucket_attr::TOTAL_SIZE, Value::Int(0));
     output(&document, &BUCKET)
@@ -159,12 +159,12 @@ fn filter(document: &Document, key: &str) -> Option<Php> {
 }
 
 /// `output($file, MODEL_FILE)`.
-pub(crate) fn file(document: &Document) -> Array {
+pub fn file(document: &Document) -> Array {
     output_with(document, &FILE, |key| filter(document, key))
 }
 
 /// `json_encode($content, JSON_UNESCAPED_UNICODE)`.
-pub(crate) fn encode(content: Array) -> String {
+pub fn encode(content: Array) -> String {
     php_std::json::encode(&Php::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
         .unwrap_or_else(|_| "{}".to_owned())
 }

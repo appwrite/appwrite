@@ -8,7 +8,7 @@ pub mod get;
 pub mod list;
 pub mod preview;
 pub mod update;
-mod upload;
+pub mod upload;
 pub mod view;
 
 use std::future::Future;

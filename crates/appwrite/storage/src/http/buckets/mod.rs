@@ -95,7 +95,7 @@ pub(crate) fn bool_attr(doc: &Document, key: &str, default: bool) -> bool {
 }
 
 /// `empty($plan['fileSize']) ? (int) System::getEnv('_APP_STORAGE_LIMIT', 0) : $plan['fileSize'] * 1000 * 1000`.
-pub(super) fn max_file_size_limit(context: &Context) -> i64 {
+pub fn max_file_size_limit(context: &Context) -> i64 {
     let plan_file_size =
         context.state.hooks.plan(context).and_then(|plan| plan.get("fileSize").and_then(Json::as_i64)).unwrap_or(0);
     if plan_file_size == 0 {
