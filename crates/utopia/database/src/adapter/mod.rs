@@ -653,6 +653,12 @@ pub trait Adapter: Send + Sync + 'static {
         self.capabilities().contains(capability)
     }
 
+    /// Whether every handle over one cache reads the same rows, so reads of a row at the same
+    /// time may answer each other. False for an adapter that answers from writes of its own.
+    fn shares_reads(&self) -> bool {
+        true
+    }
+
     /// The adapter's limits (`limits()`), built once per shared-tables mode.
     fn limits(&self) -> Arc<Limits>;
 
