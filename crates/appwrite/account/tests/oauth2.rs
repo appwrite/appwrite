@@ -4,18 +4,18 @@
 
 mod support;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::platform::{DefaultHooks, Platform};
+use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, get, platform_configured, recording_redis, remove_databases, send, send_json, stack,
-    stack_with_mock,
+    Answer, Arguments, Commands, CountingCache, get, platform_configured, pools, recording_redis, remove_databases,
+    seed, send, send_json, settle, stack, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
@@ -461,4 +461,78 @@ async fn only_an_incomplete_console_provider_uses_the_php_fallback() {
     }
     server.join().unwrap();
     remove_databases("oauth2_console_config");
+}
+
+/// Keeps each request's method, path and user for its shutdown hook, which moves them to `finished`.
+#[derive(Default)]
+struct Keeping {
+    kept: Mutex<Vec<String>>,
+    finished: Mutex<Vec<String>>,
+}
+
+impl Hooks for Keeping {
+    fn finishing(&self, context: &Context) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        let email = context.user.as_ref().and_then(|user| user.email.clone()).unwrap_or_default();
+        let kept = format!("{} {} {email}", context.request.method(), context.route.path());
+        self.kept.lock().unwrap().push(kept.clone());
+        Some(Arc::new(kept))
+    }
+
+    fn shutdown<'a>(&'a self, request: &'a Finished) -> BoxFuture<'a, ()> {
+        let kept = request.kept.as_ref().and_then(|kept| kept.downcast_ref::<String>()).cloned();
+        self.finished.lock().unwrap().extend(kept);
+        Box::pin(async {})
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_keeps_what_its_shutdown_hook_needs_of_a_live_success() {
+    let pools = pools("oauth2_finishing").await;
+    seed(&pools, "{}").await;
+    let cache = Arc::new(CountingCache::default());
+    let hooks = Arc::new(Keeping::default());
+    let port = recording_redis(Commands::default(), Arguments::default());
+    let platform = platform_configured(&pools, cache.clone(), port, None, "cloud", hooks.clone(), |_| {})
+        .await
+        .module(&appwrite_account::Account)
+        .module(&appwrite_account::mock::Mock);
+    let _ = PLATFORM.set(platform.clone());
+    appwrite_account::oauth2::install_client(Client::with_adapter(Loopback));
+
+    // The user is the one the action created, not the guest who asked.
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery"});
+    assert_eq!(send_json(&platform, "POST", "/v1/account", &[], Some(&account)).await.status, 201);
+    settle().await;
+    let sign_up = "POST /v1/account neo@example.com".to_owned();
+    assert_eq!(*hooks.finished.lock().unwrap(), [sign_up]);
+
+    // A refused request keeps nothing.
+    hooks.kept.lock().unwrap().clear();
+    assert_eq!(send_json(&platform, "POST", "/v1/account", &[], Some(&account)).await.status, 409);
+    settle().await;
+    assert!(hooks.kept.lock().unwrap().is_empty());
+
+    // An OAuth2 sign-in ends in a redirect, which is a success too.
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost";
+    let answer = sign_in(&platform, start, &[]).await;
+    assert!(location(&answer).starts_with("http://localhost/ok"), "{}", location(&answer));
+    settle().await;
+    let redirected = format!("GET {REDIRECT} useroauth@localhost.test");
+    assert!(hooks.finished.lock().unwrap().contains(&redirected), "{:?}", hooks.finished.lock().unwrap());
+
+    // Nor does a dry run in shadow mode.
+    let port = recording_redis(Commands::default(), Arguments::default());
+    let shadow = Some(Arc::new(Shadow::new("shadow-key")));
+    let shadowed = platform_configured(&pools, cache, port, shadow, "cloud", hooks.clone(), |_| {})
+        .await
+        .module(&appwrite_account::Account);
+    hooks.kept.lock().unwrap().clear();
+    let marked =
+        [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", "shadow-key"), ("x-appwrite-shadow-effects", "1")];
+    let session = json!({"email": "neo@example.com", "password": "correct horse battery"});
+    let envelope = send_json(&shadowed, "POST", "/v1/account/sessions/email", &marked, Some(&session)).await.body;
+    assert_eq!(envelope["status"], 201, "{envelope}");
+    settle().await;
+    assert!(hooks.kept.lock().unwrap().is_empty());
+    remove_databases("oauth2_finishing");
 }

@@ -113,6 +113,8 @@ pub(in crate::platform) struct Job {
     request: RequestInfo,
     status: StatusCode,
     response_size: usize,
+    /// What the edition keeps for its shutdown hook ([`crate::platform::Hooks::finishing`]).
+    kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
     /// When true, only flush side effects already committed before a partial-batch error
     /// (`deletes`, `queued`, and `batch`), skipping route-level events, audits, usage and hooks.
     committed_only: bool,
@@ -129,6 +131,8 @@ pub(in crate::platform) fn prepare(
     action: bool,
 ) -> Job {
     let info = RequestInfo::of(&context);
+    let runs_hooks = status.as_u16() < 400 && !context.state.is_shadow();
+    let kept = runs_hooks.then(|| context.state.hooks.finishing(&context)).flatten();
     let user_agent = context.user_agent("");
     // PHP's events carry the `user` resource's context: empty for a project
     // or an organization key, the account for an account key.
@@ -243,6 +247,7 @@ pub(in crate::platform) fn prepare(
         request: info,
         status,
         response_size: 0,
+        kept,
         committed_only: false,
     }
 }
@@ -391,6 +396,7 @@ impl Job {
             event: self.event.clone().or_else(|| self.route.event().map(str::to_owned)).filter(|e| !e.is_empty()),
             params: self.params.clone(),
             authorization: self.authorization.clone(),
+            kept: self.kept.clone(),
         };
         self.state.hooks.shutdown(&finished).await;
     }
