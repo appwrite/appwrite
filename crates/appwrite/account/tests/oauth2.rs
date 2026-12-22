@@ -340,30 +340,29 @@ async fn a_provider_secret_that_cannot_be_decrypted_ends_the_flow() {
     .await
     .module(&appwrite_account::Account);
     let sdk = ("x-sdk-name", "web");
-    let message = json!("Failed to decrypt the OAuth2 provider secret.");
     let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
     let refused = get(&platform, start, &[sdk]).await;
     assert_eq!((refused.status, refused.kind()), (412, "project_provider_disabled"), "{}", refused.body);
 
-    // The secret became unreadable after the flow started.
-    for (failure, denied, kind) in [
-        ("&failure=http%3A%2F%2Flocalhost%2Ffail", "", "general_server_error"),
-        ("&failure=http%3A%2F%2Flocalhost%2Ffail", "&error=access_denied", "user_oauth2_provider_error"),
+    // The secret became unreadable after the flow started. What the provider sent is judged first.
+    let unreadable = "Failed to decrypt the OAuth2 provider secret.";
+    for (sent, kind, code, message) in [
+        ("&code=abcdef", "general_server_error", 500, unreadable),
+        ("&code=abcdef&error=access_denied", "user_oauth2_provider_error", 424, "returned an error: access_denied"),
+        ("", "user_oauth2_provider_error", 424, "Missing OAuth2 code."),
     ] {
-        let started = get(&stack.platform, &format!("{start}{failure}"), &[]).await;
+        let started = get(&stack.platform, &format!("{start}&failure=http%3A%2F%2Flocalhost%2Ffail"), &[]).await;
         let state = query(location(&started))["state"].as_str().unwrap().to_owned();
         let state = php_std::encoding::urlencode(state.as_bytes());
         let nonces = format!("a_oauth2_p1={}", cookie(&started, "a_oauth2_p1"));
-        let target = format!("/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state={state}{denied}");
+        let target = format!("/v1/account/sessions/oauth2/mock/redirect?state={state}{sent}");
         let answer = get(&platform, &target, &[("cookie", &nonces)]).await;
         assert_eq!(answer.status, 301, "{}", answer.body);
         let to = location(&answer);
         assert!(to.starts_with("http://localhost/fail?error="), "{to}");
         let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
-        assert_eq!(error["type"], json!(kind));
-        if denied.is_empty() {
-            assert_eq!((&error["message"], &error["code"]), (&message, &json!(500)));
-        }
+        assert_eq!((&error["type"], &error["code"]), (&json!(kind), &json!(code)), "{error}");
+        assert!(error["message"].as_str().unwrap().contains(message), "{error}");
     }
 
     // Extending a session asks the provider for new tokens only when it can read the secret.
