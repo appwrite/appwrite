@@ -127,24 +127,27 @@ impl Database {
             definition,
             queries,
             |hook, q| hook.split_find(definition, q),
-            |q| self.fetch(definition, q, for_permission, false),
+            |q| self.fetch(definition, q, for_permission, false, false),
         )
         .await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
     /// (`fetch()`): `aggregate` is whether the queries must aggregate
-    /// (`aggregate()`) or must not (`find()`). The bulk writes read their
-    /// pages through it under the definition they resolved.
+    /// (`aggregate()`) or must not (`find()`); `for_update` locks the rows
+    /// read until the open transaction ends, read past the query cache. The
+    /// bulk writes read their pages through it under the definition they
+    /// resolved.
     pub(crate) fn fetch<'a>(
         &'a self,
         collection: &'a Collection,
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
-            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, false).await?.documents)
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, for_update).await?.documents)
         })
     }
 
