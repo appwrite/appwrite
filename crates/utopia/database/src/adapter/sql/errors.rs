@@ -269,9 +269,6 @@ impl Sql {
                 Some(k) if k != storage::UID && k != "PRIMARY" => found(Kind::Unique, UNIQUE_MESSAGE),
                 _ => found(Kind::Duplicate, "Document already exists"),
             }
-        } else if is("21000", 1242) {
-            // Raised by `conflict_guard_expression()`.
-            found(Kind::Unique, UNIQUE_MESSAGE)
         } else if is("22001", 1406) || is("01000", 1265) {
             found(Kind::Truncate, "Resize would result in data truncation")
         } else if is("22003", 1264) || is("22003", 1690) {
@@ -301,6 +298,20 @@ impl Sql {
         } else {
             None
         }
+    }
+
+    /// `MariaDB::executeUpsertBatch()`'s catch: the error
+    /// `conflict_guard_expression()` raises means the unique value belongs to
+    /// another document. Any other statement keeps that error.
+    pub(crate) fn upsert_exception(&self, e: Error) -> Error {
+        if matches!(self.engine, Engine::MariaDb | Engine::MySql)
+            && e.kind() == Kind::Driver
+            && e.state() == Some("21000")
+            && e.driver_code() == Some(1242)
+        {
+            return Error::unique(UNIQUE_MESSAGE).with_string_code(b"21000").with_previous(e);
+        }
+        e
     }
 
     /// `processSelectException()`: Postgres also maps an unordered distinct
@@ -397,6 +408,18 @@ mod tests {
             mapped(&sqlite, driver("HY000", 1, "SQLSTATE[HY000]: General error: 1 integer overflow")),
             (Kind::Limit, "Value out of range".to_owned())
         );
+    }
+
+    /// PHP 10.4.2 `MariaDB::executeUpsertBatch()`: a subquery of two rows is
+    /// a unique error in an upsert only.
+    #[utopia_async::test]
+    async fn only_an_upsert_reads_a_subquery_of_two_rows_as_a_unique_error() {
+        let rows = || driver("21000", 1242, "Subquery returns more than 1 row");
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            let sql = adapter(engine).await;
+            assert_eq!(mapped(&sql, rows()).0, Kind::Driver);
+            assert_eq!(mapped(&sql, sql.upsert_exception(rows())), (Kind::Unique, UNIQUE_MESSAGE.to_owned()));
+        }
     }
 
     /// PHP 10.2.3 EngineErrorMappingTest::testTableDefinitionPastAnEngineLimitIsALimit

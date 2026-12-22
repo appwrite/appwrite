@@ -410,7 +410,7 @@ impl Sql {
 
         let result = crate::each_builder!(&mut builder, b => b.upsert()).map_err(crate::query::statement_error)?;
         let mut statement = self.execute_result(&result, Some(Event::DocumentsUpsert), "").await?;
-        self.execute(&mut statement).await?;
+        self.execute(&mut statement).await.map_err(|e| self.upsert_exception(e))?;
         Ok(())
     }
 
