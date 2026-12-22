@@ -288,12 +288,6 @@ impl Database {
         let outer_ids =
             if distinct { Vec::new() } else { outer_join_id_selections(&selects, &joins, &joined_collections) };
 
-        // A distinct read compares stored values, and an encrypted value is stored with a random IV
-        if distinct && let Some(encrypted) = encrypted_attribute(collection, &selected_attributes(&selects), &by_alias)
-        {
-            return Err(Error::query(format!("Cannot select distinct encrypted attribute: {encrypted}")));
-        }
-
         let mut queries = self.read_queries(
             collection,
             &selects,
@@ -547,6 +541,8 @@ impl Database {
 
     /// The queries the adapter reads for `aggregate()` and `find()`, and for
     /// `count()` and `sum()` over the same rows (`readQueries()`).
+    ///
+    /// Fails ([`crate::Kind::Query`]) when a distinct read selects an encrypted attribute.
     #[expect(
         clippy::too_many_arguments,
         reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
@@ -564,6 +560,13 @@ impl Database {
         joined_by_alias: &Joined,
         outer_join_ids: &[String],
     ) -> Result<Vec<Query>> {
+        // A distinct read compares stored values, and an encrypted value is stored with a random IV
+        if distinct
+            && let Some(encrypted) = encrypted_attribute(collection, &selected_attributes(selects), joined_by_alias)
+        {
+            return Err(Error::query(format!("Cannot select distinct encrypted attribute: {encrypted}")));
+        }
+
         let mut queries: Vec<Query> = selects.to_vec();
         if !outer_join_ids.is_empty() {
             queries.push(Query::select(outer_join_ids.to_vec()));
