@@ -97,7 +97,7 @@ pub(crate) async fn delete(
     databases_db.add_hook(Hook::decorator(metadata))?;
 
     if let Some(transaction_id) = &transaction_id {
-        write::parse_timestamp(context.write_timestamp_header())?;
+        context.request_timestamp()?;
         let transaction = staging::transaction(context, &db, transaction_id).await?;
         let known = staging::known(&db, &transaction).await?;
         if staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?.is_empty() {
@@ -123,7 +123,7 @@ pub(crate) async fn delete(
     let recorder = Arc::new(RelatedUpdates::default());
     let hook = recorder.hook();
     databases_db.add_hook(hook.clone())?;
-    let timestamp = write::parse_timestamp(context.write_timestamp_header())?;
+    let timestamp = context.request_timestamp()?;
     let delete =
         databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id));
     let deleted = crate::receipt::record_with_commit(

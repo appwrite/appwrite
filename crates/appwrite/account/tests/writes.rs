@@ -89,6 +89,44 @@ async fn the_preferences_are_replaced() {
     remove_databases("prefs");
 }
 
+/// The four actions that inject `requestTimestamp` in PHP refuse a malformed header after the
+/// parameters and before a rule of their own.
+#[utopia_async::test]
+async fn a_malformed_timestamp_is_refused_after_the_params_and_before_the_action() {
+    let stack = stack("request_timestamp", "{}").await;
+    let malformed = ("x-appwrite-timestamp", "not-a-date");
+    let change = json!({"email": "new@example.com", "password": "new-password"});
+    for (method, target, user, body) in [
+        ("PATCH", "/v1/account/email", ADA, change),
+        ("PATCH", "/v1/account/mfa", DEE, json!({"mfa": false})),
+        ("PATCH", "/v1/account/prefs", ADA, json!({"prefs": {"theme": "light"}})),
+        ("DELETE", "/v1/account/sessions/missing", ADA, json!({})),
+        ("DELETE", "/v1/account/sessions/s2", ADA, json!({})),
+    ] {
+        let answer = stack.send(method, target, &[user, malformed], body).await;
+        assert_eq!(refused(&answer), (400, "general_argument_invalid"), "{method} {target}: {}", answer.body);
+        assert_eq!(answer.body["message"], "Invalid X-Appwrite-Timestamp header value", "{method} {target}");
+    }
+    for (target, param) in [("email", "email"), ("mfa", "mfa"), ("prefs", "prefs")] {
+        let answer = stack.send("PATCH", &format!("/v1/account/{target}"), &[ADA, malformed], json!({})).await;
+        assert_eq!(answer.body["message"], format!("Param \"{param}\" is not optional."));
+    }
+    let guest = stack.send("PATCH", "/v1/account/prefs", &[malformed], json!({"prefs": {}})).await;
+    assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
+    assert_eq!(get(&stack.platform, "/v1/account/prefs", &[ADA]).await.body, json!({"theme": "dark"}));
+    assert_eq!(stack.document("sessions", "s2").await.id(), "s2");
+    assert_ne!(stack.document("users", "u1").await.get("email"), Some(&"new@example.com".into()));
+    assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a refused write left messages");
+
+    // PHP's `empty()` skips "0" as it does a missing header.
+    for accepted in ["0", "2026-12-22T14:00:00.000+00:00"] {
+        let headers = [ADA, ("x-appwrite-timestamp", accepted)];
+        let answer = stack.send("PATCH", "/v1/account/prefs", &headers, json!({"prefs": {"theme": "light"}})).await;
+        assert_eq!(answer.status, 200, "{accepted}: {}", answer.body);
+    }
+    remove_databases("request_timestamp");
+}
+
 #[utopia_async::test]
 async fn an_identity_is_deleted_by_its_user_alone() {
     let stack = stack("identity", "{}").await;

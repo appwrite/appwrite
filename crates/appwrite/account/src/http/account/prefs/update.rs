@@ -34,6 +34,7 @@ pub const ROUTE: Route = route!(
 
 /// `PATCH /v1/account/prefs`.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    context.request_timestamp()?;
     let prefs = params.prefs;
     let mut updates = Document::default();
     // The request model's value: the `json` filter encodes it as PHP does.
