@@ -156,6 +156,7 @@ dependencies = [
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "appwrite-vcs",
  "appwrite-worker",
  "task-stats-resources",
  "utopia-abuse",
@@ -524,6 +525,7 @@ dependencies = [
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "appwrite-vcs",
  "mimalloc",
  "serde_json",
  "tracing",
@@ -634,6 +636,22 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-vcs"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "hex",
+ "hmac 0.12.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]

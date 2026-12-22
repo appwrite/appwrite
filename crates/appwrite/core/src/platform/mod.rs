@@ -861,6 +861,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Sends a verified webhook this region has nothing to do for to the edition's other regions
+    /// (PHP: `preprocessEvent()`), without waiting for them. `false`, with nothing sent, has PHP
+    /// serve the webhook and send the copies. An edition with several regions must override this.
+    fn forward_webhook<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+
     /// Self-hosted installations allow one console organization.
     fn single_organization(&self) -> bool {
         true

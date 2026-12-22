@@ -1,0 +1,24 @@
+[package]
+name = "appwrite-vcs"
+description = "Appwrite VCS webhooks (/v1/vcs/github/events) for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+hex.workspace = true
+hmac.workspace = true
+php-std.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-dsn.workspace = true
+utopia-http.workspace = true
+
+[lints]
+workspace = true
