@@ -216,6 +216,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-system",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 
