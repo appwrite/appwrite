@@ -6,39 +6,11 @@ description: How Appwrite retires runtime versions for Functions and Sites once 
 
 Each runtime version, such as `node-22` or `python-3.12`, packages one version of a language with an operating system and its libraries. Language projects support each version for a fixed period. After its end of life (EOL), a version stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you.
 
-This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites.
+This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites. The [Sites runtime lifecycle](/docs/products/sites/runtime-lifecycle) covers upgrading a site.
 
 # Stages {% #stages %}
 
-Each stage is counted from the version's end-of-life date, as published by its language project. The [release policy](/docs/apis/release-policy#runtime-languages) links to each project's schedule. Versions that were past their end of life when the [runtime policy](/docs/apis/release-policy#runtime-versioning) took effect, or reached it within six months, are counted from their end of life or from the date Appwrite announces their retirement, whichever is later. Either way, you get at least 2 months before a version is frozen.
-
-{% table %}
-* Stage {% width=120 %}
-* When {% width=160 %}
-* What changes
----
-* Supported
-* Until EOL
-* You can create functions and sites on it, switch to it, and deploy. Appwrite rebuilds the image regularly with security fixes.
----
-* Deprecated
-* At EOL
-* You can't pick it for a new function or site, or switch an existing one to it. Functions and sites already on it keep building, deploying, and running as before.
----
-* Frozen
-* 2 months after EOL
-* New builds fail, whether they come from an upload, a Git push, or a redeploy. Your active deployment keeps serving traffic, and you can still activate an older deployment, because activating doesn't build.
----
-* Migrated
-* 4 months after EOL
-* Appwrite switches every function and site still on the version to a supported version of the same language and rebuilds the active deployment.
----
-* Removed
-* After migration
-* The version is no longer available on Appwrite Cloud.
-{% /table %}
-
-For example, a version that reaches its end of life on October 31, 2027 is deprecated in October 2027, stops accepting builds in December 2027, and is migrated in February 2028. If a language project extends support for a version, its stages move later with it.
+{% partial file="runtime-lifecycle-stages.md" /%}
 
 # Notifications {% #notifications %}
 

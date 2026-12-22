@@ -2321,7 +2321,7 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           },
           {
             label: 'Runtime lifecycle',
-            href: '/docs/products/functions/runtimes/lifecycle',
+            href: '/docs/products/sites/runtime-lifecycle',
           },
         ],
       },

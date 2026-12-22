@@ -3189,7 +3189,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Runtime lifecycle",
     "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/functions/templates",
@@ -3764,6 +3764,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Learn how to host static web apps on Appwrite Sites.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/sites/runtime-lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
+    "layout": "article",
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/sites/templates",
