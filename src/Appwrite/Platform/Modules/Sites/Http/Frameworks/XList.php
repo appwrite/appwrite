@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Sites\Http\Frameworks;
 
+use Appwrite\Functions\Runtimes;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -94,7 +95,8 @@ class XList extends Base
     private function frameworks(): array
     {
         $frameworks = [];
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_SITES_RUNTIMES', ''))));
+        $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+        $catalog = Config::getParam('runtimes', []);
 
         foreach (Config::getParam('frameworks') as $framework) {
             $framework['adapters'] = \array_values($framework['adapters'] ?? []);
@@ -110,10 +112,10 @@ class XList extends Base
                     continue;
                 }
 
-                // Keep the default buildRuntime aligned with the filtered allowlist.
-                if (!\in_array($framework['buildRuntime'] ?? '', $framework['runtimes'], true)) {
-                    $framework['buildRuntime'] = $framework['runtimes'][0];
-                }
+                // A default that isn't enabled falls back to the newest enabled version of its runtime.
+                $framework['buildRuntime'] = Runtimes::resolve($framework['buildRuntime'] ?? '', $catalog, $framework['runtimes'])
+                    ?? Runtimes::latest($catalog[$framework['runtimes'][0]]['key'] ?? '', $catalog, $framework['runtimes'])
+                    ?? $framework['runtimes'][0];
             }
 
             $frameworks[$framework['key']] = $framework;

@@ -351,7 +351,7 @@ async fn user_collections(db: &Database) {
         Attribute::boolean("emailIsCorporate"),
         Attribute::boolean("emailIsDisposable"),
         Attribute::boolean("emailIsFree"),
-        filtered("prefs", "json"),
+        Attribute { size: Some(65535), ..filtered("prefs", "json") },
         filtered("sessions", "subQuerySessions"),
         filtered("tokens", "subQueryTokens"),
         filtered("authenticators", "subQueryAuthenticators"),
