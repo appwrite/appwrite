@@ -181,7 +181,6 @@ impl Adapter for HashMemory {
 
 struct TestEnv {
     name: String,
-    uploads_dir: PathBuf,
     platform: Platform,
     args: Arguments,
 }
@@ -191,7 +190,6 @@ impl Drop for TestEnv {
         for db in ["console", "database_db_main"] {
             let _ = std::fs::remove_file(db_file(&self.name, db));
         }
-        let _ = std::fs::remove_dir_all(&self.uploads_dir);
     }
 }
 
@@ -220,8 +218,7 @@ fn collection(id: &str, attrs: Vec<Attribute>) -> Collection {
 }
 
 async fn setup(name: &str, hooks: Arc<dyn Hooks>) -> TestEnv {
-    let uploads_dir = uploads_root();
-    let _ = std::fs::remove_dir_all(uploads_dir.join(format!("app-{PROJECT_ID}")));
+    let _uploads_dir = uploads_root();
 
     let mut pools = HashMap::new();
     for db_name in ["console", "database_db_main"] {
@@ -409,7 +406,7 @@ async fn setup(name: &str, hooks: Arc<dyn Hooks>) -> TestEnv {
     let state = Arc::new(State::with_backends(config, hooks, None, backends).await.unwrap());
     let platform = Platform::new(state).module(&S3);
 
-    TestEnv { name: name.to_owned(), uploads_dir, platform, args }
+    TestEnv { name: name.to_owned(), platform, args }
 }
 
 struct Answer {
@@ -855,4 +852,178 @@ async fn init_hook_errors_render_as_s3_xml_not_json() {
     assert!(body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"), "{body}");
     assert!(body.contains("<Code>AccessDenied</Code>"), "{body}");
     assert!(body.contains("<Message>Project is blocked.</Message>"), "{body}");
+}
+
+#[utopia_async::test]
+async fn overwrite_with_content_encoding_gzip_preserves_header() {
+    let env = setup("overwrite_gzip", Arc::new(DefaultHooks)).await;
+    let create = send(&env.platform, sign_and_build("PUT", "/v1/s3/enc", "", b"", None, &[])).await;
+    assert_eq!(create.status, 200);
+
+    // 1. 0 bytes -> GET with Accept-Encoding: gzip
+    let p0 = send(
+        &env.platform,
+        sign_and_build("PUT", "/v1/s3/enc/object.txt", "", b"", None, &[("content-type", "text/plain")]),
+    )
+    .await;
+    assert_eq!(p0.status, 200);
+    let g0 = send(
+        &env.platform,
+        sign_and_build("GET", "/v1/s3/enc/object.txt", "", b"", None, &[("accept-encoding", "gzip")]),
+    )
+    .await;
+    assert_eq!(g0.status, 200);
+    assert_eq!(g0.header("content-encoding"), "");
+
+    // 2. 4096 bytes -> GET with Accept-Encoding: gzip
+    let b4096 = vec![b'a'; 4096];
+    let p1 = send(
+        &env.platform,
+        sign_and_build("PUT", "/v1/s3/enc/object.txt", "", &b4096, None, &[("content-type", "text/plain")]),
+    )
+    .await;
+    assert_eq!(p1.status, 200);
+    let g1 = send(
+        &env.platform,
+        sign_and_build("GET", "/v1/s3/enc/object.txt", "", b"", None, &[("accept-encoding", "gzip")]),
+    )
+    .await;
+    assert_eq!(g1.status, 200);
+    assert_eq!(g1.header("content-encoding"), "");
+
+    // 3. Multipart upload overwriting object.txt -> GET
+    let init = send(&env.platform, sign_and_build("POST", "/v1/s3/enc/object.txt", "uploads=", b"", None, &[])).await;
+    assert_eq!(init.status, 200);
+    let init_text = init.text();
+    let upload_id = init_text.split("<UploadId>").nth(1).unwrap().split("</UploadId>").next().unwrap();
+    let part = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/enc/object.txt",
+            &format!("partNumber=1&uploadId={upload_id}"),
+            b"mp-body",
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(part.status, 200);
+    let etag1 = part.header("etag");
+    let complete_xml = format!(
+        "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{etag1}</ETag></Part></CompleteMultipartUpload>"
+    );
+    let complete = send(
+        &env.platform,
+        sign_and_build(
+            "POST",
+            "/v1/s3/enc/object.txt",
+            &format!("uploadId={upload_id}"),
+            complete_xml.as_bytes(),
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(complete.status, 200);
+    let gm = send(
+        &env.platform,
+        sign_and_build("GET", "/v1/s3/enc/object.txt", "", b"", None, &[("accept-encoding", "gzip")]),
+    )
+    .await;
+    assert_eq!(gm.status, 200);
+    assert_eq!(gm.body, b"mp-body");
+    assert_eq!(gm.header("content-encoding"), "");
+
+    // 4. Overwrite with Content-Encoding: gzip -> GET
+    let gzip_bytes = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03abc";
+    let p2 = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/enc/object.txt",
+            "",
+            gzip_bytes,
+            None,
+            &[("content-type", "text/plain"), ("content-encoding", "gzip")],
+        ),
+    )
+    .await;
+    assert_eq!(p2.status, 200);
+
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/enc/object.txt", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.header("content-encoding"), "gzip", "headers={:?}", get.headers);
+    assert_eq!(get.body, gzip_bytes);
+}
+
+#[utopia_async::test]
+async fn partial_batch_delete_still_delivers_events_and_audits_for_deleted_keys() {
+    let env = setup("partial_batch_delete", Arc::new(DefaultHooks)).await;
+    let put = send(&env.platform, sign_and_build("PUT", "/v1/s3/public-s3/first.txt", "", b"hello", None, &[])).await;
+    assert_eq!(put.status, 200);
+
+    // Wait for create's shutdown messages, then clear recording log so we observe only the batch delete.
+    utopia_async::sleep(Duration::from_millis(80)).await;
+    env.args.lock().unwrap().clear();
+
+    // First key is valid and deleted; second key is a folder marker and triggers 400 InvalidRequest.
+    let batch_xml = b"<Delete><Object><Key>first.txt</Key></Object><Object><Key>not-a-file/</Key></Object></Delete>";
+    let res = send(&env.platform, sign_and_build("POST", "/v1/s3/public-s3", "delete=", batch_xml, None, &[])).await;
+    assert_eq!(res.status, 400, "expected 400 for folder key: {}", res.text());
+    assert!(res.text().contains("<Code>InvalidRequest</Code>"), "{}", res.text());
+
+    // First key was genuinely deleted before the second key failed.
+    let gone = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/first.txt", "", b"", None, &[])).await;
+    assert_eq!(gone.status, 404);
+
+    // Even though the batch response was 400, committed side effects for `first.txt` must still publish.
+    utopia_async::sleep(Duration::from_millis(80)).await;
+
+    let audits = messages(&env.args, "LPUSH", "utopia-queue.queue.v1-audits");
+    assert!(audits.iter().any(|m| m["payload"]["event"] == "file.delete"), "missing file.delete audit: {audits:?}");
+
+    let deletes = messages(&env.args, "LPUSH", "utopia-queue.queue.v1-deletes");
+    assert!(
+        deletes.iter().any(|m| m["payload"]["type"] == "cacheByResource"),
+        "missing cacheByResource delete: {deletes:?}"
+    );
+
+    let realtime = messages(&env.args, "PUBLISH", "realtime");
+    assert!(
+        realtime.iter().any(|m| m["data"]["events"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|v| v.as_str().unwrap_or("").ends_with(".delete")))),
+        "missing realtime delete event for committed key: {realtime:?}"
+    );
+}
+
+struct PermissiveOriginHooks;
+impl Hooks for PermissiveOriginHooks {
+    fn permissive_origin(&self, route: &appwrite_core::platform::Route) -> bool {
+        route.labels().any_origin
+    }
+}
+
+#[utopia_async::test]
+async fn permissive_origin_hook_echoes_any_origin_without_credentials() {
+    let env = setup("permissive_origin", Arc::new(PermissiveOriginHooks)).await;
+    let origin = "https://presigned.example.test";
+
+    let put = send(
+        &env.platform,
+        sign_and_build("PUT", "/v1/s3/public-s3/cors.txt", "", b"hello", None, &[("origin", origin)]),
+    )
+    .await;
+    assert_eq!(put.status, 200);
+    assert_eq!(put.header("access-control-allow-origin"), origin);
+    assert_eq!(put.header("access-control-allow-credentials"), "false");
+    assert!(put.header("access-control-expose-headers").contains("ETag"));
+
+    let get =
+        send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/cors.txt", "", b"", None, &[("origin", origin)]))
+            .await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.header("access-control-allow-origin"), origin);
+    assert_eq!(get.header("access-control-allow-credentials"), "false");
 }
