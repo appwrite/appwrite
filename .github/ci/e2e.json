@@ -44,10 +44,25 @@
     {
       "name": "Databases",
       "runner": "e2e-large",
-      "functional": false,
-      "processes": 3,
       "documentsdb": true,
-      "embedding": true
+      "embedding": true,
+      "suites": [
+        {
+          "name": "Databases",
+          "functional": false,
+          "processes": 3
+        },
+        {
+          "name": "DocumentsDB",
+          "functional": false,
+          "processes": 3
+        },
+        {
+          "name": "VectorsDB",
+          "functional": false,
+          "processes": 3
+        }
+      ]
     },
     {
       "name": "TablesDB",

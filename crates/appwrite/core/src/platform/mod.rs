@@ -176,6 +176,8 @@ pub enum Group {
     Projects,
     Proxy,
     Reviews,
+    /// `s3`: the S3 compatibility gateway (SigV4 auth, XML errors, no `api` hooks).
+    S3,
     Storage,
     Teams,
     Token,

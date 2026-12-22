@@ -1,5 +1,8 @@
 parameters:
   level: 4
+  # Each database scope analyzes the shared trait. Spread those classes across workers.
+  parallel:
+    jobSize: 1
   tmpDir: .phpstan-cache
   paths:
     - src

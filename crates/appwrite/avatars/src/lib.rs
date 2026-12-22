@@ -1,6 +1,7 @@
 //! Shared avatars module for the CE and Cloud APIs.
 use appwrite_core::platform::{Module, Route};
 
+mod qr;
 mod render;
 
 mod http {
