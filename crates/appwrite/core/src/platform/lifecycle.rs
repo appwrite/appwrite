@@ -185,8 +185,8 @@ async fn dry_run(
 
 /// Ends a dry run, if `response` is one's: the shutdown work that publishes, recorded with the
 /// size the response has now, as the usage of the write would count it. Answers as the action
-/// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
-/// (a 200).
+/// did, or, when the request asks for the effects, with
+/// `{"mode", "status", "speed", "body", "effects"}` (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     let Some(Pending { run, body, results, route, error }) = response.extensions_mut().remove::<Pending>() else {
         return response;
@@ -217,6 +217,8 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     let envelope = serde_json::json!({
         "mode": run.mode().as_str(),
         "status": response.status().as_u16(),
+        // Its length is part of the bytes the usage counts and differs from PHP's by itself.
+        "speed": response.header("x-debug-speed").first(),
         "body": body,
         "effects": run.effects(),
     });
