@@ -355,6 +355,10 @@ impl Database {
             given.assign(documents.clone());
         }
 
+        for document in &documents {
+            self.check_nesting(&collection, document).await?;
+        }
+
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
         let preparation = if has_relationships { self.nested_preparation(None, false) } else { None };
         let mut input: Vec<(usize, Document)> = Vec::with_capacity(documents.len());
