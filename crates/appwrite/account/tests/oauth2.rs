@@ -309,6 +309,77 @@ async fn the_mock_provider_refuses_a_wrong_secret() {
     remove_databases("oauth2_mock");
 }
 
+/// A project whose provider secret was encrypted with a key that is gone.
+struct UnreadableSecret;
+
+impl appwrite_core::platform::Hooks for UnreadableSecret {
+    fn init<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+        let project = Arc::make_mut(&mut context.project);
+        project.oauth_providers["mockSecret"] = json!({
+            "data": "AAAA", "method": "aes-128-gcm", "iv": "00".repeat(12), "tag": "00".repeat(16), "version": "99",
+        });
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[utopia_async::test]
+async fn a_provider_secret_that_cannot_be_decrypted_ends_the_flow() {
+    let stack = stack("oauth2_unreadable_secret", "{}").await;
+    let platform = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(UnreadableSecret),
+        |_| {},
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let sdk = ("x-sdk-name", "web");
+    let message = json!("Failed to decrypt the OAuth2 provider secret.");
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
+    let refused = get(&platform, start, &[sdk]).await;
+    assert_eq!((refused.status, refused.kind()), (412, "project_provider_disabled"), "{}", refused.body);
+
+    // The secret became unreadable after the flow started.
+    for (failure, denied, kind) in [
+        ("&failure=http%3A%2F%2Flocalhost%2Ffail", "", "general_server_error"),
+        ("&failure=http%3A%2F%2Flocalhost%2Ffail", "&error=access_denied", "user_oauth2_provider_error"),
+    ] {
+        let started = get(&stack.platform, &format!("{start}{failure}"), &[]).await;
+        let state = query(location(&started))["state"].as_str().unwrap().to_owned();
+        let state = php_std::encoding::urlencode(state.as_bytes());
+        let nonces = format!("a_oauth2_p1={}", cookie(&started, "a_oauth2_p1"));
+        let target = format!("/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state={state}{denied}");
+        let answer = get(&platform, &target, &[("cookie", &nonces)]).await;
+        assert_eq!(answer.status, 301, "{}", answer.body);
+        let to = location(&answer);
+        assert!(to.starts_with("http://localhost/fail?error="), "{to}");
+        let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
+        assert_eq!(error["type"], json!(kind));
+        if denied.is_empty() {
+            assert_eq!((&error["message"], &error["code"]), (&message, &json!(500)));
+        }
+    }
+
+    // Extending a session asks the provider for new tokens only when it can read the secret.
+    let mut updates = utopia_database::Document::default();
+    updates.put("provider", "mock".into());
+    updates.put("providerRefreshToken", "tuvwxyz".into());
+    stack.db.update_document("sessions", "s1", updates).await.unwrap();
+    let before = stack.document("sessions", "s1").await;
+    let extended = send(&platform, "PATCH", "/v1/account/sessions/s1", &[support::ADA]).await;
+    assert_eq!((extended.status, extended.kind()), (500, "general_server_error"), "{}", extended.body);
+    let after = stack.document("sessions", "s1").await;
+    assert_eq!(after.string("providerAccessToken"), before.string("providerAccessToken"));
+    assert_eq!(after.string("expire"), before.string("expire"));
+    remove_databases("oauth2_unreadable_secret");
+}
+
 /// Cloud gives the Console its provider settings from the process environment. Model a
 /// split deployment without changing the environment shared by the test process.
 struct ConsoleProviders;
