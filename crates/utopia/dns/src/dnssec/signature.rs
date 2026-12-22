@@ -1,8 +1,9 @@
 //! `RRSIG` records.
 
+use std::ops::Range;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use php_std::encoding::bin2hex;
+use php_std::encoding::{bin2hex, hex2bin};
 
 use super::Key;
 use crate::Error;
@@ -10,6 +11,10 @@ use crate::message::{Record, domain};
 
 /// Signatures start in the past, so resolvers with a slow clock accept them.
 const INCEPTION_OFFSET: u32 = 3600;
+
+/// Where the times are in the record data.
+pub(super) const EXPIRATION: Range<usize> = 8..12;
+const INCEPTION: Range<usize> = 12..16;
 
 /// Types whose record data holds names, signed in lower case (RFC 4034
 /// section 6.2, RFC 6840 section 5.1).
@@ -28,15 +33,34 @@ impl Draft {
     /// `records` share a name, type and TTL, and `tag` is the signing key's.
     /// Resolvers accept the signature for `validity` seconds.
     pub(super) fn new(records: &[Record], tag: u16, zone: &[u8], validity: u32) -> Result<Draft, Error> {
+        let now = now();
+        Draft::between(records, tag, zone, now.wrapping_sub(INCEPTION_OFFSET), now.wrapping_add(validity))
+    }
+
+    /// The draft of `signature`, to check it: `None` when resolvers would not
+    /// accept it now, whoever signed it. Also returns the signature's two
+    /// integers.
+    pub(super) fn of(signature: &Record, records: &[Record], tag: u16, zone: &[u8]) -> Option<(Draft, Vec<u8>)> {
+        let rdata = hex2bin(signature.rdata())?;
+        let time = |range| Some(u32::from_be_bytes(rdata.get::<Range<usize>>(range)?.try_into().ok()?));
+        let (expiration, inception) = (time(EXPIRATION)?, time(INCEPTION)?);
+        if !(inception..expiration).contains(&now()) {
+            return None;
+        }
+        let draft = Draft::between(records, tag, zone, inception, expiration).ok()?;
+        let integers = rdata.strip_prefix(draft.fields.as_slice())?.to_vec();
+        Some((draft, integers))
+    }
+
+    fn between(records: &[Record], tag: u16, zone: &[u8], inception: u32, expiration: u32) -> Result<Draft, Error> {
         let first = &records[0];
         let name = domain::encode(first.name())?;
         // The root and a leading wildcard label are not counted
         let labels = first.name().split(|&b| b == b'.').skip_while(|label| label.is_empty() || *label == b"*").count();
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as u32);
 
         let mut fields = first.ty().to_be_bytes().to_vec();
         fields.extend_from_slice(&[Key::ALGORITHM, labels as u8]);
-        for number in [first.ttl() as u32, now.wrapping_add(validity), now.wrapping_sub(INCEPTION_OFFSET)] {
+        for number in [first.ttl() as u32, expiration, inception] {
             fields.extend_from_slice(&number.to_be_bytes());
         }
         fields.extend_from_slice(&tag.to_be_bytes());
@@ -78,6 +102,10 @@ impl Draft {
         self.fields.extend_from_slice(signature);
         self.record.with_rdata(bin2hex(&self.fields))
     }
+}
+
+fn now() -> u32 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as u32)
 }
 
 /// The two 32-byte integers DNSSEC uses, from the DER encoding of KMSs:

@@ -6,6 +6,8 @@ namespace Utopia\DNS\Tests\E2E;
 
 use PHPUnit\Framework\TestCase;
 use Utopia\DNS\Client;
+use Utopia\DNS\DNSSEC\Keyset;
+use Utopia\DNS\DNSSEC\PublicKey;
 use Utopia\DNS\Message;
 use Utopia\DNS\Message\Domain;
 use Utopia\DNS\Message\Edns;
@@ -371,6 +373,22 @@ final class ClientTest extends TestCase
         [$main, $working] = [(string) hex2bin($keys[0]->rdata), (string) hex2bin($keys[1]->rdata)];
         $this->assertSame([257, 256], [unpack('n', $main)[1] ?? null, unpack('n', $working)[1] ?? null]);
         $this->assertSigned($keys, $main);
+
+        // Whoever stores a keyset can check it: one that was changed or belongs to another zone takes the domain offline
+        $lines = ['keyset.test 3600', ...array_column($keys, 'rdata')];
+        $keyset = Keyset::parse(implode("\n", $lines));
+        $this->assertTrue($keyset->verify());
+        $this->assertSame($main, $keyset->main()->public);
+        $this->assertTrue($keyset->contains(PublicKey::fromRecord($keys[1])));
+        foreach ([
+            ['other.test 3600', $lines[1], $lines[2], $lines[3]],
+            ['keyset.test 60', $lines[1], $lines[2], $lines[3]],
+            [$lines[0], $lines[1], $lines[3]],
+            [$lines[0], substr($lines[1], 0, -2), $lines[2], $lines[3]],
+            [$lines[0], $lines[1], $lines[2], substr($lines[3], 0, -2) . ($lines[3][-1] === '0' ? '01' : '00')],
+        ] as $changed) {
+            $this->assertFalse(Keyset::parse(implode("\n", $changed))->verify(), $changed[0]);
+        }
         $this->assertSigned($ask('keyset.test', Record::TYPE_A)->answers, $working);
         $this->assertSigned(\array_slice($ask('missing.keyset.test', Record::TYPE_A)->authority, -2), $working);
     }

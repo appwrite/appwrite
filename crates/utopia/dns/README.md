@@ -131,6 +131,8 @@ async fn signer(
 
 **Resolvers reject the whole zone once `Keyset::expires_at` has passed**, 7 days after signing with `Keyset::VALIDITY`. Sign a new keyset daily and alert well before. To replace a working key, publish both, wait for the keyset's TTL, sign with the new one, wait for the longest TTL in the zone, then publish only the new one.
 
+`Keyset::verify` tells whether resolvers would accept a stored keyset now, and `Keyset::main` returns the key the `DS` record has to name. Check both before you replace a keyset.
+
 ## Import a zone file
 
 `zone::import` reads the master file format; `zone::export` writes it back.

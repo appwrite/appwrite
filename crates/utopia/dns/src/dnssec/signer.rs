@@ -45,7 +45,7 @@ impl Signer {
     ///
     /// PHP: `new Signer($key, $keyset)`.
     pub fn with_keyset(mut self, keyset: Keyset) -> Result<Signer, Error> {
-        if !keyset.contains(&self.keys[0]) {
+        if !keyset.contains(self.keys[0].public_key()) {
             return Err(Error::invalid("The signing key must be published"));
         }
         self.keyset = Some(keyset);
