@@ -6,6 +6,7 @@ namespace Utopia\Domains;
 
 use Utopia\Domains\Registrar\Adapter as RegistrarAdapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
 use Utopia\Domains\Registrar\Price;
 use Utopia\Domains\Registrar\Renewal;
@@ -119,6 +120,32 @@ class Registrar
     public function updateNameservers(string $domain, array $nameservers): array
     {
         return $this->adapter->updateNameservers($domain, $nameservers);
+    }
+
+    /**
+     * The DS records of a domain at the registry
+     *
+     * @return list<DelegationSigner>
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        return $this->adapter->getDelegationSigners($domain);
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->adapter->addDelegationSigner($domain, $signer);
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->adapter->removeDelegationSigner($domain, $signer);
     }
 
     /**
