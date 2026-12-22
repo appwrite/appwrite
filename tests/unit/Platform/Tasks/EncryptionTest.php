@@ -176,6 +176,29 @@ final class EncryptionTest extends TestCase
         $this->assertSame([], $database->stored);
     }
 
+    public function testAFileWithAMalformedEnvelopeDoesNotStopTheOthers(): void
+    {
+        $cipher = Cipher::generate();
+        $this->device->write($this->root . '/bucket/photo.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
+        $file = ['path' => $this->root . '/bucket/photo.png', 'openSSLVersion' => '1', 'openSSLCipher' => Cipher::NAME];
+        $database = new CursorRecordingDatabase(
+            rows: [
+                'projects' => [new Document(['$id' => 'project', '$sequence' => '1'])],
+                'buckets' => [new Document(['$id' => 'bucket', '$sequence' => '3'])],
+                'bucket_3' => [
+                    new Document(['$id' => 'broken', '$sequence' => '1', 'metadata' => ['encryption' => 'not an envelope'], ...$file]),
+                    new Document(['$id' => 'photo', '$sequence' => '2', 'metadata' => ['encryption' => ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1']], ...$file]),
+                ],
+            ],
+            collections: ['projects', 'buckets', 'bucket_3'],
+        );
+
+        $this->reencrypt($database);
+
+        $this->assertSame(['photo'], \array_keys($database->stored['bucket_3']));
+        $this->assertSame('pixels', $this->download($database));
+    }
+
     public function testAFileDeletedMidRewriteLeavesNoNewObject(): void
     {
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));

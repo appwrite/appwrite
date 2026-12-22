@@ -457,7 +457,8 @@ class Encryption extends Action
                 // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here.
                 // A null projectKey counts, as it does for the readers.
                 $metadata = $file->getAttribute('metadata', []);
-                if ($file->getAttribute('openSSLCipher', '') === '' || \array_key_exists('projectKey', $metadata['encryption'] ?? [])) {
+                $envelope = $metadata['encryption'] ?? null;
+                if ($file->getAttribute('openSSLCipher', '') === '' || (\is_array($envelope) && \array_key_exists('projectKey', $envelope))) {
                     continue;
                 }
 
