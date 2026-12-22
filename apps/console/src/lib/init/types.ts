@@ -35,6 +35,7 @@ export type InitDayMockVisualId =
   | 'monitors'
   | 'beep'
   | 'reviews'
+  | 'tablesdb'
 
 export interface LaunchEventDayVisual {
   mockVisualId: InitDayMockVisualId
@@ -93,6 +94,14 @@ export interface LaunchEventDay {
   footerVideos?: LaunchEventDayVideo[]
   /** Header CTA beside the logo while this day is active during the event. */
   headerNavCta?: LaunchEventCta
+  /** Names the day in place of "Day N" (Init 5's "One more thing"). */
+  label?: string
+  /**
+   * A surprise day comes after the launch week: it stays off the page until
+   * the day before it, shows as a locked card that day, and unlocks on its
+   * own day. The week's last launch day, finale and AMA do not move for it.
+   */
+  surprise?: boolean
 }
 
 /** Public placeholder for a launch day that has not unlocked yet (no sensitive content). */
@@ -100,7 +109,27 @@ export interface LaunchEventDayLocked {
   day: number
   dateLabel: string
   weekdayLabel: string
+  label?: string
+  surprise?: boolean
   isLocked: true
+}
+
+/** "Day 3", or the day's own name ("One more thing"). */
+export function formatLaunchEventDayName(day: {
+  day: number
+  label?: string
+}): string {
+  return day.label ?? `Day ${day.day}`
+}
+
+/** The launch week's last day; a surprise day after it does not count. */
+export function getLaunchWeekLastDay(
+  days: ReadonlyArray<{ day: number; surprise?: boolean }>,
+): number {
+  return days.reduce(
+    (max, day) => (day.surprise ? max : Math.max(max, day.day)),
+    0,
+  )
 }
 
 export type LaunchEventDayView = LaunchEventDay | LaunchEventDayLocked
@@ -128,9 +157,8 @@ export function isLaunchEventDayLocked(
 }
 
 /** Launch event prepared for display with day-based visibility applied. */
-export type InitDisplayEvent = LaunchEvent & {
+export type InitDisplayEvent = LaunchEvent<LaunchEventDayView> & {
   currentDay: number
-  days: LaunchEventDayView[]
   /** True after the launch week ends - all days unlocked, no live state. */
   isRecapMode: boolean
 }
@@ -356,7 +384,7 @@ export interface LaunchEventPromoBanner {
   after: string
 }
 
-export interface LaunchEvent {
+export interface LaunchEvent<Day extends LaunchEventDayView = LaunchEventDay> {
   id: string
   slug: string
   name: string
@@ -372,7 +400,7 @@ export interface LaunchEvent {
   presenceEnabled?: boolean
   /** Ticket type rules and matchers for this event's pass artwork. */
   tickets: InitEventTicketConfig
-  days: LaunchEventDay[]
+  days: Day[]
   schedule: LaunchEventScheduleItem[]
   liveActivities: LaunchEventActivity[]
   onlineUsers: LaunchEventOnlineUser[]

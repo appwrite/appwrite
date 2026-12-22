@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react'
+import { Globe, MemoryStick, type LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   ArtChip,
@@ -16,12 +16,36 @@ const FIRST_FRAME_MS = 86
 const SLOWDOWN = 20
 const BASE_DELAY_MS = 500
 
-const STREAM_REQUESTS = [
-  { id: 'master', file: 'master.m3u8', hint: 'Master manifest', size: '1.4 KB', start: 0, end: 18 },
-  { id: 'playlist', file: '360p/index.m3u8', hint: 'Media playlist', size: '0.6 KB', start: 20, end: 32 },
-  { id: 'init', file: '360p/init.mp4', hint: 'Init segment', size: '0.9 KB', start: 34, end: 44 },
-  { id: 'segment', file: '360p/seg_0.m4s', hint: 'First segment', size: '180 KB', start: 46, end: 80 },
-] as const
+/**
+ * Manifests are written per request from video metadata the API keeps in
+ * memory; segments never change, so the CDN caches them at the PoP nearest
+ * each viewer.
+ */
+const STREAM_GROUPS: {
+  id: string
+  label: string
+  icon: LucideIcon
+  requests: { id: string; file: string; hint: string; size: string; start: number; end: number }[]
+}[] = [
+  {
+    id: 'memory',
+    label: 'Manifests, from memory',
+    icon: MemoryStick,
+    requests: [
+      { id: 'master', file: 'master.m3u8', hint: 'Master manifest', size: '1.4 KB', start: 0, end: 18 },
+      { id: 'playlist', file: '360p/index.m3u8', hint: 'Media playlist', size: '0.6 KB', start: 20, end: 32 },
+    ],
+  },
+  {
+    id: 'edge',
+    label: 'Segments, from the nearest PoP',
+    icon: Globe,
+    requests: [
+      { id: 'init', file: '360p/init.mp4', hint: 'Init segment', size: '0.9 KB', start: 34, end: 44 },
+      { id: 'segment', file: '360p/seg_0.m4s', hint: 'First segment', size: '180 KB', start: 46, end: 80 },
+    ],
+  },
+]
 
 /** After the first frame, the player climbs the ladder while the picture keeps playing. */
 const PLAYBACK_RUNGS = [
@@ -31,8 +55,8 @@ const PLAYBACK_RUNGS = [
 ] as const
 
 const FACTS = [
-  { id: 'manifest', value: '1.4 KB', label: 'Manifest to map the stream' },
-  { id: 'rung', value: '360p', label: 'Starting rung, 1080p next' },
+  { id: 'memory', value: '1.4 KB', label: 'Manifest, built from metadata in memory' },
+  { id: 'pops', value: '120+', label: 'CDN PoPs keep every segment close to viewers' },
   { id: 'segment', value: '1', label: 'Segment to paint a frame' },
 ] as const
 
@@ -92,7 +116,7 @@ function FirstFrameStat() {
       <div className="product-hero-rise" style={riseStyle(40)}>
         <GroupLabel>{t('Time to first frame')}</GroupLabel>
         <p dir="ltr" className="mt-3 flex items-baseline gap-2 font-aeonik-pro leading-none tracking-tight">
-          <span className="bg-[linear-gradient(180deg,var(--foreground)_30%,rgb(var(--tone-rgb)))] bg-clip-text text-[112px] tabular-nums text-transparent sm:text-[136px]">
+          <span className="text-[112px] tabular-nums text-foreground sm:text-[136px]">
             {FIRST_FRAME_MS}
           </span>
           <span className="text-[28px] text-muted-foreground sm:text-[34px]">ms</span>
@@ -102,7 +126,7 @@ function FirstFrameStat() {
       <div className="product-hero-rise mt-6" style={riseStyle(160)}>
         <div className="relative h-1.5 overflow-hidden rounded-full bg-muted">
           <div
-            className="product-hero-fill h-full rounded-full bg-[var(--tone-ink)] shadow-[0_0_12px_rgb(var(--tone-rgb))]"
+            className="product-hero-fill h-full rounded-full bg-emerald-500 shadow-[0_0_12px_rgb(16_185_129/0.6)]"
             style={
               {
                 width: `${FIRST_FRAME_MS}%`,
@@ -117,7 +141,7 @@ function FirstFrameStat() {
           <span className="text-muted-foreground">
             <span dir="ltr">100 ms</span> {t('budget')}
           </span>
-          <span className="font-medium text-[var(--tone-ink)]">
+          <span className="font-medium text-emerald-600 dark:text-emerald-400">
             <span dir="ltr">{BUDGET_MS - FIRST_FRAME_MS} ms</span> {t('to spare')}
           </span>
         </div>
@@ -146,10 +170,10 @@ function FramePreview() {
 
   return (
     <div className="w-[136px]">
-      <div className="relative aspect-video overflow-hidden rounded-md bg-[linear-gradient(165deg,rgb(var(--tone2-rgb)/0.75),rgb(var(--tone-rgb)/0.5)_55%,#17171b)]">
-        <span className="absolute left-1/2 top-1/2 flex size-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-background/80">
-          <Play className="size-3 text-foreground" aria-hidden />
-        </span>
+      <div
+        className="relative aspect-video overflow-hidden rounded-md bg-black ring-1 ring-black/10 dark:ring-white/10"
+        style={{ backgroundImage: 'url(/videos/demo/falls-timeline.jpg)', backgroundSize: '400% 300%', backgroundPosition: '0% 0%' }}
+      >
         <div className="absolute inset-x-2 bottom-2 h-0.5 overflow-hidden rounded-full bg-white/25" dir="ltr">
           <div
             className="product-hero-fill h-full rounded-full bg-white"
@@ -186,7 +210,7 @@ function StartupWaterfall() {
           <div />
           <div className="relative">
             <div
-              className="absolute inset-y-0 end-0 bg-[linear-gradient(90deg,rgb(var(--tone-rgb)/0.10),transparent)] rtl:bg-[linear-gradient(270deg,rgb(var(--tone-rgb)/0.10),transparent)]"
+              className="absolute inset-y-0 end-0 bg-[linear-gradient(90deg,rgb(16_185_129/0.10),transparent)] rtl:bg-[linear-gradient(270deg,rgb(16_185_129/0.10),transparent)]"
               style={{ insetInlineStart: pct(FIRST_FRAME_MS) }}
             />
             <div
@@ -194,7 +218,7 @@ function StartupWaterfall() {
               style={{ insetInlineStart: pct(BUDGET_MS) }}
             />
             <div
-              className="product-hero-rise absolute bottom-6 top-0 w-px bg-[var(--tone-ink)] shadow-[0_0_14px_rgb(var(--tone-rgb))]"
+              className="product-hero-rise absolute bottom-6 top-0 w-px bg-emerald-500 shadow-[0_0_14px_rgb(16_185_129/0.8)]"
               style={riseStyle(at(FIRST_FRAME_MS), { insetInlineStart: pct(FIRST_FRAME_MS) })}
             />
           </div>
@@ -210,7 +234,7 @@ function StartupWaterfall() {
               className="product-hero-rise absolute top-0 -translate-x-1/2 whitespace-nowrap rtl:translate-x-1/2"
               style={riseStyle(at(FIRST_FRAME_MS), { insetInlineStart: pct(FIRST_FRAME_MS) })}
             >
-              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--tone-ink)] px-2 py-0.5 text-[10px] font-semibold text-white shadow-[0_6px_18px_-6px_rgb(var(--tone-rgb))]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-[0_6px_18px_-6px_rgb(16_185_129)]">
                 {t('First frame')}
                 <span dir="ltr" className="font-mono font-medium opacity-80">{FIRST_FRAME_MS} ms</span>
               </span>
@@ -219,25 +243,41 @@ function StartupWaterfall() {
         </div>
 
         <div className="relative mt-2 space-y-1">
-          {STREAM_REQUESTS.map((request, index) => (
-            <div
-              key={request.id}
-              className={cn(ROW_GRID, 'product-hero-rise items-center py-1.5')}
-              style={riseStyle(120 + index * 70)}
-            >
-              <RowLabel file={request.file} hint={t(request.hint)} />
-              <div className="relative h-2.5 rounded-full bg-muted/50">
-                <TimelineBar
-                  start={request.start}
-                  end={request.end}
-                  className="bg-[var(--tone-ink)] shadow-[0_0_12px_rgb(var(--tone-rgb)/0.45)]"
-                />
+          {STREAM_GROUPS.map((group, groupIndex) => {
+            const Icon = group.icon
+            return (
+              <div key={group.id} className={cn(groupIndex > 0 && 'pt-2')}>
+                <div
+                  className={cn(ROW_GRID, 'product-hero-rise relative')}
+                  style={riseStyle(100 + groupIndex * 140)}
+                >
+                  <p className="col-span-full flex items-center gap-1.5 text-[10px] font-medium text-[var(--tone-ink)]">
+                    <Icon className="size-3" aria-hidden />
+                    {t(group.label)}
+                  </p>
+                </div>
+                {group.requests.map((request, index) => (
+                  <div
+                    key={request.id}
+                    className={cn(ROW_GRID, 'product-hero-rise items-center py-1.5')}
+                    style={riseStyle(120 + (groupIndex * 2 + index) * 70)}
+                  >
+                    <RowLabel file={request.file} hint={t(request.hint)} />
+                    <div className="relative h-2.5 rounded-full bg-muted/50">
+                      <TimelineBar
+                        start={request.start}
+                        end={request.end}
+                        className="bg-[var(--tone-ink)] shadow-[0_0_12px_rgb(var(--tone-rgb)/0.45)]"
+                      />
+                    </div>
+                    <p dir="ltr" className="hidden text-end font-mono text-[10px] tabular-nums text-muted-foreground sm:block">
+                      {request.size}
+                    </p>
+                  </div>
+                ))}
               </div>
-              <p dir="ltr" className="hidden text-end font-mono text-[10px] tabular-nums text-muted-foreground sm:block">
-                {request.size}
-              </p>
-            </div>
-          ))}
+            )
+          })}
 
           <div className={cn(ROW_GRID, 'product-hero-rise items-center py-1.5')} style={riseStyle(400)}>
             <RowLabel file={t('Playback')} hint={t('Climbs the ladder')} />

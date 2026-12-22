@@ -204,19 +204,26 @@ class GitLab extends Git
 
 
     /**
-     * Get a short-lived presigned URL to download the repository archive.
+     * @return array<string, string>
+     */
+    #[\Override]
+    public function getRepositoryPresignedUrlHeaders(): array
+    {
+        return ['Authorization' => 'Bearer ' . $this->accessToken];
+    }
+
+    /**
+     * Get a URL to download the repository archive.
      *
-     * GitLab only signs archive URLs when backed by object storage, so we build
-     * a directly downloadable archive URL with the access token embedded as a
-     * query parameter. Since the adapter's tokens are short-lived, the URL is
-     * effectively time-limited. Note the URL carries the token; treat it as a
-     * secret.
+     * GitLab only signs archive URLs when backed by object storage, so this is
+     * the plain archive endpoint; the access token travels in the headers from
+     * getRepositoryPresignedUrlHeaders(), never in the URL.
      *
      * @param  string  $owner Owner name of the repository
      * @param  string  $repositoryName Name of the repository
      * @param  string  $ref Branch, tag or commit to download (defaults to the default branch)
      * @param  string  $format Archive format: 'tarball' or 'zipball'
-     * @return string Presigned download URL
+     * @return string Archive download URL
      */
     public function getRepositoryPresignedUrl(string $owner, string $repositoryName, string $ref = '', string $format = 'tarball'): string
     {
@@ -229,9 +236,9 @@ class GitLab extends Git
         $ownerPath = $this->getOwnerPath($owner);
         $projectPath = urlencode("{$ownerPath}/{$repositoryName}");
 
-        $url = "{$this->endpoint}/projects/{$projectPath}/repository/archive.{$extension}?access_token=" . urlencode($this->accessToken);
+        $url = "{$this->endpoint}/projects/{$projectPath}/repository/archive.{$extension}";
         if ($ref !== '' && $ref !== '0') {
-            $url .= '&sha=' . urlencode($ref);
+            $url .= '?sha=' . urlencode($ref);
         }
 
         return $url;
@@ -733,6 +740,9 @@ class GitLab extends Git
 
         $mr = $response['body'] ?? [];
 
+        $sourceProjectId = \is_array($mr) ? ($mr['source_project_id'] ?? null) : null;
+        $targetProjectId = \is_array($mr) ? ($mr['target_project_id'] ?? null) : null;
+
         // Normalize to match expected shape (consistent with Gitea/GitHub)
         return [
             'number'  => $mr['iid'] ?? 0,
@@ -745,6 +755,10 @@ class GitLab extends Git
             'base'    => [
                 'ref' => $mr['target_branch'] ?? '',
             ],
+            // A merge request from another project is a fork; unknown without both IDs
+            'external' => $sourceProjectId !== null && $targetProjectId !== null
+                ? $sourceProjectId !== $targetProjectId
+                : null,
         ];
     }
 

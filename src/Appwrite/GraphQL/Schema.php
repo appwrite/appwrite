@@ -9,6 +9,7 @@ use GraphQL\Type\Schema as GQLSchema;
 use Utopia\Http\Exception;
 use Utopia\Http\Http;
 use Utopia\Http\Route;
+use Utopia\System\System;
 
 class Schema
 {
@@ -90,7 +91,37 @@ class Schema
         $queries = [];
         $mutations = [];
 
-        foreach ($utopia->getRoutes() as $httpMethod => $routes) {
+        $registered = $utopia->getRoutes();
+
+        // With a Rust endpoint set, retired modules' fields come from the Rust declarations, and
+        // any PHP registrations of the same routes add nothing.
+        $rustGraphql = System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
+        $rustStorage = System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: $rustGraphql;
+        $declared = [];
+        if ($rustGraphql !== '') {
+            foreach ([...RustRoutes::users(), ...RustRoutes::module('teams')] as $route) {
+                $declared[$route->getMethod() . ' ' . $route->getPath()] = $route;
+            }
+        }
+        if ($rustStorage !== '') {
+            foreach (RustRoutes::storage() as $route) {
+                $declared[$route->getMethod() . ' ' . $route->getPath()] = $route;
+            }
+        }
+        if ($declared !== []) {
+            foreach ($registered as $httpMethod => $routes) {
+                $registered[$httpMethod] = \array_filter(
+                    $routes,
+                    static fn (Route $route) => !isset($declared[$httpMethod . ' ' . $route->getPath()])
+                );
+            }
+
+            foreach ($declared as $route) {
+                $registered[$route->getMethod()][] = $route;
+            }
+        }
+
+        foreach ($registered as $httpMethod => $routes) {
             foreach ($routes as $route) {
                 /** @var Route $route */
 

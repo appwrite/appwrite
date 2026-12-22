@@ -1,0 +1,21 @@
+[package]
+name = "appwrite-executor"
+description = "OpenRuntimes Executor HTTP client (Executor.php + BodyMultipart.php)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+getrandom = "0.3"
+hex = "0.4"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+utopia-client.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "time"] }
+
+[lints]
+workspace = true

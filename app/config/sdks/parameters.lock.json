@@ -34,11 +34,6 @@
         "account.createJWT": [
             "duration"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -90,6 +85,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -99,7 +98,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -133,6 +132,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -230,13 +236,17 @@
             "bundleId",
             "environment"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -562,25 +572,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createSubscriber": [
             "topicId",
@@ -992,7 +1009,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -1059,11 +1079,6 @@
         "account.createJWT": [
             "duration"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -1115,6 +1130,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -1124,7 +1143,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -1159,6 +1178,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -1252,13 +1278,17 @@
             "bundleId",
             "environment"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -1400,13 +1430,16 @@
             "type"
         ],
         "console.listOAuth2Providers": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listOrganizationScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.listProjectScopes": [
-            "total"
+            "total",
+            "queries"
         ],
         "console.variables": [],
         "databases.create": [
@@ -2201,7 +2234,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -2302,18 +2336,20 @@
             "queries",
             "total"
         ],
-        "functions.listRuntimes": [
+        "functions.listFrameworks": [
+            "queries",
             "total"
+        ],
+        "functions.listRuntimes": [
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
             "total"
         ],
         "functions.listTemplates": [
-            "runtimes",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "functions.listVariables": [
@@ -2348,7 +2384,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -2379,25 +2416,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -2607,6 +2651,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -2900,6 +2951,13 @@
             "apiKey",
             "from"
         ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "from"
+        ],
         "messaging.updateTextmagicProvider": [
             "providerId",
             "name",
@@ -3081,6 +3139,10 @@
             "notificationId",
             "read"
         ],
+        "notifications.updateMany": [
+            "read",
+            "queries"
+        ],
         "organization.createEphemeralProjectKey": [
             "projectId",
             "scopes",
@@ -3176,7 +3238,8 @@
         ],
         "organization.updateProjectTransferStatus": [
             "transferId",
-            "secret"
+            "secret",
+            "name"
         ],
         "ping.get": [],
         "presences.delete": [
@@ -3226,10 +3289,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
         ],
         "project.createLinuxPlatform": [
             "platformId",
@@ -3392,24 +3451,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"
@@ -4148,7 +4189,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -4160,10 +4202,7 @@
             "total"
         ],
         "sites.listTemplates": [
-            "frameworks",
-            "useCases",
-            "limit",
-            "offset",
+            "queries",
             "total"
         ],
         "sites.listVariables": [
@@ -5587,7 +5626,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",
@@ -5691,11 +5733,6 @@
             "accessTokenExpiry",
             "name"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -5740,6 +5777,10 @@
             "phone"
         ],
         "account.createPhoneVerification": [],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -5749,7 +5790,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -5780,6 +5821,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -5871,13 +5919,17 @@
         "account.updatePrefs": [
             "prefs"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -6806,7 +6858,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -6904,8 +6957,13 @@
             "queries",
             "total"
         ],
-        "functions.listRuntimes": [
+        "functions.listFrameworks": [
+            "queries",
             "total"
+        ],
+        "functions.listRuntimes": [
+            "total",
+            "queries"
         ],
         "functions.listSpecifications": [
             "type",
@@ -6943,7 +7001,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -6974,25 +7033,32 @@
         ],
         "locale.get": [],
         "locale.listCodes": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listContinents": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountries": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesEU": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCountriesPhones": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listCurrencies": [
-            "total"
+            "total",
+            "queries"
         ],
         "locale.listLanguages": [
-            "total"
+            "total",
+            "queries"
         ],
         "messaging.createAPNSProvider": [
             "providerId",
@@ -7202,6 +7268,13 @@
             "name",
             "from",
             "customerId",
+            "apiKey",
+            "enabled"
+        ],
+        "messaging.createTelnyxProvider": [
+            "providerId",
+            "name",
+            "from",
             "apiKey",
             "enabled"
         ],
@@ -7495,6 +7568,13 @@
             "apiKey",
             "from"
         ],
+        "messaging.updateTelnyxProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "from"
+        ],
         "messaging.updateTextmagicProvider": [
             "providerId",
             "name",
@@ -7780,10 +7860,6 @@
             "scopes",
             "duration"
         ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
-        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -7945,24 +8021,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"
@@ -8668,7 +8726,8 @@
             "total"
         ],
         "sites.listFrameworks": [
-            "total"
+            "total",
+            "queries"
         ],
         "sites.listLogs": [
             "siteId",
@@ -10014,7 +10073,10 @@
             "queries",
             "total"
         ],
-        "videos.listCodecs": [],
+        "videos.listCodecs": [
+            "queries",
+            "total"
+        ],
         "videos.listRenditions": [
             "videoId",
             "queries",

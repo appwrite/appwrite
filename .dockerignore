@@ -10,5 +10,7 @@ packages/*/tests
 packages/*/docs
 packages/*/docker-compose.yml
 packages/*/vendor
-apps
+apps/*
 target
+!apps/task-stats-resources/Cargo.toml
+!apps/task-stats-resources/src/lib.rs

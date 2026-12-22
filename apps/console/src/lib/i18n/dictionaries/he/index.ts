@@ -1,4 +1,5 @@
 import { heDatabasesDictionary } from './databases'
+import { heMongoDictionary } from './mongodb'
 import { heSitesDictionary } from './sites'
 import { heFunctionsDictionary } from './functions'
 import { heAuthStorageDictionary } from './auth-storage'
@@ -11,10 +12,13 @@ import { heProductPagesDictionary } from './product-pages'
 import { hePricingDictionary } from './pricing'
 import { heVideosDictionary } from './videos'
 import { heReviewsDictionary } from './reviews'
+import { heSandboxesDictionary } from './sandboxes'
+import { heAIDictionary } from './ai'
 import { heAlternativesDictionary } from './alternatives'
 import { heEnterpriseDictionary } from './enterprise'
 import { heSolutionsDictionary } from './solutions'
 import { heCampaignsDictionary } from './campaigns'
+import { heOnboardingDictionary } from './onboarding'
 
 /**
  * Merged Hebrew dictionary keyed by English source strings.
@@ -36,6 +40,10 @@ export const heDictionary: Record<string, string> = {
   ...heFunctionsDictionary,
   ...heSitesDictionary,
   ...heDatabasesDictionary,
+  ...heMongoDictionary,
   ...heVideosDictionary,
   ...heReviewsDictionary,
+  ...heOnboardingDictionary,
+  ...heSandboxesDictionary,
+  ...heAIDictionary,
 }

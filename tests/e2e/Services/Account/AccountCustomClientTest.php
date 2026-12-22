@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Account;
 
+use Appwrite\Extend\Exception;
+use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Tests\Retry;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Tests\E2E\Services\Realtime\RealtimeBase;
+use Utopia\Auth\Tests\Passkeys\Authenticator;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\System\System;
+use WebSocket\TimeoutException;
 
 use function sleep;
 use function Swoole\Coroutine\run;
@@ -25,6 +31,14 @@ final class AccountCustomClientTest extends Scope
     use AccountBase;
     use ProjectCustom;
     use SideClient;
+    use RealtimeBase {
+        testConnection as protected;
+        testConnectionSuccessMissingChannels as protected;
+        testConnectionFailureUnknownProject as protected;
+        testConnectionFailureInvalidChannels as protected;
+        testConnectionFailureWrongRegion as protected;
+        testConnectionRegionCheck as protected;
+    }
 
     /**
      * Static cache for account data across tests
@@ -463,18 +477,17 @@ final class AccountCustomClientTest extends Scope
         // Combine microtime, PID, and random digits to avoid collisions across parallel processes
         $number = '+1' . substr(str_replace('.', '', (string) microtime(true)) . getmypid() . random_int(100, 999), -9);
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'phone' => $number,
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
-
-        $userId = $response['body']['userId'];
 
         $smsRequest = $this->getLastRequestForProject(
             $projectId,
@@ -706,16 +719,15 @@ final class AccountCustomClientTest extends Scope
 
         $email = \time() . 'user@appwrite.io';
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
         ]);
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $token = substr($lastEmail['text'], strpos($lastEmail['text'], '&secret=', 0) + 8, 64);
@@ -939,6 +951,94 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    public function testCreateAccountWithSession(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $data = $this->createFreshAccountWithSession();
+
+        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $data['id'] . '/labels', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'labels' => ['admin'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/phone', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/mfa', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/prefs', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'prefs' => ['theme' => 'dark'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $email = uniqid('', true) . getmypid() . bin2hex(random_bytes(4)) . '@localhost.test';
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertNotEquals($data['id'], $response['body']['$id']);
+        $this->assertEquals($email, $response['body']['email']);
+        $this->assertEmpty($response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $response['body']['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+        $this->assertFalse($response['body']['mfa']);
+        $this->assertEmpty($response['body']['prefs']);
+        $this->assertCount(1, $response['body']['targets']);
+        $this->assertEquals($email, $response['body']['targets'][0]['identifier']);
+
+        // The caller stays signed in as themselves
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($data['id'], $response['body']['$id']);
     }
 
     public function testGetAccount(): void
@@ -1530,6 +1630,47 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals($response['body']['name'], $data['name']);
     }
 
+    public function testUpdateAccountEmailUnchanged(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $email = uniqid() . 'unchanged@localhost.test';
+        $password = 'password';
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => ID::unique(),
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $cookie = $session['cookies']['a_session_' . $projectId];
+
+        /**
+         * Test for SUCCESS
+         */
+        // The account's own address, in any case, is not taken
+        foreach ([$email, \strtoupper($email)] as $value) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/account/email', array_merge($headers, [
+                'cookie' => 'a_session_' . $projectId . '=' . $cookie,
+            ]), [
+                'email' => $value,
+                'password' => $password,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals($email, $response['body']['email']);
+        }
+    }
+
     #[Retry(count: 1)]
     public function testUpdateAccountEmailClearsRecovery(): void
     {
@@ -1726,13 +1867,13 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(401, $staleMagicUrl['headers']['status-code']);
 
         $staleEmailOtp = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $emailOtpSecret,
         ]);
         $this->assertEquals(401, $staleEmailOtp['headers']['status-code']);
 
         $staleRecoveryOtp = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $recoveryOtpSecret,
             'password' => 'new-password',
         ]);
@@ -1813,7 +1954,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('user_invalid_token', $link['body']['type']);
 
         $otp = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $code,
             'password' => 'recovered-password',
         ]);
@@ -1938,7 +2079,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $data['id'],
+            'tokenId' => $data['id'],
             'secret' => $used,
             'password' => 'first-recovered-password',
         ]);
@@ -1976,7 +2117,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $token['body']['secret'],
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
@@ -2036,7 +2177,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $token['body']['secret'],
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
@@ -2651,10 +2792,10 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotEmpty($tokens['secret']);
         $this->assertNotFalse($response['body']['secret']);
 
-        // User ID check
+        // User ID check: the emailed link carries the account's ID, the response must not
         $this->assertArrayHasKey('userId', $tokens);
         $this->assertNotEmpty($tokens['userId']);
-        $this->assertNotFalse($response['body']['userId']);
+        $this->assertNotSame($tokens['userId'], $response['body']['userId']);
 
         // Expire check
         $this->assertArrayHasKey('expire', $tokens);
@@ -2663,6 +2804,30 @@ final class AccountCustomClientTest extends Scope
             DateTime::formatTz($response['body']['expire']),
             $tokens['expire']
         );
+
+        // Hash-routed apps read the params from the fragment
+        $response = $this->client->call(Client::METHOD_POST, '/account/recovery', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]), [
+            'email' => $email,
+            'url' => 'http://localhost/#/recovery',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $lastEmail = $this->getLastEmailByAddress($email, function ($email) {
+            $this->assertStringContainsString('#/recovery?', (string) $email['html']);
+        });
+
+        $html = (string) $lastEmail['html'];
+        $fragmentStart = strpos($html, '#/recovery?') + strlen('#/recovery?');
+        $fragment = substr($html, $fragmentStart, strpos($html, '"', $fragmentStart) - $fragmentStart);
+        parse_str(html_entity_decode($fragment), $fragmentParams);
+
+        $this->assertSame($tokens['userId'], $fragmentParams['userId'] ?? null);
+        $this->assertNotEmpty($fragmentParams['secret'] ?? null);
 
         /**
          * Test for FAILURE
@@ -3063,13 +3228,15 @@ final class AccountCustomClientTest extends Scope
         $this->assertStringNotContainsStringIgnoringCase('Appwrite logo', $lastEmail['html']);
 
         // Verify no alert sent in OTP login
+        $userId = Id::unique();
+        $otpEmail = 'otpuser3-' . $userId . '@appwrite.io';
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
-            'email' => 'otpuser3@appwrite.io'
+            'userId' => $userId,
+            'email' => $otpEmail
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -3082,11 +3249,9 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['phrase']);
         $this->assertStringContainsStringIgnoringCase('New login detected on '. $this->getProject()['name'], $lastEmail['text']);
 
-        $userId = $response['body']['userId'];
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
 
-        $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
-
-        $this->assertNotEmpty($lastEmail, 'Email not found for address: otpuser3@appwrite.io');
+        $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $otpEmail);
         $this->assertEquals('OTP for ' . $this->getProject()['name'] . ' Login', $lastEmail['subject']);
 
         // Find 6 concurrent digits in email text - OTP
@@ -3100,7 +3265,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $code
         ]);
 
@@ -3112,7 +3277,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
 
         $lastEmailId = $lastEmail['id'];
-        $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
         $this->assertEquals($lastEmailId, $lastEmail['id']);
     }
 
@@ -3162,12 +3327,12 @@ final class AccountCustomClientTest extends Scope
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
 
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
 
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
 
@@ -3225,12 +3390,12 @@ final class AccountCustomClientTest extends Scope
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
 
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
 
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
 
@@ -3242,7 +3407,10 @@ final class AccountCustomClientTest extends Scope
         \parse_str($oauthParamsString, $oauthParams);
 
         $this->assertNotEmpty($oauthParams['secret']);
+        // Apps built before tokenId read userId from this redirect, so it keeps carrying both
         $this->assertNotEmpty($oauthParams['userId']);
+        $this->assertNotEmpty($oauthParams['tokenId']);
+        $this->assertNotSame($oauthParams['userId'], $oauthParams['tokenId']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
 
@@ -3255,7 +3423,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
 
@@ -3415,11 +3583,11 @@ final class AccountCustomClientTest extends Scope
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
@@ -3436,7 +3604,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
 
@@ -3489,11 +3657,11 @@ final class AccountCustomClientTest extends Scope
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/callback/mock/' . $this->getProject()['$id'] . '?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
-        $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
+        $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/mock/redirect?code=', $response['headers']['location']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $startCookies], followRedirects: false);
         $this->assertEquals(301, $response['headers']['status-code']);
@@ -3512,7 +3680,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
 
@@ -3608,7 +3776,7 @@ final class AccountCustomClientTest extends Scope
                     'content-type' => 'application/json',
                     'x-appwrite-project' => $projectId,
                 ], [
-                    'userId' => $token['userId'],
+                    'tokenId' => $token['userId'],
                     'secret' => $token['secret'],
                 ]);
 
@@ -3628,6 +3796,128 @@ final class AccountCustomClientTest extends Scope
         } finally {
             $this->updateMockProvider(true);
         }
+    }
+
+    public function testCreateOAuth2SessionWithLegacySecret(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+
+        // Before 1.9 each provider secret was stored encrypted on its own, which the API can no longer write
+        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+        $tag = null;
+        $secret = [
+            'data' => OpenSSL::encrypt('123456', OpenSSL::CIPHER_AES_128_GCM, System::getEnv('_APP_OPENSSL_KEY_V1'), 0, $iv, $tag),
+            'method' => OpenSSL::CIPHER_AES_128_GCM,
+            'iv' => \bin2hex($iv),
+            'tag' => \bin2hex($tag),
+            'version' => '1',
+        ];
+
+        $this->updateMockProvider(true);
+
+        try {
+            $store = function () use ($projectId, $secret): void {
+                global $register;
+                $authorization = new Authorization();
+                $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization)->platform();
+
+                $authorization->skip(function () use ($dbForPlatform, $projectId, $secret): void {
+                    $providers = $dbForPlatform->getDocument('projects', $projectId)->getAttribute('oAuthProviders', []);
+                    $providers['mockSecret'] = $secret;
+                    $dbForPlatform->updateDocument('projects', $projectId, new Document(['oAuthProviders' => $providers]));
+                });
+            };
+
+            if (Coroutine::getCid() >= 0) {
+                $store();
+            } else {
+                run($store);
+            }
+
+            // The mock provider only issues tokens for the decrypted secret
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock');
+            $this->assertStringStartsWith('http://localhost/v1/mock/tests/general/oauth2/success', $response['headers']['location']);
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals('mock', $response['body']['provider']);
+        } finally {
+            $this->updateMockProvider(true);
+        }
+    }
+
+    public function testDeleteIdentity(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+        $account = 'identity' . \bin2hex(\random_bytes(8));
+
+        try {
+            $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => 'console',
+                'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            ], [
+                'provider' => 'mock',
+                'appId' => 'canonical-' . $account,
+                'secret' => '123456',
+                'enabled' => true,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock');
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+        } finally {
+            $this->updateMockProvider(true);
+        }
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+        ];
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame(1, $response['body']['total']);
+        $this->assertEquals($account, $response['body']['identities'][0]['providerUid']);
+        $identityId = $response['body']['identities'][0]['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/' . $identityId, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/unknown', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_identity_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/' . $identityId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame(0, $response['body']['total']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/' . $identityId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
     }
 
     /**
@@ -3734,7 +4024,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -3989,6 +4279,28 @@ final class AccountCustomClientTest extends Scope
         $error = \json_decode($failureParams['error'], true);
         $this->assertEquals('user_oauth2_state_invalid', $error['type']);
 
+        // A state that cannot be read is a bad request: JSON for an SDK, the error page for a browser.
+        foreach (['not-json', '5', '{"success":["a"]}', '{"success":"http://localhost","failure":{"a":"b"}}'] as $unreadable) {
+            foreach ([['x-sdk-name' => 'web'], []] as $sdk) {
+                $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider . '/redirect', array_merge([
+                    'origin' => 'http://localhost',
+                    'x-appwrite-project' => $projectId,
+                ], $signedInCookieHeader, $sdk), [
+                    'code' => 'abcdef',
+                    'state' => $unreadable,
+                ], followRedirects: false);
+
+                $this->assertSame(400, $response['headers']['status-code']);
+                $this->assertArrayNotHasKey($sessionCookieKey, $response['cookies']);
+
+                if ($sdk === []) {
+                    $this->assertStringStartsWith('text/html', $response['headers']['content-type']);
+                } else {
+                    $this->assertSame('general_argument_invalid', $response['body']['type']);
+                }
+            }
+        }
+
         // The signed-in browser keeps the session it had and gained no identity.
         $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', array_merge([
             'x-appwrite-project' => $projectId,
@@ -4148,130 +4460,169 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(200, $response['headers']['status-code']);
 
-        // The browser signs in through the provider, so it holds the session both callbacks will ride.
-        $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/' . $provider);
-        $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
-        $currentCookie = $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey];
-
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $currentSessionId = $response['body']['$id'];
-
-        // Earlier tests may have left the provider's user other sessions; only the current one may change.
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $otherSessionIds = \array_values(\array_diff(\array_column($response['body']['sessions'], '$id'), [$currentSessionId]));
-
-        // Two flows start from that session, say two tabs; the second start sends back the nonce the first one set.
-        $first = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+        // The provider always signs in the same user, and earlier tests leave it sessions. At the project's
+        // session limit a sign-in deletes the user's oldest session, which would change the sessions this
+        // test expects untouched; it runs under the highest limit and puts the project's back after.
+        $console = [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ], [
-            'success' => $success,
-            'failure' => $failure,
-        ], followRedirects: false);
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-response-format' => '1.9.1',
+        ];
+        $response = $this->client->call(Client::METHOD_GET, '/projects/' . $projectId, $console);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        // 0 when the project never set one: the default, 10.
+        $sessionLimit = $response['body']['authSessionsLimit'] ?: 10;
 
-        $this->assertEquals(301, $first['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/auth/max-sessions', $console, [
+            'limit' => 100,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
 
-        $second = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
-            'origin' => 'http://localhost',
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($first['cookies']), $first['cookies'])),
-        ], [
-            'success' => $success,
-            'failure' => $failure,
-        ], followRedirects: false);
+        try {
+            // The project's own requests may read a cached copy of the project for a moment.
+            $this->assertEventually(function () use ($projectId) {
+                $response = $this->client->call(Client::METHOD_GET, '/project/policies/session-limit', [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $projectId,
+                    'x-appwrite-mode' => 'admin',
+                    'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+                ]);
+                $this->assertEquals(200, $response['headers']['status-code']);
+                $this->assertEquals(100, $response['body']['total']);
+            });
 
-        $this->assertEquals(301, $second['headers']['status-code']);
-        $browserCookie = $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($second['cookies']), $second['cookies']));
+            // The browser signs in through the provider, so it holds the session both callbacks will ride.
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/' . $provider);
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+            $currentCookie = $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey];
 
-        $oauthClient = new Client();
-        $oauthClient->setEndpoint('');
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ]);
 
-        // Each flow goes through provider consent and the Appwrite callback, and stops at the redirect that persists the sign-in.
-        $redirects = [];
-        foreach ([$first, $second] as $start) {
-            $response = $oauthClient->call(Client::METHOD_GET, $start['headers']['location'], followRedirects: false);
-            $this->assertEquals(301, $response['headers']['status-code']);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $currentSessionId = $response['body']['$id'];
 
-            $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $browserCookie], followRedirects: false);
-            $this->assertEquals(301, $response['headers']['status-code']);
-            $this->assertStringStartsWith('http://appwrite/v1/account/sessions/oauth2/' . $provider . '/redirect?code=', $response['headers']['location']);
+            // Earlier tests may have left the provider's user other sessions; only the current one may change.
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ]);
 
-            $redirects[] = $response['headers']['location'];
-        }
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $otherSessionIds = \array_values(\array_diff(\array_column($response['body']['sessions'], '$id'), [$currentSessionId]));
 
-        // Both callbacks land together, each carrying the same current session.
-        $responses = $oauthClient->callConcurrently(\array_map(fn (string $redirect): array => [
-            Client::METHOD_GET,
-            $redirect,
-            ['cookie' => $browserCookie],
-            [],
-        ], $redirects), followRedirects: false);
+            // Two flows start from that session, say two tabs; the second start sends back the nonce the first one set.
+            $first = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ], [
+                'success' => $success,
+                'failure' => $failure,
+            ], followRedirects: false);
 
-        $succeeded = [];
-        $failed = [];
-        foreach ($responses as $response) {
-            $this->assertEquals(301, $response['headers']['status-code']);
+            $this->assertEquals(301, $first['headers']['status-code']);
 
-            if (\str_starts_with($response['headers']['location'], $success)) {
-                $succeeded[] = $response;
-            } else {
-                $failed[] = $response;
+            $second = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($first['cookies']), $first['cookies'])),
+            ], [
+                'success' => $success,
+                'failure' => $failure,
+            ], followRedirects: false);
+
+            $this->assertEquals(301, $second['headers']['status-code']);
+            $browserCookie = $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($second['cookies']), $second['cookies']));
+
+            $oauthClient = new Client();
+            $oauthClient->setEndpoint('');
+
+            // Each flow goes through provider consent and the Appwrite callback, and stops at the redirect that persists the sign-in.
+            $redirects = [];
+            foreach ([$first, $second] as $start) {
+                $response = $oauthClient->call(Client::METHOD_GET, $start['headers']['location'], followRedirects: false);
+                $this->assertEquals(301, $response['headers']['status-code']);
+
+                $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $browserCookie], followRedirects: false);
+                $this->assertEquals(301, $response['headers']['status-code']);
+                $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/' . $provider . '/redirect?code=', $response['headers']['location']);
+
+                $redirects[] = $response['headers']['location'];
             }
+
+            // Both callbacks land together, each carrying the same current session.
+            $responses = $oauthClient->callConcurrently(\array_map(fn (string $redirect): array => [
+                Client::METHOD_GET,
+                $redirect,
+                ['cookie' => $browserCookie],
+                [],
+            ], $redirects), followRedirects: false);
+
+            $succeeded = [];
+            $failed = [];
+            foreach ($responses as $response) {
+                $this->assertEquals(301, $response['headers']['status-code']);
+
+                if (\str_starts_with($response['headers']['location'], $success)) {
+                    $succeeded[] = $response;
+                } else {
+                    $failed[] = $response;
+                }
+            }
+
+            // Only one replaces the current session. The other finds it gone, whether it read the session before
+            // the winner committed and fails the lock or after and is no longer signed in, and is sent to failure.
+            $this->assertCount(1, $succeeded);
+            $this->assertCount(1, $failed);
+            $this->assertArrayHasKey($sessionCookieKey, $succeeded[0]['cookies']);
+            $this->assertStringStartsWith($failure . '?', $failed[0]['headers']['location']);
+            $this->assertArrayNotHasKey($sessionCookieKey, $failed[0]['cookies']);
+
+            \parse_str((string) \parse_url($failed[0]['headers']['location'], PHP_URL_QUERY), $failureParams);
+            $error = \json_decode($failureParams['error'], true);
+            $this->assertContains($error['type'], ['general_bad_request', 'user_oauth2_state_invalid']);
+
+            // The session both started from is gone and exactly one replacement took its place.
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ]);
+
+            $this->assertEquals(401, $response['headers']['status-code']);
+
+            $replacementCookie = $sessionCookieKey . '=' . $succeeded[0]['cookies'][$sessionCookieKey];
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $replacementCookie,
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $replacementSessionId = $response['body']['$id'];
+            $this->assertNotEquals($currentSessionId, $replacementSessionId);
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $replacementCookie,
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $sessionIds = \array_column($response['body']['sessions'], '$id');
+            $this->assertNotContains($currentSessionId, $sessionIds);
+            $this->assertEqualsCanonicalizing([...$otherSessionIds, $replacementSessionId], $sessionIds);
+        } finally {
+            $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/auth/max-sessions', $console, [
+                'limit' => $sessionLimit,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
         }
-
-        // Only one replaces the current session. The other finds it gone, whether it read the session before
-        // the winner committed and fails the lock or after and is no longer signed in, and is sent to failure.
-        $this->assertCount(1, $succeeded);
-        $this->assertCount(1, $failed);
-        $this->assertArrayHasKey($sessionCookieKey, $succeeded[0]['cookies']);
-        $this->assertStringStartsWith($failure . '?', $failed[0]['headers']['location']);
-        $this->assertArrayNotHasKey($sessionCookieKey, $failed[0]['cookies']);
-
-        \parse_str((string) \parse_url($failed[0]['headers']['location'], PHP_URL_QUERY), $failureParams);
-        $error = \json_decode($failureParams['error'], true);
-        $this->assertContains($error['type'], ['general_bad_request', 'user_oauth2_state_invalid']);
-
-        // The session both started from is gone and exactly one replacement took its place.
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ]);
-
-        $this->assertEquals(401, $response['headers']['status-code']);
-
-        $replacementCookie = $sessionCookieKey . '=' . $succeeded[0]['cookies'][$sessionCookieKey];
-
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $replacementCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $replacementSessionId = $response['body']['$id'];
-        $this->assertNotEquals($currentSessionId, $replacementSessionId);
-
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $replacementCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $sessionIds = \array_column($response['body']['sessions'], '$id');
-        $this->assertNotContains($currentSessionId, $sessionIds);
-        $this->assertEqualsCanonicalizing([...$otherSessionIds, $replacementSessionId], $sessionIds);
     }
 
     public function testCreateOAuth2SessionMatchesExactEmail(): void
@@ -4428,7 +4779,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $successParams['userId'],
+            'tokenId' => $successParams['userId'],
             'secret' => $successParams['secret'],
         ]);
 
@@ -4867,6 +5218,10 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(401, $response['headers']['status-code']);
 
+        $this->assertJwtRefused([
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $session,
+        ], 'general_unauthorized_scope');
+
         // Test JWT with custom duration
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', array_merge([
             'origin' => 'http://localhost',
@@ -4917,6 +5272,27 @@ final class AccountCustomClientTest extends Scope
         ]));
 
         $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertJwtRefused(['x-appwrite-jwt' => $jwt], 'user_jwt_invalid');
+
+        // Header parameters that are not strings are refused like any other invalid token
+        [, $payload, $signature] = \explode('.', $jwt);
+        foreach ([['alg' => 'HS256', 'kid' => ['key']], ['alg' => ['HS256']]] as $header) {
+            $header = \rtrim(\strtr(\base64_encode(\json_encode($header)), '+/', '-_'), '=');
+            $this->assertJwtRefused(['x-appwrite-jwt' => "$header.$payload.$signature"], 'user_jwt_invalid');
+        }
+    }
+
+    /** @param array<string, string> $headers */
+    private function assertJwtRefused(array $headers, string $reason): void
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/jwts', $headers + [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame($reason, $response['body']['type']);
+        $this->assertNotContains('jwt', \array_keys($response['body']));
     }
 
     public function testCreateAnonymousAccount(): void
@@ -5624,6 +6000,76 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(204, $response['headers']['status-code']);
     }
 
+    public function testOAuthVerifiedEmailDoesNotAdoptMfaAccount(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $provider = 'mock';
+        $email = 'useroauth@localhost.test';
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $existingUserId = $response['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $existingUserId . '/verification', $serverHeaders, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $existingUserId . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $project['$id'] . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => $provider,
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The provider vouching for the address does not stand in for the account's second factor
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'success' => 'http://localhost/v1/mock/tests/general/oauth2/success',
+            'failure' => 'http://localhost/v1/mock/tests/general/oauth2/failure',
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('failure', $response['body']['result']);
+
+        // Nothing was linked, so the provider identity cannot sign in on its own later
+        $identities = $this->client->call(Client::METHOD_GET, '/users/identities', $serverHeaders, [
+            'queries' => [Query::equal('userId', [$existingUserId])->toString()],
+        ]);
+        $this->assertEquals(200, $identities['headers']['status-code']);
+        $this->assertSame(0, $identities['body']['total']);
+    }
+
     public function testOAuthVerifiedEmailRevokesUnverifiedAccountCredentials(): void
     {
         // A fresh project keeps the fixed mock OAuth email away from parallel tests.
@@ -5688,7 +6134,74 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(401, $login['headers']['status-code']);
     }
 
-    public function testNativeAppIdIsNoRedirectHost(): void
+    public function testOAuthVerifiedEmailClaimsUnverifiedMfaAccount(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        // Someone registers the mock provider's address without proving it, then turns on MFA with a phone they do control
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'useroauth@localhost.test',
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $squatterId = $response['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/verification/phone', $serverHeaders, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => 'mock',
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The address's real owner still claims the account; the squatter's MFA does not keep them out
+        $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock', ['x-appwrite-project' => $projectId]);
+        $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', \array_merge($headers, [
+            'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+        ]));
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertEquals($squatterId, $account['body']['$id']);
+        $this->assertTrue($account['body']['emailVerification']);
+        $this->assertFalse($account['body']['mfa']);
+    }
+
+    public function testNativeAppIdIsNoWebHost(): void
     {
         $project = $this->getProject(true);
         // Read as a DNS name, an app ID is a public domain someone else may register.
@@ -5718,14 +6231,20 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        // The app ID still passes as an origin's host, as before.
-        $response = $magicUrl('https://' . $applicationId, 'http://localhost/magic');
+        // The Android SDK sends its app ID on its own scheme.
+        $response = $magicUrl('appwrite-android://' . $applicationId, 'http://localhost/magic');
         $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
 
         /**
          * Test for FAILURE
          */
-        // But a link carrying the secret is never sent to it.
+        // A web origin on the app ID is not the app, so it gets neither credentialed CORS nor a pass.
+        $response = $magicUrl('https://' . $applicationId, 'http://localhost/magic');
+        $this->assertSame(403, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame(Exception::GENERAL_UNKNOWN_ORIGIN, $response['body']['type']);
+        $this->assertArrayNotHasKey('access-control-allow-origin', $response['headers']);
+
+        // And a link carrying the secret is never sent to it.
         $response = $magicUrl('http://localhost', 'https://' . $applicationId . '/magic');
         $this->assertSame(400, $response['headers']['status-code'], \json_encode($response['body']));
         $this->assertSame('general_argument_invalid', $response['body']['type']);
@@ -5951,13 +6470,17 @@ final class AccountCustomClientTest extends Scope
         $this->assertTrue($response['body']['emailVerification']);
         $this->assertFalse($response['body']['phoneVerification']);
 
-        // The phone's owner signs in by OTP
+        // The phone's owner signs in by OTP, and the response carries a fresh token ID rather than the account's or the caller's
+        $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', $headers, [
-            'userId' => Id::unique(),
+            'userId' => $alias,
             'phone' => $number,
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
-        $this->assertEquals($data['id'], $response['body']['userId']);
+        $tokenId = $response['body']['$id'];
+        $this->assertSame($tokenId, $response['body']['userId']);
+        $this->assertNotSame($alias, $tokenId);
+        $this->assertNotSame($data['id'], $tokenId);
 
         $sms = $this->getLastRequestForProject(
             $projectId,
@@ -5975,11 +6498,13 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
+        // The deprecated route takes the returned userId, which is the token's ID
         $response = $this->client->call(Client::METHOD_PUT, '/account/sessions/phone', $headers, [
-            'userId' => $data['id'],
+            'userId' => $tokenId,
             'secret' => \explode(' ', $sms['data']['message'])[0],
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertSame($data['id'], $response['body']['userId']);
 
         $account = $this->client->call(Client::METHOD_GET, '/account', \array_merge($headers, [
             'cookie' => 'a_session_' . $projectId . '=' . $response['cookies']['a_session_' . $projectId],
@@ -6397,12 +6922,13 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'phone' => $number,
         ]);
 
@@ -6411,8 +6937,6 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
         $this->assertTrue((new DatetimeValidator())->isValid($response['body']['expire']));
         $this->assertNotFalse(\DateTime::createFromFormat('Y-m-d\TH:i:s.uP', $response['body']['expire']));
-
-        $userId = $response['body']['userId'];
 
         $smsRequest = $this->getLastRequestForProject(
             $this->getProject()['$id'],
@@ -6463,17 +6987,17 @@ final class AccountCustomClientTest extends Scope
 
     public function testCreateEmailTokenWithExistingUserId(): void
     {
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => uniqid() . 'token-conflict@localhost.test',
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
-        $userId = $response['body']['userId'];
 
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
@@ -6852,6 +7376,52 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(400, $response['headers']['status-code']);
     }
 
+    public function testUpdatePhoneUnchanged(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $email = uniqid() . 'phone-unchanged@localhost.test';
+        $phone = '+1' . rand(5000000000, 5999999999);
+        $password = 'password';
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        // A user created with a phone holds its sms target
+        $user = $this->client->call(Client::METHOD_POST, '/users', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'userId' => ID::unique(),
+            'email' => $email,
+            'phone' => $phone,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $cookie = $session['cookies']['a_session_' . $projectId];
+
+        /**
+         * Test for SUCCESS
+         */
+        // The account's own number is not taken
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/phone', array_merge($headers, [
+            'cookie' => 'a_session_' . $projectId . '=' . $cookie,
+        ]), [
+            'phone' => $phone,
+            'password' => $password,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($phone, $response['body']['phone']);
+    }
+
     public function testCreateSession(): void
     {
         $data = $this->setupPhoneUpdated();
@@ -6876,7 +7446,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -6907,7 +7477,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-key' => $this->getProject()['apiKey'],
             'x-forwarded-user-agent' => 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -6932,7 +7502,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-forwarded-user-agent' => 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -6958,7 +7528,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-key' => $this->getProject()['apiKey'],
             'x-forwarded-ip' => '191.0.113.195'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -6982,7 +7552,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-forwarded-ip' => '191.0.113.195'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -6998,7 +7568,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => Id::custom('ewewe'),
+            'tokenId' => Id::custom('ewewe'),
             'secret' => $secret,
         ]);
 
@@ -7009,7 +7579,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => '123456',
         ]);
 
@@ -7155,18 +7725,18 @@ final class AccountCustomClientTest extends Scope
         $email = 'magic-escape-' . uniqid() . '@appwrite.io';
         $url = 'http://localhost/magic"<b>path</b>#frag"<i>end';
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
             'url' => $url,
         ]);
 
         $this->assertSame(201, $response['headers']['status-code']);
-        $userId = $response['body']['userId'];
 
         $html = (string) $this->getLastEmailByAddress($email)['html'];
 
@@ -7175,7 +7745,7 @@ final class AccountCustomClientTest extends Scope
          */
         $this->assertStringNotContainsString('"<b>', $html);
         $this->assertStringNotContainsString('"<i>', $html);
-        $this->assertStringContainsString('http://localhost/magic&quot;&lt;b&gt;path&lt;/b&gt;?userId=' . $userId . '&amp;secret=', $html);
+        $this->assertStringContainsString('http://localhost/magic&quot;&lt;b&gt;path&lt;/b&gt;?userId=' . $userId . '&amp;tokenId=', $html);
         $this->assertStringContainsString('#frag&quot;&lt;i&gt;end', $html);
 
         $hrefStart = strpos($html, 'href="http://localhost/magic');
@@ -7185,7 +7755,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotFalse($hrefEnd);
 
         $link = html_entity_decode(substr($html, $hrefStart, $hrefEnd - $hrefStart), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $this->assertStringStartsWith('http://localhost/magic"<b>path</b>?userId=' . $userId . '&secret=', $link);
+        $this->assertStringStartsWith('http://localhost/magic"<b>path</b>?userId=' . $userId . '&tokenId=', $link);
         $this->assertStringEndsWith('#frag"<i>end', $link);
 
         parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
@@ -7212,12 +7782,13 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
             // 'url' => 'http://localhost/magiclogin',
         ]);
@@ -7227,8 +7798,6 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
         $this->assertEmpty($response['body']['phrase']);
         $this->assertTrue((new DatetimeValidator())->isValid($response['body']['expire']));
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
@@ -7249,6 +7818,28 @@ final class AccountCustomClientTest extends Scope
         $userIDTest = strpos($lastEmail['text'], 'userId=' . $response['body']['userId'], 0);
 
         $this->assertNotFalse($userIDTest);
+
+        // The address now has an account: the response echoes the caller's userId, and only the emailed link carries the account's
+        $handle = Id::unique();
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]), [
+            'userId' => $handle,
+            'email' => $email,
+        ]);
+
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertSame($handle, $response['body']['userId']);
+        $this->assertNotSame($userId, $response['body']['userId']);
+
+        $lastEmail = $this->getLastEmailByAddress($email, function ($email) use ($token) {
+            $this->assertStringNotContainsString($token, (string) $email['text']);
+        });
+        $this->assertStringContainsString('userId=' . $userId, (string) $lastEmail['text']);
+        $this->assertStringNotContainsString('userId=' . $handle, (string) $lastEmail['text']);
+        $this->assertStringContainsString('tokenId=' . $response['body']['$id'], (string) $lastEmail['text']);
 
         /**
          * Test for FAILURE
@@ -7285,7 +7876,8 @@ final class AccountCustomClientTest extends Scope
             'email' => $email,
         ]);
 
-        $this->assertEquals(400, $response['headers']['status-code']);
+        // userId is optional over REST: it only names a new account
+        $this->assertEquals(201, $response['headers']['status-code']);
 
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/magic-url', array_merge([
             'origin' => 'http://localhost',
@@ -7399,17 +7991,17 @@ final class AccountCustomClientTest extends Scope
         // Get a fresh magic URL token - the cached one may have been consumed by setupMagicUrlSession
         $email = \uniqid() . 'magicurl@localhost.test';
 
+        $id = Id::unique();
         $tokenResponse = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $id,
             'email' => $email,
         ]);
 
         $this->assertEquals(201, $tokenResponse['headers']['status-code']);
-        $id = $tokenResponse['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
@@ -7634,6 +8226,21 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(200, $response['headers']['status-code']);
         $identifiers = \array_column(\array_filter($response['body']['targets'], fn ($target) => $target['$id'] === $targetId), 'identifier');
         $this->assertSame(['test-identifier-updated'], $identifiers);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . $targetId . '/push', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . $targetId . '/push', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_target_not_found', $response['body']['type']);
     }
 
     public function testCreatePushTargetReplacesRotatedToken(): void
@@ -8915,6 +9522,55 @@ final class AccountCustomClientTest extends Scope
         $this->assertSame(200, $account['headers']['status-code']);
     }
 
+    public function testMFAUnverifiedAuthenticatorCannotBeChallenged(): void
+    {
+        $data = $this->createFreshAccountWithSession();
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ];
+
+        // A pending enrolment is not a factor the account has, so its codes cannot answer a challenge
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
+        $this->assertSame(200, $authenticator['headers']['status-code']);
+
+        $totp = \OTPHP\TOTP::create($authenticator['body']['secret']);
+        if ($totp->expiresIn() <= 10) {
+            $this->getNextTOTP($totp, $totp->now());
+        }
+        $otp = $totp->now();
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $otp,
+        ]);
+        $this->assertSame(401, $refused['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $refused['body']['type']);
+
+        // The refused code was valid: enrolment accepts that same code, after which the authenticator answers challenges
+        $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $headers, [
+            'otp' => $otp,
+        ]);
+        $this->assertSame(200, $verification['headers']['status-code']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $completed = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $this->getNextTOTP($totp, $otp),
+        ]);
+        $this->assertSame(200, $completed['headers']['status-code']);
+        $this->assertContains('totp', $completed['body']['factors']);
+    }
+
     protected function createJWTHeaders(string $session): array
     {
         $projectId = $this->getProject()['$id'];
@@ -9020,6 +9676,8 @@ final class AccountCustomClientTest extends Scope
         $cookieAttempt = $this->client->call(Client::METHOD_GET, '/account', $sessionB['headers']);
         $this->assertEquals(401, $cookieAttempt['headers']['status-code']);
         $this->assertEquals('user_more_factors_required', $cookieAttempt['body']['type']);
+
+        $this->assertJwtRefused($sessionB['headers'], 'user_more_factors_required');
 
         $jwtAttempt = $this->client->call(Client::METHOD_GET, '/account', $jwtHeaders);
         $this->assertEquals(401, $jwtAttempt['headers']['status-code']);
@@ -9841,6 +10499,119 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals('general_bad_request', $response['body']['type']);
+    }
+
+    public function testCreateIdTokenSessionDoesNotAdoptMfaAccountByEmail(): void
+    {
+        $this->updateMockProvider(true);
+
+        $victim = $this->createFreshAccountWithSession();
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $verification = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/verification', $serverHeaders, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - a provider vouching for the address does not stand in for the account's second factor
+         */
+        $sub = 'idtoken-' . \uniqid('', true);
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => $sub,
+                'email' => $victim['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertEquals('user_more_factors_required', $response['body']['type']);
+
+        // Nothing was linked, so the provider identity cannot sign in on its own later
+        $identities = $this->client->call(Client::METHOD_GET, '/users/identities', $serverHeaders, [
+            'queries' => [Query::equal('userId', [$victim['id']])->toString()],
+        ]);
+        $this->assertEquals(200, $identities['headers']['status-code']);
+        $this->assertSame(0, $identities['body']['total']);
+
+        /**
+         * Test for SUCCESS - without MFA the verified address still adopts the account
+         */
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/mfa', $serverHeaders, [
+            'mfa' => false,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => $sub,
+                'email' => $victim['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($victim['id'], $response['body']['userId']);
+    }
+
+    public function testCreateIdTokenSessionClaimsUnverifiedMfaAccount(): void
+    {
+        $this->updateMockProvider(true);
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // Someone registers the victim's address without proving it, then turns on MFA with a phone they do control
+        $squatter = $this->createFreshAccountWithSession();
+
+        $phone = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $phone['headers']['status-code']);
+
+        $verification = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/verification/phone', $serverHeaders, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the address's real owner still claims the account; the squatter's MFA does not keep them out
+         */
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => 'idtoken-' . \uniqid('', true),
+                'email' => $squatter['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($squatter['id'], $response['body']['userId']);
+
+        $user = $this->client->call(Client::METHOD_GET, '/users/' . $squatter['id'], $serverHeaders);
+        $this->assertEquals(200, $user['headers']['status-code']);
+        $this->assertFalse($user['body']['mfa']);
+        $this->assertTrue($user['body']['emailVerification']);
     }
 
     public function testCreateIdTokenSessionRevokesUnverifiedAccountCredentials(): void
@@ -11222,6 +11993,9 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(201, $tokenResponse['headers']['status-code']);
+        // The response must not reveal the account: it carries the token's ID, which updateRecoveryOTP resolves
+        $this->assertNotSame($userId, $tokenResponse['body']['userId']);
+        $this->assertSame($tokenResponse['body']['$id'], $tokenResponse['body']['userId']);
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail);
@@ -11240,7 +12014,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $otp === '000000' ? '111111' : '000000',
             'password' => 'new-password-otp',
         ]);
@@ -11265,14 +12039,14 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('user_invalid_token', $response['body']['type']);
 
         /**
-         * Test for SUCCESS
+         * Test for SUCCESS - with the userId createRecoveryOTP returned, as a client has no other
          */
         $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'tokenId' => $tokenResponse['body']['userId'],
             'secret' => $otp,
             'password' => 'new-password-otp',
         ]);
@@ -11298,7 +12072,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $otp,
             'password' => 'another-password-otp',
         ]);
@@ -11314,7 +12088,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::custom('doesnotexist'),
+            'tokenId' => Id::custom('doesnotexist'),
             'secret' => $otp,
             'password' => 'new-password-otp',
         ]);
@@ -11322,6 +12096,81 @@ final class AccountCustomClientTest extends Scope
         // An unknown user answers like a wrong secret, so the route doesn't reveal which accounts exist
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // A token ID redeems only its own code, while the account's ID still redeems any of the account's codes
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $codeOf = function (array $mail): string {
+            foreach (\explode(' ', \str_replace(["\r", "\n", "\t"], ' ', $mail['text'])) as $word) {
+                $word = \trim($word, '.,:;()');
+                if (\strlen($word) === 6 && \ctype_digit($word)) {
+                    return $word;
+                }
+            }
+            return '';
+        };
+        $seen = [$otp];
+        $ids = [];
+        $codes = [];
+        for ($i = 0; $i < 2; $i++) {
+            $token = $this->client->call(Client::METHOD_POST, '/account/recovery/otp', $headers, ['email' => $email]);
+            $this->assertEquals(201, $token['headers']['status-code']);
+            $ids[] = $token['body']['$id'];
+            $code = $codeOf($this->getLastEmailByAddress($email, function (array $mail) use ($codeOf, $seen) {
+                $this->assertNotContains($codeOf($mail), $seen);
+            }));
+            $seen[] = $code;
+            $codes[] = $code;
+        }
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
+            'tokenId' => $ids[1],
+            'secret' => $codes[0],
+            'password' => 'newer-password-otp',
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+
+        // Older SDKs send userId, which the request filter renames to tokenId; an account's ID still redeems
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', \array_merge($headers, ['x-appwrite-response-format' => '2.7.2']), [
+            'userId' => $userId,
+            'secret' => $codes[0],
+            'password' => 'newer-password-otp',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testCreateTokenSessionWithUserIdAndNoResponseFormat(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $serverHeaders, [
+            'userId' => Id::unique(),
+            'email' => uniqid('', true) . bin2hex(random_bytes(4)) . '@localhost.test',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $token = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/tokens', $serverHeaders);
+        $this->assertEquals(201, $token['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => $userId,
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $this->assertEquals($userId, $session['body']['userId']);
     }
 
     public function testCreateIdTokenSessionGoogleShapedClaims(): void
@@ -11730,5 +12579,3420 @@ final class AccountCustomClientTest extends Scope
         ]);
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals('general_cursor_not_found', $response['body']['type']);
+    }
+
+    private function createUserWithPassword(string $email, string $password, string $name = 'Switcher'): string
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => $password,
+            'name' => $name,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        return $response['body']['$id'];
+    }
+
+    /**
+     * @return array{id: string, cookie: string}
+     */
+    private function createDevice(): array
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertNotEmpty($response['body']['$id']);
+        $this->assertArrayHasKey($deviceKey, $response['cookies']);
+
+        return ['id' => $response['body']['$id'], 'cookie' => $response['cookies'][$deviceKey]];
+    }
+
+    private function signIn(string $deviceCookie, string $email, string $password, array $extra = []): array
+    {
+        $projectId = $this->getProject()['$id'];
+
+        return $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_device_' . $projectId . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ], \array_merge([
+            'email' => $email,
+            'password' => $password,
+        ], $extra));
+    }
+
+    private function getDevice(string $deviceCookie): array
+    {
+        $projectId = $this->getProject()['$id'];
+
+        return $this->client->call(Client::METHOD_GET, '/account/devices/current', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_device_' . $projectId . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+    }
+
+    private function setAccountDevicesPolicy(bool $enabled): void
+    {
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/account-devices', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'enabled' => $enabled,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testAccountSwitching(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+
+        $emailOne = \uniqid() . 'switch1@localhost.test';
+        $emailTwo = \uniqid() . 'switch2@localhost.test';
+        $password = 'password';
+
+        $this->createUserWithPassword($emailOne, $password, 'Switcher One');
+        $this->createUserWithPassword($emailTwo, $password, 'Switcher Two');
+
+        /**
+         * Test for SUCCESS - create a device
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertNotEmpty($response['body']['$id']);
+        $this->assertArrayHasKey($deviceKey, $response['cookies']);
+        $this->assertEquals('', $response['body']['activeSessionId']);
+        $this->assertEquals([], $response['body']['sessions']);
+        // The secret travels in the cookie; like a session secret it is a sensitive field, stripped for clients
+        $this->assertEmpty($response['body']['secret'] ?? '');
+
+        $deviceId = $response['body']['$id'];
+        $deviceCookie = $response['cookies'][$deviceKey];
+        $deviceExpire = $response['body']['expire'];
+
+        /**
+         * Test for SUCCESS - calling again returns the same device with 201 (DX)
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($deviceId, $response['body']['$id']);
+
+        /**
+         * Test for SUCCESS - first session joins the device and becomes active, synchronously:
+         * the very next read already shows it.
+         */
+        $response = $this->signIn($deviceCookie, $emailOne, $password);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals('Switcher One', $response['body']['userName']);
+        $sessionOneId = $response['body']['$id'];
+        $userOneId = $response['body']['userId'];
+
+        // Joining a session rotates the device secret, so the browser carries the re-issued cookie on
+        $deviceCookie = $response['cookies'][$deviceKey];
+
+        $response = $this->getDevice($deviceCookie);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(1, $response['body']['sessions']);
+        $this->assertEquals($sessionOneId, $response['body']['activeSessionId']);
+        $this->assertTrue($response['body']['sessions'][0]['current']);
+        $this->assertEquals('Switcher One', $response['body']['sessions'][0]['userName']);
+
+        /**
+         * Test for SUCCESS - a second session is allowed (no USER_SESSION_ALREADY_EXISTS) and becomes active
+         */
+        $response = $this->signIn($deviceCookie, $emailTwo, $password);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $sessionTwoId = $response['body']['$id'];
+        $userTwoId = $response['body']['userId'];
+        $this->assertNotEquals($userOneId, $userTwoId);
+
+        $deviceCookie = $response['cookies'][$deviceKey];
+
+        $response = $this->getDevice($deviceCookie);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(2, $response['body']['sessions']);
+        $this->assertEquals($sessionTwoId, $response['body']['activeSessionId']);
+
+        $names = \array_column($response['body']['sessions'], 'userName', '$id');
+        $this->assertEquals('Switcher One', $names[$sessionOneId]);
+        $this->assertEquals('Switcher Two', $names[$sessionTwoId]);
+
+        /**
+         * Test for SUCCESS - the device lives as long as its newest session: the expiry moved out
+         */
+        $this->assertGreaterThanOrEqual($deviceExpire, $response['body']['expire']);
+        $deviceExpire = $response['body']['expire'];
+
+        /**
+         * Test for SUCCESS - switch the active account to the first session
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ], [
+            'sessionId' => $sessionOneId,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($sessionOneId, $response['body']['$id']);
+        $this->assertTrue($response['body']['current']);
+        $this->assertEquals('Switcher One', $response['body']['userName']);
+        $this->assertArrayHasKey($sessionKey, $response['cookies']);
+
+        $switchedSessionCookie = $response['cookies'][$sessionKey];
+
+        /**
+         * Test for SUCCESS - the rotated session cookie now authenticates as the first user
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $switchedSessionCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($userOneId, $response['body']['$id']);
+
+        /**
+         * Test for SUCCESS - device reflects the first session as active
+         */
+        $response = $this->getDevice($deviceCookie);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($sessionOneId, $response['body']['activeSessionId']);
+
+        /**
+         * Test for FAILURE - switching to a session the device does not hold
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ], [
+            'sessionId' => 'nonexistent',
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_session_not_found', $response['body']['type']);
+
+        /**
+         * Test for FAILURE - reading a device without a device cookie
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account/devices/current', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS - deleting the active session leaves the device with none active (by design)
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/sessions/' . $sessionOneId, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $switchedSessionCookie . '; ' . $deviceKey . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->getDevice($deviceCookie);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('', $response['body']['activeSessionId']);
+        $this->assertCount(1, $response['body']['sessions']);
+
+        /**
+         * Test for SUCCESS - delete the device, signing out of everything
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/devices/current', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - the device is gone
+         */
+        $response = $this->getDevice($deviceCookie);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_not_found', $response['body']['type']);
+    }
+
+    public function testDeviceSecretRotatesWhenASessionJoins(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+
+        $emailOne = \uniqid() . 'rotate1@localhost.test';
+        $emailTwo = \uniqid() . 'rotate2@localhost.test';
+        $password = 'password';
+        $this->createUserWithPassword($emailOne, $password, 'Rotate One');
+        $this->createUserWithPassword($emailTwo, $password, 'Rotate Two');
+
+        // A device whose secret a third party knows, planted in the browser before anyone signs in
+        $planted = $this->createDevice()['cookie'];
+
+        /**
+         * Test for SUCCESS - a session joining the device is handed a different device secret
+         */
+        $response = $this->signIn($planted, $emailOne, $password);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertArrayHasKey($deviceKey, $response['cookies']);
+        $sessionOneId = $response['body']['$id'];
+        $rotated = $response['cookies'][$deviceKey];
+        $this->assertNotEquals($planted, $rotated);
+
+        /**
+         * Test for FAILURE - the secret known before the sign-in no longer resolves the device
+         */
+        $response = $this->getDevice($planted);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_not_found', $response['body']['type']);
+
+        /**
+         * Test for FAILURE - so it cannot mint a session cookie for the account that just signed in
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $planted,
+            'x-appwrite-project' => $projectId,
+        ], [
+            'sessionId' => $sessionOneId,
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS - the browser, which received the new secret, keeps the device
+         */
+        $response = $this->getDevice($rotated);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(1, $response['body']['sessions']);
+        $this->assertEquals($sessionOneId, $response['body']['activeSessionId']);
+
+        /**
+         * Test for SUCCESS - and every later sign-in rotates again, retiring the previous secret
+         */
+        $response = $this->signIn($rotated, $emailTwo, $password);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $again = $response['cookies'][$deviceKey];
+        $this->assertNotEquals($rotated, $again);
+
+        $this->assertEquals(404, $this->getDevice($rotated)['headers']['status-code']);
+
+        $response = $this->getDevice($again);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(2, $response['body']['sessions']);
+    }
+
+    public function testDeviceHoldsOneSessionPerUser(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionKey = 'a_session_' . $projectId;
+
+        $email = \uniqid() . 'twice@localhost.test';
+        $password = 'password';
+        $this->createUserWithPassword($email, $password);
+
+        $device = $this->createDevice();
+
+        $first = $this->signIn($device['cookie'], $email, $password);
+        $this->assertEquals(201, $first['headers']['status-code']);
+        $firstSessionId = $first['body']['$id'];
+        $firstSessionCookie = $first['cookies'][$sessionKey];
+        $device['cookie'] = $first['cookies']['a_device_' . $projectId];
+
+        /**
+         * Test for SUCCESS - signing in again as the same user replaces the session instead of adding one
+         */
+        $second = $this->signIn($device['cookie'], $email, $password);
+        $this->assertEquals(201, $second['headers']['status-code']);
+        $secondSessionId = $second['body']['$id'];
+        $this->assertNotEquals($firstSessionId, $secondSessionId);
+        $device['cookie'] = $second['cookies']['a_device_' . $projectId];
+
+        $response = $this->getDevice($device['cookie']);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(1, $response['body']['sessions']);
+        $this->assertEquals($secondSessionId, $response['body']['sessions'][0]['$id']);
+        $this->assertEquals($secondSessionId, $response['body']['activeSessionId']);
+
+        /**
+         * Test for FAILURE - the replaced session is signed out
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $firstSessionCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(401, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the new session works
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $second['cookies'][$sessionKey],
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testDeviceHidesProviderTokens(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => 'mock',
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $device = $this->createDevice();
+        $deviceCookie = $deviceKey . '=' . $device['cookie'];
+
+        // Drive the mock provider back to the success URL, sending the device cookie on every hop as a browser would
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/mock', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => $deviceCookie,
+        ], [
+            'success' => 'http://localhost/v1/mock/tests/general/oauth2/success',
+            'failure' => 'http://localhost/v1/mock/tests/general/oauth2/failure',
+        ], followRedirects: false);
+        $this->assertEquals(301, $response['headers']['status-code']);
+
+        // The cookies set when the flow started ride along on the Appwrite hops; the provider never sees them
+        $headers = ['x-appwrite-project' => $projectId];
+        $appwriteHeaders = $headers + ['cookie' => \implode('; ', [$deviceCookie, ...\array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($response['cookies']), $response['cookies'])])];
+        $oauthClient = new Client();
+        $oauthClient->setEndpoint('');
+        for ($hop = 0; $hop < 3; $hop++) {
+            $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], $hop === 0 ? $headers : $appwriteHeaders, followRedirects: false);
+            $this->assertEquals(301, $response['headers']['status-code']);
+        }
+        $this->assertArrayHasKey($sessionKey, $response['cookies']);
+
+        // The OAuth2 session joined the device, rotating its secret: keep the re-issued cookie
+        $device['cookie'] = $response['cookies'][$deviceKey];
+
+        // The OAuth2 session holds provider tokens, so the empty values below are redaction, not absence
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => $sessionKey . '=' . $response['cookies'][$sessionKey],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('123456', $response['body']['providerAccessToken']);
+        $oauthSessionId = $response['body']['$id'];
+
+        $email = \uniqid() . 'provider@localhost.test';
+        $this->createUserWithPassword($email, 'password');
+        $response = $this->signIn($device['cookie'], $email, 'password');
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $device['cookie'] = $response['cookies'][$deviceKey];
+        $deviceCookie = $deviceKey . '=' . $device['cookie'];
+
+        /**
+         * Test for SUCCESS - neither device response carries another account's provider tokens
+         */
+        $responses = [
+            $this->getDevice($device['cookie']),
+            $this->client->call(Client::METHOD_POST, '/account/devices', [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => $deviceCookie,
+            ]),
+        ];
+
+        foreach ($responses as $response) {
+            $this->assertContains($response['headers']['status-code'], [200, 201]);
+            $this->assertCount(2, $response['body']['sessions']);
+            $this->assertContains($oauthSessionId, \array_column($response['body']['sessions'], '$id'));
+
+            foreach ($response['body']['sessions'] as $session) {
+                $this->assertSame('', $session['providerAccessToken']);
+                $this->assertSame('', $session['providerRefreshToken']);
+            }
+        }
+    }
+
+    public function testDeviceDropsSessionsDeletedElsewhere(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionKey = 'a_session_' . $projectId;
+
+        $emailOne = \uniqid() . 'elsewhere1@localhost.test';
+        $emailTwo = \uniqid() . 'elsewhere2@localhost.test';
+        $password = 'password';
+        $this->createUserWithPassword($emailOne, $password);
+        $userTwoId = $this->createUserWithPassword($emailTwo, $password);
+
+        $device = $this->createDevice();
+
+        $first = $this->signIn($device['cookie'], $emailOne, $password);
+        $this->assertEquals(201, $first['headers']['status-code']);
+        $firstSessionId = $first['body']['$id'];
+        $device['cookie'] = $first['cookies']['a_device_' . $projectId];
+
+        $second = $this->signIn($device['cookie'], $emailTwo, $password);
+        $this->assertEquals(201, $second['headers']['status-code']);
+        $secondSessionId = $second['body']['$id'];
+        $device['cookie'] = $second['cookies']['a_device_' . $projectId];
+
+        // Read the device once so it is cached holding both sessions
+        $response = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(2, $response['body']['sessions']);
+
+        /**
+         * Test for SUCCESS - user one signs out of the device's (inactive) session from another browser
+         */
+        $elsewhere = $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'email' => $emailOne,
+            'password' => $password,
+        ]);
+        $this->assertEquals(201, $elsewhere['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/sessions/' . $firstSessionId, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $elsewhere['cookies'][$sessionKey],
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the device no longer lists the deleted session
+         */
+        $response = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(1, $response['body']['sessions']);
+        $this->assertEquals($secondSessionId, $response['body']['sessions'][0]['$id']);
+        $this->assertEquals($userTwoId, $response['body']['sessions'][0]['userId']);
+
+        /**
+         * Test for FAILURE - switching to the deleted session is a not-found, not a server error
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_device_' . $projectId . '=' . $device['cookie'],
+            'x-appwrite-project' => $projectId,
+        ], [
+            'sessionId' => $firstSessionId,
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_session_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS - a session deleted through the Users API also leaves the device
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userTwoId . '/sessions/' . $secondSessionId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals([], $response['body']['sessions']);
+    }
+
+    public function testDeviceLivesAsLongAsItsNewestSession(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+
+        $email = \uniqid() . 'expire@localhost.test';
+        $password = 'password';
+        $this->createUserWithPassword($email, $password);
+
+        $device = $this->createDevice();
+        $created = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $created['headers']['status-code']);
+        $deviceExpire = $created['body']['expire'];
+
+        /**
+         * Test for SUCCESS - a short session does not shorten the device
+         */
+        $short = $this->signIn($device['cookie'], $email, $password, ['duration' => 60]);
+        $this->assertEquals(201, $short['headers']['status-code']);
+        $this->assertLessThan($deviceExpire, $short['body']['expire']);
+        $device['cookie'] = $short['cookies'][$deviceKey];
+
+        $response = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($deviceExpire, $response['body']['expire']);
+
+        /**
+         * Test for SUCCESS - a session that outlives the device extends it, and the cookie is re-issued
+         * with the rotated secret to match
+         */
+        $long = $this->signIn($device['cookie'], $email, $password);
+        $this->assertEquals(201, $long['headers']['status-code']);
+        $this->assertGreaterThan($deviceExpire, $long['body']['expire']);
+        $this->assertArrayHasKey($deviceKey, $long['cookies']);
+        $this->assertNotEquals($device['cookie'], $long['cookies'][$deviceKey]);
+        $device['cookie'] = $long['cookies'][$deviceKey];
+
+        $response = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($long['body']['expire'], $response['body']['expire']);
+        $this->assertGreaterThan($deviceExpire, $response['body']['expire']);
+        $deviceExpire = $response['body']['expire'];
+
+        /**
+         * Test for SUCCESS - refreshing a held session (updateSession) extends the device with it
+         */
+        $sessionKey = 'a_session_' . $projectId;
+        $refreshed = $this->client->call(Client::METHOD_PATCH, '/account/sessions/current', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $long['cookies'][$sessionKey] . '; ' . $deviceKey . '=' . $device['cookie'],
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertEquals(200, $refreshed['headers']['status-code']);
+        $this->assertGreaterThan($deviceExpire, $refreshed['body']['expire']);
+        $this->assertArrayHasKey($deviceKey, $refreshed['cookies']);
+        // No session joined the device, so the secret stands and only the expiry moved
+        $this->assertEquals($device['cookie'], $refreshed['cookies'][$deviceKey]);
+
+        $response = $this->getDevice($device['cookie']);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($refreshed['body']['expire'], $response['body']['expire']);
+    }
+
+    public function testDeviceRefusesInvalidatedSessions(): void
+    {
+        // Invalidating every session is project-wide, so this runs in a project of its own
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $email = \uniqid() . 'invalidated@localhost.test';
+        $user = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $device = $this->client->call(Client::METHOD_POST, '/account/devices', $headers);
+        $this->assertEquals(201, $device['headers']['status-code']);
+        $deviceCookie = $device['cookies'][$deviceKey];
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', \array_merge($headers, [
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+        ]), [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $deviceCookie = $session['cookies'][$deviceKey];
+
+        $invalidated = $this->client->call(Client::METHOD_DELETE, '/project/sessions', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ]);
+        $this->assertEquals(204, $invalidated['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - the device still holds the session, but it can no longer be switched to
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', \array_merge($headers, [
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+        ]), [
+            'sessionId' => $session['body']['$id'],
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_session_not_found', $response['body']['type']);
+    }
+
+    public function testDeviceRefusesBlockedUsers(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $email = \uniqid() . 'blocked@localhost.test';
+        $userId = $this->createUserWithPassword($email, 'password');
+        $deviceCookie = $this->createDevice()['cookie'];
+
+        $session = $this->signIn($deviceCookie, $email, 'password');
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $deviceCookie = $session['cookies'][$deviceKey];
+
+        $blocked = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/status', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'status' => false,
+        ]);
+        $this->assertEquals(200, $blocked['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - the device still holds the session, but its user is blocked
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', \array_merge($headers, [
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+        ]), [
+            'sessionId' => $session['body']['$id'],
+        ]);
+        $this->assertEquals(403, $response['headers']['status-code']);
+        $this->assertEquals('user_blocked', $response['body']['type']);
+    }
+
+    public function testAnonymousSessionOnDeviceStartsEmpty(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $email = \uniqid() . 'anonymous@localhost.test';
+        $userId = $this->createUserWithPassword($email, 'password');
+
+        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $userId . '/labels', $serverHeaders, [
+            'labels' => ['admin'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/impersonator', $serverHeaders, [
+            'impersonator' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $device = $this->createDevice();
+        $session = $this->signIn($device['cookie'], $email, 'password');
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the device lets a signed-in caller add an anonymous account,
+         * which must not inherit the caller's labels, phone or impersonator flag
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/anonymous', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $session['cookies'][$deviceKey] . '; ' . $sessionKey . '=' . $session['cookies'][$sessionKey],
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $anonymousId = $response['body']['userId'];
+        $this->assertNotEquals($userId, $anonymousId);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $anonymousId, $serverHeaders);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals([], $response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+        $this->assertFalse($response['body']['impersonator']);
+        $this->assertEmpty($response['body']['email']);
+
+        /**
+         * Test for SUCCESS - the caller keeps their own attributes
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $serverHeaders);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(['admin'], $response['body']['labels']);
+        $this->assertNotEmpty($response['body']['phone']);
+        $this->assertTrue($response['body']['impersonator']);
+    }
+
+    public function testFallbackCookiesCarryTheDeviceAndTheSession(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+
+        $email = \uniqid() . 'fallback@localhost.test';
+        $password = 'password';
+        $this->createUserWithPassword($email, $password);
+
+        // No origin: the request is treated as cross-site, so credentials travel in X-Fallback-Cookies
+        // instead of cookies, as for a client that blocks third-party cookies
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        /**
+         * Test for SUCCESS - the device is handed back through the fallback header
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/devices', $headers);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $fallback = \json_decode($response['headers']['x-fallback-cookies'] ?? '', true);
+        $this->assertIsArray($fallback);
+        $this->assertArrayHasKey($deviceKey, $fallback);
+        $deviceFallback = $fallback[$deviceKey];
+
+        /**
+         * Test for SUCCESS - signing in on the device returns both the session and the device entries
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/email', \array_merge($headers, [
+            'x-fallback-cookies' => \json_encode([$deviceKey => $deviceFallback]),
+        ]), [
+            'email' => $email,
+            'password' => $password,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $fallback = \json_decode($response['headers']['x-fallback-cookies'] ?? '', true);
+        $this->assertIsArray($fallback);
+        $this->assertArrayHasKey($sessionKey, $fallback);
+        $this->assertArrayHasKey($deviceKey, $fallback);
+        // Joining a session rotated the device secret, so the entry carries the new one
+        $this->assertNotEquals($deviceFallback, $fallback[$deviceKey]);
+        $deviceFallback = $fallback[$deviceKey];
+        $sessionExpire = $response['body']['expire'];
+
+        /**
+         * Test for SUCCESS - refreshing the session re-issues the device entry without dropping the session entry
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/sessions/current', \array_merge($headers, [
+            'x-fallback-cookies' => \json_encode($fallback),
+        ]));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertGreaterThanOrEqual($sessionExpire, $response['body']['expire']);
+        $refreshed = \json_decode($response['headers']['x-fallback-cookies'] ?? '', true);
+        $this->assertIsArray($refreshed);
+        $this->assertArrayHasKey($sessionKey, $refreshed);
+        $this->assertArrayHasKey($deviceKey, $refreshed);
+        $this->assertEquals($fallback[$sessionKey], $refreshed[$sessionKey]);
+        $this->assertEquals($deviceFallback, $refreshed[$deviceKey]);
+
+        /**
+         * Test for SUCCESS - a client that replaced its whole fallback set with that header is still signed in
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account', \array_merge($headers, [
+            'x-fallback-cookies' => \json_encode($refreshed),
+        ]));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($email, $response['body']['email']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/devices/current', \array_merge($headers, [
+            'x-fallback-cookies' => \json_encode($refreshed),
+        ]));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertCount(1, $response['body']['sessions']);
+    }
+
+    /**
+     * A JWT names the session it was minted from, but holding one is not proof of that
+     * session's secret: it is a short-lived, non-exchangeable delegation that function
+     * runtimes and app backends routinely hold. Adopting the named session would let any
+     * holder trade the token for the device secret, and the device session endpoint would
+     * then hand back a full, long-lived session secret for the account.
+     */
+    public function testDeviceDoesNotAdoptTheSessionNamedInAJwt(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $deviceKey = 'a_device_' . $projectId;
+        $sessionKey = 'a_session_' . $projectId;
+
+        $email = \uniqid() . 'jwtdevice@localhost.test';
+        $password = 'password';
+        $this->createUserWithPassword($email, $password);
+
+        // A plain sign-in, no device cookie: the session lands on no device, the default
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'email' => $email,
+            'password' => $password,
+        ]);
+
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $sessionId = $session['body']['$id'];
+        $sessionCookie = $session['cookies'][$sessionKey];
+
+        $jwt = $this->client->call(Client::METHOD_POST, '/account/jwts', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $sessionCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $jwt['headers']['status-code']);
+        $this->assertNotEmpty($jwt['body']['jwt']);
+
+        /**
+         * Test for SUCCESS - a JWT-only caller still gets a device, but the session the token
+         * names is not adopted into it
+         */
+        $device = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-jwt' => $jwt['body']['jwt'],
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $device['headers']['status-code']);
+        $this->assertEquals([], $device['body']['sessions']);
+        $this->assertEquals('', $device['body']['activeSessionId']);
+        $this->assertArrayHasKey($deviceKey, $device['cookies']);
+
+        $deviceCookie = $device['cookies'][$deviceKey];
+
+        /**
+         * Test for FAILURE - so the device secret cannot be traded for a session cookie
+         */
+        $switch = $this->client->call(Client::METHOD_PATCH, '/account/devices/current/session', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $deviceKey . '=' . $deviceCookie,
+            'x-appwrite-project' => $projectId,
+        ], [
+            'sessionId' => $sessionId,
+        ]);
+
+        $this->assertEquals(404, $switch['headers']['status-code']);
+        $this->assertEquals('user_device_session_not_found', $switch['body']['type']);
+        $this->assertArrayNotHasKey($sessionKey, $switch['cookies']);
+
+        /**
+         * Test for SUCCESS - and the session secret the browser holds was not rotated away
+         */
+        $account = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $sessionCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertEquals($email, $account['body']['email']);
+
+        /**
+         * Test for SUCCESS - the session secret itself does adopt, so signing in before the
+         * device exists still puts that account on the device
+         */
+        $adopted = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => $sessionKey . '=' . $sessionCookie,
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $adopted['headers']['status-code']);
+        $this->assertCount(1, $adopted['body']['sessions']);
+        $this->assertEquals($sessionId, $adopted['body']['sessions'][0]['$id']);
+        $this->assertEquals($sessionId, $adopted['body']['activeSessionId']);
+    }
+
+    public function testAccountDevicesPolicy(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $existing = $this->createDevice();
+
+        /**
+         * Test for FAILURE - devices cannot be created while the policy is off
+         */
+        $this->setAccountDevicesPolicy(false);
+
+        // A device created before the policy went off stops resolving with it
+        $response = $this->getDevice($existing['cookie']);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_device_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/account-devices', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['enabled']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(501, $response['headers']['status-code']);
+        $this->assertEquals('user_auth_method_unsupported', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS - and can again once it is back on
+         */
+        $this->setAccountDevicesPolicy(true);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/devices', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+    }
+
+    private const string ORIGIN = 'http://localhost:3000';
+
+    public function testPasskeysDisabledByDefault(): void
+    {
+        $project = $this->getProject(true);
+
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/passkey', $this->getServerHeaders($project));
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('', $response['body']['rpId']);
+        $this->assertSame([], $response['body']['origins']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/project', $this->getServerHeaders($project));
+        $methods = \array_column($response['body']['authMethods'], 'enabled', '$id');
+        $this->assertFalse($methods['passkey']);
+
+        // SDKs built for older formats reject unknown auth method IDs
+        $legacy = $this->client->call(Client::METHOD_GET, '/project', \array_merge($this->getServerHeaders($project), [
+            'x-appwrite-response-format' => '2.3.0',
+        ]));
+        $this->assertNotContains('passkey', \array_column($legacy['body']['authMethods'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(501, $response['headers']['status-code']);
+        $this->assertSame('user_auth_method_unsupported', $response['body']['type']);
+
+        // Enabled but unconfigured still fails closed
+        $this->enablePasskeys($project, true);
+        $response = $this->client->call(Client::METHOD_GET, '/project', $this->getServerHeaders($project));
+        $this->assertTrue(\array_column($response['body']['authMethods'], 'enabled', '$id')['passkey']);
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(501, $response['headers']['status-code']);
+    }
+
+    public function testUpdatePasskeyPolicy(): void
+    {
+        $project = $this->getProject(true);
+        $headers = $this->getServerHeaders($project);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $headers, [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/passkey', $headers);
+        $this->assertSame('example.com', $response['body']['rpId']);
+        $this->assertSame([], $response['body']['origins']);
+
+        $list = $this->client->call(Client::METHOD_GET, '/project/policies', $headers);
+        $policies = \array_column($list['body']['policies'], null, '$id');
+        $this->assertSame('example.com', $policies['passkey']['rpId']);
+
+        // Origins are read from the platforms, never written
+        $this->createWebPlatform($project, 'app.example.com');
+        $this->createWebPlatform($project, '*.example.com');
+        $this->createWebPlatform($project, 'other.dev');
+        $this->createWebPlatform($project, 'localhost');
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/passkey', $headers);
+        $this->assertSame(['https://app.example.com', 'https://*.example.com', 'http://localhost', 'https://localhost'], $response['body']['origins']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $headers, [
+            'rpId' => '',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/passkey', $headers);
+        $this->assertSame('', $response['body']['rpId']);
+        $this->assertSame(['http://localhost', 'https://localhost'], $response['body']['origins']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach (['com', 'co.uk', 'github.io', '127.0.0.1', 'Example.com', 'exa_mple.com', 'https://example.com'] as $rpId) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $headers, [
+                'rpId' => $rpId,
+            ]);
+            $this->assertSame(400, $response['headers']['status-code'], $rpId);
+        }
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $headers);
+        $this->assertSame(400, $response['headers']['status-code']);
+
+        // Clients cannot configure the relying party
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getGuestHeaders($project), [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+    }
+
+    public function testRegisterAndSignIn(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+
+        $authenticator = new Authenticator();
+
+        /**
+         * Test for SUCCESS
+         */
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session), [
+            'name' => 'My laptop',
+        ]);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+        $this->assertNotEmpty($challenge['body']['$id']);
+        $this->assertNotEmpty($challenge['body']['passkeyId']);
+        $this->assertNotEmpty($challenge['body']['expire']);
+        $options = $challenge['body']['publicKey'];
+        $this->assertSame('localhost', $options['rp']['id']);
+        $this->assertSame($user['email'], $options['user']['name']);
+        $this->assertSame('required', $options['authenticatorSelection']['residentKey']);
+        $this->assertSame('required', $options['authenticatorSelection']['userVerification']);
+        $this->assertSame('none', $options['attestation']);
+
+        // Pending passkeys are not listed
+        $list = $this->client->call(Client::METHOD_GET, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(0, $list['body']['total']);
+
+        $passkey = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $this->getSessionHeaders($project, $session), [
+            'credential' => $authenticator->register($options, self::ORIGIN),
+        ]);
+        $this->assertSame(200, $passkey['headers']['status-code']);
+        $this->assertSame($challenge['body']['passkeyId'], $passkey['body']['$id']);
+        $this->assertSame('My laptop', $passkey['body']['name']);
+        $this->assertSame('', $passkey['body']['accessedAt']);
+        $this->assertArrayNotHasKey('data', $passkey['body']);
+
+        $list = $this->client->call(Client::METHOD_GET, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(200, $list['headers']['status-code']);
+        $this->assertSame(1, $list['body']['total']);
+        $this->assertSame($passkey['body']['$id'], $list['body']['passkeys'][0]['$id']);
+
+        // Registering the same authenticator again is excluded up front
+        $again = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $again['headers']['status-code']);
+        $this->assertSame(Authenticator::encode($authenticator->credentialId), $again['body']['publicKey']['excludeCredentials'][0]['id']);
+        $this->assertSame($options['user']['id'], $again['body']['publicKey']['user']['id']);
+
+        // Usernameless sign-in
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(201, $token['headers']['status-code']);
+        $this->assertSame($user['$id'], $token['body']['userId']);
+        $this->assertNotEmpty($token['body']['secret']);
+
+        $newSession = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $token['body']['userId'],
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertSame(201, $newSession['headers']['status-code']);
+        $this->assertSame('passkey', $newSession['body']['provider']);
+        $this->assertSame(['passkey', 'userVerification'], $newSession['body']['factors']);
+        $this->assertNotEmpty($newSession['body']['mfaUpdatedAt']);
+        $cookie = $newSession['cookies']['a_session_' . $project['$id']];
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $cookie));
+        $this->assertSame(200, $account['headers']['status-code']);
+        $this->assertSame($user['$id'], $account['body']['$id']);
+
+        $list = $this->client->call(Client::METHOD_GET, '/account/passkeys', $this->getSessionHeaders($project, $cookie));
+        $accessedAt = $list['body']['passkeys'][0]['accessedAt'];
+        $this->assertStringEndsWith('+00:00', $accessedAt);
+        $this->assertGreaterThanOrEqual(new \DateTime($list['body']['passkeys'][0]['$createdAt']), new \DateTime($accessedAt));
+
+        $renamed = $this->client->call(Client::METHOD_PATCH, '/account/passkeys/' . $passkey['body']['$id'], $this->getSessionHeaders($project, $cookie), [
+            'name' => 'Work laptop',
+        ]);
+        $this->assertSame(200, $renamed['headers']['status-code']);
+        $this->assertSame('Work laptop', $renamed['body']['name']);
+
+        $admin = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getServerHeaders($project));
+        $this->assertSame(200, $admin['headers']['status-code']);
+        $this->assertSame(1, $admin['body']['total']);
+        $this->assertSame('Work laptop', $admin['body']['passkeys'][0]['name']);
+
+        /**
+         * Test for FAILURE
+         */
+        // The token is single-use
+        $replay = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $token['body']['userId'],
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertSame(401, $replay['headers']['status-code']);
+
+        // Other users cannot rename or delete the passkey
+        [, $otherSession] = $this->createPasskeyUserWithSession($project);
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/passkeys/' . $passkey['body']['$id'], $this->getSessionHeaders($project, $otherSession), [
+            'name' => 'Stolen',
+        ]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/passkeys/' . $passkey['body']['$id'], $this->getSessionHeaders($project, $otherSession));
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_not_found', $response['body']['type']);
+
+        // A deleted passkey can no longer sign in
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/passkeys/' . $passkey['body']['$id'], $this->getSessionHeaders($project, $session));
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(401, $token['headers']['status-code']);
+        $this->assertSame('user_passkey_invalid', $token['body']['type']);
+    }
+
+    public function testRegistrationFailures(): void
+    {
+        $project = $this->getProject(true);
+        $platformId = $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        [, $otherSession] = $this->createPasskeyUserWithSession($project);
+
+        $verify = fn (array $challenge, array $credential, string $cookie, ?string $passkeyId = null) => $this->client->call(
+            Client::METHOD_PUT,
+            '/account/passkeys/' . ($passkeyId ?? $challenge['body']['passkeyId']) . '/verification',
+            $this->getSessionHeaders($project, $cookie),
+            ['credential' => $credential],
+        );
+
+        $start = fn (string $cookie) => $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $cookie));
+
+        // Guests cannot register
+        $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getGuestHeaders($project));
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // Wrong origin
+        $challenge = $start($session);
+        $response = $verify($challenge, (new Authenticator())->register($challenge['body']['publicKey'], 'http://127.0.0.1:3000'), $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_invalid', $response['body']['type']);
+
+        // The challenge is consumed by the failed attempt
+        $response = $verify($challenge, (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN), $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // Wrong RP ID
+        $challenge = $start($session);
+        $response = $verify($challenge, (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN, 'example.com'), $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // User verification is required
+        $challenge = $start($session);
+        $response = $verify($challenge, (new Authenticator(userVerified: false))->register($challenge['body']['publicKey'], self::ORIGIN), $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // Malformed credential
+        $challenge = $start($session);
+        $response = $verify($challenge, ['id' => 'abc', 'type' => 'public-key', 'response' => ['clientDataJSON' => 'e30']], $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_invalid', $response['body']['type']);
+
+        // Challenge tampering: signed for a different challenge
+        $challenge = $start($session);
+        $options = $challenge['body']['publicKey'];
+        $options['challenge'] = Authenticator::encode(\random_bytes(32));
+        $response = $verify($challenge, (new Authenticator())->register($options, self::ORIGIN), $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // Another user's pending passkey
+        $challenge = $start($session);
+        $response = $verify($challenge, (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN), $otherSession);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_not_found', $response['body']['type']);
+
+        // The registration is bound to the session that started it
+        $otherDevice = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $this->getGuestHeaders($project), [
+            'email' => $user['email'],
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $otherDevice['headers']['status-code']);
+        $response = $verify($challenge, (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN), $otherDevice['cookies']['a_session_' . $project['$id']]);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // A credential made for one registration cannot verify another
+        $first = $start($session);
+        $second = $start($session);
+        $response = $verify($first, (new Authenticator())->register($first['body']['publicKey'], self::ORIGIN), $session, $second['body']['passkeyId']);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // Relying party changes invalidate outstanding challenges
+        $challenge = $start($session);
+        $response = $this->client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $this->getServerHeaders($project));
+        $this->assertSame(204, $response['headers']['status-code']);
+        $response = $verify($challenge, (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN), $session);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+    }
+
+    public function testConcurrentVerificationSucceedsOnce(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $credential = (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN);
+
+        $statuses = $this->parallel(\array_fill(0, 5, [
+            'method' => 'PUT',
+            'path' => '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification',
+            'headers' => $this->getSessionHeaders($project, $session),
+            'body' => ['credential' => $credential],
+        ]));
+
+        $this->assertCount(1, \array_filter($statuses, fn (int $status) => $status === 200), \json_encode($statuses));
+    }
+
+    public function testConcurrentPasskeyTokenExchangeCreatesOneSession(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(201, $token['headers']['status-code']);
+
+        $statuses = $this->parallel(\array_fill(0, 5, [
+            'method' => 'POST',
+            'path' => '/account/sessions/token',
+            'headers' => $this->getGuestHeaders($project),
+            'body' => ['tokenId' => $token['body']['userId'], 'secret' => $token['body']['secret']],
+        ]));
+
+        $this->assertCount(1, \array_filter($statuses, fn (int $status) => $status === 201), \json_encode($statuses));
+
+        $sessions = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/sessions', $this->getServerHeaders($project));
+        $this->assertSame(200, $sessions['headers']['status-code']);
+        $this->assertCount(1, \array_filter($sessions['body']['sessions'], fn (array $session) => $session['provider'] === 'passkey'));
+    }
+
+    public function testSignInFailures(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        // Replaying a consumed challenge
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $credential = $authenticator->authenticate($challenge['body']['publicKey'], self::ORIGIN);
+        $first = $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+            'challengeId' => $challenge['body']['$id'],
+            'credential' => $credential,
+        ]);
+        $this->assertSame(201, $first['headers']['status-code']);
+        $second = $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+            'challengeId' => $challenge['body']['$id'],
+            'credential' => $credential,
+        ]);
+        $this->assertSame(401, $second['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $second['body']['type']);
+
+        // Wrong origin, wrong RP ID, cross-origin iframe, missing user verification
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, origin: 'http://127.0.0.1:3000')['headers']['status-code']);
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, rpId: 'example.com')['headers']['status-code']);
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, crossOrigin: true)['headers']['status-code']);
+        $authenticator->userVerified = false;
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+        $authenticator->userVerified = true;
+
+        // Signature from a different key for the same credential ID
+        $impostor = new Authenticator();
+        $impostor->credentialId = $authenticator->credentialId;
+        $impostor->userHandle = $authenticator->userHandle;
+        $impostor->counter = 100;
+        $this->assertSame(401, $this->signInWithPasskey($project, $impostor)['headers']['status-code']);
+
+        // Unknown credential
+        $stranger = new Authenticator();
+        $stranger->userHandle = $authenticator->userHandle;
+        $response = $this->signInWithPasskey($project, $stranger);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_invalid', $response['body']['type']);
+
+        // Challenges from another project
+        $otherProject = $this->getProject(true);
+        $this->configurePasskeys($otherProject);
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($otherProject));
+        $response = $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+            'challengeId' => $challenge['body']['$id'],
+            'credential' => $authenticator->authenticate($challenge['body']['publicKey'], self::ORIGIN),
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // Blocked users
+        $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/status', $this->getServerHeaders($project), [
+            'status' => false,
+        ]);
+        $response = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(403, $response['headers']['status-code']);
+        $this->assertSame('user_blocked', $response['body']['type']);
+        $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/status', $this->getServerHeaders($project), [
+            'status' => true,
+        ]);
+
+        // Still works after all of the above
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+    }
+
+    public function testDeviceBoundCounter(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session, new Authenticator(backupEligible: false));
+
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+
+        // A device-bound authenticator whose counter goes backwards may be cloned
+        $authenticator->counter = 0;
+        $response = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        // Backup eligibility cannot change after registration
+        $authenticator->counter = 10;
+        $authenticator->backupEligible = true;
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+    }
+
+    public function testConcurrentSignInsCannotReuseDeviceBoundCounter(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session, new Authenticator(backupEligible: false));
+
+        // Different challenges, same credential, every assertion claiming counter 1
+        $requests = [];
+        for ($i = 0; $i < 5; $i++) {
+            $challenge = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+            $authenticator->counter = 0;
+            $requests[] = [
+                'method' => 'PUT',
+                'path' => '/account/tokens/passkey',
+                'headers' => $this->getGuestHeaders($project),
+                'body' => [
+                    'challengeId' => $challenge['body']['$id'],
+                    'credential' => $authenticator->authenticate($challenge['body']['publicKey'], self::ORIGIN),
+                ],
+            ];
+        }
+
+        $statuses = $this->parallel($requests);
+        $this->assertCount(1, \array_filter($statuses, fn (int $status) => $status === 201), \json_encode($statuses));
+
+        // The stored counter did not regress: counter 1 is still rejected sequentially
+        $authenticator->counter = 0;
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+    }
+
+    public function testSyncedPasskeyCounter(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        // Synced passkeys report non-increasing counters across devices
+        $authenticator->counter = 5;
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+        $authenticator->counter = 1;
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+    }
+
+    public function testTogglePasskeysOff(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $this->enablePasskeys($project, false);
+
+        // New ceremonies are blocked
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(501, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(501, $response['headers']['status-code']);
+
+        // Challenges issued before may still complete until they expire
+        $response = $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+            'challengeId' => $challenge['body']['$id'],
+            'credential' => $authenticator->authenticate($challenge['body']['publicKey'], self::ORIGIN),
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        // Existing passkeys can still be listed and removed
+        $list = $this->client->call(Client::METHOD_GET, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(1, $list['body']['total']);
+    }
+
+    public function testRelyingPartyLockedByPasskeys(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+
+        // A registration in progress locks it too: it could complete right after the change
+        $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+
+        $this->registerPasskey($project, $session);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+
+        // Setting the same relying party ID again is not a change
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'localhost',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+    }
+
+    public function testOriginsFromWebPlatforms(): void
+    {
+        $project = $this->getProject(true);
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->enablePasskeys($project, true);
+
+        /**
+         * Test for FAILURE
+         */
+        // No web platform on the relying party ID yet, so passkeys still fail closed
+        $this->createWebPlatform($project, 'other.dev');
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(501, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->createWebPlatform($project, 'app.example.com');
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+        $this->assertSame('example.com', $challenge['body']['publicKey']['rp']['id']);
+
+        $authenticator = new Authenticator();
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $headers, [
+            'credential' => $authenticator->register($challenge['body']['publicKey'], 'https://app.example.com'),
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $token = $this->signInWithPasskey($project, $authenticator, 'https://app.example.com');
+        $this->assertSame(201, $token['headers']['status-code']);
+        $this->assertSame($user['$id'], $token['body']['userId']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Only the platforms' own origins: not other subdomains, ports, schemes or domains
+        foreach (['https://eu.example.com', 'https://app.example.com:8443', 'http://app.example.com', 'https://other.dev'] as $origin) {
+            $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, $origin)['headers']['status-code'], $origin);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        // A wildcard platform covers its subdomains, but not the domain itself
+        $this->createWebPlatform($project, '*.example.com');
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator, 'https://eu.example.com')['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, 'https://example.com')['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // Apple apps sign in from the relying party ID itself
+        $response = $this->client->call(Client::METHOD_POST, '/project/platforms/apple', $this->getServerHeaders($project), [
+            'platformId' => Id::unique(),
+            'name' => 'iOS',
+            'bundleIdentifier' => 'com.example.app',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator, 'https://example.com')['headers']['status-code']);
+    }
+
+    public function testAndroidAppSignIn(): void
+    {
+        $project = $this->getProject(true);
+        $this->createWebPlatform($project, 'example.com');
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->enablePasskeys($project, true);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+
+        $release = 'android:apk-key-hash:FG3pg8VzBlDY7rmVLzT8ZBagg0LmHb6oigSWsj_PROU';
+        $debug = 'android:apk-key-hash:-vr6-vr6-vr6-vr6-vr6-vr6-vr6-vr6-vr6-vr6-vo';
+
+        /**
+         * Test for FAILURE
+         */
+        // An Android app without fingerprints cannot use passkeys
+        $platform = $this->client->call(Client::METHOD_POST, '/project/platforms/android', $this->getServerHeaders($project), [
+            'platformId' => Id::unique(),
+            'name' => 'Android',
+            'applicationId' => 'com.example.app',
+        ]);
+        $this->assertSame(201, $platform['headers']['status-code'], \json_encode($platform['body']));
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers);
+        $authenticator = new Authenticator();
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $headers, [
+            'credential' => $authenticator->register($challenge['body']['publicKey'], $release),
+        ]);
+        $this->assertSame(401, $response['headers']['status-code'], \json_encode($response['body']));
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PUT, '/project/platforms/android/' . $platform['body']['$id'], $this->getServerHeaders($project), [
+            'name' => 'Android',
+            'applicationId' => 'com.example.app',
+            'fingerprints' => [
+                '14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5',
+                \implode(':', \array_fill(0, 32, 'FA')),
+            ],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/passkey', $this->getServerHeaders($project));
+        $this->assertSame([$release, $debug, 'https://example.com'], $response['body']['origins']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers);
+        $this->assertSame('example.com', $challenge['body']['publicKey']['rp']['id']);
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $headers, [
+            'credential' => $authenticator->register($challenge['body']['publicKey'], $release),
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        // A passkey made in the app also works on the website and in a build signed with the other key
+        foreach ([$release, $debug, 'https://example.com'] as $origin) {
+            $token = $this->signInWithPasskey($project, $authenticator, $origin);
+            $this->assertSame(201, $token['headers']['status-code'], $origin);
+            $this->assertSame($user['$id'], $token['body']['userId']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        // Another signing key or a malformed hash
+        foreach (['android:apk-key-hash:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'android:apk-key-hash:' . \substr($release, 21, 20), 'android:apk-key-hash:*'] as $origin) {
+            $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, $origin)['headers']['status-code'], $origin);
+        }
+    }
+
+    public function testLocalhostWebPlatformNeedsNoPolicy(): void
+    {
+        $project = $this->getProject(true);
+        $this->enablePasskeys($project, true);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(501, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $platform = $this->createWebPlatform($project, 'localhost');
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $challenge['headers']['status-code']);
+        $this->assertSame('localhost', $challenge['body']['publicKey']['rp']['id']);
+
+        // Any port on localhost, as development servers pick their own
+        $authenticator = new Authenticator();
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $this->getSessionHeaders($project, $session), [
+            'credential' => $authenticator->register($challenge['body']['publicKey'], 'http://localhost:5173'),
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $token = $this->signInWithPasskey($project, $authenticator, 'http://localhost:3000');
+        $this->assertSame(201, $token['headers']['status-code']);
+        $this->assertSame($user['$id'], $token['body']['userId']);
+
+        // The policy is untouched, so the production relying party can still be chosen later
+        $response = $this->client->call(Client::METHOD_GET, '/project/policies/passkey', $this->getServerHeaders($project));
+        $this->assertSame('', $response['body']['rpId']);
+
+        /**
+         * Test for FAILURE
+         */
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator, 'http://evil.localhost:3000')['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/project/platforms/' . $platform, $this->getServerHeaders($project));
+        $this->assertSame(204, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(501, $response['headers']['status-code']);
+    }
+
+    public function testLocalhostBesideProductionDomain(): void
+    {
+        $project = $this->getProject(true);
+        $this->createWebPlatform($project, 'localhost');
+        $this->createWebPlatform($project, 'example.com');
+        $this->enablePasskeys($project, true);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        /**
+         * Test for SUCCESS
+         */
+        // Local passkeys do not lock the relying party ID before it is first chosen
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'example.com',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $local = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(201, $local['headers']['status-code']);
+        $this->assertSame('localhost', $local['body']['publicKey']['rpId']);
+
+        $production = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', \array_merge($this->getGuestHeaders($project), [
+            'origin' => 'https://example.com',
+        ]));
+        $this->assertSame(201, $production['headers']['status-code']);
+        $this->assertSame('example.com', $production['body']['publicKey']['rpId']);
+
+        // Server-side requests carry no origin and use the production relying party
+        $headers = $this->getGuestHeaders($project);
+        unset($headers['origin']);
+        $server = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $headers);
+        $this->assertSame(201, $server['headers']['status-code']);
+        $this->assertSame('example.com', $server['body']['publicKey']['rpId']);
+
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(201, $token['headers']['status-code']);
+        $this->assertSame($user['$id'], $token['body']['userId']);
+    }
+
+    public function testPasskeyLimit(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+
+        for ($i = 0; $i < 10; $i++) {
+            $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+            $this->assertSame(201, $response['headers']['status-code']);
+        }
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_limit_exceeded', $response['body']['type']);
+    }
+
+    public function testListPasskeys(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        [, $otherSession] = $this->createPasskeyUserWithSession($project);
+        $authenticators = [];
+        for ($i = 0; $i < 3; $i++) {
+            $authenticators[] = $this->registerPasskey($project, $session);
+        }
+        $this->registerPasskey($project, $otherSession);
+        $headers = $this->getSessionHeaders($project, $session);
+
+        /**
+         * Test for SUCCESS
+         */
+        $all = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::orderAsc('$createdAt')->toString()],
+        ]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $this->assertSame(3, $all['body']['total']);
+        $ids = \array_column($all['body']['passkeys'], '$id');
+
+        $page = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::orderAsc('$createdAt')->toString(), Query::limit(1)->toString()],
+        ]);
+        $this->assertSame([$ids[0]], \array_column($page['body']['passkeys'], '$id'));
+        $this->assertSame(3, $page['body']['total']);
+
+        $next = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::orderAsc('$createdAt')->toString(), Query::cursorAfter(new Document(['$id' => $ids[0]]))->toString(), Query::limit(1)->toString()],
+        ]);
+        $this->assertSame([$ids[1]], \array_column($next['body']['passkeys'], '$id'));
+
+        $filtered = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::equal('$id', [$ids[2]])->toString()],
+        ]);
+        $this->assertSame([$ids[2]], \array_column($filtered['body']['passkeys'], '$id'));
+        $this->assertSame(1, $filtered['body']['total']);
+
+        $renamed = $this->client->call(Client::METHOD_PATCH, '/account/passkeys/' . $ids[0], $headers, [
+            'name' => 'MacBook',
+        ]);
+        $this->assertSame(200, $renamed['headers']['status-code']);
+        $byName = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::equal('name', ['MacBook'])->toString()],
+        ]);
+        $this->assertSame(200, $byName['headers']['status-code']);
+        $this->assertSame([$ids[0]], \array_column($byName['body']['passkeys'], '$id'));
+
+        // Passkeys are listed in creation order, so the second authenticator signs in with the second passkey
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticators[1])['headers']['status-code']);
+        $used = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::isNotNull('accessedAt')->toString(), Query::orderDesc('accessedAt')->toString()],
+        ]);
+        $this->assertSame(200, $used['headers']['status-code']);
+        $this->assertSame([$ids[1]], \array_column($used['body']['passkeys'], '$id'));
+
+        $withoutTotal = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'total' => false,
+        ]);
+        $this->assertSame(0, $withoutTotal['body']['total']);
+        $this->assertCount(3, $withoutTotal['body']['passkeys']);
+
+        $admin = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getServerHeaders($project), [
+            'queries' => [Query::limit(2)->toString()],
+        ]);
+        $this->assertSame(200, $admin['headers']['status-code']);
+        $this->assertCount(2, $admin['body']['passkeys']);
+        $this->assertSame(3, $admin['body']['total']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::equal('identifier', ['0000'])->toString()],
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+
+        $foreign = $this->client->call(Client::METHOD_GET, '/account/passkeys', $this->getSessionHeaders($project, $otherSession));
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers, [
+            'queries' => [Query::cursorAfter(new Document(['$id' => $foreign['body']['passkeys'][0]['$id']]))->toString()],
+        ]);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $response['body']['type']);
+    }
+
+    public function testGetPasskey(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        [$other, $otherSession] = $this->createPasskeyUserWithSession($project);
+        $this->registerPasskey($project, $session);
+        $this->registerPasskey($project, $otherSession);
+        $headers = $this->getSessionHeaders($project, $session);
+
+        $list = $this->client->call(Client::METHOD_GET, '/account/passkeys', $headers);
+        $passkeyId = $list['body']['passkeys'][0]['$id'];
+        $foreign = $this->client->call(Client::METHOD_GET, '/account/passkeys', $this->getSessionHeaders($project, $otherSession));
+        $foreignId = $foreign['body']['passkeys'][0]['$id'];
+        $pending = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers);
+        $this->assertSame(201, $pending['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($list['body']['passkeys'][0], $response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys/' . $passkeyId, $this->getServerHeaders($project));
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($passkeyId, $response['body']['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ([$foreignId, $pending['body']['passkeyId'], 'unknown'] as $id) {
+            $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $id, $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame('user_passkey_not_found', $response['body']['type']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $this->getGuestHeaders($project));
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $other['$id'] . '/passkeys/' . $passkeyId, $this->getServerHeaders($project));
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/unknown/passkeys/' . $passkeyId, $this->getServerHeaders($project));
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys/' . $passkeyId, $this->getGuestHeaders($project));
+        $this->assertSame(401, $response['headers']['status-code']);
+    }
+
+    public function testCustomPasskeyId(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        [, $otherSession] = $this->createPasskeyUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+        $passkeyId = 'laptop-' . \bin2hex(\random_bytes(4));
+
+        /**
+         * Test for SUCCESS
+         */
+        $first = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+        $this->assertSame(201, $first['headers']['status-code']);
+        $this->assertSame($passkeyId, $first['body']['passkeyId']);
+
+        // Restarting a pending registration with the same ID replaces it
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+        $this->assertSame($passkeyId, $challenge['body']['passkeyId']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $passkeyId . '/verification', $headers, [
+            'credential' => (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN),
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame($passkeyId, $response['body']['$id']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getServerHeaders($project));
+        $this->assertSame(1, $response['body']['total']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $otherSession), ['passkeyId' => $passkeyId]);
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => '-invalid']);
+        $this->assertSame(400, $response['headers']['status-code']);
+    }
+
+    public function testRestartedRegistrationRejectsOldCredential(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+        $passkeyId = 'restart-' . \bin2hex(\random_bytes(4));
+
+        $first = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+        $second = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+        $this->assertSame(201, $second['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        // A credential from the replaced ceremony answers the wrong challenge
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $passkeyId . '/verification', $headers, [
+            'credential' => (new Authenticator())->register($first['body']['publicKey'], self::ORIGIN),
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_invalid', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // The failed attempt used up the ceremony, so the registration starts again
+        $third = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+        $this->assertSame(201, $third['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $passkeyId . '/verification', $headers, [
+            'credential' => (new Authenticator())->register($third['body']['publicKey'], self::ORIGIN),
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+    }
+
+    public function testRestartCannotRemoveConcurrentlyVerifiedPasskey(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [, $session] = $this->createPasskeyUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+
+        for ($i = 0; $i < 5; $i++) {
+            $passkeyId = 'race-' . $i . '-' . \bin2hex(\random_bytes(4));
+            $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers, ['passkeyId' => $passkeyId]);
+            $this->assertSame(201, $challenge['headers']['status-code']);
+
+            [$verified, $restarted] = $this->parallel([
+                [
+                    'method' => 'PUT',
+                    'path' => '/account/passkeys/' . $passkeyId . '/verification',
+                    'headers' => $headers,
+                    'body' => ['credential' => (new Authenticator())->register($challenge['body']['publicKey'], self::ORIGIN)],
+                ],
+                [
+                    'method' => 'POST',
+                    'path' => '/account/passkeys',
+                    'headers' => $headers,
+                    'body' => ['passkeyId' => $passkeyId],
+                ],
+            ]);
+
+            // Either the verification wins and the restart conflicts, or the restart wins and the verification finds nothing
+            $passkey = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $headers);
+            if ($verified === 200) {
+                $this->assertSame(409, $restarted);
+                $this->assertSame(200, $passkey['headers']['status-code']);
+            } else {
+                $this->assertSame(201, $restarted);
+                $this->assertSame(404, $passkey['headers']['status-code']);
+            }
+
+            $this->client->call(Client::METHOD_DELETE, '/account/passkeys/' . $passkeyId, $headers);
+        }
+    }
+
+    public function testPasskeySatisfiesMfa(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/mfa', $this->getServerHeaders($project), [
+            'mfa' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        // Password alone is one factor and needs a challenge
+        $password = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $this->getGuestHeaders($project), [
+            'email' => $user['email'],
+            'password' => 'password',
+        ]);
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $password['cookies']['a_session_' . $project['$id']]));
+        $this->assertSame(401, $account['headers']['status-code']);
+        $this->assertSame('user_more_factors_required', $account['body']['type']);
+
+        // A user-verified passkey is possession plus biometric or PIN
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $newSession = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $token['body']['userId'],
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertSame(201, $newSession['headers']['status-code']);
+        $cookie = $newSession['cookies']['a_session_' . $project['$id']];
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $cookie));
+        $this->assertSame(200, $account['headers']['status-code']);
+
+        // Fresh enough for MFA-protected account changes
+        $codes = $this->client->call(Client::METHOD_POST, '/account/mfa/recovery-codes', $this->getSessionHeaders($project, $cookie));
+        $this->assertSame(201, $codes['headers']['status-code']);
+    }
+
+    public function testPasskeyIsNeverLockedOutByMfa(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        // MFA on, no TOTP, and every other second factor disabled by policy
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/mfa-factors', $this->getServerHeaders($project), [
+            'totp' => false,
+            'email' => false,
+            'phone' => false,
+            'custom' => false,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/mfa', $this->getServerHeaders($project), [
+            'mfa' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        // A password session cannot finish MFA here: no second factor is available to it
+        $password = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $this->getGuestHeaders($project), [
+            'email' => $user['email'],
+            'password' => 'password',
+        ]);
+        $passwordHeaders = $this->getSessionHeaders($project, $password['cookies']['a_session_' . $project['$id']]);
+        $this->assertSame('user_more_factors_required', $this->client->call(Client::METHOD_GET, '/account', $passwordHeaders)['body']['type']);
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $passwordHeaders, ['factor' => 'email']);
+        $this->assertSame(501, $challenge['headers']['status-code']);
+
+        // The passkey still gets in, without any challenge
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(201, $token['headers']['status-code']);
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $token['body']['userId'],
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertSame(201, $signedIn['headers']['status-code']);
+        $headers = $this->getSessionHeaders($project, $signedIn['cookies']['a_session_' . $project['$id']]);
+
+        $this->assertSame(200, $this->client->call(Client::METHOD_GET, '/account', $headers)['headers']['status-code']);
+
+        // MFA-protected and recent-sign-in actions work too, so the user can recover access
+        $codes = $this->client->call(Client::METHOD_POST, '/account/mfa/recovery-codes', $headers);
+        $this->assertSame(201, $codes['headers']['status-code']);
+        $another = $this->client->call(Client::METHOD_POST, '/account/passkeys', $headers);
+        $this->assertSame(201, $another['headers']['status-code']);
+
+        // Signing in with the passkey again restores a fresh session at any time
+        $this->assertSame(201, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+    }
+
+    public function testAdminDeletePasskey(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        [$other] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        $passkeys = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getServerHeaders($project));
+        $passkeyId = $passkeys['body']['passkeys'][0]['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getGuestHeaders($project));
+        $this->assertSame(401, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $other['$id'] . '/passkeys/' . $passkeyId, $this->getServerHeaders($project));
+        $this->assertSame(404, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_GET, '/users/unknown/passkeys', $this->getServerHeaders($project));
+        $this->assertSame(404, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['$id'] . '/passkeys/' . $passkeyId, $this->getServerHeaders($project));
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        $passkeys = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getServerHeaders($project));
+        $this->assertSame(0, $passkeys['body']['total']);
+        $this->assertSame(401, $this->signInWithPasskey($project, $authenticator)['headers']['status-code']);
+    }
+
+    public function testAdminUpdatePasskey(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        [$other] = $this->createPasskeyUserWithSession($project);
+        $this->registerPasskey($project, $session);
+        $pending = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $pending['headers']['status-code']);
+
+        $passkeys = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/passkeys', $this->getServerHeaders($project));
+        $passkeyId = $passkeys['body']['passkeys'][0]['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/passkeys/' . $passkeyId, $this->getServerHeaders($project), [
+            'name' => 'Lost phone',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Lost phone', $response['body']['name']);
+
+        // The owner sees the new name
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $this->getSessionHeaders($project, $session));
+        $this->assertSame('Lost phone', $response['body']['name']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ([[$other['$id'], $passkeyId], [$user['$id'], $pending['body']['passkeyId']], [$user['$id'], 'unknown']] as [$userId, $id]) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/passkeys/' . $id, $this->getServerHeaders($project), [
+                'name' => 'Stolen',
+            ]);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame('user_passkey_not_found', $response['body']['type']);
+        }
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/passkeys/' . $passkeyId, $this->getServerHeaders($project), [
+            'name' => 'Stolen',
+        ]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/passkeys/' . $passkeyId, $this->getGuestHeaders($project), [
+            'name' => 'Stolen',
+        ]);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $this->getSessionHeaders($project, $session));
+        $this->assertSame('Lost phone', $response['body']['name']);
+    }
+
+    public function testPasskeyOnlyAccount(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+
+        // An anonymous account has no email, phone or password
+        $anonymous = $this->client->call(Client::METHOD_POST, '/account/sessions/anonymous', $this->getGuestHeaders($project));
+        $this->assertSame(201, $anonymous['headers']['status-code']);
+        $userId = $anonymous['body']['userId'];
+        $authenticator = $this->registerPasskey($project, $anonymous['cookies']['a_session_' . $project['$id']]);
+
+        $token = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(201, $token['headers']['status-code']);
+        $this->assertSame($userId, $token['body']['userId']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $token['body']['userId'],
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertSame(201, $session['headers']['status-code']);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $session['cookies']['a_session_' . $project['$id']]));
+        $this->assertSame(200, $account['headers']['status-code']);
+        $this->assertSame($userId, $account['body']['$id']);
+        $this->assertSame('', $account['body']['email']);
+
+        // Unverified email accounts can register too
+        [, $unverified] = $this->createPasskeyUserWithSession($project, verified: false);
+        $this->registerPasskey($project, $unverified);
+    }
+
+    public function testDeletedUserCannotSignIn(): void
+    {
+        $project = $this->getProject(true);
+        $this->configurePasskeys($project);
+        [$user, $session] = $this->createPasskeyUserWithSession($project);
+        $authenticator = $this->registerPasskey($project, $session);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['$id'], $this->getServerHeaders($project));
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        // A new user reusing the public ID must not inherit the passkey
+        $response = $this->client->call(Client::METHOD_POST, '/users', $this->getServerHeaders($project), [
+            'userId' => $user['$id'],
+            'email' => 'recreated.' . \uniqid() . '@localhost.test',
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        $response = $this->signInWithPasskey($project, $authenticator);
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_passkey_invalid', $response['body']['type']);
+    }
+
+    /**
+     * @phpstan-impure
+     * @return array<string, mixed>
+     */
+    private function signInWithPasskey(array $project, Authenticator $authenticator, string $origin = self::ORIGIN, ?string $rpId = null, bool $crossOrigin = false): array
+    {
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(201, $challenge['headers']['status-code']);
+        $this->assertSame('', $challenge['body']['passkeyId']);
+        $this->assertSame([], $challenge['body']['publicKey']['allowCredentials']);
+
+        return $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+            'challengeId' => $challenge['body']['$id'],
+            'credential' => $authenticator->authenticate($challenge['body']['publicKey'], $origin, $rpId, $crossOrigin),
+        ]);
+    }
+
+    private function registerPasskey(array $project, string $session, ?Authenticator $authenticator = null): Authenticator
+    {
+        $authenticator ??= new Authenticator();
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $this->getSessionHeaders($project, $session), [
+            'credential' => $authenticator->register($challenge['body']['publicKey'], self::ORIGIN),
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        return $authenticator;
+    }
+
+    private function configurePasskeys(array $project): string
+    {
+        $platformId = $this->createWebPlatform($project, 'localhost');
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $this->getServerHeaders($project), [
+            'rpId' => 'localhost',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $this->enablePasskeys($project, true);
+
+        return $platformId;
+    }
+
+    private function createWebPlatform(array $project, string $hostname): string
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/project/platforms/web', $this->getServerHeaders($project), [
+            'platformId' => Id::unique(),
+            'name' => $hostname,
+            'hostname' => $hostname,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+
+        return $response['body']['$id'];
+    }
+
+    private function enablePasskeys(array $project, bool $enabled): void
+    {
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/auth-methods/passkey', $this->getServerHeaders($project), [
+            'enabled' => $enabled,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+    }
+
+    /**
+     * @return array{array<string, mixed>, string}
+     */
+    private function createPasskeyUserWithSession(array $project, bool $verified = true): array
+    {
+        $email = \uniqid('passkey.', true) . \bin2hex(\random_bytes(4)) . '@localhost.test';
+
+        $user = $this->client->call(Client::METHOD_POST, '/account', $this->getGuestHeaders($project), [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+            'name' => 'Passkey User',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+
+        if ($verified) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['body']['$id'] . '/verification', $this->getServerHeaders($project), [
+                'emailVerification' => true,
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+        }
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $this->getGuestHeaders($project), [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $session['headers']['status-code']);
+
+        return [$user['body'], $session['cookies']['a_session_' . $project['$id']]];
+    }
+
+    /**
+     * Fires requests at once to race them against each other.
+     *
+     * @param array<array{method: string, path: string, headers: array<string, string>, body: array<string, mixed>}> $requests
+     * @return array<int>
+     */
+    private function parallel(array $requests): array
+    {
+        $multi = \curl_multi_init();
+        $handles = [];
+        foreach ($requests as $request) {
+            $handle = \curl_init($this->client->getEndpoint() . $request['path']);
+            $headers = [];
+            foreach ($request['headers'] as $key => $value) {
+                $headers[] = $key . ': ' . $value;
+            }
+            \curl_setopt_array($handle, [
+                CURLOPT_CUSTOMREQUEST => $request['method'],
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_POSTFIELDS => \json_encode($request['body']),
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+            \curl_multi_add_handle($multi, $handle);
+            $handles[] = $handle;
+        }
+
+        do {
+            $status = \curl_multi_exec($multi, $running);
+            \curl_multi_select($multi);
+        } while ($running && $status === CURLM_OK);
+
+        $statuses = [];
+        foreach ($handles as $handle) {
+            $statuses[] = \curl_getinfo($handle, CURLINFO_HTTP_CODE);
+            \curl_multi_remove_handle($multi, $handle);
+        }
+        \curl_multi_close($multi);
+
+        return $statuses;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getServerHeaders(array $project): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getGuestHeaders(array $project): array
+    {
+        return [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getSessionHeaders(array $project, string $session): array
+    {
+        return \array_merge($this->getGuestHeaders($project), [
+            'cookie' => 'a_session_' . $project['$id'] . '=' . $session,
+        ]);
+    }
+
+    private const string URL = 'http://localhost/approve';
+
+    /**
+     * The browser that asks to be signed in, as the user who approves reads it.
+     */
+    private const string USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+    public function testCreateQRToken(): void
+    {
+        $project = $this->getProject(true);
+
+        /**
+         * Test for SUCCESS
+         */
+        $token = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+            'url' => self::URL . '?source=desktop',
+        ]);
+
+        $this->assertSame(201, $token['headers']['status-code'], \json_encode($token['body']));
+        $this->assertNotEmpty($token['body']['$id']);
+        $this->assertSame(64, \strlen($token['body']['secret']));
+        $this->assertSame(self::URL . '?source=desktop&tokenId=' . $token['body']['$id'], $token['body']['url']);
+        $this->assertSame('', $token['body']['phrase']);
+        $this->assertSame('pending', $token['body']['status']);
+
+        // The token lives for 5 minutes
+        $lifetime = (new \DateTime($token['body']['expire']))->getTimestamp() - \time();
+        $this->assertGreaterThan(290, $lifetime);
+        $this->assertLessThanOrEqual(300, $lifetime);
+
+        $phrased = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+            'url' => self::URL,
+            'phrase' => true,
+        ]);
+
+        $this->assertSame(201, $phrased['headers']['status-code']);
+        $this->assertNotEmpty($phrased['body']['phrase']);
+        $this->assertSame(self::URL . '?tokenId=' . $phrased['body']['$id'], $phrased['body']['url']);
+        $this->assertNotSame($token['body']['$id'], $phrased['body']['$id']);
+        $this->assertNotSame($token['body']['secret'], $phrased['body']['secret']);
+
+        // A mobile app is opened through the project's callback scheme, which needs no platform
+        $scheme = 'appwrite-callback-' . $project['$id'];
+        $app = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+            'url' => $scheme . '://approve',
+        ]);
+
+        $this->assertSame(201, $app['headers']['status-code'], \json_encode($app['body']));
+        $this->assertSame($scheme . '://approve?tokenId=' . $app['body']['$id'], $app['body']['url']);
+
+        // A token ID the given URL already carries is replaced, never kept
+        $replaced = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+            'url' => self::URL . '?tokenId=' . $token['body']['$id'],
+        ]);
+
+        $this->assertSame(201, $replaced['headers']['status-code']);
+        $this->assertSame(self::URL . '?tokenId=' . $replaced['body']['$id'], $replaced['body']['url']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project));
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+        $invalid = [
+            'not a URL' => 'approve',
+            'unregistered hostname' => 'https://evil.example.com/approve',
+            'unregistered scheme' => 'mymobileapp://approve',
+            'another project scheme' => 'appwrite-callback-other://approve',
+            'no host or path' => $scheme . '://',
+            'too long' => self::URL . '?padding=' . \str_repeat('a', 512),
+        ];
+        foreach ($invalid as $case => $url) {
+            $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+                'url' => $url,
+            ]);
+
+            $this->assertSame(400, $response['headers']['status-code'], $case);
+            $this->assertSame('general_argument_invalid', $response['body']['type'], $case);
+        }
+
+        // Bytes that are no text are refused: stored, they would blank the details the approver decides on
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', \array_merge($this->getGuestHeaders($project), [
+            'content-type' => 'application/x-www-form-urlencoded',
+        ]), ['url' => self::URL . "/\xFF"]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+            'url' => self::URL,
+            'phrase' => 'yes',
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+    }
+
+    public function testApproveQRToken(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+
+        // The browser shows the QR code
+        $token = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', \array_merge($this->getGuestHeaders($project), [
+            'user-agent' => self::USER_AGENT,
+        ]), [
+            'url' => self::URL,
+            'phrase' => true,
+        ]);
+        $this->assertSame(201, $token['headers']['status-code'], \json_encode($token['body']));
+        $tokenId = $token['body']['$id'];
+        $secret = $token['body']['secret'];
+        $statusPath = '/account/tokens/qr/' . $tokenId . '/status';
+
+        /**
+         * Test for SUCCESS
+         */
+        // The signed-in device reads who is asking, and never the secret
+        $details = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId, $this->getSessionHeaders($project, $session));
+
+        $this->assertSame(200, $details['headers']['status-code'], \json_encode($details['body']));
+        $this->assertSame($tokenId, $details['body']['$id']);
+        $this->assertSame('pending', $details['body']['status']);
+        $this->assertSame($token['body']['phrase'], $details['body']['phrase']);
+        $this->assertSame($token['body']['expire'], $details['body']['expire']);
+        $this->assertSame($token['body']['url'], $details['body']['url']);
+        $this->assertSame('', $details['body']['secret']);
+        $this->assertNotFalse(\filter_var($details['body']['ip'], FILTER_VALIDATE_IP));
+        $this->assertSame('browser', $details['body']['clientType']);
+        $this->assertSame('Chrome', $details['body']['clientName']);
+        $this->assertSame('Mac', $details['body']['osName']);
+        $this->assertSame('desktop', $details['body']['deviceName']);
+        $this->assertArrayHasKey('countryCode', $details['body']);
+        $this->assertNotEmpty($details['body']['countryName']);
+        $this->assertStringNotContainsString($secret, (string) \json_encode($details['body']));
+
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+
+        $this->assertSame(200, $status['headers']['status-code'], \json_encode($status['body']));
+        $this->assertSame(['tokenId' => $tokenId, 'status' => 'pending', 'userId' => ''], $status['body']);
+
+        // Nothing to exchange before the approval
+        $early = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+        $this->assertSame(401, $early['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $early['body']['type']);
+
+        $approved = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $session), [
+            'status' => 'approved',
+        ]);
+
+        $this->assertSame(200, $approved['headers']['status-code'], \json_encode($approved['body']));
+        $this->assertSame($tokenId, $approved['body']['$id']);
+        $this->assertSame('approved', $approved['body']['status']);
+        $this->assertSame('', $approved['body']['secret']);
+        $this->assertStringNotContainsString($secret, (string) \json_encode($approved['body']));
+
+        // The approval is the moment a sign-in token exists, announced without its secret
+        $event = 'users.' . $user['$id'] . '.tokens.' . $tokenId . '.create';
+        $delivery = $this->getLastRequestForProject($project['$id'], maxAttempts: 30, probe: function (array $request) use ($event): void {
+            $this->assertContains($event, \explode(',', $request['headers']['X-Appwrite-Webhook-Events'] ?? ''));
+        });
+
+        $this->assertNotEmpty($delivery, 'Missing webhook delivery for ' . $event);
+        $this->assertSame($tokenId, $delivery['data']['$id']);
+        $this->assertSame($user['$id'], $delivery['data']['userId']);
+        $this->assertSame('', $delivery['data']['secret']);
+
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+
+        $this->assertSame(200, $status['headers']['status-code']);
+        $this->assertSame(['tokenId' => $tokenId, 'status' => 'approved', 'userId' => $user['$id']], $status['body']);
+
+        $details = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId, $this->getSessionHeaders($project, $session));
+        $this->assertSame('approved', $details['body']['status']);
+
+        // The browser exchanges the secret it kept for a session of the user who approved
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+        $this->assertSame($user['$id'], $signedIn['body']['userId']);
+        $this->assertSame('qr', $signedIn['body']['provider']);
+        $this->assertSame(['qr'], $signedIn['body']['factors']);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $signedIn['cookies']['a_session_' . $project['$id']]));
+
+        $this->assertSame(200, $account['headers']['status-code']);
+        $this->assertSame($user['$id'], $account['body']['$id']);
+        $this->assertSame($user['email'], $account['body']['email']);
+
+        /**
+         * Test for FAILURE
+         */
+        // The secret signs in once
+        $again = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(401, $again['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $again['body']['type']);
+
+        $sessions = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/sessions', $this->getServerHeaders($project));
+        $this->assertCount(1, \array_filter($sessions['body']['sessions'], fn (array $session) => $session['provider'] === 'qr'));
+    }
+
+    /**
+     * SDKs that predate `tokenId` on create session send the account's ID, which the status carries for them.
+     */
+    public function testCreateSessionWithUserId(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+
+        /**
+         * Test for SUCCESS
+         */
+        [$tokenId, $secret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+        $status = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId . '/status', $this->getGuestHeaders($project), ['secret' => $secret]);
+
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $status['body']['userId'],
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+        $this->assertSame($user['$id'], $signedIn['body']['userId']);
+        $this->assertSame('qr', $signedIn['body']['provider']);
+
+        [$tokenId, $secret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+        $status = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId . '/status', $this->getGuestHeaders($project), ['secret' => $secret]);
+
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', \array_merge($this->getGuestHeaders($project), [
+            'x-appwrite-response-format' => '1.8.0',
+        ]), [
+            'userId' => $status['body']['userId'],
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+        $this->assertSame($user['$id'], $signedIn['body']['userId']);
+        $this->assertSame('qr', $signedIn['body']['provider']);
+    }
+
+    public function testRejectQRToken(): void
+    {
+        $project = $this->getProject(true);
+        [, $session] = $this->createQRTokenUserWithSession($project);
+        [$tokenId, $secret] = $this->createToken($project);
+        $statusPath = '/account/tokens/qr/' . $tokenId . '/status';
+
+        /**
+         * Test for SUCCESS
+         */
+        $rejected = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $session), [
+            'status' => 'rejected',
+        ]);
+
+        $this->assertSame(200, $rejected['headers']['status-code'], \json_encode($rejected['body']));
+        $this->assertSame($tokenId, $rejected['body']['$id']);
+        $this->assertSame('rejected', $rejected['body']['status']);
+        $this->assertSame('', $rejected['body']['secret']);
+
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+
+        $this->assertSame(200, $status['headers']['status-code']);
+        $this->assertSame(['tokenId' => $tokenId, 'status' => 'rejected', 'userId' => ''], $status['body']);
+
+        /**
+         * Test for FAILURE
+         */
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(401, $signedIn['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $signedIn['body']['type']);
+
+        // The rejection is final
+        foreach (['approved', 'rejected'] as $decision) {
+            $response = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $session), [
+                'status' => $decision,
+            ]);
+
+            $this->assertSame(401, $response['headers']['status-code'], $decision);
+            $this->assertSame('user_invalid_token', $response['body']['type'], $decision);
+        }
+
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+        $this->assertSame('rejected', $status['body']['status']);
+    }
+
+    /**
+     * Instead of polling, the signed-out device can wait for the decision over Realtime.
+     */
+    public function testRealtimeDecision(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+        $headers = ['origin' => 'http://localhost'];
+
+        /**
+         * Test for SUCCESS
+         */
+        foreach (['approved', 'rejected'] as $decision) {
+            [$tokenId, $secret] = $this->createToken($project);
+            [$otherTokenId] = $this->createToken($project);
+
+            // The device shows its code and listens, as a guest
+            $device = $this->getWebsocket(['qrTokens.' . $tokenId], $headers, $project['$id']);
+            $connected = \json_decode($device->receive(), true);
+            $this->assertSame('connected', $connected['type'], \json_encode($connected));
+            $this->assertSame(['qrTokens.' . $tokenId], $connected['data']['channels']);
+            $this->assertNull($connected['data']['user']);
+
+            // The same, filtered by action like any other channel
+            $filtered = $this->getWebsocket(['qrTokens.' . $tokenId . '.update'], $headers, $project['$id']);
+            $connected = \json_decode($filtered->receive(), true);
+            $this->assertSame('connected', $connected['type'], \json_encode($connected));
+
+            // Another guest of the project, who does not know the token ID
+            $bystander = $this->getWebsocket(['qrTokens', 'qrTokens.update', 'qrTokens.' . $otherTokenId, 'account'], $headers, $project['$id']);
+            $connected = \json_decode($bystander->receive(), true);
+            $this->assertSame('connected', $connected['type'], \json_encode($connected));
+
+            $this->updateStatus($project, $session, $tokenId, $decision);
+
+            $frame = $device->receive();
+            $event = \json_decode($frame, true);
+            $this->assertSame('event', $event['type'], $frame);
+            $this->assertSame(['qrTokens.' . $tokenId, 'qrTokens.' . $tokenId . '.update'], $event['data']['channels']);
+            $this->assertContains('qrTokens.' . $tokenId . '.update', $event['data']['events']);
+            // Anyone who saw the code can listen too, so the event does not say who decided
+            $this->assertSame(['tokenId' => $tokenId, 'status' => $decision], $event['data']['payload']);
+            $this->assertStringNotContainsString($user['$id'], (string) $frame);
+            $this->assertStringNotContainsString($secret, (string) $frame);
+
+            $event = \json_decode($filtered->receive(), true);
+            $this->assertSame('event', $event['type'], \json_encode($event));
+            $this->assertSame(['tokenId' => $tokenId, 'status' => $decision], $event['data']['payload']);
+
+            // The device acts on the event right away, without asking for the status
+            $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+                'tokenId' => $tokenId,
+                'secret' => $secret,
+            ]);
+            if ($decision === 'approved') {
+                $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+                $this->assertSame($user['$id'], $signedIn['body']['userId']);
+            } else {
+                $this->assertSame(401, $signedIn['headers']['status-code']);
+            }
+
+            /**
+             * Test for FAILURE
+             */
+            // A refused second decision is not announced
+            $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', $this->getSessionHeaders($project, $session), [
+                'status' => 'approved',
+            ]);
+            $this->assertSame(401, $response['headers']['status-code']);
+
+            foreach (['device' => $device, 'filtered' => $filtered, 'bystander' => $bystander] as $name => $client) {
+                try {
+                    $this->fail($name . ' received ' . $client->receive());
+                } catch (TimeoutException) {
+                    $client->close();
+                }
+            }
+        }
+    }
+
+    public function testGetQRToken(): void
+    {
+        $project = $this->getProject(true);
+        [, $session] = $this->createQRTokenUserWithSession($project);
+        [$tokenId] = $this->createToken($project);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId, $this->getGuestHeaders($project));
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . Id::unique(), $this->getSessionHeaders($project, $session));
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // A token of another project is unknown here
+        $other = $this->getProject(true);
+        [, $otherSession] = $this->createQRTokenUserWithSession($other);
+        $response = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId, $this->getSessionHeaders($other, $otherSession));
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+    }
+
+    public function testGetQRTokenStatus(): void
+    {
+        $project = $this->getProject(true);
+        [$tokenId, $secret] = $this->createToken($project);
+
+        /**
+         * Test for FAILURE
+         */
+        // A wrong secret and an unknown token answer alike, so the endpoint tells nobody which token IDs exist
+        $wrongSecret = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId . '/status', $this->getGuestHeaders($project), [
+            'secret' => \strrev($secret),
+        ]);
+        $unknownToken = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . Id::unique() . '/status', $this->getGuestHeaders($project), [
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(401, $wrongSecret['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $wrongSecret['body']['type']);
+        $this->assertSame($wrongSecret['headers']['status-code'], $unknownToken['headers']['status-code']);
+        $this->assertSame($wrongSecret['body']['type'], $unknownToken['body']['type']);
+        $this->assertSame($wrongSecret['body']['message'], $unknownToken['body']['message']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $tokenId . '/status', $this->getGuestHeaders($project));
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+        // The secret of one token reads no other token
+        [$otherTokenId] = $this->createToken($project);
+        $response = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $otherTokenId . '/status', $this->getGuestHeaders($project), [
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+    }
+
+    public function testUpdateQRTokenStatus(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+        [$tokenId, $secret] = $this->createToken($project);
+        $statusPath = '/account/tokens/qr/' . $tokenId . '/status';
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getGuestHeaders($project), [
+            'status' => 'approved',
+        ]);
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $response['body']['type']);
+
+        // Only a decision is accepted: the other statuses are never set by a client
+        foreach (['pending', 'expired', 'APPROVED', 'maybe', ''] as $value) {
+            $response = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $session), [
+                'status' => $value,
+            ]);
+
+            $this->assertSame(400, $response['headers']['status-code'], $value);
+            $this->assertSame('general_argument_invalid', $response['body']['type'], $value);
+        }
+
+        $response = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $session));
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . Id::unique() . '/status', $this->getSessionHeaders($project, $session), [
+            'status' => 'approved',
+        ]);
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // None of the refused requests decided anything
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+        $this->assertSame('pending', $status['body']['status']);
+
+        // The approval is final, for the user who approved and for everyone else
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+        [, $otherSession] = $this->createQRTokenUserWithSession($project);
+
+        foreach ([$session, $otherSession] as $index => $cookie) {
+            foreach (['approved', 'rejected'] as $decision) {
+                $response = $this->client->call(Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $cookie), [
+                    'status' => $decision,
+                ]);
+
+                $this->assertSame(401, $response['headers']['status-code'], $index . ' ' . $decision);
+                $this->assertSame('user_invalid_token', $response['body']['type'], $index . ' ' . $decision);
+            }
+        }
+
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+        $this->assertSame(['tokenId' => $tokenId, 'status' => 'approved', 'userId' => $user['$id']], $status['body']);
+    }
+
+    public function testConcurrentDecisionsDecideOnce(): void
+    {
+        $project = $this->getProject(true);
+        [$first, $firstSession] = $this->createQRTokenUserWithSession($project);
+        [$second, $secondSession] = $this->createQRTokenUserWithSession($project);
+        [$tokenId, $secret] = $this->createToken($project);
+        $statusPath = '/account/tokens/qr/' . $tokenId . '/status';
+
+        // Two users approve and one rejects, all at once
+        $responses = $this->client->callConcurrently([
+            [Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $firstSession), ['status' => 'approved']],
+            [Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $secondSession), ['status' => 'approved']],
+            [Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $firstSession), ['status' => 'rejected']],
+            [Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $secondSession), ['status' => 'approved']],
+            [Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $firstSession), ['status' => 'approved']],
+        ]);
+
+        $statuses = \array_map(fn (array $response) => $response['headers']['status-code'], $responses);
+        $decided = \array_values(\array_filter($responses, fn (array $response) => $response['headers']['status-code'] === 200));
+        $this->assertCount(1, $decided, \json_encode($statuses));
+        $this->assertCount(4, \array_filter($statuses, fn (int $status) => $status === 401), \json_encode($statuses));
+
+        // Whatever won is what everyone reads from then on
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+        $this->assertSame($decided[0]['body']['status'], $status['body']['status']);
+
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+
+        if ($status['body']['status'] === 'rejected') {
+            $this->assertSame('', $status['body']['userId']);
+            $this->assertSame(401, $signedIn['headers']['status-code']);
+
+            return;
+        }
+
+        $this->assertContains($status['body']['userId'], [$first['$id'], $second['$id']]);
+        $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+        $this->assertSame($status['body']['userId'], $signedIn['body']['userId']);
+    }
+
+    public function testConcurrentQRTokenExchangeCreatesOneSession(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+        [$tokenId, $secret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+
+        $responses = $this->client->callConcurrently(\array_fill(0, 5, [
+            Client::METHOD_POST,
+            '/account/sessions/token',
+            $this->getGuestHeaders($project),
+            ['tokenId' => $tokenId, 'secret' => $secret],
+        ]));
+
+        $statuses = \array_map(fn (array $response) => $response['headers']['status-code'], $responses);
+        $this->assertCount(1, \array_filter($statuses, fn (int $status) => $status === 201), \json_encode($statuses));
+
+        $sessions = $this->client->call(Client::METHOD_GET, '/users/' . $user['$id'] . '/sessions', $this->getServerHeaders($project));
+        $this->assertSame(200, $sessions['headers']['status-code']);
+        $this->assertCount(1, \array_filter($sessions['body']['sessions'], fn (array $session) => $session['provider'] === 'qr'));
+    }
+
+    /**
+     * The approving device already holds the second factor, so the new session does not owe the challenge again.
+     */
+    public function testQRTokenCarriesMfa(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+        $recoveryCodes = $this->enableMfa($project, $user, $session);
+
+        [$tokenId, $secret] = $this->createToken($project);
+
+        /**
+         * Test for FAILURE
+         */
+        // A session that still owes its own second factor approves nothing
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', $headers, ['status' => 'approved']);
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_more_factors_required', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->completeMfa($project, $session, $recoveryCodes[0]);
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+
+        $signedIn = $this->exchange($project, $tokenId, $secret);
+        $this->assertSame(['qr', 'mfa'], $signedIn['body']['factors']);
+        $newHeaders = $this->getSessionHeaders($project, $signedIn['cookies']['a_session_' . $project['$id']]);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $newHeaders);
+
+        $this->assertSame(200, $account['headers']['status-code'], \json_encode($account['body']));
+        $this->assertSame($user['$id'], $account['body']['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Nothing was verified on this device, so it cannot change how the account is protected
+        $this->assertSame('', $signedIn['body']['mfaUpdatedAt']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/mfa/recovery-codes', $newHeaders);
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_challenge_required', $response['body']['type']);
+    }
+
+    /**
+     * MFA is carried over only from a session that passed it, and only by a caller that holds that session.
+     */
+    public function testQRTokenDoesNotCarryMfa(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+
+        // Approved before the user turned MFA on: the new session owes the challenge like the approving one
+        [$tokenId, $secret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+        $signedIn = $this->exchange($project, $tokenId, $secret);
+        $this->assertSame(['qr'], $signedIn['body']['factors']);
+
+        $recoveryCodes = $this->enableMfa($project, $user, $session);
+        $this->assertOwesChallenge($project, $signedIn);
+
+        // A JWT names the session without holding it
+        $this->completeMfa($project, $session, $recoveryCodes[0]);
+        $jwt = $this->client->call(Client::METHOD_POST, '/account/jwts', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $jwt['headers']['status-code'], \json_encode($jwt['body']));
+
+        [$tokenId, $secret] = $this->createToken($project);
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', \array_merge($this->getGuestHeaders($project), [
+            'x-appwrite-jwt' => $jwt['body']['jwt'],
+        ]), ['status' => 'approved']);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $signedIn = $this->exchange($project, $tokenId, $secret);
+        $this->assertSame(['qr'], $signedIn['body']['factors']);
+        $this->assertOwesChallenge($project, $signedIn);
+
+        // The challenge still settles it
+        $newSession = $signedIn['cookies']['a_session_' . $project['$id']];
+        $this->completeMfa($project, $newSession, $recoveryCodes[1]);
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $newSession));
+
+        $this->assertSame(200, $account['headers']['status-code']);
+        $this->assertSame($user['$id'], $account['body']['$id']);
+    }
+
+    /**
+     * QR tokens share a collection with MFA and passkey challenges: the ID of one is worthless to the others.
+     */
+    public function testOtherChallenges(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+        $recoveryCodes = $this->enableMfa($project, $user, $session);
+        $this->completeMfa($project, $session, $recoveryCodes[0]);
+
+        // Passkeys need a relying party, a web platform of its domain, and the method turned on
+        foreach ([
+            [Client::METHOD_PATCH, '/project/policies/passkey', ['rpId' => 'localhost'], 200],
+            [Client::METHOD_POST, '/project/platforms/web', ['platformId' => Id::unique(), 'name' => 'localhost', 'hostname' => 'localhost'], 201],
+            [Client::METHOD_PATCH, '/project/auth-methods/passkey', ['enabled' => true], 200],
+        ] as [$method, $path, $params, $code]) {
+            $response = $this->client->call($method, $path, $this->getServerHeaders($project), $params);
+            $this->assertSame($code, $response['headers']['status-code'], \json_encode($response['body']));
+        }
+
+        [$pendingId, $pendingSecret] = $this->createToken($project);
+        [$approvedId, $approvedSecret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $approvedId, 'approved');
+
+        /**
+         * Test for FAILURE
+         */
+        // A QR token completes no MFA challenge, not even one its owner approved, and no passkey sign-in
+        foreach ([[$pendingId, $pendingSecret], [$approvedId, $approvedSecret]] as [$tokenId, $secret]) {
+            foreach ([$secret, $recoveryCodes[1]] as $otp) {
+                $response = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+                    'challengeId' => $tokenId,
+                    'otp' => $otp,
+                ]);
+
+                $this->assertSame(401, $response['headers']['status-code']);
+                $this->assertSame('user_invalid_token', $response['body']['type']);
+            }
+
+            $response = $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+                'challengeId' => $tokenId,
+                'credential' => ['id' => 'AAAA', 'type' => 'public-key'],
+            ]);
+
+            $this->assertSame(401, $response['headers']['status-code']);
+            $this->assertSame('user_invalid_token', $response['body']['type']);
+        }
+
+        // An MFA or a passkey challenge is no QR token: it answers like an unknown ID, for its owner too
+        $mfa = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'recoveryCode']);
+        $this->assertSame(201, $mfa['headers']['status-code'], \json_encode($mfa['body']));
+        $passkey = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(201, $passkey['headers']['status-code'], \json_encode($passkey['body']));
+
+        foreach ([$mfa['body']['$id'], $passkey['body']['$id']] as $challengeId) {
+            $path = '/account/tokens/qr/' . $challengeId;
+            $responses = [
+                $this->client->call(Client::METHOD_GET, $path, $headers),
+                $this->client->call(Client::METHOD_GET, $path . '/status', $this->getGuestHeaders($project), ['secret' => $pendingSecret]),
+                $this->client->call(Client::METHOD_PATCH, $path . '/status', $headers, ['status' => 'approved']),
+                $this->client->call(Client::METHOD_PATCH, $path . '/status', $headers, ['status' => 'rejected']),
+            ];
+
+            foreach ($responses as $response) {
+                $this->assertSame(401, $response['headers']['status-code']);
+                $this->assertSame('user_invalid_token', $response['body']['type']);
+            }
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        // Nothing above spent or decided anything
+        $response = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $mfa['body']['$id'],
+            'otp' => $recoveryCodes[1],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $this->assertSame(['qr', 'mfa'], $this->exchange($project, $approvedId, $approvedSecret)['body']['factors']);
+        $this->updateStatus($project, $session, $pendingId, 'approved');
+        $this->exchange($project, $pendingId, $pendingSecret);
+    }
+
+    /**
+     * Anyone can send any user agent: what the token has no room for, or cannot hold, is dropped.
+     */
+    public function testUserAgent(): void
+    {
+        $project = $this->getProject(true);
+        [, $session] = $this->createQRTokenUserWithSession($project);
+
+        foreach ([self::USER_AGENT . \str_repeat(' Extra/1.0', 1400), self::USER_AGENT . " Caf\xE9/1.0"] as $userAgent) {
+            $token = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', \array_merge($this->getGuestHeaders($project), [
+                'user-agent' => $userAgent,
+            ]), ['url' => self::URL]);
+
+            $this->assertSame(201, $token['headers']['status-code'], \json_encode($token['body']));
+            $this->assertSame('Chrome', $token['body']['clientName']);
+
+            $details = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $token['body']['$id'], $this->getSessionHeaders($project, $session));
+
+            $this->assertSame(200, $details['headers']['status-code'], \json_encode($details['body']));
+            $this->assertSame('Chrome', $details['body']['clientName']);
+            $this->assertSame('Mac', $details['body']['osName']);
+        }
+    }
+
+    public function testToggleQRTokensOff(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createQRTokenUserWithSession($project);
+        [$tokenId, $secret] = $this->createToken($project);
+        $statusPath = '/account/tokens/qr/' . $tokenId . '/status';
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/auth-methods/qr', $this->getServerHeaders($project), [
+            'enabled' => false,
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+        $methods = \array_column($response['body']['authMethods'], 'enabled', '$id');
+        $this->assertFalse($methods['qr']);
+
+        /**
+         * Test for FAILURE
+         */
+        $requests = [
+            'create' => [Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), ['url' => self::URL]],
+            'status' => [Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]],
+            'get' => [Client::METHOD_GET, '/account/tokens/qr/' . $tokenId, $this->getSessionHeaders($project, $session), []],
+            'update' => [Client::METHOD_PATCH, $statusPath, $this->getSessionHeaders($project, $session), ['status' => 'approved']],
+        ];
+        foreach ($requests as $case => [$method, $path, $headers, $params]) {
+            $response = $this->client->call($method, $path, $headers, $params);
+
+            $this->assertSame(501, $response['headers']['status-code'], $case);
+            $this->assertSame('user_auth_method_unsupported', $response['body']['type'], $case);
+            $this->assertSame('QR code authentication is disabled for this project', $response['body']['message'], $case);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/auth-methods/qr', $this->getServerHeaders($project), [
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $methods = \array_column($response['body']['authMethods'], 'enabled', '$id');
+        $this->assertTrue($methods['qr']);
+
+        // The token created before the method was turned off was not decided meanwhile
+        $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
+        $this->assertSame(200, $status['headers']['status-code']);
+        $this->assertSame('pending', $status['body']['status']);
+
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+
+        $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+        $this->assertSame($user['$id'], $signedIn['body']['userId']);
+
+        [$newTokenId] = $this->createToken($project);
+        $this->assertNotSame($tokenId, $newTokenId);
+    }
+
+    /**
+     * @return array{string, string} the token ID and its secret
+     */
+    private function createToken(array $project): array
+    {
+        $token = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
+            'url' => self::URL,
+        ]);
+        $this->assertSame(201, $token['headers']['status-code'], \json_encode($token['body']));
+
+        return [$token['body']['$id'], $token['body']['secret']];
+    }
+
+    private function updateStatus(array $project, string $session, string $tokenId, string $status): void
+    {
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', $this->getSessionHeaders($project, $session), [
+            'status' => $status,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame($status, $response['body']['status']);
+    }
+
+    /**
+     * @return array<string, mixed> the response that creates the session
+     */
+    private function exchange(array $project, string $tokenId, string $secret): array
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+
+        return $response;
+    }
+
+    private function assertOwesChallenge(array $project, array $signedIn): void
+    {
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $signedIn['cookies']['a_session_' . $project['$id']]));
+        $this->assertSame(401, $account['headers']['status-code']);
+        $this->assertSame('user_more_factors_required', $account['body']['type']);
+    }
+
+    /**
+     * @return array<string> recovery codes, each of which completes one challenge
+     */
+    private function enableMfa(array $project, array $user, string $session): array
+    {
+        $codes = $this->client->call(Client::METHOD_POST, '/account/mfa/recovery-codes', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $codes['headers']['status-code'], \json_encode($codes['body']));
+
+        // A verified email is a second factor the account can be asked for
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/verification', $this->getServerHeaders($project), [
+            'emailVerification' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/mfa', $this->getServerHeaders($project), [
+            'mfa' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        return $codes['body']['recoveryCodes'];
+    }
+
+    private function completeMfa(array $project, string $session, string $recoveryCode): void
+    {
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $this->getSessionHeaders($project, $session), [
+            'factor' => 'recoveryCode',
+        ]);
+        $this->assertSame(201, $challenge['headers']['status-code'], \json_encode($challenge['body']));
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $this->getSessionHeaders($project, $session), [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $recoveryCode,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+    }
+
+    /**
+     * @return array{array<string, mixed>, string}
+     */
+    private function createQRTokenUserWithSession(array $project): array
+    {
+        $email = \uniqid('qr.', true) . \bin2hex(\random_bytes(4)) . '@localhost.test';
+
+        $user = $this->client->call(Client::METHOD_POST, '/account', $this->getGuestHeaders($project), [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+            'name' => 'QR User',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $this->getGuestHeaders($project), [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $session['headers']['status-code']);
+
+        return [$user['body'], $session['cookies']['a_session_' . $project['$id']]];
     }
 }

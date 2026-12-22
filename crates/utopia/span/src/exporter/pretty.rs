@@ -216,6 +216,21 @@ impl Pretty {
             if frames.len() > self.max_trace_frames {
                 lines.push(format!("{DIM}    ... {} more{RESET}", frames.len() - self.max_trace_frames).into_bytes());
             }
+            let mut cause = error.cause();
+            while let Some(inner) = cause {
+                let bytes = inner.message_bytes();
+                if !bytes.is_empty() {
+                    let mut out = format!("{DIM}    caused by: {RESET}{RED}").into_bytes();
+                    if inner.class() != "std::error::Error" {
+                        out.extend_from_slice(&escape(inner.class().as_bytes()));
+                        out.extend_from_slice(b": ");
+                    }
+                    out.extend_from_slice(&escape(bytes));
+                    out.extend_from_slice(RESET.as_bytes());
+                    lines.push(out);
+                }
+                cause = inner.cause();
+            }
         }
 
         lines.push(Vec::new());
@@ -251,5 +266,28 @@ impl Exporter for Pretty {
 
     fn export(&self, span: &Span) {
         self.streams.write(span.error().is_some(), &self.render(span));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Failure;
+
+    #[test]
+    fn renders_caused_by_chain() {
+        let span = Span::new("worker.queue");
+        span.set_error(
+            Failure::new("utopia_queue::Error", "NATS: failed to connect").previous(
+                Failure::new("std::error::Error", "connection refused")
+                    .previous(Failure::new("LogicException", "bad address")),
+            ),
+        );
+        let text = String::from_utf8(Pretty::new().width(10).render(&span)).unwrap();
+
+        assert!(text.contains("caused by:"), "{text}");
+        assert!(text.contains("connection refused"), "{text}");
+        assert!(!text.contains("std::error::Error"), "{text}");
+        assert!(text.contains("LogicException: bad address"), "{text}");
     }
 }

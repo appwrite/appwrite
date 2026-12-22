@@ -807,30 +807,31 @@ class Http
      */
     public function run(Request $request, Response $response): static
     {
-        $this->activeRequests->add(1, [
+        // Read before the request is handled: a handler may dispatch a sub-request
+        // that rewrites this one's method and URI (e.g. a GraphQL resolver).
+        $active = [
             'http.request.method' => $request->getMethod(),
             'url.scheme' => $request->getProtocol(),
-        ]);
+        ];
+        // OTel semantics: http.route is the matched route template, or
+        // unset when no template applies (wildcard / no match).
+        $route = $this->match($request)?->route->getPath() ?: null;
+
+        $this->activeRequests->add(1, $active);
 
         $start = microtime(true);
         $result = $this->runInternal($request, $response);
 
         $requestDuration = microtime(true) - $start;
         $attributes = [
-            'url.scheme' => $request->getProtocol(),
-            'http.request.method' => $request->getMethod(),
-            // OTel semantics: http.route is the matched route template, or
-            // unset when no template applies (wildcard / no match).
-            'http.route' => ($this->match($request)?->route->getPath() ?: null),
+            ...$active,
+            'http.route' => $route,
             'http.response.status_code' => $response->getStatusCode(),
         ];
         $this->requestDuration->record($requestDuration, $attributes);
         $this->requestBodySize->record($request->getSize(), $attributes);
         $this->responseBodySize->record($response->getSize(), $attributes);
-        $this->activeRequests->add(-1, [
-            'http.request.method' => $request->getMethod(),
-            'url.scheme' => $request->getProtocol(),
-        ]);
+        $this->activeRequests->add(-1, $active);
 
         return $result;
     }

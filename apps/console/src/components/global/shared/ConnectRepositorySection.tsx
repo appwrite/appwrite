@@ -286,7 +286,7 @@ export function ConnectRepositorySection({
     }
   }
 
-  const handleConnectExisting = (repo: Models.ProviderRepositoryFramework) => {
+  const handleConnectExisting = (repo: Models.ProviderRepository) => {
     onValueChange({
       installationId: selectedInstallationId,
       providerRepositoryId: repo.id,
@@ -379,7 +379,7 @@ export function ConnectRepositorySection({
             </Button>
           </div>
         </div>
-        {showBranchAndRoot && (
+        {showBranchAndRoot && projectId && (
           <>
             <div className="border-t border-border" />
             <div className="px-6 py-4 space-y-4">
@@ -598,11 +598,7 @@ export function ConnectRepositorySection({
             installations={installations}
             selectedInstallationId={selectedInstallationId}
             onInstallationChange={setSelectedInstallationId}
-            onRepositorySelect={
-              handleConnectExisting as (
-                repo: Models.ProviderRepositoryFramework,
-              ) => void
-            }
+            onRepositorySelect={handleConnectExisting}
             mode="create"
             detectionType={
               detectionType === VCSDetectionType.Runtime

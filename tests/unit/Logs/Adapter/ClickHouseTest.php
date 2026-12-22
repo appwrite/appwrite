@@ -65,15 +65,28 @@ final class ClickHouseTest extends TestCase
             $client->requests
         );
         $this->assertStringContainsString('CREATE DATABASE IF NOT EXISTS', $bodies[0]);
-        $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS', $bodies[1]);
-        $this->assertStringContainsString('ENGINE = MergeTree', $bodies[1]);
-        $this->assertStringContainsString('ORDER BY (projectId, deploymentId, timestamp, id)', $bodies[1]);
-        $this->assertStringContainsString('PARTITION BY toYYYYMMDD(expiresAt)', $bodies[1]);
-        $this->assertStringContainsString('TTL expiresAt DELETE SETTINGS ttl_only_drop_parts = 1', $bodies[1]);
-        $this->assertStringContainsString('ADD COLUMN IF NOT EXISTS region', $bodies[2]);
-        $this->assertStringContainsString('ADD COLUMN IF NOT EXISTS expiresAt', $bodies[3]);
+        $this->assertStringContainsString('SELECT engine FROM system.databases', $bodies[1]);
+        $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS', $bodies[2]);
+        $this->assertStringContainsString('ENGINE = MergeTree', $bodies[2]);
+        $this->assertStringContainsString('ORDER BY (projectId, deploymentId, timestamp, id)', $bodies[2]);
+        $this->assertStringContainsString('PARTITION BY toYYYYMMDD(expiresAt)', $bodies[2]);
+        $this->assertStringContainsString('TTL expiresAt DELETE SETTINGS ttl_only_drop_parts = 1', $bodies[2]);
+        $this->assertStringContainsString('ADD COLUMN IF NOT EXISTS region', $bodies[3]);
+        $this->assertStringContainsString('ADD COLUMN IF NOT EXISTS expiresAt', $bodies[4]);
         // The TTL is set when the table is created, not altered again on every boot.
-        $this->assertCount(4, $client->requests);
+        $this->assertCount(5, $client->requests);
+    }
+
+    public function testSetupCreatesAReplicatedTableInAReplicatedDatabase(): void
+    {
+        $client = new CapturingClient([
+            new Response(200),
+            new Response(200, body: new Stream(\json_encode(['data' => [['engine' => 'Replicated']]], JSON_THROW_ON_ERROR))),
+        ]);
+
+        $this->store($client)->setup();
+
+        $this->assertStringContainsString('ENGINE = ReplicatedMergeTree', (string) $client->requests[2]->getBody());
     }
 
     public function testFindsAndCountsWithDeploymentFilter(): void
@@ -266,6 +279,37 @@ final class ClickHouseTest extends TestCase
         $this->store(new CapturingClient())->histogram('project', [], 0);
     }
 
+    public function testCountsLinesPerProjectResourceDeploymentAndInterval(): void
+    {
+        $client = new CapturingClient([
+            $this->jsonResponse([
+                ['projectId' => 'a', 'resourceType' => 'functions', 'resourceId' => 'fn', 'resourceInternalId' => '7', 'deploymentId' => 'dep', 'region' => 'fra', 'bucket' => '2026-08-25 10:00:00', 'total' => '12', 'stderr' => '3'],
+                ['projectId' => 'b', 'resourceType' => 'databases', 'resourceId' => 'db', 'resourceInternalId' => '', 'deploymentId' => '', 'region' => 'fra', 'bucket' => '2026-08-25 10:01:00', 'total' => '4', 'stderr' => '0'],
+            ]),
+        ]);
+
+        $rows = $this->store($client)->volume('2026-08-25T10:00:00.000+00:00', '2026-08-25T10:02:00.000+00:00', 60);
+
+        $this->assertSame([
+            ['projectId' => 'a', 'resourceType' => 'functions', 'resourceId' => 'fn', 'resourceInternalId' => '7', 'deploymentId' => 'dep', 'region' => 'fra', 'time' => '2026-08-25T10:00:00.000+00:00', 'total' => 12, 'stderr' => 3],
+            ['projectId' => 'b', 'resourceType' => 'databases', 'resourceId' => 'db', 'resourceInternalId' => '', 'deploymentId' => '', 'region' => 'fra', 'time' => '2026-08-25T10:01:00.000+00:00', 'total' => 4, 'stderr' => 0],
+        ], $rows);
+
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('timestamp >= {from:String} AND timestamp < {to:String}', $body);
+        $this->assertStringContainsString('GROUP BY projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, bucket', $body);
+        $this->assertStringContainsString("countIf(stream = 'stderr')", $body);
+        // Every project: no tenant filter
+        $this->assertStringNotContainsString('projectId = {projectId:String}', $body);
+    }
+
+    public function testRejectsEmptyVolumeInterval(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->store(new CapturingClient())->volume('2026-08-25T10:00:00.000+00:00', '2026-08-25T10:01:00.000+00:00', 0);
+    }
+
     public function testCompilesContainsFilters(): void
     {
         $client = new CapturingClient([$this->jsonResponse([])]);
@@ -277,7 +321,7 @@ final class ClickHouseTest extends TestCase
         ]);
 
         $body = (string) $client->requests[0]->getBody();
-        $this->assertSame(5, \substr_count($body, 'positionCaseSensitive(message, '));
+        $this->assertSame(5, \substr_count($body, 'position(message, '));
         $this->assertSame(1, \substr_count($body, ':String}) = 0'));
         $this->assertStringContainsString(' OR ', $body);
         $this->assertStringContainsString(' AND ', $body);

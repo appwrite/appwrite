@@ -4,11 +4,14 @@ import { Fragment } from 'react'
 import { ProductAvatarsList } from '@/components/global/shared/ProductAvatarsList'
 import { useT } from '@/lib/i18n/translate'
 import { pricingServices } from '@/lib/pricing/services'
+import type { ProductIcon } from '@/lib/products/types'
 import { cn } from '@/lib/utils'
 
 export type MarketingProductPill = {
   label: string
   href: string
+  /** The product's own icon; without one, the pricing services list is checked by name. */
+  icon?: ProductIcon
 }
 
 type MarketingProductPillsProps = {
@@ -31,7 +34,7 @@ function getProductIcon(label: string) {
 function toAvatarItems(products: readonly MarketingProductPill[]) {
   return products.map((product) => ({
     name: product.label,
-    icon: getProductIcon(product.label),
+    icon: product.icon ?? getProductIcon(product.label),
     href: product.href,
   }))
 }

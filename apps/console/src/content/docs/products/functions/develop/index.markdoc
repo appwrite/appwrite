@@ -339,6 +339,7 @@ package io.openruntimes.java.src;
 import io.openruntimes.java.RuntimeContext;
 import io.openruntimes.java.RuntimeOutput;
 import java.util.HashMap;
+import java.util.Map;
 import io.appwrite.Client;
 
 public class Main {
@@ -349,7 +350,7 @@ public class Main {
         // Why not try the Appwrite SDK?
         //
         // Set project and set API key
-        // Client client = new Client();
+        // Client client = new Client()
         //     .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"))
         //     .setKey(context.getReq().getHeaders().get("x-appwrite-key"));
 
@@ -366,7 +367,7 @@ public class Main {
             return context.getRes().text("Hello, World!");
         }
 
-        Map json = new HashMap<>();
+        Map<String, Object> json = new HashMap<>();
         json.put("motto", "The open-source cloud for agents and developers_");
         json.put("learn", "https://appwrite.io/docs");
         json.put("connect", "https://appwrite.io/discord");
@@ -424,14 +425,14 @@ using Appwrite.Models;
 public class Handler {
 
     // This is your Appwrite function
-    // It"s executed each time we get a request
-    public async Task Main(RuntimeContext Context)
+    // It's executed each time we get a request
+    public async Task<RuntimeOutput> Main(RuntimeContext Context)
     {
         // Why not try the Appwrite SDK?
         //
         // Set project and set API key
         // var client = new Client()
-        //     .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+        //     .SetProject(System.Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
         //     .SetKey(Context.Req.Headers["x-appwrite-key"]);
 
         // You can log messages to the console
@@ -448,7 +449,7 @@ public class Handler {
         }
 
         // `Context.Res.Json()` is a handy helper for sending JSON
-        return Context.Res.Json(new Dictionary()
+        return Context.Res.Json(new Dictionary<string, object?>()
         {
             { "motto", "The open-source cloud for agents and developers_" },
             { "learn", "https://appwrite.io/docs" },
@@ -769,9 +770,9 @@ class Main {
     fun main(context: RuntimeContext): RuntimeOutput {
         val gson = Gson()
 
-        context.log(context.req.bodyJson)                 // Raw request body, contains request data
-        context.log(gson.toString(context.req.bodyJson))  // Object from parsed JSON request body, otherwise string
-        context.log(gson.toString(context.req.headers))   // String key-value pairs of all request headers, keys are lowercase
+        context.log(context.req.bodyText)                 // Raw request body, contains request data
+        context.log(gson.toJson(context.req.body))        // Object from parsed JSON request body, otherwise string
+        context.log(gson.toJson(context.req.headers))     // String key-value pairs of all request headers, keys are lowercase
         context.log(context.req.scheme)                   // Value of the x-forwarded-proto header, usually http or https
         context.log(context.req.method)                   // Request method, such as GET, POST, PUT, DELETE, PATCH, etc.
         context.log(context.req.url)                      // Full URL, for example: http://awesome.appwrite.io:8000/v1/hooks?limit=12&offset=50
@@ -779,25 +780,26 @@ class Main {
         context.log(context.req.port)                     // Port from the host header, for example 8000
         context.log(context.req.path)                     // Path part of URL, for example /v1/hooks
         context.log(context.req.queryString)              // Raw query params string. For example "limit=12&offset=50"
-        context.log(gson.toString(context.req.query))     // Parsed query params. For example, req.query.limit
+        context.log(gson.toJson(context.req.query))       // Parsed query params. For example, req.query.limit
 
         return context.res.text("All the request parameters are logged to the Appwrite Console.")
     }
 }
 ```
 ```java
-package io.openruntimes.java;
+package io.openruntimes.java.src;
 
 import com.google.gson.Gson;
-import io.openruntimes.java.models.RuntimeContext;
-import io.openruntimes.java.models.RuntimeOutput;
+import io.openruntimes.java.RuntimeContext;
+import io.openruntimes.java.RuntimeOutput;
 
 public class Main {
     public RuntimeOutput main(RuntimeContext context) {
         Gson gson = new Gson();
 
-        context.log(gson.toString(context.getReq().getBody()));    // Object from parsed JSON request body, otherwise string
-        context.log(gson.toString(context.getReq().getHeaders())); // String key-value pairs of all request headers, keys are lowercase
+        context.log(context.getReq().getBodyText());               // Raw request body, contains request data
+        context.log(gson.toJson(context.getReq().getBody()));      // Object from parsed JSON request body, otherwise string
+        context.log(gson.toJson(context.getReq().getHeaders()));   // String key-value pairs of all request headers, keys are lowercase
         context.log(context.getReq().getScheme());                 // Value of the x-forwarded-proto header, usually http or https
         context.log(context.getReq().getMethod());                 // Request method, such as GET, POST, PUT, DELETE, PATCH, etc.
         context.log(context.getReq().getUrl());                    // Full URL, for example: http://awesome.appwrite.io:8000/v1/hooks?limit=12&offset=50
@@ -805,7 +807,7 @@ public class Main {
         context.log(context.getReq().getPort());                   // Port from the host header, for example 8000
         context.log(context.getReq().getPath());                   // Path part of URL, for example /v1/hooks
         context.log(context.getReq().getQueryString());            // Raw query params string. For example "limit=12&offset=50"
-        context.log(gson.toString(context.getReq().getQuery()));   // Parsed query params. For example, req.query.limit
+        context.log(gson.toJson(context.getReq().getQuery()));     // Parsed query params. For example, req.query.limit
 
         return context.getRes().text("All the request parameters are logged to the Appwrite Console.");
     }
@@ -1089,15 +1091,17 @@ func main(context: RuntimeContext) async throws -> RuntimeOutput {
 }
 ```
 ```csharp
+namespace DotNetRuntime;
+
 public class Handler {
     public async Task<RuntimeOutput> Main(RuntimeContext Context)
     {
-        switch (Context.Request.Query["type"])
+        switch (Context.Req.Query.GetValueOrDefault("type"))
         {
             case "empty":
                 return Context.Res.Empty();
             case "json":
-                return Context.Res.Text(new Dictionary<string, object>() { { "type", "This is a JSON response" } });
+                return Context.Res.Json(new Dictionary<string, object?>() { { "type", "This is a JSON response" } });
             case "binary":
                 return Context.Res.Binary(File.ReadAllBytes("file.png"));
             case "redirect":
@@ -1117,12 +1121,13 @@ package io.openruntimes.kotlin.src
 
 import io.openruntimes.kotlin.RuntimeContext
 import io.openruntimes.kotlin.RuntimeOutput
+import java.io.File
 
 class Main {
     fun main(context: RuntimeContext): RuntimeOutput {
         when (context.req.query["type"]) {
             "empty" -> return context.res.empty()
-            "json" -> return context.res.text(mapOf("type" to "This is a JSON response"))
+            "json" -> return context.res.json(mutableMapOf("type" to "This is a JSON response"))
             "binary" -> return context.res.binary(File("file.png").readBytes())
             "redirect" -> return context.res.redirect("https://appwrite.io", 301)
             "html" -> return context.res.text("<h1>This is an HTML response</h1>", 200, mapOf("content-type" to "text/html"))
@@ -1136,24 +1141,28 @@ package io.openruntimes.java.src;
 
 import io.openruntimes.java.RuntimeContext;
 import io.openruntimes.java.RuntimeOutput;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.Map;
 import java.util.HashMap;
 
 public class Main {
     public RuntimeOutput main(RuntimeContext context) throws Exception {
-        switch (context.getReq().getQuery()["type"]) {
-            case "text":
+        switch (context.getReq().getQuery().getOrDefault("type", "")) {
+            case "empty":
                 return context.getRes().empty();
             case "json":
-                HashMap<String, Object> data = new HashMap<>();
+                Map<String, Object> data = new HashMap<>();
                 data.put("type", "This is a JSON response");
-                return context.getRes().text(data);
-            case "binary"
+                return context.getRes().json(data);
+            case "binary":
                 return context.getRes().binary(Files.readAllBytes(Paths.get("file.png")));
             case "redirect":
                 return context.getRes().redirect("https://appwrite.io", 301);
             case "html":
-                return context.getRes().text("<h1>This is an HTML response</h1>", 200, Map.of("content-type", "text/html"));
+                Map<String, String> headers = new HashMap<>();
+                headers.put("content-type", "text/html");
+                return context.getRes().text("<h1>This is an HTML response</h1>", 200, headers);
             default:
                 return context.getRes().text("This is a text response");
         }
@@ -2176,8 +2185,8 @@ public class Main {
     public RuntimeOutput main(RuntimeContext context) throws Exception {
         String message = "This is a log, use for logging information to console";
         context.log("Message: ", message);
-        context.log("This function was called with " + context.req.method + " method");
-        string errorMessage = "This is an error, use for logging errors to console";
+        context.log("This function was called with " + context.getReq().getMethod() + " method");
+        String errorMessage = "This is an error, use for logging errors to console";
         context.error("Error: ", errorMessage);
 
         return context.getRes().text("Check the Appwrite Console to see logs and errors!");
@@ -2232,6 +2241,8 @@ You can access these logs through the following steps.
 2. Click to open a function you wish to inspect.
 3. Under the Executions tab, click on an execution.
 4. In the Response section, you'll be able to view logs under the Logs and Errors tabs.
+
+These lines also go to your function's stdout and stderr, so you can read them across every execution of a deployment in the function's **Logs** tab. Learn more in [runtime logs](/docs/products/functions/logs).
 
 # Environment variables {% #environment-variables %}
 
@@ -2612,27 +2623,27 @@ namespace DotNetRuntime
 {
     public class Handler
     {
-        public async Task Main(RuntimeContext Context)
+        public async Task<RuntimeOutput> Main(RuntimeContext Context)
         {
-            // Set API
+            // Set project and set API key
             var client = new Client()
-                .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+                .SetProject(System.Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
                 .SetKey(Context.Req.Headers["x-appwrite-key"]);
 
             var tablesDB = new TablesDB(client);
 
             try {
-                await databases.createRow(
+                await tablesDB.CreateRow(
                     databaseId: "<DATABASE_ID>",
                     tableId: "<TABLE_ID>",
                     rowId: ID.Unique(),
                     data: new Dictionary<string, object>());
             } catch (Exception e) {
                 Context.Error("Failed to create row: " + e.Message);
-                return Context.Response.Text("Failed to create row");
+                return Context.Res.Text("Failed to create row");
             }
 
-            return Context.Response.Text("Row created");
+            return Context.Res.Text("Row created");
         }
     }
 }
@@ -2645,14 +2656,13 @@ import io.openruntimes.kotlin.RuntimeOutput
 import io.appwrite.Client
 import io.appwrite.services.TablesDB
 import io.appwrite.ID
-import java.util.HashMap
 
 class Main {
-    fun main(context: RuntimeContext): RuntimeOutput {
+    suspend fun main(context: RuntimeContext): RuntimeOutput {
         // Set project and set API key
         val client = Client()
            .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"))
-           .setKey(context.req.headers["x-appwrite-key"])
+           .setKey(context.req.headers["x-appwrite-key"] ?: "")
 
         val tablesDB = TablesDB(client)
 
@@ -2660,8 +2670,8 @@ class Main {
             tablesDB.createRow(
                 databaseId = "<DATABASE_ID>",
                 tableId = "<TABLE_ID>",
-                rowId = ID.unique()
-                data = mapOf()
+                rowId = ID.unique(),
+                data = mapOf<String, Any>()
             )
         } catch (e: Exception) {
             context.error("Failed to create row: " + e.message)
@@ -2678,30 +2688,46 @@ package io.openruntimes.java.src;
 import io.openruntimes.java.RuntimeContext;
 import io.openruntimes.java.RuntimeOutput;
 import java.util.HashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import io.appwrite.Client;
+import io.appwrite.ID;
+import io.appwrite.coroutines.CoroutineCallback;
+import io.appwrite.services.TablesDB;
 
 public class Main {
     public RuntimeOutput main(RuntimeContext context) throws Exception {
         // Set project and set API key
-        Client client = new Client();
+        Client client = new Client()
              .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"))
              .setKey(context.getReq().getHeaders().get("x-appwrite-key"));
 
-        Databases tablesDB = new TablesDB(client);
+        TablesDB tablesDB = new TablesDB(client);
+
+        // The SDK reports the result to a callback, so wait for it before responding
+        CompletableFuture<Void> created = new CompletableFuture<>();
+        tablesDB.createRow(
+            "<DATABASE_ID>",
+            "<TABLE_ID>",
+            ID.unique(),
+            new HashMap<>(),
+            new CoroutineCallback<>((row, error) -> {
+                if (error != null) {
+                    created.completeExceptionally(error);
+                } else {
+                    created.complete(null);
+                }
+            })
+        );
 
         try {
-            tablesDB.createRow(
-                "<DATABASE_ID>",
-                "<TABLE_ID>",
-                ID.unique(),
-                new HashMap<>()
-            );
-        } catch (Exception e) {
-            context.error("Failed to create row: " + e.getMessage());
-            return context.res.text("Failed to create row");
+            created.get();
+        } catch (ExecutionException e) {
+            context.error("Failed to create row: " + e.getCause().getMessage());
+            return context.getRes().text("Failed to create row", 500);
         }
 
-        return context.res.text("Row created");
+        return context.getRes().text("Row created");
     }
 }
 ```
@@ -3038,10 +3064,10 @@ namespace DotNetRuntime
 {
     public class Handler
     {
-        public async Task Main(RuntimeContext Context)
+        public async Task<RuntimeOutput> Main(RuntimeContext Context)
         {
             var client = new Client()
-               .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+               .SetProject(System.Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"));
 
             if (Context.Req.Headers.ContainsKey("x-appwrite-user-jwt")) {
                 client.SetJWT(Context.Req.Headers["x-appwrite-user-jwt"]);
@@ -3052,7 +3078,7 @@ namespace DotNetRuntime
             var tablesDB = new TablesDB(client);
 
             try {
-                await databases.createRow(
+                await tablesDB.CreateRow(
                     databaseId: "<DATABASE_ID>",
                     tableId: "<TABLE_ID>",
                     rowId: ID.Unique(),
@@ -3075,18 +3101,16 @@ import io.openruntimes.kotlin.RuntimeOutput
 import io.appwrite.Client
 import io.appwrite.services.TablesDB
 import io.appwrite.ID
-import java.util.HashMap
 
 class Main {
-    fun main(context: RuntimeContext): RuntimeOutput {
+    suspend fun main(context: RuntimeContext): RuntimeOutput {
         val client = Client()
            .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"))
 
-        if (context.req.headers["x-appwrite-user-jwt"] != null) {
-            client.setJWT(context.req.headers["x-appwrite-user-jwt"])
-        } else {
-            return context.res.text("Access denied: This function requires authentication. Please sign in to continue.")
-        }
+        val jwt = context.req.headers["x-appwrite-user-jwt"]
+            ?: return context.res.text("Access denied: This function requires authentication. Please sign in to continue.")
+
+        client.setJWT(jwt)
 
         val tablesDB = TablesDB(client)
 
@@ -3095,7 +3119,7 @@ class Main {
                 databaseId = "<DATABASE_ID>",
                 tableId = "<TABLE_ID>",
                 rowId = ID.unique(),
-                data = mapOf()
+                data = mapOf<String, Any>()
             )
         } catch (e: Exception) {
             context.error("Failed to create row: " + e.message)
@@ -3112,35 +3136,50 @@ package io.openruntimes.java.src;
 import io.openruntimes.java.RuntimeContext;
 import io.openruntimes.java.RuntimeOutput;
 import java.util.HashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import io.appwrite.Client;
+import io.appwrite.ID;
+import io.appwrite.coroutines.CoroutineCallback;
+import io.appwrite.services.TablesDB;
 
 public class Main {
     public RuntimeOutput main(RuntimeContext context) throws Exception {
         Client client = new Client()
-            .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"))
+            .setProject(System.getenv("APPWRITE_FUNCTION_PROJECT_ID"));
 
-        if (context.req.headers.containsKey("x-appwrite-user-jwt")) {
-            client.setJWT(context.req.headers.get("x-appwrite-user-jwt"));
+        if (context.getReq().getHeaders().containsKey("x-appwrite-user-jwt")) {
+            client.setJWT(context.getReq().getHeaders().get("x-appwrite-user-jwt"));
         } else {
-            return context.res.text("Access denied: This function requires authentication. Please sign in to continue.");
+            return context.getRes().text("Access denied: This function requires authentication. Please sign in to continue.");
         }
 
-        Databases tablesDB = new TablesDB(client);
+        TablesDB tablesDB = new TablesDB(client);
+
+        // The SDK reports the result to a callback, so wait for it before responding
+        CompletableFuture<Void> created = new CompletableFuture<>();
+        tablesDB.createRow(
+            "<DATABASE_ID>",
+            "<TABLE_ID>",
+            ID.unique(),
+            new HashMap<>(),
+            new CoroutineCallback<>((row, error) -> {
+                if (error != null) {
+                    created.completeExceptionally(error);
+                } else {
+                    created.complete(null);
+                }
+            })
+        );
 
         try {
-            tablesDB.createRow(
-                "<DATABASE_ID>",
-                "<TABLE_ID>",
-                ID.unique(),
-                new HashMap<>()
-            );
-        } catch (Exception e) {
-            context.error("Failed to create row: " + e.getMessage());
-            return context.res.text("Failed to create row");
+            created.get();
+        } catch (ExecutionException e) {
+            context.error("Failed to create row: " + e.getCause().getMessage());
+            return context.getRes().text("Failed to create row", 500);
         }
 
-        return context.res.text("Row created");
-
+        return context.getRes().text("Row created");
     }
 }
 ```
@@ -3409,11 +3448,10 @@ package io.openruntimes.kotlin.src
 
 import io.openruntimes.kotlin.RuntimeContext
 import io.openruntimes.kotlin.RuntimeOutput
-import io.openruntimes.kotlin.Utils
 
 class Main {
     fun main(context: RuntimeContext): RuntimeOutput {
-        return context.res.text(Utils.add(1, 2))
+        return context.res.text(Utils.add(1, 2).toString())
     }
 }
 ```
@@ -3431,15 +3469,15 @@ class Utils {
 }
 ```
 ```java
+// src/Main.java
 package io.openruntimes.java.src;
 
 import io.openruntimes.java.RuntimeContext;
 import io.openruntimes.java.RuntimeOutput;
-import io.openruntimes.java.Utils;
 
 public class Main {
     public RuntimeOutput main(RuntimeContext context) throws Exception {
-        return context.res.text(Utils.add(1, 2));
+        return context.getRes().text(String.valueOf(Utils.add(1, 2)));
     }
 }
 ```

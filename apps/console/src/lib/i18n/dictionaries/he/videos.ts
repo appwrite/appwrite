@@ -866,8 +866,7 @@ export const heVideosDictionary: Record<string, string> = {
   'This video does not exist or was removed. Check the link and try again.':
     'הסרטון הזה לא קיים או שהוסר. בדקו את הקישור ונסו שוב.',
   'This video is private': 'הסרטון הזה פרטי',
-  'Sign in to watch it, or ask the owner to make it public.':
-    'התחברו כדי לצפות בו, או בקשו מהבעלים להפוך אותו לציבורי.',
+  'Its owner has not made it public.': 'הבעלים לא הפכו אותו לציבורי.',
   'Access denied': 'הגישה נדחתה',
   'Your account cannot play this video. The owner may need to update bucket or video permissions.':
     'החשבון שלכם לא יכול לנגן את הסרטון. ייתכן שהבעלים צריך לעדכן הרשאות באקט או בסרטון.',

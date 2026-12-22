@@ -5,10 +5,10 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2\Redirec
 use Ahc\Jwt\JWT;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Event;
@@ -157,6 +157,21 @@ class Get extends Base
         $appSecret = $project->getAttribute('oAuthProviders', [])[$provider . 'Secret'] ?? '{}';
         $providerEnabled = $project->getAttribute('oAuthProviders', [])[$provider . 'Enabled'] ?? false;
 
+        // Secrets stored before 1.9 are encrypted on their own; a failure to decrypt is reported once the failure redirect is available
+        $legacySecretFailed = false;
+        if (\is_array($appSecret) && isset($appSecret['version'])) {
+            $key = System::getEnv('_APP_OPENSSL_KEY_V' . $appSecret['version']);
+            $iv = \hex2bin($appSecret['iv']);
+            $tag = \hex2bin($appSecret['tag']);
+            $appSecret = empty($key) || $iv === false || $tag === false ? false : OpenSSL::decrypt($appSecret['data'], $appSecret['method'], $key, 0, $iv, $tag);
+            if ($appSecret === false) {
+                $legacySecretFailed = true;
+                $appSecret = '';
+            }
+        }
+
+        $this->assertOAuth2ProviderAvailable($provider, $project);
+
         $definition = $this->getOAuth2Provider($provider);
         $className = $definition['class'] ?? null;
         if ($className === null || !\class_exists($className)) {
@@ -171,8 +186,13 @@ class Get extends Base
         if (!empty($state)) {
             try {
                 $state = \array_merge($defaultState, $oauth2->parseState($state));
-            } catch (\Throwable $exception) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to parse login state params as passed from OAuth2 provider');
+            } catch (\TypeError) {
+                $state = null;
+            }
+
+            // The state comes from the client, so one that cannot be used is not a server fault
+            if ($state === null || \is_array($state['success']) || \is_array($state['failure'])) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `state` param: The sign-in state cannot be read. Please start the sign-in again.');
             }
         } else {
             $state = $defaultState;
@@ -260,7 +280,7 @@ class Get extends Base
         $nonces = \array_filter(\explode(',', $request->getCookie('a_oauth2_' . $project->getId())));
         $stateNonce = \is_string($state['nonce'] ?? null) ? $state['nonce'] : '';
         $stateBinding = \is_string($state['binding'] ?? null) ? $state['binding'] : '';
-        $bound = \array_any(EncryptionKey::accepted(), fn (string $key) => \hash_equals(\hash_hmac('sha256', $stateNonce . ':' . $user->getId(), $key), $stateBinding))
+        $bound = \array_any(SigningKey::accepted(), fn (string $key) => \hash_equals(\hash_hmac('sha256', $stateNonce . ':' . $user->getId(), $key), $stateBinding))
             || ($stateBinding === '' && $user->isEmpty());
         if (!\array_any($nonces, fn (string $held) => \hash_equals($held, $stateNonce)) || !$bound) {
             if (empty($state['token'])) {
@@ -282,9 +302,8 @@ class Get extends Base
             $failureRedirect(Exception::USER_OAUTH2_PROVIDER_ERROR, 'Missing OAuth2 code. Please contact the Appwrite team for additional support.');
         }
 
-        if (!empty($appSecret) && isset($appSecret['version'])) {
-            $key = System::getEnv('_APP_OPENSSL_KEY_V' . $appSecret['version']);
-            $appSecret = OpenSSL::decrypt($appSecret['data'], $appSecret['method'], $key, 0, \hex2bin($appSecret['iv']), \hex2bin($appSecret['tag']));
+        if ($legacySecretFailed) {
+            $failureRedirect(Exception::GENERAL_SERVER_ERROR, 'Failed to decrypt the OAuth2 provider secret.');
         }
 
         $accessToken = '';
@@ -484,6 +503,11 @@ class Get extends Base
                                 ->trigger();
                         }
                     }
+                    // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                    // revoked, so only an account whose address was already proven is refused here
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
+                    }
                 }
             }
 
@@ -497,6 +521,9 @@ class Get extends Base
                         $failureRedirect(Exception::GENERAL_BAD_REQUEST);
                     }
                     $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
+                    }
                     $grounds = ['identities' => $identityWithMatchingEmail->getId()];
                 }
             }
@@ -900,13 +927,14 @@ class Get extends Base
             ]);
 
             // Wrap secret in a JWT that also carries the provider name and the identity
-            $jwtEncoder = new JWT(EncryptionKey::current(), 'HS256', 60, 0);
+            $jwtEncoder = new JWT(SigningKey::current(), 'HS256', 60, 0);
             $query['secret'] = $jwtEncoder->encode([
                 'secret' => $secret,
                 'provider' => $provider,
                 'identity' => $identity->getId(),
             ]);
             $query['userId'] = $user->getId();
+            $query['tokenId'] = $token->getId();
         } else {
             $session = $created;
 

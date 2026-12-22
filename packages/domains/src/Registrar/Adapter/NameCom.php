@@ -10,6 +10,7 @@ use Utopia\Domains\Exception as DomainsException;
 use Utopia\Domains\Registrar;
 use Utopia\Domains\Registrar\Adapter;
 use Utopia\Domains\Registrar\Contact;
+use Utopia\Domains\Registrar\DelegationSigner;
 use Utopia\Domains\Registrar\Domain;
 use Utopia\Domains\Registrar\Exception\AuthException;
 use Utopia\Domains\Registrar\Exception\DomainNotFoundException;
@@ -26,6 +27,7 @@ use Utopia\Domains\Registrar\Renewal;
 use Utopia\Domains\Registrar\TransferStatus;
 use Utopia\Domains\Registrar\TransferStatusEnum;
 use Utopia\Domains\Registrar\UpdateDetails;
+use Utopia\Domains\Registrar\Verification;
 use Utopia\Psr7\Request\Factory;
 
 class NameCom extends Adapter
@@ -35,6 +37,8 @@ class NameCom extends Adapter
     private const int AVAILABILITY_CACHE_TTL = 60;
 
     private const int TLD_PAGE_SIZE = 1000;
+
+    private const int VERIFICATION_PAGE_SIZE = 1000;
 
     /**
      * TLDs with a minimum term above one year; availability quotes them at that term.
@@ -226,6 +230,155 @@ class NameCom extends Adapter
     }
 
     /**
+     * The DS records of a domain at the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/list-dnssecs
+     *
+     * @return list<DelegationSigner>
+     */
+    public function getDelegationSigners(string $domain): array
+    {
+        /** @var array{dnssec?: list<array{keyTag: int, algorithm: int, digestType: int, digest: string}>} $response */
+        $response = $this->sendDnssec('list', 'GET', $domain);
+
+        return array_map(fn (array $record): DelegationSigner => new DelegationSigner(
+            keyTag: $record['keyTag'],
+            algorithm: $record['algorithm'],
+            digestType: $record['digestType'],
+            digest: $record['digest'],
+        ), $response['dnssec'] ?? []);
+    }
+
+    /**
+     * Add a DS record to a domain at the registry, next to those it has
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/create-dnssec
+     */
+    public function addDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->sendDnssec('add', 'POST', $domain, data: [
+            'keyTag' => $signer->keyTag,
+            'algorithm' => $signer->algorithm,
+            'digestType' => $signer->digestType,
+            'digest' => $signer->digest,
+        ]);
+    }
+
+    /**
+     * Remove one DS record of a domain from the registry
+     *
+     * @see https://docs.name.com/api/v1/reference/dnssecs/delete-dnssec
+     */
+    public function removeDelegationSigner(string $domain, DelegationSigner $signer): void
+    {
+        $this->sendDnssec('remove', 'DELETE', $domain, '/' . rawurlencode($signer->digest));
+    }
+
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     */
+    public function removeDnssec(string $domain): void
+    {
+        foreach ($this->getDelegationSigners($domain) as $signer) {
+            $this->removeDelegationSigner($domain, $signer);
+        }
+    }
+
+    /**
+     * @param array<string, int|string>|null $data
+     * @return array<mixed>
+     */
+    private function sendDnssec(string $action, string $method, string $domain, string $path = '', ?array $data = null): array
+    {
+        try {
+            return $this->send($method, "/core/v1/domains/{$domain}/dnssec{$path}", $data);
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException("Failed to {$action} DNSSEC: " . $e->getMessage(), $e->getCode(), $e);
+        }
+    }
+
+    /**
+     * Contacts whose email verification is still pending, across the account
+     *
+     * Name.com adds a record about every 10 minutes after a registration or a
+     * contact change, and suspends the listed domains once verifyBy passes.
+     *
+     * @see https://docs.name.com/api/v1/reference/contact-verification/list-unverified-contacts
+     *
+     * @return list<Verification>
+     */
+    public function getUnverifiedContacts(): array
+    {
+        $verifications = [];
+        $page = 1;
+
+        try {
+            do {
+                $result = $this->send('GET', '/core/v1/contacts/unverified?perPage=' . self::VERIFICATION_PAGE_SIZE . "&page={$page}");
+
+                $contacts = $result['unverifiedContacts'] ?? [];
+                foreach (\is_array($contacts) ? $contacts : [] as $contact) {
+                    $id = \is_array($contact) ? $contact['verificationId'] ?? null : null;
+                    if (!\is_array($contact) || (!\is_int($id) && !\is_string($id))) {
+                        continue;
+                    }
+
+                    $email = $contact['email'] ?? '';
+                    $domains = $contact['domains'] ?? [];
+                    $verifyBy = $contact['verifyBy'] ?? null;
+                    $createDate = $contact['createDate'] ?? null;
+
+                    $verifications[] = new Verification(
+                        id: (string) $id,
+                        email: \is_string($email) ? $email : '',
+                        domains: \is_array($domains) ? array_values(array_filter($domains, \is_string(...))) : [],
+                        verifyBy: \is_string($verifyBy) ? new DateTime($verifyBy) : null,
+                        createdAt: \is_string($createDate) ? new DateTime($createDate) : null,
+                    );
+                }
+
+                $nextPage = $result['nextPage'] ?? null;
+                $page = \is_int($nextPage) ? $nextPage : null;
+            } while ($page !== null);
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to list unverified contacts: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+
+        return $verifications;
+    }
+
+    /**
+     * Send the verification email of a pending contact again
+     *
+     * Name.com allows one resend per verification every 15 minutes and
+     * answers a faster one with 429.
+     *
+     * @see https://docs.name.com/api/v1/reference/contact-verification/resend-verification-email
+     *
+     * @return bool Whether an email was sent; false when the contact is already verified
+     */
+    public function resendVerification(string $verificationId): bool
+    {
+        try {
+            $result = $this->send('POST', '/core/v1/contacts/verify/' . rawurlencode($verificationId) . ':resend', []);
+
+            if (!is_bool($result['sent'] ?? null)) {
+                throw new DomainsException('Missing verification confirmation');
+            }
+
+            return $result['sent'];
+        } catch (RateLimitException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to resend contact verification: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+    }
+
+    /**
      * Purchase a new domain
      *
      * @param string $domain The domain name to purchase
@@ -250,6 +403,8 @@ class NameCom extends Adapter
                     'nameservers' => $nameservers,
                     'contacts' => $contactData,
                     'autorenewEnabled' => $autorenewEnabled,
+                    // Free, and left out by Name.com for a TLD that does not support it.
+                    'privacyEnabled' => true,
                 ],
                 'years' => $periodYears,
             ];
@@ -301,6 +456,7 @@ class NameCom extends Adapter
             $data = [
                 'domainName' => $domain,
                 'authCode' => $authCode,
+                'privacyEnabled' => true,
             ];
 
             if ($purchasePrice !== null) {
@@ -517,7 +673,7 @@ class NameCom extends Adapter
                 throw new PriceNotFoundException("Price not found for domain: {$domain}", 400);
             }
 
-            if ($this->cache && !$availabilityFailed) {
+            if ($this->cache instanceof \Utopia\Domains\Cache && !$availabilityFailed) {
                 $cacheData = array_map(
                     fn ($price): array => ['price' => $price !== null ? (float) $price : null, 'premium' => $isPremium],
                     $priceMap,
@@ -602,6 +758,7 @@ class NameCom extends Adapter
                 expiresAt: $expiresAt,
                 autoRenew: $autoRenew,
                 nameservers: $nameservers,
+                privacy: isset($result['privacyEnabled']) ? (bool) $result['privacyEnabled'] : null,
             );
         } catch (RateLimitException $e) {
             throw $e;
@@ -616,7 +773,8 @@ class NameCom extends Adapter
      * Example request:
      * <code>
      * $details = new UpdateDetails(
-     *     autoRenew: true
+     *     autoRenew: true,
+     *     privacy: true,
      * );
      * $reg->updateDomain('example.com', $details);
      * </code>
@@ -629,14 +787,27 @@ class NameCom extends Adapter
      */
     public function updateDomain(string $domain, UpdateDetails $details): bool
     {
-        if ($details->autoRenew === null) {
-            throw new DomainsException('Details must include autoRenew', 400);
+        $data = array_filter([
+            'autorenewEnabled' => $details->autoRenew,
+            'privacyEnabled' => $details->privacy,
+        ], fn (?bool $value): bool => $value !== null);
+
+        if ($data === []) {
+            throw new DomainsException('Details must include autoRenew or privacy', 400);
         }
 
         try {
-            $this->send('PATCH', "/core/v1/domains/{$domain}", [
-                'autorenewEnabled' => $details->autoRenew,
-            ]);
+            $result = $this->send('PATCH', "/core/v1/domains/{$domain}", $data);
+            if (($result['domainName'] ?? null) !== $domain) {
+                throw new DomainsException('Missing domain update confirmation');
+            }
+
+            foreach ($data as $field => $expected) {
+                if (($result[$field] ?? null) !== $expected) {
+                    throw new DomainsException('Missing domain update confirmation');
+                }
+            }
+
             return true;
         } catch (RateLimitException|DomainsException $e) {
             throw $e;
@@ -771,7 +942,8 @@ class NameCom extends Adapter
         $body = '';
 
         if ($data !== null && \in_array($method, ['POST', 'PUT', 'PATCH'])) {
-            $jsonData = json_encode($data);
+            // An empty body is an empty JSON object, as the action endpoints expect.
+            $jsonData = $data === [] ? '{}' : json_encode($data);
             if ($jsonData === false) {
                 $jsonError = json_last_error_msg();
                 throw new Exception("Failed to encode request data to JSON: {$jsonError}");

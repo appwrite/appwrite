@@ -22,6 +22,7 @@ import { ApiKeyContextMenu } from '../api-keys/_components/ApiKeyContextMenu'
 import { OrgApiKeyContextMenu } from '@/components/pages/organizations/$orgId/settings/_components/OrgApiKeyContextMenu'
 import { useT } from '@/lib/i18n/translate'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
+import { ApiKeyGenerationsMenuItem } from '../api-keys/_components/ApiKeyGenerationsMenuItem'
 
 export interface ApiKey {
   id: string
@@ -223,6 +224,7 @@ export function ApiKeysList({
                         {t('Created')}{' '}
                         <DateTooltip
                           date={apiKey.createdAt}
+                          minUnit="day"
                           className="text-[12px] text-muted-foreground"
                         />
                       </span>
@@ -231,6 +233,7 @@ export function ApiKeysList({
                         {apiKey.lastUsed ? (
                           <DateTooltip
                             date={apiKey.lastUsed}
+                            minUnit="day"
                             className="text-[12px] text-muted-foreground"
                           />
                         ) : (
@@ -247,6 +250,7 @@ export function ApiKeysList({
                               : t('Expires')}{' '}
                             <DateTooltip
                               date={apiKey.expire}
+                              minUnit="day"
                               className="text-[12px] text-muted-foreground"
                             />
                           </>
@@ -280,6 +284,12 @@ export function ApiKeysList({
                               {t('Update')}
                             </MenuItemContent>
                           </DropdownMenuItem>
+                        )}
+                        {projectId && (
+                          <ApiKeyGenerationsMenuItem
+                            projectId={projectId}
+                            apiKey={apiKey}
+                          />
                         )}
                         {onDelete && (
                           <DropdownMenuItem
@@ -365,6 +375,7 @@ export function ApiKeysList({
                   {t('Created')}{' '}
                   <DateTooltip
                     date={viewingKey.createdAt}
+                    minUnit="day"
                     className="text-[12px] text-muted-foreground"
                   />
                 </span>
@@ -373,6 +384,7 @@ export function ApiKeysList({
                   {viewingKey.lastUsed ? (
                     <DateTooltip
                       date={viewingKey.lastUsed}
+                      minUnit="day"
                       className="text-[12px] text-muted-foreground"
                     />
                   ) : (
@@ -389,6 +401,7 @@ export function ApiKeysList({
                         : t('Expires')}{' '}
                       <DateTooltip
                         date={viewingKey.expire}
+                        minUnit="day"
                         className="text-[12px] text-muted-foreground"
                       />
                     </>

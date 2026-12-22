@@ -879,6 +879,26 @@ if (class_exists(\Utopia\Detector\Detection\Framework\SvelteKit::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Detector\Detection\Framework\Django::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkDjango extends \Utopia\Detector\Detection\Framework\Django
+    {
+    }
+}
+if (class_exists(\Utopia\Detector\Detection\Framework\Express::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkExpress extends \Utopia\Detector\Detection\Framework\Express
+    {
+    }
+}
+if (class_exists(\Utopia\Detector\Detection\Framework\Flask::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkFlask extends \Utopia\Detector\Detection\Framework\Flask
+    {
+    }
+}
+if (class_exists(\Utopia\Detector\Detection\Framework\NestJs::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkNestJs extends \Utopia\Detector\Detection\Framework\NestJs
+    {
+    }
+}
 if (class_exists(\Utopia\Detector\Detection\Framework\TanStackStart::class)) {
     class ExtendsUtopiaDetectorDetectionFrameworkTanStackStart extends \Utopia\Detector\Detection\Framework\TanStackStart
     {
@@ -1068,6 +1088,60 @@ if (class_exists(\Utopia\Database\Permission::class)) {
 }
 if (class_exists(\Utopia\Database\DateTime::class)) {
     class ExtendsUtopiaDatabaseDateTime extends \Utopia\Database\DateTime
+    {
+    }
+}
+
+if (class_exists(\Utopia\Database\Validator\Key::class)) {
+    class ExtendsUtopiaDatabaseValidatorKey extends \Utopia\Database\Validator\Key
+    {
+    }
+}
+if (class_exists(\Utopia\Database\Validator\Label::class)) {
+    class ExtendsUtopiaDatabaseValidatorLabel extends \Utopia\Database\Validator\Label
+    {
+    }
+}
+if (class_exists(\Utopia\Database\Validator\UID::class)) {
+    class ExtendsUtopiaDatabaseValidatorUID extends \Utopia\Database\Validator\UID
+    {
+    }
+}
+
+if (class_exists(\Utopia\Emails\Validator\Email::class)) {
+    class ExtendsUtopiaEmailsValidatorEmail extends \Utopia\Emails\Validator\Email
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailCorporate::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailCorporate extends \Utopia\Emails\Validator\EmailCorporate
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailDomain::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailDomain extends \Utopia\Emails\Validator\EmailDomain
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailLocal::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailLocal extends \Utopia\Emails\Validator\EmailLocal
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailNotDisposable::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailNotDisposable extends \Utopia\Emails\Validator\EmailNotDisposable
+    {
+    }
+}
+
+if (class_exists(\Utopia\System\System::class)) {
+    class ExtendsUtopiaSystemSystem extends \Utopia\System\System
+    {
+    }
+}
+
+if (class_exists(\Utopia\Http\Router::class)) {
+    class ExtendsUtopiaHttpRouter extends \Utopia\Http\Router
     {
     }
 }

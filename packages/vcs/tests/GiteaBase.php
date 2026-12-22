@@ -142,4 +142,19 @@ abstract class GiteaBase extends Base
         $this->assertSame([], $this->vcsAdapter->getEvents('issue_comment', $this->commentPayload(['is_pull' => false])));
         $this->assertSame([], $this->vcsAdapter->getEvents('issue_comment', $this->commentPayload(['action' => 'edited'])));
     }
+
+    public function testPresignedUrlCarriesNoCredential(): void
+    {
+        $adapter = $this->createAdapter();
+        $adapter->initializeVariables('', '', accessToken: 'archive-token');
+
+        foreach (['tarball', 'zipball'] as $format) {
+            $url = $adapter->getRepositoryPresignedUrl('owner', 'repo', 'main', $format);
+
+            $this->assertStringNotContainsString('archive-token', $url, "The {$format} URL must not carry the access token");
+            $this->assertStringNotContainsString('token=', $url, "The {$format} URL must not carry a token parameter");
+        }
+
+        $this->assertSame(['Authorization' => 'token archive-token'], $adapter->getRepositoryPresignedUrlHeaders());
+    }
 }

@@ -5,7 +5,7 @@ namespace Appwrite\Platform\Modules\Console\Http\Alerts\Unsubscribe;
 use Appwrite\Abuse\Limit;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Unsubscribe;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -106,7 +106,7 @@ abstract class Base extends Action
         $token = $token !== '' ? $token : (string) $request->getQuery('token', '');
 
         try {
-            ['userId' => $userId, 'monitorId' => $monitorId, 'scope' => $monitorScope, 'type' => $type] = (new Unsubscribe(EncryptionKey::accepted()))->verify($token);
+            ['userId' => $userId, 'monitorId' => $monitorId, 'scope' => $monitorScope, 'type' => $type] = (new Unsubscribe(SigningKey::accepted()))->verify($token);
         } catch (\InvalidArgumentException) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }

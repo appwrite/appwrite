@@ -20,7 +20,45 @@ pub const PADDING: i64 = 7;
 ///
 /// PHP: `ID::unique()`.
 pub fn unique() -> Result<String> {
+    #[cfg(feature = "engine")]
+    if let Some(id) = scripted::next() {
+        return Ok(id);
+    }
     unique_padded(PADDING)
+}
+
+/// Runs `future` with [`unique`] handing out `ids` in order, then new ones
+/// once they are used up: a write run again gets the ids it got the first
+/// time. Tasks the future spawns are outside it.
+///
+/// ```
+/// # utopia_async::Runtime::new().unwrap().block_on(async {
+/// use utopia_database::id;
+///
+/// let ids = id::scripted(vec!["first".to_owned()], async { (id::unique().unwrap(), id::unique().unwrap()) }).await;
+/// assert_eq!(ids.0, "first");
+/// assert_eq!(ids.1.len(), 20);
+/// # });
+/// ```
+///
+/// Rust only.
+#[cfg(feature = "engine")]
+pub async fn scripted<F: std::future::Future>(ids: Vec<String>, future: F) -> F::Output {
+    scripted::IDS.scope(std::sync::Mutex::new(ids.into()), future).await
+}
+
+#[cfg(feature = "engine")]
+mod scripted {
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    utopia_async::task_local! {
+        pub(super) static IDS: Mutex<VecDeque<String>>;
+    }
+
+    pub(super) fn next() -> Option<String> {
+        IDS.try_with(|ids| ids.lock().unwrap_or_else(|e| e.into_inner()).pop_front()).ok().flatten()
+    }
 }
 
 /// A new unique ID with `padding` random hex characters after the 13 of

@@ -4,14 +4,13 @@ namespace Appwrite\Maintenance;
 
 use Utopia\Schedule\Clock;
 use Utopia\Schedule\Clock\System as SystemClock;
+use Utopia\Schedule\Occurrence;
 use Utopia\Schedule\Scheduler;
 use Utopia\Schedule\Store;
-use Utopia\Telemetry\Adapter as Telemetry;
-use Utopia\Telemetry\Adapter\None as NoTelemetry;
 
 /**
- * One replica's scheduler, publishing slots until stopped. A stop lets the running tick finish, then the scheduler
- * releases its claim, so a standby takes over on its next tick instead of waiting out the lease.
+ * One replica's scheduler, publishing maintenance until stopped. A stop lets the running tick finish, then the
+ * scheduler releases its claim, so a standby takes over on its next tick instead of waiting out the lease.
  */
 final class Loop
 {
@@ -20,20 +19,18 @@ final class Loop
     private ?Scheduler $scheduler = null;
 
     /**
-     * @param string $token kept across runs: the release at the end of a run can itself fail, and a new token would
-     *                      then sit out the stale claim as a follower instead of renewing it
+     * @param \Closure(Store): Scheduler $factory builds the scheduler for a store connection with a stable leader token
+     * @param \Closure(list<Occurrence>): void $handler handles each due batch
      */
     public function __construct(
-        private readonly Cycle $cycle,
-        private readonly Dispatcher $dispatcher,
-        private readonly string $token,
-        private readonly Telemetry $telemetry = new NoTelemetry(),
+        private readonly \Closure $factory,
+        private readonly \Closure $handler,
         private readonly Clock $clock = new SystemClock(),
     ) {
     }
 
     /**
-     * Publish slots from $store's claim until stopped, or until a failure, which propagates.
+     * Publish from $store's claim until stopped, or until a failure, which propagates.
      */
     public function run(Store $store): void
     {
@@ -41,10 +38,10 @@ final class Loop
             return;
         }
 
-        $this->scheduler = $this->cycle->scheduler($store, $this->token, $this->telemetry, $this->clock);
+        $this->scheduler = ($this->factory)($store);
 
         try {
-            $this->scheduler->run($this->dispatcher);
+            $this->scheduler->run($this->handler);
         } finally {
             $this->scheduler = null;
         }

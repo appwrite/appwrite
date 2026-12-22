@@ -1,0 +1,41 @@
+{
+    "users": {
+        "php1": {
+            "name": "Zoë \"Zed\" O'Neil",
+            "email": "zoe@example.com",
+            "phone": "+14155550123",
+            "status": "1",
+            "labels": "[\"vip\",\"beta\"]",
+            "passwordHistory": "[]",
+            "password": "{\"data\":\"YTVpHJSDSMfK41HGAgyYdHdw8T5VXAK00Kt6HtPAxsMh1iuvo092Et7tlCaKnxIoKnFx4Ozv\",\"method\":\"aes-128-gcm\",\"iv\":\"88a328f8ee19925a25b7e283\",\"tag\":\"b1e789f1d2082b08582a748bc62513e5\",\"version\":\"1\"}",
+            "hash": "argon2",
+            "hashOptions": "{\"type\":\"argon2\",\"memoryCost\":65536,\"timeCost\":4,\"threads\":3}",
+            "passwordUpdate": "2026-11-30 08:15:30.123",
+            "prefs": "{\"theme\":\"dark\",\"ratio\":1.5,\"count\":3,\"nested\":{\"a\":[1,2]}}",
+            "registration": "2026-01-02 03:04:05.678",
+            "emailVerification": "1",
+            "phoneVerification": "0",
+            "reset": "0",
+            "mfa": "1",
+            "mfaRecoveryCodes": "[\"{\\\"data\\\":\\\"OmUdXcp9VZU=\\\",\\\"method\\\":\\\"aes-128-gcm\\\",\\\"iv\\\":\\\"70cff5c494882632632c0459\\\",\\\"tag\\\":\\\"8c2e13ea48a5b0f45f1a4ceb0465cae2\\\",\\\"version\\\":\\\"1\\\"}\",\"{\\\"data\\\":\\\"moxeI83Yjtk=\\\",\\\"method\\\":\\\"aes-128-gcm\\\",\\\"iv\\\":\\\"78275e6af043fa5c1ab74cac\\\",\\\"tag\\\":\\\"5bcf30b4a8f86ff20ecbf6f6b1249429\\\",\\\"version\\\":\\\"1\\\"}\"]",
+            "impersonator": "0",
+            "accessedAt": "2026-12-01 00:00:00.000",
+            "search": "php1 zoe@example.com +14155550123 Zoë",
+            "emailCanonical": "zoe@example.com",
+            "emailIsFree": "0",
+            "emailIsDisposable": "0",
+            "emailIsCorporate": "1",
+            "emailIsCanonical": "1",
+            "passwordPwned": "0",
+            "$id": "php1",
+            "$sequence": "1",
+            "$createdAt": "2026-12-04 19:59:59.867",
+            "$updatedAt": "2026-12-04 19:59:59.867",
+            "$permissions": [
+                "read(\"any\")",
+                "update(\"user:php1\")",
+                "delete(\"user:php1\")"
+            ]
+        }
+    }
+}

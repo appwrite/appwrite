@@ -16,8 +16,10 @@ class SignatureV4
 
     /**
      * The AWS access key ID is the Appwrite project ID; the AWS secret is an Appwrite API key secret.
+     *
+     * @return Document The project API key whose secret signed the request
      */
-    public function verify(Request $request, Document $project, Document $team, User $user, array $requiredScopes): Key
+    public function verify(Request $request, Document $project, Document $team, User $user, array $requiredScopes): Document
     {
         $authorization = $request->getHeaderLine('authorization');
         $queryAuthentication = $this->queryAuthentication($request);
@@ -97,7 +99,7 @@ class SignatureV4
         }
 
         $scope = \implode('/', \array_slice($credential, 1, 4));
-        $secrets = $this->keySecrets($project);
+        $keys = $this->keys($project);
         $methods = [\strtoupper($request->getMethod())];
         // Fastly may rewrite HeadObject/HeadBucket to GET while forwarding the
         // HEAD signature. Only retry HEAD when the SDK named that operation, so
@@ -111,7 +113,8 @@ class SignatureV4
             $canonicalRequest = $this->canonicalRequest($request, $normalizedSignedHeaders, $presigned, $method);
             $stringToSign = "AWS4-HMAC-SHA256\n{$date}\n{$scope}\n" . \hash('sha256', $canonicalRequest);
 
-            foreach ($secrets as $secret) {
+            foreach ($keys as $key) {
+                $secret = (string) $key->getAttribute('secret');
                 $signingKey = $this->signingKey($secret, $credential[1], $credential[2], $credential[3]);
                 $expected = \hash_hmac('sha256', $stringToSign, $signingKey);
 
@@ -130,7 +133,7 @@ class SignatureV4
                     throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'API key is missing required S3 storage scopes.');
                 }
 
-                return $apiKey;
+                return $key;
             }
         }
 
@@ -234,22 +237,20 @@ class SignatureV4
     }
 
     /**
-     * @return array<string>
+     * @return array<Document> The project's API keys that have a secret
      */
-    private function keySecrets(Document $project): array
+    private function keys(Document $project): array
     {
-        $secrets = [];
+        $keys = [];
         foreach ($project->getAttribute('keys', []) as $key) {
-            $secret = $key instanceof Document
-                ? $key->getAttribute('secret', '')
-                : (string) ($key['secret'] ?? '');
+            $key = $key instanceof Document ? $key : new Document((array) $key);
 
-            if ($secret !== '') {
-                $secrets[] = $secret;
+            if ((string) $key->getAttribute('secret', '') !== '') {
+                $keys[] = $key;
             }
         }
 
-        return $secrets;
+        return $keys;
     }
 
     private function parseAuthorization(string $authorization): array

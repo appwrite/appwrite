@@ -216,11 +216,11 @@ const result = await WebBrowser.openAuthSessionAsync(`${loginUrl}`, scheme);
 // Extract credentials from OAuth redirect URL
 const url = new URL(result.url);
 const secret = url.searchParams.get('secret');
-const userId = url.searchParams.get('userId');
+const tokenId = url.searchParams.get('tokenId');
 
 // Create session with OAuth credentials
 await account.createSession({
-    userId,
+    tokenId,
     secret
 });
 // Redirect as needed

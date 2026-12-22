@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Alerts\Http\Escalations;
 
+use Appwrite\Alert\Escalations as EscalationIds;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -16,6 +17,7 @@ use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Query\Cursor;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Query\Method as QueryMethod;
 use Utopia\Validator\Boolean;
 
 class XList extends Base
@@ -76,6 +78,8 @@ class XList extends Base
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
+        $queries = $this->chosenIds($queries);
+
         $teamInternalId = (string) $team->getSequence();
         $queries[] = Query::equal('teamInternalId', [$teamInternalId]);
 
@@ -89,12 +93,9 @@ class XList extends Base
             }
 
             $escalationId = $cursor->getValue();
-            $cursorDocument = $authorization->skip(fn () => $dbForPlatform->findOne('escalations', [
-                Query::equal('$id', [$escalationId]),
-                Query::equal('teamInternalId', [$teamInternalId]),
-            ]));
+            $cursorDocument = $authorization->skip(fn () => $dbForPlatform->getDocument('escalations', EscalationIds::id($teamInternalId, $escalationId)));
 
-            if ($cursorDocument->isEmpty()) {
+            if ($cursorDocument->isEmpty() || $cursorDocument->getAttribute('teamInternalId') !== $teamInternalId) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Escalation '{$escalationId}' for the 'cursor' value not found.");
             }
 
@@ -114,5 +115,26 @@ class XList extends Base
             'escalations' => $escalations,
             'total' => $total,
         ]), Response::MODEL_ESCALATION_LIST);
+    }
+
+    /**
+     * Points queries on `$id` at the chosen `escalationId`, since `$id` is stored scoped to the organization.
+     *
+     * @param array<Query> $queries
+     * @return array<Query>
+     */
+    private function chosenIds(array $queries): array
+    {
+        return \array_map(function (Query $query): Query {
+            $method = $query->getMethod();
+            if ($method === QueryMethod::And || $method === QueryMethod::Or) {
+                return (clone $query)->setValues($this->chosenIds($query->getValues()));
+            }
+            if ($query->getAttribute() === '$id') {
+                return (clone $query)->setAttribute('escalationId');
+            }
+
+            return $query;
+        }, $queries);
     }
 }

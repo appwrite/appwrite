@@ -11,8 +11,10 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\DeliveryClaim;
 use Appwrite\Vcs\DeliveryClaims;
+use Appwrite\Vcs\DeliveryRepositories;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\SigningKeys;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -35,11 +37,10 @@ class Create extends Action
 
     /**
      * Origin's active signing keys, cached for the worker's lifetime. The set
-     * rotates rarely and a delivery that fails on a stale set refetches once.
-     *
-     * @var array<string>|null
+     * rotates rarely and a delivery that fails on a stale set refetches, at
+     * most once per cooldown so forged deliveries cannot drive the fetches.
      */
-    protected static ?array $signingKeys = null;
+    protected static ?SigningKeys $signingKeys = null;
 
     public static function getName()
     {
@@ -286,25 +287,17 @@ class Create extends Action
      */
     protected function signingKeys(Origin $vcs, bool $refresh = false): array
     {
-        if (!$refresh && self::$signingKeys !== null) {
-            return self::$signingKeys;
-        }
+        self::$signingKeys ??= new SigningKeys();
 
-        $keys = [];
+        return self::$signingKeys->get(function (bool $refresh) use ($vcs): array {
+            try {
+                return $vcs->getSigningKeys($refresh);
+            } catch (\Throwable $e) {
+                Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
 
-        try {
-            $keys = $vcs->getSigningKeys($refresh);
-        } catch (\Throwable $e) {
-            Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
-        }
-
-        // Never cache an empty set - a fetch hiccup would reject deliveries
-        // until the worker restarts.
-        if (!empty($keys)) {
-            self::$signingKeys = $keys;
-        }
-
-        return self::$signingKeys ?? [];
+                return [];
+            }
+        }, $refresh);
     }
 
     protected function handleInstallationEvent(
@@ -401,45 +394,6 @@ class Create extends Action
         } while ($installationCursor !== null);
     }
 
-    /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
-     *
-     * @param array<Query> $queries
-     * @return array<Document>
-     */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
-    {
-        $found = [];
-        $cursor = null;
-
-        do {
-            $page = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
-                ...$queries,
-                Query::limit(100),
-                ...($cursor === null ? [] : [Query::cursorAfter($cursor)]),
-            ]));
-
-            $installationIds = \array_values(\array_unique(\array_filter(\array_map(fn (Document $repository) => $repository->getAttribute('installationId', ''), $page))));
-            $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
-                Query::equal('$id', $installationIds),
-                Query::equal('provider', ['origin']),
-                Query::limit(\count($installationIds)),
-            ]));
-            $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
-
-            foreach ($page as $repository) {
-                if (\in_array($repository->getAttribute('installationId', ''), $installationIds, true)) {
-                    $found[] = $repository;
-                }
-            }
-
-            $cursor = \count($page) === 100 ? $page[\array_key_last($page)] : null;
-        } while ($cursor !== null && \count($found) < 100);
-
-        return \array_slice($found, 0, 100);
-    }
-
     private function isProjectInCurrentRegion(Document $project): bool
     {
         try {
@@ -495,7 +449,7 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
@@ -601,7 +555,7 @@ class Create extends Action
                 return;
             }
 
-            $repositories = $this->findRepositories($providerRepositoryId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+            $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')]);
 
             // A delivery for a repository nothing deploys from needs no token
             if (empty($repositories)) {

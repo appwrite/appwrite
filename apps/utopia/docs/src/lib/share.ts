@@ -4,7 +4,7 @@
  */
 
 /** The site's public address. */
-export const SITE = 'https://utopia-docs.appwrite.network'
+export const SITE = 'https://utopia-rs.dev'
 
 export const NAME = 'Utopia for Rust'
 

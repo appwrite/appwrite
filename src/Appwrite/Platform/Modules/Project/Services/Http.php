@@ -13,8 +13,6 @@ use Appwrite\Platform\Modules\Project\Http\Project\Keys\Get as GetKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Update as UpdateKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\XList as ListKeys;
 use Appwrite\Platform\Modules\Project\Http\Project\Labels\Update as UpdateProjectLabels;
-use Appwrite\Platform\Modules\Project\Http\Project\LDAP\Tests\Create as CreateLDAPTest;
-use Appwrite\Platform\Modules\Project\Http\Project\LDAP\Update as UpdateLDAP;
 use Appwrite\Platform\Modules\Project\Http\Project\MockPhone\Create as CreateMockPhone;
 use Appwrite\Platform\Modules\Project\Http\Project\MockPhone\Delete as DeleteMockPhone;
 use Appwrite\Platform\Modules\Project\Http\Project\MockPhone\Get as GetMockPhone;
@@ -175,10 +173,6 @@ class Http extends Service
         $this->addAction('updateProjectSMTP', UpdateSMTP::class);
         $this->addAction('createProjectSMTPTest', CreateSMTPTest::class);
 
-        // LDAP
-        $this->addAction('updateProjectLDAP', UpdateLDAP::class);
-        $this->addAction('createProjectLDAPTest', CreateLDAPTest::class);
-
         // Templates
         $this->addAction('listProjectEmailTemplates', ListTemplates::class);
         $this->addAction('getProjectEmailTemplate', GetTemplate::class);
@@ -250,11 +244,11 @@ class Http extends Service
         $this->addAction('updateProjectAccountDevicesPolicy', UpdateAccountDevicesPolicy::class);
 
         // Profiles
-        $this->addAction(CreateProfile::getName(), new CreateProfile());
-        $this->addAction(ListProfiles::getName(), new ListProfiles());
-        $this->addAction(GetProfile::getName(), new GetProfile());
-        $this->addAction(UpdateProfile::getName(), new UpdateProfile());
-        $this->addAction(DeleteProfile::getName(), new DeleteProfile());
+        $this->addAction('createVideoProfile', CreateProfile::class);
+        $this->addAction('listVideoProfiles', ListProfiles::class);
+        $this->addAction('getVideoProfile', GetProfile::class);
+        $this->addAction('updateVideoProfile', UpdateProfile::class);
+        $this->addAction('deleteVideoProfile', DeleteProfile::class);
 
         // Auth Methods
         $this->addAction('updateProjectAuthMethod', UpdateAuthMethod::class);

@@ -7,8 +7,8 @@ cover: /images/blog/introducing-appwrite-zero/cover.avif
 timeToRead: 6
 author: chirag-aggarwal
 category: announcements, ai
-featured: false
-draft: true
+featured: true
+draft: false
 callToAction: true
 faqs:
   - question: "What does Appwrite Zero do?"

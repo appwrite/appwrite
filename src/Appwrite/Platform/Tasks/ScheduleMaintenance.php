@@ -2,17 +2,23 @@
 
 namespace Appwrite\Platform\Tasks;
 
+use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Maintenance\Cohort;
 use Appwrite\Maintenance\Cycle;
 use Appwrite\Maintenance\Dispatcher;
 use Appwrite\Maintenance\Loop;
+use Appwrite\Maintenance\ProjectDispatcher;
+use Appwrite\Schedule\Source\MaintenanceProjects;
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
 use Swoole\Process;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Platform\Action;
 use Utopia\Pools\Group;
+use Utopia\Schedule\Scheduler;
+use Utopia\Schedule\Store;
 use Utopia\Schedule\Store\Redis as RedisStore;
 use Utopia\Span\Span;
 use Utopia\System\System;
@@ -28,6 +34,10 @@ class ScheduleMaintenance extends Action
 
     private const string INACTIVE_PERIOD = '604800';
 
+    private const int SYNC = 60;
+
+    private const int SNAPSHOT = 3600;
+
     private const int BACKOFF = 60;
 
     private const array SIGNALS = [SIGTERM, SIGINT];
@@ -41,6 +51,8 @@ class ScheduleMaintenance extends Action
     {
         $this
             ->desc('Schedule maintenance for every project, spread across each cohort\'s cycle')
+            ->inject('dbForPlatform')
+            ->inject('publisherForDeletes')
             ->inject('publisherForMaintenance')
             ->inject('pools')
             ->inject('telemetry')
@@ -61,11 +73,19 @@ class ScheduleMaintenance extends Action
         });
     }
 
-    public function action(MaintenancePublisher $publisherForMaintenance, Group $pools, Telemetry $telemetry): void
-    {
+    public function action(
+        Database $dbForPlatform,
+        DeletePublisher $publisherForDeletes,
+        MaintenancePublisher $publisherForMaintenance,
+        Group $pools,
+        Telemetry $telemetry,
+    ): void {
         $loops = [];
         foreach (Cohort::cases() as $cohort) {
-            $loops[] = [$cohort, self::loop($cohort, self::cycle($cohort), $publisherForMaintenance, $telemetry)];
+            $loops[] = [
+                $cohort,
+                self::loop($cohort, self::cycle($cohort), $dbForPlatform, $publisherForDeletes, $publisherForMaintenance, $telemetry),
+            ];
         }
 
         // Stopping releases the claims once the running ticks commit, so a rollout does not pause publishing for a lease.
@@ -96,11 +116,51 @@ class ScheduleMaintenance extends Action
         }
     }
 
-    public static function loop(Cohort $cohort, Cycle $cycle, MaintenancePublisher $publisherForMaintenance, Telemetry $telemetry): Loop
-    {
-        $dispatcher = new Dispatcher($publisherForMaintenance, $cycle, System::getEnv('_APP_REGION', 'default'), $cohort);
+    public static function loop(
+        Cohort $cohort,
+        Cycle $cycle,
+        Database $dbForPlatform,
+        DeletePublisher $publisherForDeletes,
+        MaintenancePublisher $publisherForMaintenance,
+        Telemetry $telemetry,
+    ): Loop {
+        $region = System::getEnv('_APP_REGION', 'default');
+        // Kept across runs: a release at the end of a run can itself fail, and a new token would sit out the stale claim.
+        $token = \gethostname() . ':' . \getmypid() . ':' . \bin2hex(\random_bytes(4));
 
-        return new Loop($cycle, $dispatcher, \gethostname() . ':' . \getmypid() . ':' . \bin2hex(\random_bytes(4)), $telemetry);
+        if ($cohort === Cohort::Active) {
+            $source = new MaintenanceProjects($dbForPlatform, $cycle->period, $region);
+            $dispatcher = new ProjectDispatcher($publisherForDeletes);
+
+            return new Loop(
+                factory: fn (Store $store): Scheduler => new Scheduler(
+                    source: $source,
+                    store: $store,
+                    tickSeconds: Cycle::TICK,
+                    syncSeconds: \min($cycle->period, self::SYNC),
+                    snapshotSeconds: \min($cycle->period, self::SNAPSHOT),
+                    recoverSeconds: \min($cycle->period, Cycle::INTERVAL),
+                    leaseSeconds: Cycle::LEASE,
+                    token: $token,
+                    telemetry: $telemetry,
+                    onError: function (\Throwable $error): void {
+                        Span::init('schedule.maintenance.reconcile');
+                        Span::add('cohort', Cohort::Active->value);
+                        Span::current()?->finish(error: $error);
+
+                        Console::error('schedule maintenance (active): ' . $error->getMessage());
+                    },
+                ),
+                handler: $dispatcher(...),
+            );
+        }
+
+        $dispatcher = new Dispatcher($publisherForMaintenance, $cycle, $region, $cohort);
+
+        return new Loop(
+            factory: fn (Store $store): Scheduler => $cycle->scheduler($store, $token, $telemetry),
+            handler: $dispatcher(...),
+        );
     }
 
     public function run(Loop $loop, Cohort $cohort, Group $pools): void

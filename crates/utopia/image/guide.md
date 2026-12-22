@@ -50,7 +50,7 @@ echo substr($image->output('webp', 75), 8, 4), "\n"; // WEBP
 
 ## Decorate it
 
-Borders, rounded corners, opacity, rotation and a background colour chain like the PHP setters. Colours are ImageMagick colour strings.
+Borders, rounded corners, opacity, rotation and a background colour are set in a chain: each setter returns the image, inside a `Result` when it checks its value. Colours are ImageMagick colour strings.
 
 ```rust
 use utopia_image::{Image, OutputFormat};

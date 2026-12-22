@@ -9,6 +9,7 @@ services:
         VERSION: dev
     image: appwrite-dev
     volumes:
+      - appwrite-console-features:/run/appwrite-console:rw
       - /var/run/docker.sock:/var/run/docker.sock
       - ./docker-compose.yml:/usr/src/code/docker-compose.yml
       - ./.env:/usr/src/code/.env
@@ -109,16 +110,8 @@ services:
   appwrite-worker-webhooks:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-webhooks/Dockerfile
+    image: appwrite-worker-webhooks-dev
     depends_on:
       - request-catcher-sms
       - request-catcher-webhook
@@ -177,16 +170,8 @@ services:
   appwrite-worker-screenshots:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-screenshots/Dockerfile
+    image: appwrite-worker-screenshots-dev
   appwrite-worker-videos:
     build:
       context: .
@@ -216,29 +201,13 @@ services:
   appwrite-worker-executions:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-executions/Dockerfile
+    image: appwrite-worker-executions-dev
   appwrite-worker-functions:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-functions/Dockerfile
+    image: appwrite-worker-functions-dev
   appwrite-worker-maintenance:
     build:
       context: .
@@ -255,16 +224,8 @@ services:
   appwrite-worker-mails:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-mails/Dockerfile
+    image: appwrite-worker-mails-dev
     depends_on:
       - maildev
   appwrite-worker-notifications:
@@ -406,16 +367,8 @@ services:
   appwrite-task-stats-resources:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/task-stats-resources/Dockerfile
+    image: appwrite-task-stats-resources-dev
   dns:
     image: alpinelinux/unbound:latest@sha256:8d2611fe8fcbd8e26b6f88e2eb0c3b803368195d50cfa0c30fdfaa5087076709
     container_name: appwrite-dns
@@ -497,65 +450,6 @@ services:
       - 9507:5000
     networks:
       - appwrite
-  # LDAP directory the Project suite signs in against (seeded by openldap-seed).
-  # Run dev/openldap/certs.sh first so it serves the certificates the TLS tests trust.
-  openldap:
-    profiles:
-      - openldap
-    image: osixia/openldap:1.5.0
-    container_name: appwrite-openldap
-    logging:
-      driver: json-file
-      options:
-        max-file: "5"
-        max-size: 10m
-    networks:
-      - appwrite
-    ports:
-      - 3389:389
-      - 3636:636
-    volumes:
-      - ./dev/openldap/certs:/certs:ro
-    environment:
-      - LDAP_ORGANISATION=Appwrite Test
-      - LDAP_DOMAIN=appwrite.test
-      - LDAP_ADMIN_PASSWORD=${LDAP_ADMIN_PASSWORD:-adminpassword}
-      - LDAP_TLS=true
-      - LDAP_TLS_VERIFY_CLIENT=never
-      - LDAP_SEED_INTERNAL_LDAP_TLS_CRT_FILE=/certs/ldap.crt
-      - LDAP_SEED_INTERNAL_LDAP_TLS_KEY_FILE=/certs/ldap.key
-      - LDAP_SEED_INTERNAL_LDAP_TLS_CA_CRT_FILE=/certs/ca.crt
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - test -e /container/run/state/slapd-first-start-done && ldapwhoami -x -H ldapi:/// -D cn=admin,dc=appwrite,dc=test -w "$$LDAP_ADMIN_PASSWORD"
-      interval: 1s
-      timeout: 5s
-      retries: 120
-
-  # One-shot loader of dev/openldap/seed.ldif, on its own profile so that
-  # `up --wait` never waits on it: run it with `run --rm openldap-seed`.
-  openldap-seed:
-    profiles:
-      - openldap-seed
-    image: osixia/openldap:1.5.0
-    container_name: appwrite-openldap-seed
-    networks:
-      - appwrite
-    volumes:
-      - ./dev/openldap/seed.ldif:/seed.ldif:ro
-    entrypoint:
-      - sh
-      - -c
-      - |
-        ldapadd -c -x -H ldap://openldap -D cn=admin,dc=appwrite,dc=test \
-          -w $${LDAP_ADMIN_PASSWORD} -f /seed.ldif >/dev/null
-        ldapsearch -x -H ldap://openldap -s base -b cn=appwrite-posix,ou=groups,dc=appwrite,dc=test \
-          -D cn=admin,dc=appwrite,dc=test -w $${LDAP_ADMIN_PASSWORD} >/dev/null \
-          || { echo "LDAP fixtures did not load." >&2; exit 1; }
-        echo "LDAP fixtures loaded."
-    environment:
-      - LDAP_ADMIN_PASSWORD=${LDAP_ADMIN_PASSWORD:-adminpassword}
 
   gitea:
     profiles:
@@ -569,6 +463,7 @@ services:
         max-size: 10m
     networks:
       - appwrite
+      - builds
     ports:
       - 9515:3000
     volumes:
@@ -721,6 +616,36 @@ services:
       - mariadb
     ports:
       - "9510:3306"
+  # MySQL, the engine Appwrite Cloud runs on, for the suites that check an adapter against it
+  # (`COMPOSE_PROFILES=mysql`, `_APP_DB_ADAPTER=mysql`, `_APP_DB_HOST=mysql`, `_APP_DB_PORT=3306`).
+  mysql:
+    profiles:
+      - mysql
+    image: mysql:8.0.43
+    container_name: appwrite-mysql
+    restart: unless-stopped
+    networks:
+      - appwrite
+    ports:
+      - "9516:3306"
+    volumes:
+      - appwrite-mysql:/var/lib/mysql:rw
+    environment:
+      - MYSQL_ROOT_PASSWORD=${_APP_DB_ROOT_PASS}
+      - MYSQL_DATABASE=${_APP_DB_SCHEMA}
+      - MYSQL_USER=${_APP_DB_USER}
+      - MYSQL_PASSWORD=${_APP_DB_PASS}
+    command:
+      - mysqld
+      - --skip-log-bin
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysql --protocol=tcp -h127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent -e "SELECT 1"
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
   mongodb:
     profiles:
       - mongodb
@@ -765,6 +690,7 @@ services:
     restart: unless-stopped
     networks:
       - appwrite
+      - builds
     environment:
       - MINIO_ROOT_USER=${_APP_STORAGE_S3_ACCESS_KEY:-minio}
       - MINIO_ROOT_PASSWORD=${_APP_STORAGE_S3_SECRET:-minio12345}
@@ -784,6 +710,82 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+  # The Rust API is part of docker-compose.yml. Development builds it from source, and starts it
+  # with the `rust` profile, which .env enables: the Users module exists only in Rust, so a stack without it
+  # cannot serve `/v1/users`. Drop `rust` from COMPOSE_PROFILES only for a PHP-only run that never calls Users.
+  appwrite-rust:
+    profiles:
+      - rust
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+    image: appwrite-rust-dev
+    environment:
+      - _APP_CUSTOM_DOMAIN_DENY_LIST
+      - _APP_DOMAIN_TARGET_CNAME
+      - _APP_DOMAIN_TARGET_A
+      - _APP_DOMAIN_TARGET_AAAA
+      - _APP_DOMAIN_TARGET_CAA
+      - _APP_DOMAINS_NAMESERVERS
+      - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_SIZE_LIMIT
+    volumes:
+      - appwrite-console-features:/run/appwrite-console:ro
+    ports:
+      - 9530:80
+    labels:
+      # Development and the E2E suites also reach it as `localhost`.
+      traefik.http.routers.appwrite_rust_http.rule: &rust_rule >-
+        (Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))
+        && (
+        PathPrefix(`/v1/account`)
+        || PathPrefix(`/v1/users`)
+        || PathPrefix(`/v1/teams`)
+        || PathPrefix(`/v1/databases`)
+        || PathPrefix(`/v1/tablesdb`)
+        || PathPrefix(`/v1/messaging`)
+        || PathPrefix(`/v1/functions`)
+        || PathPrefix(`/v1/sites`)
+        || Path(`/v1/avatars/qr`)
+        || Path(`/v1/avatars/initials`)
+        || PathPrefix(`/v1/avatars/flags/`)
+        || PathPrefix(`/v1/avatars/browsers/`)
+        || PathPrefix(`/v1/avatars/credit-cards/`)
+        || PathPrefix(`/v1/locale`)
+        || PathPrefix(`/v1/proxy`)
+        || PathPrefix(`/v1/reviews`)
+        || PathPrefix(`/v1/console/scopes/`)
+        || Path(`/v1/console/variables`)
+        || Path(`/v1/console/oauth2-providers`)
+        || PathPrefix(`/v1/console/templates/email/`)
+        || Path(`/v1/console/resources`)
+        || PathPrefix(`/v1/storage`)
+        )
+        && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      traefik.http.routers.appwrite_rust_https.rule: *rust_rule
+
+  # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
+  # nothing, and answers a write only as a dry run (tests/e2e/Client.php, _APP_E2E_DRY_RUN).
+  # Reached by its name on the network only: no Traefik router, no published port.
+  appwrite-rust-shadow:
+    profiles: !override
+      - rust-shadow
+    extends:
+      file: docker-compose.yml
+      service: appwrite-rust
+    build:
+      context: .
+      dockerfile: Dockerfile.rust
+    image: appwrite-rust-dev
+    container_name: appwrite-rust-shadow
+    ports: !reset []
+    labels: !reset []
+    volumes: !reset []
+    environment:
+      - _APP_RUST_SHADOW=enabled
+      # A dry run covers every module, whatever the live Rust API beside it serves.
+      - _APP_RUST_MODULES=all
+
 configs:
   redisinsight-connections.json:
     content: |
@@ -839,4 +841,6 @@ networks:
           ip_range: 203.0.0.128/25
           gateway: 203.0.0.254
 volumes:
+  appwrite-console-features:
+  appwrite-mysql:
   appwrite-gitea: null

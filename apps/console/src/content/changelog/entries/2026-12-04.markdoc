@@ -1,0 +1,19 @@
+---
+layout: changelog
+title: "Review every pull request with Appwrite Reviews"
+date: 2026-12-04
+cover: /images/blog/introducing-appwrite-reviews/cover.avif
+tags: integrations, console, functions, sites
+---
+
+[Appwrite Reviews](/docs/products/reviews) brings AI code review to the pull requests in your Git repositories on GitHub, GitLab, Gitea, Bitbucket, and Origin. Turn it on for a repository from the new **Review** page in your project, and every pull request gets a summary, findings as inline comments on the lines they concern, a verdict, and a merge confidence grade from S to F.
+
+Mention the reviewer in a pull request comment to ask about a change, request a new review, or teach it a preference for later reviews. Each repository is reviewed at Basic, Normal, or Expert [strength](/docs/products/reviews/strength), billed in credits with no per-seat fees, and every plan includes credits each month. Appwrite Reviews is available on Appwrite Cloud.
+
+{% arrow_link href="/blog/post/introducing-appwrite-reviews" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/reviews/quick-start" %}
+Review your first pull request
+{% /arrow_link %}

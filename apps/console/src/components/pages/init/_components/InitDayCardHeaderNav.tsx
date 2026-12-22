@@ -4,7 +4,10 @@ import {
   getInitDayCardId,
   scrollToInitDayCard,
 } from '@/lib/init/scroll-to-day-card'
-import type { LaunchEventDayView } from '@/lib/init/types'
+import {
+  formatLaunchEventDayName,
+  type LaunchEventDayView,
+} from '@/lib/init/types'
 import { Link2 } from 'lucide-react'
 
 interface InitDayCardHeaderNavProps {
@@ -27,7 +30,7 @@ export function InitDayCardHeaderNav({ day }: InitDayCardHeaderNavProps) {
       size="icon"
       className="size-6 shrink-0 text-muted-foreground"
     >
-      <a href={hash} aria-label={`Link to day ${day.day}`} onClick={handleClick}>
+      <a href={hash} aria-label={`Link to ${formatLaunchEventDayName(day)}`} onClick={handleClick}>
         <Link2 className="size-3.5" aria-hidden />
       </a>
     </Button>

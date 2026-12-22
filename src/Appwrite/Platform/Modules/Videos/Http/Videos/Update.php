@@ -84,7 +84,7 @@ class Update extends Base
         Event $queueForEvents,
         SegmentCache $segmentCache
     ): void {
-        $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
+        $current = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId, nested: true);
 
         $roles = $authorization->getRoles();
         $isAPIKey = $user->isKey($roles);
@@ -118,7 +118,7 @@ class Update extends Base
         $updates = [];
         if ($name !== null) {
             $updates['name'] = $name;
-            $updates['search'] = \implode(' ', [$video->getAttribute('fileId', ''), $name]);
+            $updates['search'] = \implode(' ', [$current->getAttribute('fileId', ''), $name]);
         }
         if ($permissions !== null) {
             $updates['$permissions'] = $permissions;
@@ -127,9 +127,9 @@ class Update extends Base
         $data = new Document($updates);
 
         if ($isAPIKey || $isPrivilegedUser) {
-            $video = $authorization->skip(fn () => $dbForProject->updateDocument('videos', $video->getId(), $data));
+            $video = $authorization->skip(fn () => $dbForProject->updateDocument('videos', $current->getId(), $data));
         } else {
-            $video = $dbForProject->updateDocument('videos', $video->getId(), $data);
+            $video = $dbForProject->updateDocument('videos', $current->getId(), $data);
         }
 
         // Drop Fastly's public segment copies for this video (old updatedAt URLs
@@ -137,6 +137,9 @@ class Update extends Base
         $segmentCache->purge($project->getId(), $video->getId());
 
         $queueForEvents->setParam('videoId', $video->getId());
+
+        // Update skips subqueries; name and permissions do not change renditions.
+        $video->setAttribute('renditions', $current->getAttribute('renditions', []));
 
         $response->dynamic($video, Response::MODEL_VIDEO);
     }

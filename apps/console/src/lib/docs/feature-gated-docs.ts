@@ -1,5 +1,10 @@
 import { isAgentDocsEnabled, isAgentDocsSlug } from './agent-docs-feature'
 import {
+  isBeepDocsEnabled,
+  isBeepDocsSlug,
+  shouldBlockBeepDocs,
+} from './beep-docs-feature'
+import {
   isAnalyticsDocsEnabled,
   isAnalyticsDocsSlug,
   shouldBlockAnalyticsDocs,
@@ -9,11 +14,6 @@ import {
   isPartnersDocsSlug,
   shouldBlockPartnersDocs,
 } from './partners-docs-feature'
-import {
-  isVideosDocsEnabled,
-  isVideosDocsSlug,
-  shouldBlockVideosDocs,
-} from './videos-docs-feature'
 import {
   isZeroDocsEnabled,
   isZeroDocsSlug,
@@ -28,7 +28,7 @@ export function isFeatureGatedDocsSlugHidden(
   options?: {
     deferPartnersOnServer?: boolean
     deferAnalyticsOnServer?: boolean
-    deferVideosOnServer?: boolean
+    deferBeepOnServer?: boolean
     deferZeroOnServer?: boolean
   },
 ): boolean {
@@ -41,9 +41,9 @@ export function isFeatureGatedDocsSlugHidden(
     if (options?.deferAnalyticsOnServer) return shouldBlockAnalyticsDocs()
     return !isAnalyticsDocsEnabled()
   }
-  if (isVideosDocsSlug(slug)) {
-    if (options?.deferVideosOnServer) return shouldBlockVideosDocs()
-    return !isVideosDocsEnabled()
+  if (isBeepDocsSlug(slug)) {
+    if (options?.deferBeepOnServer) return shouldBlockBeepDocs()
+    return !isBeepDocsEnabled()
   }
   if (isZeroDocsSlug(slug)) {
     if (options?.deferZeroOnServer) return shouldBlockZeroDocs()

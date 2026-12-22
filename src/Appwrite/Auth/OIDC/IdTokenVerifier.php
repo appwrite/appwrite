@@ -11,13 +11,18 @@ use Utopia\Database\Document;
  * profile from the oAuthProviders config.
  *
  * The JWT layer (signature, expiry, not-before, age) is the same library that
- * signs Appwrite's own JWTs. It verifies with the pinned RS256 whatever the
+ * signs Appwrite's own JWTs. It verifies with the pinned algorithm whatever the
  * token header claims, which defeats algorithm confusion. The OpenID claims
  * (issuer, audience, nonce, subject) and a future `iat` are checked here.
  */
 class IdTokenVerifier
 {
     public const CLOCK_SKEW = 60; // seconds
+
+    /**
+     * Jwks only converts RSA keys, so a provider moving off RS256 needs both changed.
+     */
+    private const string ALGORITHM = 'RS256';
 
     /**
      * Upper bound on token age since `iat`. Providers set `exp` minutes after
@@ -55,6 +60,11 @@ class IdTokenVerifier
             throw new Exception(Exception::USER_OAUTH2_TOKEN_INVALID, 'Missing key ID');
         }
 
+        // The library uses `alg` as an array key without checking that it is a string
+        if (!\is_string($header['alg'] ?? '')) {
+            throw new Exception(Exception::USER_OAUTH2_TOKEN_INVALID, 'Malformed token');
+        }
+
         $pem = $this->jwks->getKey($profile->getAttribute('jwksUrl', ''), $kid);
         if ($pem === null) {
             throw new Exception(Exception::USER_OAUTH2_TOKEN_INVALID, 'Unknown signing key');
@@ -66,7 +76,7 @@ class IdTokenVerifier
         }
 
         try {
-            $claims = (new JWT($publicKey, 'RS256', self::MAX_AGE, self::CLOCK_SKEW))
+            $claims = (new JWT($publicKey, self::ALGORITHM, self::MAX_AGE, self::CLOCK_SKEW))
                 ->registerKeys([$kid => $publicKey])
                 ->decode($idToken);
         } catch (JWTException $error) {

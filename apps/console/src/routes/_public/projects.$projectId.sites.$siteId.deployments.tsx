@@ -9,7 +9,8 @@ import { ensureQueryDataIfFound } from '@/lib/react-query/ensure-query-data-if-f
 import { vcsInstallationsQueryOptions } from '@/lib/react-query/hooks/vcs'
 import { Query } from '@appwrite.io/console'
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { getRedeploySourceDeploymentId } from '@/lib/utils/deployment-status'
 
 const DEPLOYMENTS_SELECT = [

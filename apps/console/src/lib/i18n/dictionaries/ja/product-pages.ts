@@ -492,12 +492,12 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Managed PostgreSQL and databases for every model':
     'マネージド PostgreSQL とあらゆるモデル向けのデータベース',
   'Managed PostgreSQL and MySQL': 'マネージド PostgreSQL と MySQL',
-  'Managed PostgreSQL hosting and app databases':
-    'マネージド PostgreSQL ホスティングとアプリ向けデータベース',
+  'App databases: PostgreSQL, MySQL, tables, and vectors':
+    'アプリ向けデータベース: PostgreSQL、MySQL、テーブル、ベクトル',
   'Managed PostgreSQL hosting with full SQL, pgvector, and portable schemas for Prisma, Drizzle, and existing tooling.':
     'フル SQL、pgvector、Prisma や Drizzle などの既存ツール向けの移植可能なスキーマを備えたマネージド PostgreSQL ホスティング。',
-  'Managed PostgreSQL hosting with pgvector, plus TablesDB, DocumentsDB, and VectorsDB. Dedicated compute, backups, replicas, and PITR.':
-    'pgvector 対応のマネージド PostgreSQL ホスティングに加え、TablesDB、DocumentsDB、VectorsDB。専用コンピュート、バックアップ、レプリカ、PITR。',
+  'Five database models in one project: TablesDB, DocumentsDB, and VectorsDB, plus managed PostgreSQL and MySQL. Serverless or dedicated compute, backups, replicas, and PITR.':
+    '1 つのプロジェクトで 5 つのデータベースモデル。TablesDB、DocumentsDB、VectorsDB に加え、マネージド PostgreSQL と MySQL。サーバーレスまたは専用コンピュート、バックアップ、レプリカ、PITR。',
   'PostgreSQL docs': 'PostgreSQL のドキュメント',
   'PostgreSQL quick start': 'PostgreSQL のクイックスタート',
   'Dedicated managed PostgreSQL and MySQL engines you connect to with standard SQL clients.':
@@ -820,9 +820,10 @@ export const jaProductPagesDictionary: Record<string, string> = {
     'Appwrite CLI と appwrite.config.json を使って、CI やターミナルからデプロイできます。',
 
   // Managed PostgreSQL product page
-  'Managed PostgreSQL hosting': 'マネージド PostgreSQL ホスティング',
-  'Managed PostgreSQL hosting on Appwrite. Every database is provisioned for your project with a TLS hostname, connection pooling, extensions like pgvector, backups, PITR, replicas, and branches.':
-    'Appwrite のマネージド PostgreSQL ホスティング。すべてのデータベースは、TLS 対応のホスト名、コネクションプーリング、pgvector などの拡張機能、バックアップ、PITR、レプリカ、Branch とともにプロジェクト専用にプロビジョニングされます。',
+  'Managed PostgreSQL hosting, Postgres as a service':
+    'マネージド PostgreSQL ホスティング、Postgres as a Service',
+  'Postgres as a service on Appwrite. Every database is provisioned for your project with a TLS hostname, connection pooling, extensions like pgvector, backups, PITR, replicas, and branches.':
+    'Appwrite の Postgres as a Service。すべてのデータベースは、TLS 対応のホスト名、コネクションプーリング、pgvector などの拡張機能、バックアップ、PITR、レプリカ、Branch とともにプロジェクト専用にプロビジョニングされます。',
   'Raw Postgres, fully managed': 'そのままの Postgres、フルマネージドで',
   'Appwrite runs the engine and you keep the SQL: connect with psql or any driver, bring your own ORM and migrations, and use the full PostgreSQL feature set with no Appwrite layer in between. Each database is provisioned in your project region with its own hostname, credentials, and TLS.':
     'エンジンの運用は Appwrite が担い、SQL はそのまま使えます。psql や任意のドライバーで接続し、好きな ORM とマイグレーションを持ち込み、Appwrite の層を挟まずに PostgreSQL のすべての機能を使えます。各データベースはプロジェクトのリージョンに、独自のホスト名、認証情報、TLS 付きでプロビジョニングされます。',
@@ -1331,7 +1332,6 @@ export const jaProductPagesDictionary: Record<string, string> = {
   Encode: 'エンコード',
   Stream: 'ストリーム',
   'Probed metadata': '解析済みメタデータ',
-  'Welcome to the launch': 'ローンチへようこそ',
   '3 outputs': '3 つの出力',
   'HLS, DASH, and CMAF': 'HLS、DASH、CMAF',
   Adaptive: 'アダプティブ',
@@ -1352,7 +1352,6 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Same sprites, same index': '同じスプライト、同じインデックス',
   'Master manifest URL': 'マスターマニフェスト URL',
   Excerpt: '抜粋',
-  'Demo video by McPix22': 'McPix22 のデモ動画',
   'Inspect quality as viewers play': '再生中の品質を検査',
   'Pop the inspector out beside any video in the Console. Watch a live experience score for that session, then drill into buffer, bitrate, dropped frames, and diagnostics when a stream misses the sub 100 ms first frame.':
     'コンソールで任意の動画の横にインスペクターを切り離して開けます。そのセッションのライブ体験スコアを確認し、ストリームが 100 ms 未満の最初のフレームを逃したときは、バッファ、ビットレート、ドロップフレーム、診断を掘り下げられます。',
@@ -1377,8 +1376,8 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Flutter · React Native': 'Flutter · React Native',
   'First frame under 100 ms': '最初のフレームは 100 ms 未満',
   'Press play, see picture in under 100 ms': '再生を押して 100 ms 未満で映像を表示',
-  'No waiting on the whole file. Streams open from a few kilobytes and one short segment, so picture lands before anyone notices.':
-    'ファイル全体を待つ必要はありません。ストリームは数 KB と短いセグメント 1 つで始まり、誰かが気づく前に映像が表示されます。',
+  'No waiting on the whole file. Manifests are built from metadata held in memory, and every segment comes from the nearest of 120+ CDN PoPs, so picture lands before anyone notices.':
+    'ファイル全体を待つ必要はありません。マニフェストはメモリ上のメタデータから生成され、すべてのセグメントは 120 以上の CDN PoP のうち最寄りから配信されるため、誰かが気づく前に映像が表示されます。',
   'Master manifest': 'マスターマニフェスト',
   'First segment': '最初のセグメント',
   'Under 100 ms': '100 ms 未満',
@@ -1389,11 +1388,49 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Still downloading, no picture yet': 'ダウンロード中、まだ映像なし',
   budget: '予算',
   'to spare': '余裕',
-  'Manifest to map the stream': 'ストリームを示すマニフェスト',
-  'Starting rung, 1080p next': '開始の段、次に 1080p',
   'Segment to paint a frame': 'フレーム描画までのセグメント',
   'Picture on screen': '映像を表示中',
   'Climbs the ladder': 'ラダーを上がる',
+  'Demo video by McPix22': 'McPix22 のデモ動画',
+  '[Water rushing]': '[水の流れる音]',
+  'Appwrite player': 'Appwrite プレーヤー',
+  'Manifests, from memory': 'マニフェスト、メモリから',
+  'Segments, from the nearest PoP': 'セグメント、最寄りの PoP から',
+  'Manifest, built from metadata in memory': 'メモリ上のメタデータから生成するマニフェスト',
+  'CDN PoPs keep every segment close to viewers':
+    'CDN PoP がすべてのセグメントを視聴者の近くに保持',
+  'Encode on CPU, or on dedicated GPUs': 'CPU で、または専用 GPU でエンコード',
+  'Every plan encodes renditions on CPU in the background. On Enterprise, dedicated GPUs get long and 4K videos ready in a fraction of the time.':
+    'すべてのプランで、レンディションはバックグラウンドの CPU でエンコードされます。Enterprise では、専用 GPU により長尺動画や 4K 動画をわずかな時間で準備できます。',
+  'CPU encoding': 'CPU エンコード',
+  'Every plan': 'すべてのプラン',
+  'Renditions encode in the background on every plan and report status and progress until each one is ready to stream.':
+    'すべてのプランでレンディションはバックグラウンドでエンコードされ、配信可能になるまでステータスと進捗を報告します。',
+  'Any profile, any output': 'あらゆるプロファイル、あらゆる出力',
+  'Status and progress on every rendition': '各レンディションのステータスと進捗',
+  'GPU encoding': 'GPU エンコード',
+  'Encode on dedicated GPUs to get long and 4K videos ready in a fraction of the time, with no queue behind other uploads.':
+    '専用 GPU でエンコードし、長尺動画や 4K 動画をわずかな時間で準備。他のアップロードの後ろで待つこともありません。',
+  'Dedicated GPUs for your organization': '組織専用の GPU',
+  'Built for long and 4K sources': '長尺と 4K のソース向け',
+  'Built for coding agents':
+    'コーディングエージェントのために',
+  'Connect the Appwrite MCP server and your agent can create a database, install pgvector, branch it to test a migration, and run SQL without leaving the chat. Every change carries the agent\'s reason into your project\'s Activity log, so you can see what it did and why.':
+    'Appwrite MCP サーバーを接続すると、エージェントはチャットから離れずにデータベースの作成、pgvector のインストール、マイグレーションを試すための Branch 作成、SQL の実行ができます。すべての変更にはエージェントの理由が付き、プロジェクトの Activity ログに記録されるので、何をなぜ行ったかを確認できます。',
+  'MCP server docs':
+    'MCP サーバーのドキュメント',
+  'Appwrite for agents':
+    'エージェント向け Appwrite',
+  'Appwrite MCP server':
+    'Appwrite MCP サーバー',
+  'Provisioned':
+    'プロビジョニング済み',
+  'Reason saved to Activity':
+    '理由を Activity に記録',
+  'Can AI coding agents create and manage these databases?':
+    'AI コーディングエージェントはこれらのデータベースを作成・管理できますか？',
+  'Yes. The Appwrite MCP server exposes the whole PostgreSQL lifecycle as tools, so Claude Code, Cursor, Codex, or any MCP client can create a database, install extensions like pgvector, open a branch with its own expiry, run SQL, and take backups. Writes are marked as changes, so agents that read tool annotations ask before running them, and each one is logged with the agent\'s reason.':
+    'はい。Appwrite MCP サーバーは PostgreSQL のライフサイクル全体をツールとして公開しているため、Claude Code、Cursor、Codex など任意の MCP クライアントが、データベースの作成、pgvector などの拡張機能のインストール、有効期限付き Branch の作成、SQL の実行、バックアップの取得を行えます。書き込みは変更としてマークされるため、ツールのアノテーションを読むエージェントは実行前に確認し、各変更はエージェントの理由とともに記録されます。',
 
   // Monitors, Beep, and Reviews product pages
   // Beep product page
@@ -1616,11 +1653,11 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'It posts a verdict with every review: approve, request changes, or comment. The verdict and the grade cap are decided by code from the findings, not by the model, and a pull request from someone without write access is not approved by default. Each review also posts a status check, so your branch rules can require it.':
     'レビューごとに、承認、変更をリクエスト、コメントのいずれかの判定を投稿します。判定とグレードの上限は、モデルではなく指摘事項をもとにコードで決まり、書き込み権限のないユーザーからのプルリクエストはデフォルトでは承認されません。各レビューはステータスチェックも投稿するため、ブランチ保護ルールで必須にできます。',
   'Can I talk to the reviewer?': 'レビュアーと会話できますか?',
-  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. Answers use no credits.':
-    'はい。指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、会話で結論が出れば指摘を解決済みにしたり却下したりできます。また、以降のレビューのために学習を保存することもできます。回答ではクレジットを消費しません。',
+  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. An answer costs 1 credit, and resolving or dismissing a finding is free.':
+    'はい。指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、会話で結論が出れば指摘を解決済みにしたり却下したりできます。また、以降のレビューのために学習を保存することもできます。回答は 1 クレジットで、指摘の解決や却下は無料です。',
   'How is Reviews priced?': 'コードレビューの料金はどのように決まりますか?',
-  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. Answers in conversations, failed reviews, and skipped reviews are free.':
-    'レビューには Appwrite プランのクレジットを使用し、シート単位の料金はかかりません。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトあたり月 2,000 クレジット、Scale には 20,000 クレジットが含まれます。有料プランでは、追加クレジットは 100 クレジットあたり $1 です。会話での回答、失敗したレビュー、スキップされたレビューは無料です。',
+  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.':
+    'レビューには Appwrite プランのクレジットを使用し、シート単位の料金はかかりません。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトあたり月 2,000 クレジットが含まれます。有料プランでは、追加クレジットは 100 クレジットあたり $1 です。回答は 1 クレジットです。失敗したレビュー、スキップされたレビュー、指摘を解決または却下する返信は無料です。',
   'Does Reviews work with self-hosted Appwrite?':
     'コードレビューはセルフホストの Appwrite でも使えますか?',
   'Self-hosted instances can opt in by running the review service with their own model provider. Reviews there read the code without running commands in a sandbox.':
@@ -1640,10 +1677,10 @@ export const jaProductPagesDictionary: Record<string, string> = {
     '各指摘は、重要度、カテゴリ、わかりやすい説明とともに、変更された行に投稿されます。修正が小さく、局所的で、確実な場合は変更の提案として届き、すべての指摘に AI で修正するためのプロンプトが付きます。',
   'Grounded in your code, checked before it posts':
     'コードに基づき、投稿前に検証',
-  'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
-    'レビュアーは、プルリクエストのヘッド時点のリポジトリ全体、チームのガイドラインファイル、リンクされた Issue、ほかの CI アプリで失敗したチェックを読み込みます。ノーマルとエキスパートでは、隔離されたサンドボックスでコマンドを実行してバグの疑いを確かめられ、投稿前には 2 つめのモデルがすべての指摘を検証します。',
-  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. Answers use no credits.':
-    '指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、あなたが正しければスレッドを解決します。バグやセキュリティの問題については、事実が異なると示されるまで見解を変えません。回答ではクレジットを消費しません。',
+  'The reviewer searches the whole repository at the pull request’s head for the code a change touches, and reads your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
+    'レビュアーは、プルリクエストのヘッド時点のリポジトリ全体から変更に関わるコードを検索し、チームのガイドラインファイル、リンクされた Issue、ほかの CI アプリで失敗したチェックを読み込みます。ノーマルとエキスパートでは、隔離されたサンドボックスでコマンドを実行してバグの疑いを確かめられ、投稿前には 2 つめのモデルがすべての指摘を検証します。',
+  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.':
+    '指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、あなたが正しければスレッドを解決します。バグやセキュリティの問題については、事実が異なると示されるまで見解を変えません。回答は 1 クレジットで、指摘の解決は無料です。',
   'It remembers how your team works': 'チームのやり方を記憶',
   'Ask it to remember a preference in any pull request and it becomes a learning that later reviews and answers in that repository follow. See every learning in the Console, who asked for it, and remove the ones you no longer want.':
     'どのプルリクエストでも、好みを覚えるよう依頼すると学習として保存され、そのリポジトリでの以降のレビューと回答はそれに従います。コンソールではすべての学習と依頼者を確認でき、不要になった学習は削除できます。',
@@ -1679,7 +1716,7 @@ export const jaProductPagesDictionary: Record<string, string> = {
     'これは問題ありません。失敗した送信はキューがリトライします。',
   'Confirmed in the mail queue: failed sends retry three times, then land in the dead-letter queue. Dismissing this finding.':
     'メールキューで確認しました。失敗した送信は 3 回リトライされ、その後デッドレターキューに入ります。この指摘は却下します。',
-  'Answers use no credits': '回答ではクレジットを消費しません',
+  'Settling a finding is free': '指摘の解決は無料',
   'Reviews use your organization’s review credits.':
     'レビューには組織のレビュークレジットが使われます。',
   'Suggested change': '変更の提案',

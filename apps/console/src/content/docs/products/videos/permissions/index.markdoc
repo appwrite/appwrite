@@ -636,9 +636,8 @@ API keys and Console sessions manage videos through scopes:
 
 | Scope | Allows |
 |-------|--------|
-| `videos.read` | List and read videos, renditions, captions, and codecs |
+| `videos.read` | List and read videos, renditions, captions, codecs, and playback media. Guests hold this scope |
 | `videos.write` | Create, update, and delete videos, renditions, and captions |
-| `videos.play` | Load manifests, segments, captions, timelines, and thumbnails. Visitors who are not signed in have only this scope |
 | `project.videos.profiles.read` | List and read [encoding profiles](/docs/products/videos/profiles) |
 | `project.videos.profiles.write` | Create, update, and delete encoding profiles |
 

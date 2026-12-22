@@ -15,7 +15,8 @@ import { expect, test } from './fixtures'
  * The API is mocked at the network layer.
  */
 
-const NOW = '2026-11-23T13:55:15.000+00:00'
+// Recent, so the Console shows it as "… ago" instead of a date
+const NOW = new Date(Date.now() - 60 * 60_000).toISOString()
 
 const ACCOUNT = {
   $id: 'user000000000000000001',
@@ -235,8 +236,9 @@ const DATABASE_LINE = 'checkpoint complete'
 
 /**
  * The project's databases as the Databases page lists them: a PostgreSQL
- * database on dedicated compute, which logs, and a shared TablesDB, which
- * doesn't.
+ * database on dedicated compute, which logs, and two serverless TablesDB
+ * databases, which don't: one without a backing, one whose backing reports
+ * its engine on the serverless specification.
  */
 const DATABASE = {
   $id: 'compute1',
@@ -256,6 +258,14 @@ const SHARED_DATABASE = {
   type: 'tablesdb',
   engine: null,
   specification: null,
+}
+const SERVERLESS_DATABASE = {
+  ...DATABASE,
+  $id: 'serverless1',
+  name: 'Serverless',
+  type: 'tablesdb',
+  engine: 'mysql',
+  specification: 'serverless',
 }
 
 function projectLogs() {
@@ -310,8 +320,8 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-/** Turns the runtime logs flag on the way the debug menu does. */
-async function enableRuntimeLogs(
+/** Pins the console profile the way the debug menu does: runtime logs are Cloud only. */
+async function selectProfile(
   page: Page,
   id: 'cloud' | 'self-hosted' = 'cloud',
 ) {
@@ -319,8 +329,8 @@ async function enableRuntimeLogs(
     const profile = {
       id,
       label: id,
-      description: 'E2E override - runtime logs enabled',
-      features: { runtimeLogs: true },
+      description: 'E2E override',
+      features: {},
     }
     window.localStorage.setItem('debug:consoleProfile', JSON.stringify(profile))
     document.cookie = `debug_console_profile=${encodeURIComponent(
@@ -351,42 +361,60 @@ async function mockAppwriteApi(page: Page) {
         body: JSON.stringify(body),
       })
 
-    if (apiPath === '/logs/usage') {
-      // Lines per bucket, counted from the same rows the list returns
-      const resourceType = url.searchParams.get('resourceType') ?? ''
-      const resourceId = url.searchParams.get('resourceId') ?? ''
+    if (apiPath === '/usage/events') {
+      // logs.lines and logs.lines.stderr per bucket per resource, and
+      // deployments.logs.lines(.stderr) per function or site deployment
+      const types = equalValues(url, 'resourceType')
+      const ids = equalValues(url, 'resourceId')
+      const interval = url.searchParams.get('interval') ?? '1h'
       const step =
-        { '1m': 60, '15m': 900, '1h': 3600, '1d': 86400 }[
-          url.searchParams.get('interval') ?? '1h'
-        ]! * 1000
-      const deploymentIds = equalValues(url, 'deploymentId')
-      const rows = (
-        resourceType === 'databases'
-          ? projectLogs().filter((row) => row.resourceId === resourceId)
-          : resourceType
+        { '1m': 60, '15m': 900, '1h': 3600, '1d': 86400 }[interval]! * 1000
+      const startAt = url.searchParams.get('startAt')
+      const endAt = url.searchParams.get('endAt')
+      const resourceType = types?.[0] ?? ''
+      const resourceId = ids?.[0] ?? ''
+      // The function and site fixtures share deployment IDs, so only the
+      // function's lines stand in for a deployment
+      const source =
+        resourceType === 'deployments'
+          ? logsFor('functions', FUNCTION.$id).map((row) => ({
+              ...row,
+              resourceType: 'deployments',
+              resourceId: row.deploymentId,
+            }))
+          : resourceType && resourceId && resourceType !== 'databases'
             ? logsFor(resourceType, resourceId)
             : projectLogs()
-      ).filter(
-        (row) =>
-          (!deploymentIds || deploymentIds.includes(row.deploymentId)) &&
-          inWindow(url, row.timestamp),
-      )
-      const buckets = new Map<number, { total: number; stderr: number }>()
-      for (const row of rows) {
-        const start = Math.floor(Date.parse(row.timestamp) / step) * step
-        const bucket = buckets.get(start) ?? { total: 0, stderr: 0 }
-        bucket.total++
-        if (row.stream === 'stderr') bucket.stderr++
-        buckets.set(start, bucket)
+      const rows = source.filter((row) => {
+        const time = Date.parse(row.timestamp)
+        return (
+          (!types || types.includes(row.resourceType)) &&
+          (!ids || ids.includes(row.resourceId)) &&
+          (!startAt || time >= Date.parse(startAt)) &&
+          (!endAt || time <= Date.parse(endAt))
+        )
+      })
+      const series = (stderrOnly: boolean) => {
+        const buckets = new Map<number, number>()
+        for (const row of rows) {
+          if (stderrOnly && row.stream !== 'stderr') continue
+          const start = Math.floor(Date.parse(row.timestamp) / step) * step
+          buckets.set(start, (buckets.get(start) ?? 0) + 1)
+        }
+        return [...buckets]
+          .sort(([a], [b]) => a - b)
+          .map(([start, value]) => ({
+            time: new Date(start).toISOString(),
+            value,
+          }))
       }
       return json(200, {
-        interval: url.searchParams.get('interval'),
-        linesTotal: rows.length,
-        buckets: [...buckets]
-          .sort(([a], [b]) => a - b)
-          .map(([start, bucket]) => ({
-            date: new Date(start).toISOString(),
-            ...bucket,
+        interval,
+        metrics: [...url.searchParams]
+          .filter(([key]) => key.startsWith('metrics['))
+          .map(([, metric]) => ({
+            metric,
+            points: series(metric.endsWith('.stderr')),
           })),
       })
     }
@@ -481,7 +509,10 @@ async function mockAppwriteApi(page: Page) {
     if (apiPath === '/projects' || apiPath === '/organization/projects')
       return json(200, { total: 1, projects: [PROJECT] })
     if (apiPath === '/console/databases')
-      return json(200, { total: 2, databases: [DATABASE, SHARED_DATABASE] })
+      return json(200, {
+        total: 3,
+        databases: [DATABASE, SHARED_DATABASE, SERVERLESS_DATABASE],
+      })
     if (
       apiPath === '/project' ||
       apiPath === `/projects/${PROJECT.$id}` ||
@@ -527,6 +558,15 @@ async function pickStream(page: Page, stream: string) {
   await page.keyboard.press('Escape')
 }
 
+/** Right-clicks the line, opens its Filters submenu and picks `item`. */
+async function quickFilter(page: Page, line: RegExp, item: string) {
+  await page.getByRole('log').getByRole('button', { name: line }).click({
+    button: 'right',
+  })
+  await page.getByRole('menuitem', { name: 'Filters' }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
 async function expectRuntimeLogs(page: Page) {
   const logs = page.getByRole('log')
 
@@ -555,7 +595,7 @@ test.describe('runtime logs', () => {
   test('a function lists its active deployment runtime logs', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -568,23 +608,28 @@ test.describe('runtime logs', () => {
     // Another deployment from the picker
     await page.getByPlaceholder('Search logs...').fill('')
     const picker = page.getByRole('combobox', { name: 'Deployment' })
-    // Deployments without a commit message are named by how they were made
-    await expect(picker).toContainText('Manual deployment')
+    // Deployments are named by their ID, badged like the deployments list:
+    // the live one as Active, the rest by status
+    await expect(picker).toHaveText(`${ACTIVE}Active`)
     await picker.click()
     await expect(page.getByRole('option')).toHaveCount(2)
+    await expect(
+      page.getByRole('option').filter({ hasText: ACTIVE }),
+    ).toHaveText(new RegExp(`^${ACTIVE}.+ agoActive$`))
+    // The commit message is searchable, but not shown
     await page.getByPlaceholder('Search deployments').fill('checkout totals')
     await expect(page.getByRole('option')).toHaveCount(1)
-    // Only the commit's first line is shown
     await expect(page.getByRole('option')).toHaveText(
-      new RegExp(`^${OLDER_COMMIT}${OLDER}`),
+      new RegExp(`^${OLDER}.+ agoReady$`),
     )
+    await expect(page.getByRole('option')).not.toContainText(OLDER_COMMIT)
     await page.getByRole('option').filter({ hasText: OLDER }).click()
     await expect(page.getByRole('log')).toContainText(OTHER_DEPLOYMENT)
     await expect(page).toHaveURL(new RegExp(`deploymentId=${OLDER}`))
   })
 
   test('structured lines show level, message and fields', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -662,10 +707,51 @@ test.describe('runtime logs', () => {
     ).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
   })
 
+  test("a line's menu filters by its level and stream", async ({ page }) => {
+    await selectProfile(page)
+    await mockAppwriteApi(page)
+
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    const logs = page.getByRole('log')
+    await expect(logs).toContainText('payment failed', { timeout: 30_000 })
+
+    // Only the line's level, then every level again
+    await quickFilter(page, /payment failed/, 'Level: Error')
+    await expect(page).toHaveURL(/level=error/)
+    await expect(logs).toContainText(STDERR)
+    await expect(logs).not.toContainText('request completed')
+    await quickFilter(page, /payment failed/, 'Remove filter: Level')
+    await expect(logs).toContainText('request completed')
+    await expect(page).not.toHaveURL(/level=/)
+
+    // ...or hide it, which keeps the other levels checked
+    await quickFilter(page, /cache miss/, 'Exclude this value: Debug')
+    await expect(logs).not.toContainText('cache miss')
+    await expect(logs).toContainText('request completed')
+    await expect(page.getByText('Error, Warning, Info')).toBeVisible()
+    await page.getByRole('button', { name: 'Remove filter' }).click()
+    await expect(logs).toContainText('cache miss')
+
+    // The stream goes to the API, to show or to hide
+    await quickFilter(page, /request completed/, 'Stream: stdout')
+    await expect(page).toHaveURL(/stream=stdout/)
+    await expect(logs).toContainText(STDOUT)
+    await expect(logs).not.toContainText(STDERR)
+    await quickFilter(page, /request completed/, 'Remove filter: Stream')
+    await expect(page).not.toHaveURL(/stream=/)
+    await quickFilter(page, /request completed/, 'Exclude this value: stdout')
+    await expect(page).toHaveURL(/stream=stderr/)
+    await expect(logs).toContainText(STDERR)
+    await expect(logs).not.toContainText(STDOUT)
+  })
+
   test('the volume chart counts lines and zooms into a dragged window', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -674,8 +760,8 @@ test.describe('runtime logs', () => {
     )
 
     const chart = page.getByRole('region', { name: 'Log volume' })
-    // Six lines from the active deployment in the last hour, as the shared
-    // date picker names it
+    // Six lines in the last hour from the active deployment, as the shared
+    // date picker names it; the older deployment's line is left out
     await expect(chart).toContainText('6 lines', { timeout: 30_000 })
     await expect(page.getByRole('log')).toContainText(STDOUT)
     await expect(page.getByRole('button', { name: 'Last hour' })).toBeVisible()
@@ -708,7 +794,7 @@ test.describe('runtime logs', () => {
   })
 
   test('a site lists its active deployment runtime logs', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/sites/${SITE.$id}/runtime-logs`, {
@@ -727,7 +813,7 @@ test.describe('runtime logs', () => {
   test('a deployment page switches from build to runtime logs', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -742,7 +828,7 @@ test.describe('runtime logs', () => {
   })
 
   test('live tail reads every new page', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(
@@ -762,7 +848,7 @@ test.describe('runtime logs', () => {
   })
 
   test('the project Logs page lists every resource', async ({ page }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/logs`, {
@@ -792,13 +878,16 @@ test.describe('runtime logs', () => {
     await expect(logs).not.toContainText(SITE_LINE)
 
     // Databases on dedicated compute are listed from the Databases page's
-    // own list; shared ones don't log. A picked database is read by path.
+    // own list; serverless ones don't log. A picked database is read by path.
     await resource.click()
     await expect(
       page.getByRole('option', { name: DATABASE.name }),
     ).toBeVisible()
     await expect(
       page.getByRole('option', { name: SHARED_DATABASE.name }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('option', { name: SERVERLESS_DATABASE.name }),
     ).toHaveCount(0)
     const byPath = page.waitForRequest((request) => {
       const url = new URL(request.url())
@@ -848,16 +937,47 @@ test.describe('runtime logs', () => {
     )
   })
 
+  test("a line's menu filters the project Logs page by its resource", async ({
+    page,
+  }) => {
+    await selectProfile(page)
+    await mockAppwriteApi(page)
+
+    await page.goto(`/projects/${PROJECT.$id}/logs`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const logs = page.getByRole('log')
+    const resource = page.getByRole('combobox', { name: 'Resource' })
+    const siteLine = new RegExp(SITE_LINE)
+    await expect(logs).toContainText(SITE_LINE, { timeout: 30_000 })
+
+    // Its kind of resource, as the picker names it...
+    await quickFilter(page, siteLine, 'Resource type: Sites')
+    await expect(page).toHaveURL(/resource=sites(&|$)/)
+    await expect(resource).toContainText('All sites')
+    await expect(logs).not.toContainText(FUNCTION_LINE)
+
+    // ...then the resource itself
+    await quickFilter(page, siteLine, `Resource: ${SITE.name}`)
+    await expect(page).toHaveURL(new RegExp(`resource=sites(%3A|:)${SITE.$id}`))
+    await expect(resource).toContainText(SITE.name)
+
+    // A picked resource only clears, back to every resource
+    await quickFilter(page, siteLine, 'Remove filter: Resource')
+    await expect(page).not.toHaveURL(/resource=/)
+    await expect(logs).toContainText(FUNCTION_LINE)
+  })
+
   test('the project Logs page opens on its product empty state', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
     // A project that hasn't written a line yet
-    await page.route('**/v1/logs**', (route) => {
+    await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
       const url = new URL(route.request().url())
-      const body = url.pathname.endsWith('/usage')
-        ? { interval: '1m', linesTotal: 0, buckets: [] }
+      const body = url.pathname.endsWith('/usage/events')
+        ? { interval: '1m', metrics: [] }
         : { total: 0, logs: [] }
       return route.fulfill({
         status: 200,
@@ -880,21 +1000,90 @@ test.describe('runtime logs', () => {
     await expect(
       page.getByRole('link', { name: 'Read the docs' }),
     ).toBeVisible()
-    // No empty chart under it, and the toolbar stays to look further back
+    // It stands alone, like the other Observe pages' first view: no chart,
+    // no toolbar
     await expect(page.getByRole('region', { name: 'Log volume' })).toHaveCount(
       0,
     )
-    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
+    await expect(page.getByPlaceholder('Search logs...')).toHaveCount(0)
+  })
 
-    // A narrowed list is just empty, not new
-    await page.getByPlaceholder('Search logs...').fill('timeout')
-    await expect(page.getByText('No matching lines')).toBeVisible()
+  test('a quiet hour is told apart from a resource that never logged', async ({
+    page,
+  }) => {
+    await selectProfile(page)
+    await mockAppwriteApi(page)
+    // No line in the last hour; earlier today only the active deployment wrote
+    await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
+      const url = new URL(route.request().url())
+      const startAt = url.searchParams.get('startAt')
+      const dayLong =
+        !!startAt && Date.now() - Date.parse(startAt) > 2 * 60 * 60_000
+      const activeDeployment =
+        !!equalValues(url, 'resourceType')?.includes('deployments') &&
+        !!equalValues(url, 'resourceId')?.includes(ACTIVE)
+      const body = url.pathname.endsWith('/usage/events')
+        ? {
+            interval: url.searchParams.get('interval') ?? '1h',
+            metrics:
+              dayLong && activeDeployment
+                ? [
+                    {
+                      metric: 'deployments.logs.lines',
+                      points: [
+                        {
+                          time: new Date(
+                            Date.now() - 3 * 60 * 60_000,
+                          ).toISOString(),
+                          value: 4,
+                        },
+                      ],
+                    },
+                  ]
+                : [],
+          }
+        : { total: 0, logs: [] }
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin':
+            route.request().headers()['origin'] ?? '*',
+          'access-control-allow-credentials': 'true',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+    })
+
+    // The active deployment wrote lines earlier today: widen the range
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('No logs in this time range')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(
+      page.getByRole('button', { name: 'Show the last 24 hours' }),
+    ).toBeVisible()
+
+    // The older deployment never logged: the same empty list as Requests
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs?deploymentId=${OLDER}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    await expect(page.getByText('No logs yet')).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page.getByRole('button', { name: 'Show the last 24 hours' }),
+    ).toHaveCount(0)
+    // The toolbar stays, as it does on the tabs beside it
+    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
   })
 
   test('the project Logs page keeps its filters in the URL', async ({
     page,
   }) => {
-    await enableRuntimeLogs(page)
+    await selectProfile(page)
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/logs?stream=stderr&q=rendered`, {
@@ -914,7 +1103,8 @@ test.describe('runtime logs', () => {
     await expect(page).toHaveURL(/stream=stderr/)
   })
 
-  test('the tab stays hidden while the flag is off', async ({ page }) => {
+  test('self-hosted keeps runtime logs hidden', async ({ page }) => {
+    await selectProfile(page, 'self-hosted')
     await mockAppwriteApi(page)
 
     await page.goto(`/projects/${PROJECT.$id}/functions/${FUNCTION.$id}`, {
@@ -930,7 +1120,7 @@ test.describe('runtime logs', () => {
       page.locator(`a[href$="/projects/${PROJECT.$id}/logs"]`),
     ).toHaveCount(0)
 
-    // A direct link falls back to the function
+    // Self-hosted servers have no /v1/logs, so a direct link falls back to the function
     await page.goto(
       `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
       { waitUntil: 'domcontentloaded' },
@@ -942,29 +1132,5 @@ test.describe('runtime logs', () => {
       waitUntil: 'domcontentloaded',
     })
     await expect(page).toHaveURL(/\/overview/, { timeout: 30_000 })
-  })
-
-  test('self-hosted keeps runtime logs hidden even with the flag on', async ({
-    page,
-  }) => {
-    await enableRuntimeLogs(page, 'self-hosted')
-    await mockAppwriteApi(page)
-
-    await page.goto(`/projects/${PROJECT.$id}/functions/${FUNCTION.$id}`, {
-      waitUntil: 'domcontentloaded',
-    })
-    await expect(page.getByRole('tab', { name: 'Executions' })).toBeVisible({
-      timeout: 30_000,
-    })
-    await expect(
-      page.getByRole('tab', { name: 'Logs', exact: true }),
-    ).toHaveCount(0)
-
-    // Self-hosted servers have no /v1/logs, so a direct link falls back too
-    await page.goto(
-      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
-      { waitUntil: 'domcontentloaded' },
-    )
-    await expect(page).not.toHaveURL(/runtime-logs/, { timeout: 30_000 })
   })
 })

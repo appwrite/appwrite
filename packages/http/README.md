@@ -293,6 +293,11 @@ To learn more about architecture and features for this library, check out more i
 
 Utopia HTTP requires PHP 8.3 or later. We recommend using the latest PHP version whenever possible.
 
+The `utopia` PHP extension (`ext-utopia`, built from `crates/extension` in appwrite/appwrite) is
+optional. When it is loaded, it serves `Utopia\Http\Router` in place of `src/Router.php`, unless its
+`utopia.libraries` setting leaves `http-router` out; leave it out if your `utopia-php/http` is
+older than the extension's build.
+
 ## More from Utopia
 
 Our ecosystem supports other thin PHP projects aiming to extend the core PHP Utopia HTTP.

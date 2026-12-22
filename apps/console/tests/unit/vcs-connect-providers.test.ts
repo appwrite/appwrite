@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  getDeploymentProvider,
+  getRepositoryUrl,
   getVcsProviderColumns,
   getVisibleVcsOAuthProviders,
 } from '@/lib/vcs/providers'
@@ -34,5 +36,41 @@ describe('Git connect provider columns', () => {
       getVcsProviderColumns(i + 1),
     )
     expect(columns).toEqual([1, 2, 3, 2, 3, 3, 3, 3, 3, 3, 3])
+  })
+})
+
+describe('repository links from SDK models', () => {
+  test('keeps the self-hosted GitLab root when the repository is in a subgroup', () => {
+    expect(
+      getRepositoryUrl(
+        { provider: 'gitlab', name: 'website', organization: 'team/web' },
+        {
+          organization: 'team',
+          organizationUrl: 'https://git.example.test/team',
+        },
+      ),
+    ).toBe('https://git.example.test/team/web/website')
+  })
+
+  test('identifies a deployment by the host and falls back to Git for other hosts', () => {
+    const deployment = {
+      type: 'vcs',
+      providerRepositoryName: 'website',
+      providerRepositoryUrl: 'https://github.com/team/website',
+    }
+    expect(getDeploymentProvider(deployment)?.id).toBe('github')
+    expect(
+      getDeploymentProvider({
+        ...deployment,
+        providerRepositoryUrl: 'https://example.test/github.com/website',
+      })?.label,
+    ).toBe('Git')
+    expect(
+      getDeploymentProvider({
+        type: 'manual',
+        providerRepositoryName: '',
+        providerRepositoryUrl: '',
+      }),
+    ).toBeNull()
   })
 })

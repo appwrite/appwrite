@@ -27,6 +27,8 @@
         <ini name="error_reporting" value="-1"/>
         <env name="CLICKHOUSE_HOST" value="127.0.0.1"/>
         <env name="CLICKHOUSE_PORT" value="18223"/>
+        <env name="CLICKHOUSE_PAIR_A_PORT" value="18224"/>
+        <env name="CLICKHOUSE_PAIR_B_PORT" value="18225"/>
         <env name="MARIADB_HOST" value="127.0.0.1"/>
         <env name="MARIADB_PORT" value="13316"/>
     </php>

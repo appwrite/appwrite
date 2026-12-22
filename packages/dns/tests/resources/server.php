@@ -3,6 +3,8 @@
 require __DIR__ . '/../../vendor/autoload.php';
 
 use Utopia\DNS\Adapter\Swoole;
+use Utopia\DNS\DNSSEC\Key;
+use Utopia\DNS\DNSSEC\Signer;
 use Utopia\DNS\Message;
 use Utopia\DNS\Message\Record;
 use Utopia\DNS\Query;
@@ -45,6 +47,14 @@ $records = [
     new Record(name: 'dev.appwrite.io', type: Record::TYPE_MX, ttl: 30, rdata: '10 mail.appwrite.io'),
     // Single CAA
     new Record(name: 'dev.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "letsencrypt.org"'),
+    // Records for the DNS validator
+    new Record(name: 'cname-unit-test.appwrite.io', type: Record::TYPE_CNAME, ttl: 30, rdata: 'appwrite.io'),
+    new Record(name: 'a-unit-test.appwrite.io', type: Record::TYPE_A, ttl: 30, rdata: '203.0.113.1'),
+    new Record(name: 'aaaa-unit-test.appwrite.io', type: Record::TYPE_AAAA, ttl: 30, rdata: '2001:db8::1'),
+    // CAA inheritance tree for the DNS validator
+    new Record(name: 'certainly.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "certainly.com"'),
+    new Record(name: 'certainly-full.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '128 issuewild "certainly.com;account=123456;validationmethods=dns-01"'),
+    new Record(name: 'letsencrypt.certainly.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "letsencrypt.org"'),
     // Subdomain NS delegation
     new Record(name: 'delegated.appwrite.io', type: Record::TYPE_NS, ttl: 30, rdata: 'ns1.test.io'),
     new Record(name: 'delegated.appwrite.io', type: Record::TYPE_NS, ttl: 30, rdata: 'ns2.test.io'),
@@ -65,12 +75,34 @@ $appwriteZone = new Zone(
 $localhostZoneContent = (string) file_get_contents(__DIR__ . '/zone-valid-localhost.txt');
 $localhostZone = File::import($localhostZoneContent);
 
+// Signed with a key made at startup: tests read it from the zone, as resolvers do
+$signedZone = new Zone(
+    name: 'signed.test',
+    records: [
+        new Record(name: 'signed.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.1'),
+        new Record(name: 'signed.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.2'),
+        new Record(name: '*.signed.test', type: Record::TYPE_CNAME, ttl: 60, rdata: 'Signed.test'),
+        new Record(name: 'mail.signed.test', type: Record::TYPE_MX, ttl: 60, rdata: 'mx.signed.test', priority: 10),
+        new Record(name: 'child.signed.test', type: Record::TYPE_NS, ttl: 60, rdata: 'ns1.test.io'),
+        new Record(name: 'a.name.empty.signed.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.3'),
+    ],
+    soa: new Record(
+        name: 'signed.test',
+        type: Record::TYPE_SOA,
+        ttl: 60,
+        rdata: 'ns1.appwrite.zone team.appwrite.io 1 7200 1800 1209600 30',
+    ),
+);
+$secret = random_bytes(32);
+$key = Key::decrypt(Key::encrypt(Key::generate(), $secret, 'signed.test'), $secret, 'signed.test');
+$signer = new Signer($key, [$key]);
+
 /**
  * Simple multi-zone resolver for testing purposes
  */
-$multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone]) implements Resolver {
+$multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone, $signedZone], $signer) implements Resolver {
     /** @param list<Zone> $zones */
-    public function __construct(private array $zones)
+    public function __construct(private array $zones, private Signer $signer)
     {
     }
 
@@ -91,7 +123,9 @@ $multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone]) implem
         foreach ($this->zones as $zone) {
             $zoneName = $zone->name;
             if ($queryName === $zoneName || str_ends_with($queryName, '.' . $zoneName)) {
-                return ZoneResolver::lookup($message, $zone);
+                return $zoneName === 'signed.test'
+                    ? $this->signer->lookup($message, $zone)
+                    : ZoneResolver::lookup($message, $zone);
             }
         }
 

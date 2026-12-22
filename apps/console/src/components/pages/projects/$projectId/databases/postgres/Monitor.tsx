@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useDatabaseMonitorChartFilters } from '@/hooks/use-database-monitor-chart-filters'
+import type { MonitorResource } from '@/components/pages/projects/$projectId/usage/_components/UsageChartThreshold'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -64,6 +65,7 @@ import {
   DEDICATED_DATABASE_NETWORK_DESCRIPTION,
   DEDICATED_DATABASE_QPS_DESCRIPTION,
   DEDICATED_DATABASE_STORAGE_DESCRIPTION,
+  getDatabaseChartPoints,
   getDedicatedDatabaseGaugeHeadline,
   getDedicatedDatabaseRateHeadline,
   mergeDualUsageChartSeries,
@@ -208,8 +210,13 @@ type MonitorProps = {
   databaseId: string
 }
 
+/** The write series the Disk IOPS chart draws beside reads. */
+const IOPS_WRITE = ['dedicatedDatabases.iopsWrite'] as const
+
 export function View({ projectId, databaseId }: MonitorProps) {
   const t = useT()
+  // Monitors on these charts watch the instance, read on its busiest node.
+  const instance: MonitorResource = { type: 'dedicatedDatabase', id: databaseId }
   const { project } = useProject(projectId)
   const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const {
@@ -457,39 +464,27 @@ export function View({ projectId, databaseId }: MonitorProps) {
     return (snapshot.xactRollback / total) * 100
   }, [snapshot])
 
-  const cpuPoints = dedicatedMetrics.cpu.isError
-    ? []
-    : (dedicatedMetrics.cpu.data?.chartPoints ?? [])
-  const memoryPoints = dedicatedMetrics.memory.isError
-    ? []
-    : (dedicatedMetrics.memory.data?.chartPoints ?? [])
-  const qpsPoints = dedicatedMetrics.qps.isError
-    ? []
-    : (dedicatedMetrics.qps.data?.chartPoints ?? [])
-  const iopsReadPoints = dedicatedMetrics.iopsRead.isError
-    ? []
-    : (dedicatedMetrics.iopsRead.data?.chartPoints ?? [])
-  const iopsWritePoints = dedicatedMetrics.iopsWrite.isError
-    ? []
-    : (dedicatedMetrics.iopsWrite.data?.chartPoints ?? [])
-  const dedicatedStoragePoints = dedicatedMetrics.storage.isError
-    ? []
-    : (dedicatedMetrics.storage.data?.chartPoints ?? [])
-  const dedicatedConnectionsPoints = dedicatedMetrics.connections.isError
-    ? []
-    : (dedicatedMetrics.connections.data?.chartPoints ?? [])
-  const networkInboundPoints = dedicatedMetrics.networkInbound.isError
-    ? []
-    : (dedicatedMetrics.networkInbound.data?.chartPoints ?? [])
-  const networkOutboundPoints = dedicatedMetrics.networkOutbound.isError
-    ? []
-    : (dedicatedMetrics.networkOutbound.data?.chartPoints ?? [])
-  const networkComputePoints = dedicatedMetrics.networkCompute.isError
-    ? []
-    : (dedicatedMetrics.networkCompute.data?.chartPoints ?? [])
-  const coldStartsPoints = dedicatedMetrics.coldStarts.isError
-    ? []
-    : (dedicatedMetrics.coldStarts.data?.chartPoints ?? [])
+  const cpuPoints = getDatabaseChartPoints(dedicatedMetrics.cpu)
+  const memoryPoints = getDatabaseChartPoints(dedicatedMetrics.memory)
+  const qpsPoints = getDatabaseChartPoints(dedicatedMetrics.qps)
+  const iopsReadPoints = getDatabaseChartPoints(dedicatedMetrics.iopsRead)
+  const iopsWritePoints = getDatabaseChartPoints(dedicatedMetrics.iopsWrite)
+  const dedicatedStoragePoints = getDatabaseChartPoints(
+    dedicatedMetrics.storage,
+  )
+  const dedicatedConnectionsPoints = getDatabaseChartPoints(
+    dedicatedMetrics.connections,
+  )
+  const networkInboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkInbound,
+  )
+  const networkOutboundPoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkOutbound,
+  )
+  const networkComputePoints = getDatabaseChartPoints(
+    dedicatedMetrics.networkCompute,
+  )
+  const coldStartsPoints = getDatabaseChartPoints(dedicatedMetrics.coldStarts)
   const storageUsedBytes =
     dedicatedStoragePoints.length > 0
       ? getDedicatedDatabaseGaugeHeadline(dedicatedStoragePoints)
@@ -856,6 +851,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                 <div className="space-y-6">
                   <PostgresMetricChart
                     id="cpu"
+                    monitorMetric="dedicatedDatabases.cpu"
+                    monitorResource={instance}
                     title={t('CPU')}
                     description={t(DEDICATED_DATABASE_CPU_DESCRIPTION)}
                     unit=""
@@ -874,6 +871,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
 
                   <PostgresMetricChart
                     id="memory"
+                    monitorMetric="dedicatedDatabases.memory"
+                    monitorResource={instance}
                     title={t('Memory')}
                     description={t(DEDICATED_DATABASE_MEMORY_DESCRIPTION)}
                     unit=""
@@ -892,6 +891,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
 
                   <PostgresMetricChart
                     id="qps"
+                    monitorMetric="dedicatedDatabases.qps"
+                    monitorResource={instance}
                     title={t('Queries per second')}
                     description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
                     unit="qps"
@@ -907,6 +908,9 @@ export function View({ projectId, databaseId }: MonitorProps) {
 
                   <PostgresMetricChart
                     id="iops"
+                    monitorMetric="dedicatedDatabases.iopsRead"
+                    monitorAlternatives={IOPS_WRITE}
+                    monitorResource={instance}
                     title={t('Disk IOPS')}
                     description={t(DEDICATED_DATABASE_IOPS_DESCRIPTION)}
                     unit="iops"
@@ -980,6 +984,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                 <div className="space-y-6">
                   <PostgresMetricChart
                     id="connections"
+                    monitorMetric="dedicatedDatabases.connections"
+                    monitorResource={instance}
                     title={t('Connections')}
                     description={t(DEDICATED_DATABASE_CONNECTIONS_DESCRIPTION)}
                     unit="connections"
@@ -1057,6 +1063,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                 <div className="space-y-6">
                   <PostgresMetricChart
                     id="storage"
+                    monitorMetric="dedicatedDatabases.storage"
+                    monitorResource={instance}
                     title={t('Storage')}
                     description={t(DEDICATED_DATABASE_STORAGE_DESCRIPTION)}
                     unit=""

@@ -22,7 +22,6 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\Storage\Device;
 
 class Delete extends Action
 {
@@ -68,7 +67,6 @@ class Delete extends Action
             ->inject('dbForProject')
             ->inject('publisherForDeletes')
             ->inject('queueForEvents')
-            ->inject('deviceForFunctions')
             ->inject('deployments')
             ->inject('project')
             ->inject('dbForPlatform')
@@ -85,7 +83,6 @@ class Delete extends Action
         Database $dbForProject,
         DeletePublisher $publisherForDeletes,
         Event $queueForEvents,
-        Device $deviceForFunctions,
         Deployments $deployments,
         Document $project,
         Database $dbForPlatform,
@@ -124,12 +121,6 @@ class Delete extends Action
             }
         }
 
-        if (!empty($deployment->getAttribute('sourcePath', ''))) {
-            if (!($deviceForFunctions->delete($deployment->getAttribute('sourcePath', '')))) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from storage');
-            }
-        }
-
         // A build still running would write its output after the deletes worker has cleared it.
         if (!\in_array($deployment->getAttribute('status'), ['ready', 'failed', 'canceled'], true)) {
             try {
@@ -148,7 +139,7 @@ class Delete extends Action
                 'functions',
                 $function->getId(),
                 new Document([
-                    'latestDeploymentCreatedAt' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getCreatedAt(),
+                    'latestDeploymentCreatedAt' => $latestDeployment->isEmpty() ? null : $latestDeployment->getCreatedAt(),
                     'latestDeploymentInternalId' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getSequence(),
                     'latestDeploymentId' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getId(),
                     'latestDeploymentStatus' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getAttribute('status', ''),

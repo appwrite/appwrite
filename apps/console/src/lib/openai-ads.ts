@@ -6,6 +6,7 @@ import {
 } from '@/lib/console-impersonation'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { measureXAds } from '@/lib/x-ads'
 
 const OPENAI_ADS_PIXEL_ID = 'CcDzUNounP4xmh6weGk33t'
 const OPENAI_ADS_SCRIPT_SRC = 'https://bzrcdn.openai.com/sdk/oaiq.min.js'
@@ -26,10 +27,20 @@ const LEAD_MIN_AREAS = 3
 /** Navigation re-checks the lead signal at most this often. */
 const LEAD_CHECK_INTERVAL_MS = 2 * 60 * 1000
 /**
- * The Console adds a web platform to every project it creates, right after the
- * project. A web platform stage the Console stamped this soon is that default.
+ * The Console used to add a web platform to every project it created, right
+ * after the project, and those projects keep the stage. A web platform stage
+ * the Console stamped this soon is that default.
  */
 const DEFAULT_PLATFORM_WINDOW_MS = 60 * 1000
+/**
+ * When the change that stopped the seeding was made, before any release could
+ * ship it. A web platform added right after a project created later is the
+ * developer's own. Projects created between this time and the release still
+ * get the default and may count it. Once every account in its first week
+ * registered after the release, the default can't reach the lead check and
+ * both constants can go.
+ */
+const DEFAULT_PLATFORM_SEEDED_UNTIL = Date.parse('2026-12-20T06:00:00.000Z')
 
 type OpenAiAdsQueue = ((...args: unknown[]) => void) & {
   q: unknown[][]
@@ -298,6 +309,7 @@ async function deliverOpenAiAdsRegistration(
     window.oaiq('measure', 'registration_completed', {
       type: 'customer_action',
     })
+    measureXAds('signUp', { id: `signup_${userId}` })
     markRegistrationMeasured(userId)
   } finally {
     registrationInFlight.delete(userId)
@@ -333,9 +345,13 @@ function markSubscriptionMeasured(organizationId: string) {
 
 /**
  * Conversion for enrolling in a paid plan (upgrade or paid org create).
- * Queues until the pixel loads if the visitor has not granted optional cookies yet.
+ * Queues until the pixel loads if the visitor has not granted optional cookies
+ * yet; a queued one reaches X without the plan price.
  */
-export function measureOpenAiAdsSubscriptionCreated(organizationId: string) {
+export function measureOpenAiAdsSubscriptionCreated(
+  organizationId: string,
+  plan?: OpenAiAdsCheckoutPlan,
+) {
   if (!organizationId) return
   if (!canUseOpenAiAds()) return
   if (
@@ -351,10 +367,13 @@ export function measureOpenAiAdsSubscriptionCreated(organizationId: string) {
   }
 
   subscriptionInFlight.add(organizationId)
-  void deliverOpenAiAdsSubscription(organizationId)
+  void deliverOpenAiAdsSubscription(organizationId, plan)
 }
 
-async function deliverOpenAiAdsSubscription(organizationId: string) {
+async function deliverOpenAiAdsSubscription(
+  organizationId: string,
+  plan?: OpenAiAdsCheckoutPlan,
+) {
   try {
     if (pixelReady) await pixelReady
     if (!window.oaiq || !canUseOpenAiAds()) {
@@ -363,6 +382,10 @@ async function deliverOpenAiAdsSubscription(organizationId: string) {
     }
     await attachOpenAiAdsUser(hintedIdentity)
     window.oaiq('measure', 'subscription_created', { type: 'plan_enrollment' })
+    measureXAds('purchase', {
+      id: `purchase_${organizationId}`,
+      value: plan?.price,
+    })
     markSubscriptionMeasured(organizationId)
   } finally {
     subscriptionInFlight.delete(organizationId)
@@ -430,7 +453,7 @@ function parseOpenAiAdsStageTime(at: string | undefined): number {
  * True when the projects completed stages in three or more product areas since
  * the account registered. Stages from before registration (a project shared
  * with an invited member), backfilled stages (`hidden` actor) and the web
- * platform the Console adds to a new project don't count.
+ * platform the Console used to add to a new project don't count.
  */
 export function isOpenAiAdsLead(
   projects: ReadonlyArray<{ $createdAt?: string; onboarding?: object }>,
@@ -454,6 +477,7 @@ export function isOpenAiAdsLead(
       if (
         stage === 'project.createWebPlatform' &&
         progress.actorType === 'admin' &&
+        created < DEFAULT_PLATFORM_SEEDED_UNTIL &&
         at - created < DEFAULT_PLATFORM_WINDOW_MS
       ) {
         continue
@@ -522,6 +546,7 @@ async function deliverOpenAiAdsLead(userId: string) {
       { type: 'customer_action' },
       { event_id: `lead_${userId}` },
     )
+    measureXAds('lead', { id: `lead_${userId}` })
     writeStorage(localStorage, COMPLETED_LEAD_PREFIX + userId, '1')
   } finally {
     leadInFlight.delete(userId)
@@ -585,6 +610,7 @@ async function deliverOpenAiAdsCheckout(
       },
       { event_id: `checkout_${userId}` },
     )
+    measureXAds('checkout', { id: `checkout_${userId}`, value: plan.price })
     writeStorage(localStorage, COMPLETED_CHECKOUT_PREFIX + userId, '1')
     removeStorage(sessionStorage, PENDING_CHECKOUT_KEY)
   } finally {

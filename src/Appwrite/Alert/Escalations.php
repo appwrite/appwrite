@@ -2,6 +2,7 @@
 
 namespace Appwrite\Alert;
 
+use Appwrite\Encryption\Sealed;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -19,6 +20,15 @@ readonly class Escalations
     /** Seconds until a step the scheduler failed to enqueue is tried again. */
     private const int RETRY = 10;
 
+    /**
+     * The stored `$id` of the escalation with the chosen ID `$escalationId` in the organization `$teamInternalId`.
+     * Chosen IDs are unique per organization, so one organization's IDs neither collide with nor reveal another's.
+     */
+    public static function id(string $teamInternalId, string $escalationId): string
+    {
+        return \md5($teamInternalId . ':' . $escalationId);
+    }
+
     public function __construct(private Database $dbForPlatform)
     {
     }
@@ -33,7 +43,7 @@ readonly class Escalations
             return new Document();
         }
 
-        $escalation = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('escalations', $escalationId));
+        $escalation = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('escalations', self::id($teamInternalId, $escalationId)));
 
         return $escalation->getAttribute('teamInternalId') === $teamInternalId ? $escalation : new Document();
     }
@@ -57,7 +67,7 @@ readonly class Escalations
         }
 
         return $this->write($alert, [
-            'escalationId' => $escalation->getId(),
+            'escalationId' => (string) $escalation->getAttribute('escalationId'),
             'escalationSteps' => $parsed->toArray(),
             'escalationRepeat' => $parsed->repeat,
             'escalationStep' => 0,
@@ -160,19 +170,16 @@ readonly class Escalations
      */
     public function forget(string $alertId): void
     {
-        $schedule = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->findOne('schedules', [
+        // The project is gone, so the schedule's data can be neither decrypted nor encrypted
+        $this->dbForPlatform->getAuthorization()->skip(fn () => Sealed::database($this->dbForPlatform)->updateDocuments('schedules', new Document([
+            'active' => false,
+            'resourceUpdatedAt' => DateTime::now(),
+        ]), [
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')]),
             Query::equal('resourceType', [SCHEDULE_RESOURCE_TYPE_ESCALATION]),
             Query::equal('resourceId', [$alertId]),
+            Query::equal('active', [true]),
         ]));
-        if ($schedule->isEmpty() || !$schedule->getAttribute('active', false)) {
-            return;
-        }
-
-        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('schedules', $schedule->getId(), new Document([
-            'active' => false,
-            'resourceUpdatedAt' => DateTime::now(),
-        ])));
     }
 
     /**

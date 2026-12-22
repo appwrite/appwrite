@@ -1,11 +1,17 @@
 <?php
 
+// Rust signs each filter by the lines of its closures (crates/appwrite/core/src/database/filters.rs): keep them in place
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Network\Platform;
 use Appwrite\OpenSSL\OpenSSL;
+use Appwrite\Platform\Modules\Videos\Base as Videos;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Query\Schema\ColumnType;
 
 Database::addFilter(
@@ -292,10 +298,10 @@ Database::addFilter(
         $resourceType = match ($document->getCollection()) {
             'functions' => ['function'],
             'sites' => ['site'],
-            default => ['function', 'site']
+            default => [],
         };
 
-        return $database->getAuthorization()->skip(fn () => $database
+        return empty($resourceType) ? [] : $database->getAuthorization()->skip(fn () => $database
             ->find('variables', [
                 Query::equal('resourceInternalId', [$document->getSequence()]),
                 Query::equal('resourceType', $resourceType),
@@ -325,11 +331,26 @@ Database::addFilter(
             'version' => $version,
         ], JSON_UNESCAPED_SLASHES);
     },
-    function (mixed $value) {
+    function (mixed $value, Document $document, Database $database, string $attribute = '') {
         if (is_null($value)) {
             return;
         }
         $value = json_decode($value, true);
+
+        // A value naming a project key opens only with that key, never with the server key
+        if (\is_array($value) && \array_key_exists('key', $value)) {
+            // One platform handle per caller handle, never one per value
+            static $platforms = new \WeakMap();
+            if (!isset($platforms[$database])) {
+                $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+                $platform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+                // False: a platform row reads on the caller's handle, which may hold the pool's only connection
+                $platforms[$database] = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? false : $platform;
+            }
+            $platform = $platforms[$database] ?: $database;
+            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $document->getCollection(), $document), $document->getCollection(), $attribute, $document->getId());
+        }
+
         $key = EncryptionKey::get((string) $value['version']);
 
         return OpenSSL::decrypt($value['data'], $value['method'], $key, 0, hex2bin($value['iv']), hex2bin($value['tag']));
@@ -516,6 +537,77 @@ Database::addFilter(
                 Query::equal('resourceInternalId', [$document->getSequence()]),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]));
+    }
+);
+
+Database::addFilter(
+    'subQueryRenditions',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        // Same find as the master manifest, for every output a manifest can request. The column is
+        // per video, so the caller keeps the renditions for its own output. Skip the video
+        // subqueries so decoding a rendition does not load its segments.
+        return $database->getAuthorization()->skip(fn () => $database->skipFilters(
+            fn () => $database->find('videosRenditions', [
+                Query::equal('videoInternalId', [$document->getSequence()]),
+                Query::equal('output', Videos::OUTPUTS),
+                Query::equal('status', [Videos::STATUS_READY]),
+                // Lowest resolution first so a player can open on the cheapest rung.
+                Query::orderAsc('height'),
+                Query::orderAsc('width'),
+                Query::orderAsc('videoBitRate'),
+                Query::limit(APP_LIMIT_SUBQUERY),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
+    }
+);
+
+Database::addFilter(
+    'subQueryCaptions',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        // Skip the video subqueries so decoding a caption does not load its segments.
+        return $database->getAuthorization()->skip(fn () => $database->skipFilters(
+            fn () => $database->find('videosCaptions', [
+                Query::equal('videoInternalId', [$document->getSequence()]),
+                Query::orderAsc(),
+                Query::limit(APP_LIMIT_SUBQUERY),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
+    }
+);
+
+Database::addFilter(
+    'subQueryRenditionSegments',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        return $database->getAuthorization()->skip(fn () => $database->find('videosRenditionsSegments', [
+            Query::equal('renditionInternalId', [$document->getSequence()]),
+            Query::orderAsc('$sequence'),
+            Query::limit(PHP_INT_MAX),
+        ]));
+    }
+);
+
+Database::addFilter(
+    'subQueryCaptionSegments',
+    function (mixed $value) {
+        return;
+    },
+    function (mixed $value, Document $document, Database $database) {
+        return $database->getAuthorization()->skip(fn () => $database->find('videosCaptionsSegments', [
+            Query::equal('captionInternalId', [$document->getSequence()]),
+            Query::orderAsc('$sequence'),
+            Query::limit(PHP_INT_MAX),
+        ]));
     }
 );
 

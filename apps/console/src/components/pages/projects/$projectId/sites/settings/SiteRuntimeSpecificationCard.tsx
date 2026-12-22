@@ -34,7 +34,7 @@ export function SiteRuntimeSpecificationCard({
 }: SiteRuntimeSpecificationCardProps) {
   const t = useT()
   const queryClient = useQueryClient()
-  const { project } = useProject(projectId)
+  const { project } = useProject(projectId ?? undefined)
   const { data: specificationsData } = useSiteSpecifications(
     projectId,
     SpecificationType.Runtimes,
@@ -84,7 +84,10 @@ export function SiteRuntimeSpecificationCard({
   }
 
   const footerNote = hasUnavailableSpecifications(specifications) ? (
-    <SpecificationsUpgradeNote orgId={project?.teamId} />
+    <SpecificationsUpgradeNote
+      orgId={project?.teamId}
+      analytics="site-runtime-spec-upgrade"
+    />
   ) : undefined
 
   return (

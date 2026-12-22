@@ -21,6 +21,7 @@ import {
   Settings,
   Globe,
   FlaskConical,
+  Split,
   AlertTriangle,
   Check,
   Minus,
@@ -40,6 +41,7 @@ import {
   Info,
   MapPin,
   FileText,
+  Rocket,
 } from 'lucide-react'
 import {
   Popover,
@@ -74,7 +76,10 @@ import {
   USER_OS_LABELS,
   type UserOsOverride,
 } from '@/lib/user-os'
-import { formatMockInitActiveEventLabel } from '@/lib/init/active-event-debug'
+import {
+  formatMockInitActiveEventLabel,
+  getMockInitActiveEvent,
+} from '@/lib/init/active-event-debug'
 import { formatInitMockCurrentDay } from '@/lib/init/mock-current-day'
 import { formatInitMockTicketType } from '@/lib/init/ticket-types'
 import type { FaviconStatus } from '@/hooks/use-favicon'
@@ -89,7 +94,6 @@ import {
   resetDebugProfileFeatureOverrides,
   resetDebugProfileFeatureOverride,
   getCanonicalProfileFeatures,
-  getEnvProfileId,
   hasDebugProfileOverride,
   CONSOLE_PROFILES,
   CONSOLE_PROFILE_FEATURE_LABELS,
@@ -105,7 +109,6 @@ import {
 import { useDebugMcpEndpoint } from '@/hooks/use-debug-mcp-endpoint'
 import { usePromptDialog } from '@/hooks/use-prompt-dialog'
 import { McpIcon } from '@/components/global/shared/McpIcon'
-import { useNavigate } from '@tanstack/react-router'
 import { Branch as DismissableLayerBranch } from '@radix-ui/react-dismissable-layer'
 import { cn } from '@/lib/utils'
 import type {
@@ -128,6 +131,9 @@ import { DebugMenuLocalePanel } from '@/components/global/providers/DebugMenuLoc
 import { DebugMenuDemosPanel } from '@/components/global/providers/DebugMenuDemosPanel'
 import { DebugMenuAgentSetupPanel } from '@/components/global/providers/DebugMenuAgentSetupPanel'
 import { DebugMenuTargetPanel } from '@/components/global/providers/DebugMenuTargetPanel'
+import { DebugMenuOnboardingPanel } from '@/components/global/providers/DebugMenuOnboardingPanel'
+import { DebugMenuAbTestsPanel } from '@/components/global/providers/DebugMenuAbTestsPanel'
+import { AB_TESTS, isAbTestRunning } from '@/lib/ab-tests'
 import {
   useInitLowPowerAnimationDecision,
   type InitLowPowerAnimationDecision,
@@ -233,6 +239,8 @@ interface MenuItem {
     | 'demos'
     | 'agentSetup'
     | 'targetPicker'
+    | 'onboarding'
+    | 'abTests'
   /** Extra classes on submenu row buttons (e.g. separator above reset actions). */
   rowClassName?: string
   /** Feature flags submenu: group label for categorized lists. */
@@ -348,10 +356,12 @@ function filterMenuSections(
     .filter((section) => section.items.length > 0)
 }
 
-function groupFeatureFlagMenuItems(items: MenuItem[]): Array<{
+type MenuItemGroup = {
   category: string | null
   items: MenuItem[]
-}> {
+}
+
+function groupFeatureFlagMenuItems(items: MenuItem[]): MenuItemGroup[] {
   const categoryOrder: string[] = []
   const categoryGroups = new Map<string, MenuItem[]>()
   const uncategorized: MenuItem[] = []
@@ -369,7 +379,7 @@ function groupFeatureFlagMenuItems(items: MenuItem[]): Array<{
     categoryGroups.get(item.category)?.push(item)
   }
 
-  const groups = categoryOrder.map((category) => ({
+  const groups: MenuItemGroup[] = categoryOrder.map((category) => ({
     category,
     items: categoryGroups.get(category) ?? [],
   }))
@@ -701,7 +711,9 @@ function isDebugPanelSubmenuVariant(
     variant === 'localeStatus' ||
     variant === 'demos' ||
     variant === 'agentSetup' ||
-    variant === 'targetPicker'
+    variant === 'targetPicker' ||
+    variant === 'onboarding' ||
+    variant === 'abTests'
   )
 }
 
@@ -826,7 +838,9 @@ function menuItemHasSubmenu(item: MenuItem): boolean {
     item.submenuVariant === 'localeStatus' ||
     item.submenuVariant === 'demos' ||
     item.submenuVariant === 'agentSetup' ||
-    item.submenuVariant === 'targetPicker'
+    item.submenuVariant === 'targetPicker' ||
+    item.submenuVariant === 'onboarding' ||
+    item.submenuVariant === 'abTests'
   )
 }
 
@@ -898,7 +912,10 @@ function resolveActiveSubmenu(
 function getInitSubmenuDescription(overrides: DebugOverrides): string {
   const parts: string[] = [
     formatMockInitActiveEventLabel(overrides.mockInitActiveEventId),
-    formatInitMockCurrentDay(overrides.mockInitCurrentDay),
+    formatInitMockCurrentDay(
+      overrides.mockInitCurrentDay,
+      getMockInitActiveEvent(overrides.mockInitActiveEventId),
+    ),
   ]
   if (overrides.mockInitTicketType !== null) {
     parts.push(formatInitMockTicketType(overrides.mockInitTicketType))
@@ -1071,8 +1088,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
   const { profileId, features } = useConsoleProfile()
   const {
     preset: endpointPreset,
-    customUrl: endpointCustomUrl,
-    customEndpoints: endpointCustomEndpoints,
     effectiveUrl: endpointEffectiveUrl,
     envUrl: endpointEnvUrl,
   } = useDebugEndpoint()
@@ -1082,8 +1097,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     effectiveUrl: mcpEndpointEffectiveUrl,
   } = useDebugMcpEndpoint()
   const profileFromOverride = hasDebugProfileOverride()
-  const envProfileId = getEnvProfileId()
-  const navigate = useNavigate()
   const initLowPowerDecision = useInitLowPowerAnimationDecision()
   const [position, setPosition] = useState<DebugMenuPosition>(() =>
     readDebugMenuPosition(),
@@ -1513,7 +1526,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       },
       {
         label: 'Day',
-        description: formatInitMockCurrentDay(overrides.mockInitCurrentDay),
+        description: formatInitMockCurrentDay(
+          overrides.mockInitCurrentDay,
+          getMockInitActiveEvent(overrides.mockInitActiveEventId),
+        ),
         icon: <CalendarDays className="h-3 w-3" />,
         submenuVariant: 'initDayMock',
       },
@@ -1622,6 +1638,12 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
         })),
       ],
     }
+
+    const runningAbTests = AB_TESTS.filter((test) =>
+      isAbTestRunning(test),
+    ).length
+    const abTestsBadge =
+      runningAbTests > 0 ? `${runningAbTests} running` : undefined
 
     return [
       {
@@ -1737,6 +1759,21 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <Boxes className="h-3 w-3" />,
             submenuVariant: 'seedResources',
           },
+          {
+            label: 'Onboarding',
+            description:
+              'Pick the onboarding new accounts get, and simulate or replay the sign-up flow.',
+            icon: <Rocket className="h-3 w-3" />,
+            submenuVariant: 'onboarding',
+          },
+          {
+            label: 'A/B tests',
+            description:
+              'Every A/B test, its window and your variant. Pick another variant for this browser.',
+            badge: abTestsBadge,
+            icon: <Split className="h-3 w-3" />,
+            submenuVariant: 'abTests',
+          },
           ...(features.init
             ? [
                 {
@@ -1753,67 +1790,35 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <FlaskConical className="h-3 w-3" />,
             submenu: [
               createProfileFeatureFlagItem(
-                'Videos',
-                'Show the Videos product (transcoding, renditions, subtitles, stream player) in projects.',
-                'videos',
+                'Sandboxes',
+                'Show the Sandboxes product (live workspaces with a terminal and file browser) in projects. Cloud only.',
+                'sandboxes',
                 profileId,
-                features.videos,
+                features.sandboxes,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Analytics',
-                'Show the Analytics product (properties, visitor stats, breakdowns and exports) in projects.',
-                'analytics',
+                'AI',
+                'Show the AI product (generations and their log, model providers with your own keys, and the AI data policy) in projects. Cloud only.',
+                'ai',
                 profileId,
-                features.analytics,
+                features.ai,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Zero',
-                'Show the Appwrite Zero page (/zero, /zero.md) and its Products menu and footer links. Off until launch.',
-                'zero',
+                'Function frameworks',
+                'Show the framework picker (Express, NestJS, Flask, Django) when creating a function, the Framework settings card, and framework badges.',
+                'functionFrameworks',
                 profileId,
-                features.zero,
+                features.functionFrameworks,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Beep',
-                'Show the Appwrite Beep page (/products/beep) and its Products menu and footer links. Off until launch.',
-                'beep',
+                'Uptime',
+                'Show the Uptime tab in Monitors: endpoint uptime against an SLA target, the error budget and incidents.',
+                'uptime',
                 profileId,
-                features.beep,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Usage alerts',
-                'Show usage monitors and alerts (Usage sidebar pages, quick actions, budget monitors in billing, alert webhook events).',
-                'alerts',
-                profileId,
-                features.alerts,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Review',
-                'Show the Review product (AI code review of GitHub pull requests) in projects where the server has reviews enabled.',
-                'reviews',
-                profileId,
-                features.reviews,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Appwrite push',
-                'Show the Appwrite push provider in messaging (create wizard and QoS/expiry settings).',
-                'appwritePush',
-                profileId,
-                features.appwritePush,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Logs',
-                'Show what functions, sites and databases write to stdout and stderr (Logs tabs, the project Logs page and the deployment page Build / Runtime switch).',
-                'runtimeLogs',
-                profileId,
-                features.runtimeLogs,
+                features.uptime,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
@@ -1830,14 +1835,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 'agent',
                 profileId,
                 features.agent,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Single sign-on',
-                'Org settings Single sign-on tab (/settings/sso): owners verify domains and connect identity providers so people sign in with single sign-on.',
-                'sso',
-                profileId,
-                features.sso,
                 { category: 'Products' },
               ),
               createCombinedProfileFeatureFlagItem(
@@ -1865,60 +1862,12 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Databases' },
               ),
               createProfileFeatureFlagItem(
-                'Database specifications',
-                'Specification settings tab, route, and sidebar compute card for product databases.',
-                'databaseSpecifications',
-                profileId,
-                features.databaseSpecifications,
-                { category: 'Databases' },
-              ),
-              createProfileFeatureFlagItem(
-                'Account applications',
-                'Account Applications page listing OAuth2 apps authorized on the console account.',
-                'accountApplications',
-                profileId,
-                features.accountApplications,
-                { category: 'Auth & security' },
-              ),
-              createProfileFeatureFlagItem(
-                'Console user verification',
-                'Require email verification after signup; redirect to verify-email page on cloud.',
-                'userVerification',
-                profileId,
-                features.userVerification,
-                { category: 'Auth & security' },
-              ),
-              createProfileFeatureFlagItem(
-                'Cookie banner',
-                'Show the locale-gated cookie consent banner and footer cookie settings.',
-                'cookieBanner',
-                profileId,
-                features.cookieBanner,
-                { category: 'Auth & security' },
-              ),
-              createProfileFeatureFlagItem(
                 'Blog drafts',
                 'List draft blog posts above "Explore by topic" and open draft post pages (noindex).',
                 'blogDrafts',
                 profileId,
                 features.blogDrafts,
                 { category: 'Docs' },
-              ),
-              createProfileFeatureFlagItem(
-                'Notifications',
-                'Console notifications center (header bell and inbox popover).',
-                'notifications',
-                profileId,
-                features.notifications,
-                { category: 'UI & tools' },
-              ),
-              createProfileFeatureFlagItem(
-                'Alert CTAs',
-                'Link buttons on notification rows that open the Console page an alert acts on.',
-                'alertCtas',
-                profileId,
-                features.alertCtas,
-                { category: 'UI & tools' },
               ),
               createDebugFeatureFlagItem(
                 'Activity chart',
@@ -1961,21 +1910,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                     showSuccessTeamCard: checked,
                   }))
                   setDebugOverride('showSuccessTeamCard', checked)
-                },
-                undefined,
-                'UI & tools',
-              ),
-              createDebugFeatureFlagItem(
-                'Project agents',
-                'Project Agents page (/agents). New projects land on it from the project root; off always opens Overview.',
-                'showProjectAgents',
-                overrides.showProjectAgents,
-                (checked) => {
-                  setOverrides((prev) => ({
-                    ...prev,
-                    showProjectAgents: checked,
-                  }))
-                  setDebugOverride('showProjectAgents', checked)
                 },
                 undefined,
                 'UI & tools',
@@ -2166,48 +2100,32 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     theme,
     faviconStatus,
     profileId,
-    features.videos,
-    features.analytics,
-    features.zero,
-    features.beep,
-    features.alerts,
-    features.reviews,
-    features.appwritePush,
-    features.runtimeLogs,
+    features.sandboxes,
+    features.ai,
+    features.functionFrameworks,
+    features.uptime,
     features.nativeDbsMongo,
     features.databasePitrRestore,
-    features.databaseSpecifications,
-    features.accountApplications,
-    features.userVerification,
-    features.cookieBanner,
     features.blogDrafts,
     features.orgApiKeys,
     features.partnersDocs,
-    features.sso,
     features.agent,
-    features.notifications,
-    features.alertCtas,
     features.gitInstallationReuse,
     features.init,
     endpointPreset,
-    endpointCustomUrl,
-    endpointCustomEndpoints,
     endpointEffectiveUrl,
     endpointEnvUrl,
     mcpEndpointPreset,
     mcpEndpointCustomUrl,
     mcpEndpointEffectiveUrl,
     profileFromOverride,
-    envProfileId,
     initLowPowerDecision,
     overrides,
     isScreenshotModeActive,
     setScreenshotModeActive,
     actions,
-    navigate,
     setTheme,
     languageCopy,
-    applyOverrideAndGoHome,
     prompt,
   ])
 
@@ -2362,6 +2280,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       const isEditableTarget =
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'INPUT' ||
+        // Selects use the arrow keys and Enter to pick an option.
+        target?.tagName === 'SELECT' ||
         Boolean(target?.isContentEditable)
 
       // Panel UIs (prefs, env, etc.) keep native typing; Escape still navigates back.
@@ -2580,7 +2500,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               ? 'w-[min(92vw,720px)]'
               : currentSubmenu?.submenuVariant === 'targetPicker'
                 ? 'w-[min(92vw,520px)]'
-                : 'w-80',
+                : currentSubmenu?.submenuVariant === 'onboarding' ||
+                    currentSubmenu?.submenuVariant === 'abTests'
+                  ? 'w-[min(92vw,440px)]'
+                  : 'w-80',
           )}
           onWheelCapture={(event) => {
             event.stopPropagation()
@@ -2724,6 +2647,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 <DebugMenuDemosPanel onLaunchDemo={() => setIsOpen(false)} />
               ) : currentSubmenu.submenuVariant === 'agentSetup' ? (
                 <DebugMenuAgentSetupPanel />
+              ) : currentSubmenu.submenuVariant === 'onboarding' ? (
+                <DebugMenuOnboardingPanel onLaunch={() => setIsOpen(false)} />
+              ) : currentSubmenu.submenuVariant === 'abTests' ? (
+                <DebugMenuAbTestsPanel />
               ) : currentSubmenu.submenuVariant === 'targetPicker' ? (
                 <DebugMenuTargetPanel
                   onApply={applyOverrideAndGoHome}

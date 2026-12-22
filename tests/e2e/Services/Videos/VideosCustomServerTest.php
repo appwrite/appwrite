@@ -318,6 +318,33 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotContains('vp9', $ids);
     }
 
+    public function testListCodecsWithQueries(): void
+    {
+        $list = fn (array $queries) => $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), [
+            'queries' => \array_map(fn (Query $query) => $query->toString(), $queries),
+        ]);
+
+        // Test for SUCCESS
+        $match = $list([Query::equal('name', ['H.264'])]);
+        $this->assertEquals(200, $match['headers']['status-code']);
+        $this->assertEquals(['h264'], \array_column($match['body']['codecs'], '$id'));
+        $this->assertEquals(1, $match['body']['total']);
+
+        $none = $list([Query::equal('name', ['VP9'])]);
+        $this->assertEquals(200, $none['headers']['status-code']);
+        $this->assertCount(0, $none['body']['codecs']);
+        $this->assertEquals(0, $none['body']['total']);
+
+        $uncounted = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->headers(), ['total' => false]);
+        $this->assertEquals(200, $uncounted['headers']['status-code']);
+        $this->assertEquals(0, $uncounted['body']['total']);
+        $this->assertCount(1, $uncounted['body']['codecs']);
+
+        // Test for FAILURE
+        $unknown = $list([Query::equal('enabled', [true])]);
+        $this->assertEquals(400, $unknown['headers']['status-code']);
+    }
+
     /**
      * The list returns every codec; one ladder is a Query.equal('codec', [...])
      * filter. Only h264 is enabled here, so no hevc or vp9 profile can exist.
@@ -556,6 +583,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertSame(0, (int) ($response['body']['width'] ?? 0));
         $this->assertSame('pending', $response['body']['timelineStatus']);
         $this->assertSame('', $response['body']['timelineError']);
+        $this->assertSame([], $response['body']['renditions'] ?? null);
 
         $videoId = 'video-' . \uniqid();
         $custom = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
@@ -632,6 +660,35 @@ final class VideosCustomServerTest extends Scope
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals($videoId, $response['body']['$id']);
+        $this->assertSame([], $response['body']['renditions'] ?? null);
+    }
+
+    /**
+     * Ready renditions are nested on the video for get, list, and update.
+     */
+    public function testVideoIncludesReadyRenditions(): void
+    {
+        $videoId = $this->createVideo();
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
+
+        $get = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+        $this->assertEquals(200, $get['headers']['status-code']);
+        $this->assertContains($renditionId, \array_column($get['body']['renditions'] ?? [], '$id'));
+        $this->assertSame('ready', $get['body']['renditions'][0]['status'] ?? null);
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->headers(), [
+            'queries' => [Query::equal('$id', [$videoId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $listed = $list['body']['videos'][0] ?? [];
+        $this->assertSame($videoId, $listed['$id'] ?? null);
+        $this->assertContains($renditionId, \array_column($listed['renditions'] ?? [], '$id'));
+
+        $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), [
+            'name' => 'with-renditions-' . Id::unique(),
+        ]);
+        $this->assertEquals(200, $update['headers']['status-code']);
+        $this->assertContains($renditionId, \array_column($update['body']['renditions'] ?? [], '$id'));
     }
 
     public function testGetVideoNotFound(): void
@@ -791,10 +848,9 @@ final class VideosCustomServerTest extends Scope
         $xywh = \explode(',', \explode("\n", \explode('#xywh=', (string) $response['body'], 2)[1], 2)[0]);
         $this->assertSame(480, (int) $xywh[2], 'timeline thumbnails should be 480px wide');
 
-        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
-        $this->assertEquals(200, $video['headers']['status-code']);
-        $this->assertSame('ready', $video['body']['timelineStatus']);
-        $this->assertSame('', $video['body']['timelineError']);
+        $video = $this->waitForTimelineTerminalState($videoId);
+        $this->assertSame('ready', $video['timelineStatus']);
+        $this->assertSame('', $video['timelineError']);
 
         $thumbnailId = $this->playlistToken(
             (string) $response['body'],
@@ -811,6 +867,49 @@ final class VideosCustomServerTest extends Scope
         );
         $this->assertEquals(200, $thumbnail['headers']['status-code']);
         $this->assertNotEmpty($thumbnail['body']);
+    }
+
+    /**
+     * Video IDs are caller-chosen, so a deleted video's ID can be reused. The
+     * cached thumbnails of the deleted video must not be served for the new one.
+     */
+    public function testCachedThumbnailNotServedForRecreatedVideo(): void
+    {
+        $videoId = 'video-' . \uniqid();
+        $create = fn () => $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => $videoId,
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+
+        $this->assertEquals(201, $create()['headers']['status-code']);
+
+        $timeline = $this->waitForTimeline($videoId);
+        $thumbnailId = $this->playlistToken(
+            (string) $timeline['body'],
+            'thumbnails/',
+            '?project=',
+            'Timeline did not reference a thumbnail'
+        );
+        $path = '/videos/' . $videoId . '/thumbnails/' . $thumbnailId . '?project=' . $this->getProject()['$id'];
+
+        $first = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertEquals(200, $first['headers']['status-code']);
+
+        $this->assertEventually(function () use ($path) {
+            $cached = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+            $this->assertEquals(200, $cached['headers']['status-code']);
+            $this->assertSame('hit', $cached['headers']['x-appwrite-cache'] ?? null);
+        });
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $this->assertEquals(201, $create()['headers']['status-code']);
+
+        $stale = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertNotSame('hit', $stale['headers']['x-appwrite-cache'] ?? null);
+        $this->assertEquals(404, $stale['headers']['status-code']);
     }
 
     // --------------------------------------------------------------- captions
@@ -1102,6 +1201,63 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals('heb', $response['body']['language']);
     }
 
+    /**
+     * A source file's content is served back through the video, so attaching one needs
+     * files.read as well as the videos scope, like email attachments do.
+     */
+    public function testSourceFilesRequireFilesReadScope(): void
+    {
+        $videoId = $this->createVideo();
+        $captionId = $this->createCaption($videoId);
+
+        $videosOnly = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write']),
+        ];
+
+        $video = $this->client->call(Client::METHOD_POST, '/videos', $videosOnly, [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(401, $video['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $video['body']['type']);
+
+        $caption = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $videosOnly, [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getCaptionFile()['$id'],
+            'name' => 'English',
+            'language' => 'eng',
+        ]);
+        $this->assertEquals(401, $caption['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $caption['body']['type']);
+
+        $replaced = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $videosOnly, [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getCaptionFile()['$id'],
+        ]);
+        $this->assertEquals(401, $replaced['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $replaced['body']['type']);
+
+        // Changing a caption without replacing its file needs no files.read.
+        $renamed = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $videosOnly, [
+            'name' => 'Renamed',
+        ]);
+        $this->assertEquals(200, $renamed['headers']['status-code']);
+
+        // Holding files.read opens the gate.
+        $withFilesRead = $this->client->call(Client::METHOD_POST, '/videos', [
+            ...$videosOnly,
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write', 'files.read']),
+        ], [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(201, $withFilesRead['headers']['status-code']);
+    }
+
     public function testDeleteCaption(): void
     {
         $videoId = $this->createVideo();
@@ -1246,6 +1402,58 @@ final class VideosCustomServerTest extends Scope
         $body = $this->waitForRenditionTerminalState($video['$id'], $rendition['body']['$id']);
         $this->assertEquals('ready', $body['status'], 'Short silence rendition did not finish');
         $this->assertSame(100, $body['progress']);
+    }
+
+    /**
+     * loudnorm works at 192 kHz and hands that on, so without a resample after
+     * it AAC writes 96 kHz audio. A rendition's audio is served at 48 kHz.
+     */
+    public function testRenditionAudioIs48kHz(): void
+    {
+        $videoId = $this->createReadyVideo()['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $master['headers']['status-code']);
+
+        $uri = '';
+        foreach (\explode("\n", (string) $master['body']) as $line) {
+            if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                $uri = $this->attributeValue($line, 'URI');
+                break;
+            }
+        }
+        $this->assertNotSame('', $uri, 'The master names no audio playlist');
+
+        $playlist = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($uri), $this->headers());
+        $this->assertEquals(200, $playlist['headers']['status-code'], 'Audio playlist unreachable: ' . $uri);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) $playlist['body']);
+        $this->assertNotSame('', $segmentUri, 'Audio playlist has no segment: ' . $uri);
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code'], 'Audio segment unreachable: ' . $segmentUri);
+
+        // The segment goes in on stdin, so ffprobe reads it wherever this test runs.
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))
+                ->argument('exec')
+                ->flag('-i')
+                ->argument('appwrite')
+                ->argument('ffprobe')
+                ->argument('-v')->argument('error')
+                ->argument('-select_streams')->argument('a:0')
+                ->argument('-show_entries')->argument('stream=sample_rate')
+                ->argument('-of')->argument('default=noprint_wrappers=1:nokey=1')
+                ->argument('pipe:0'),
+            (string) $segment['body'],
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "ffprobe failed with code $code: $stderr");
+        // MPEG-TS lists the stream under its program as well, so the rate comes twice.
+        $this->assertSame('48000', \explode("\n", \trim($stdout))[0], 'Rendition audio sample rate');
     }
 
     /**
@@ -2622,36 +2830,299 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
+     * Create order does not decide STREAM-INF order: the master lists the
+     * lowest resolution first so a player can open on the cheapest rung.
+     */
+    public function testMasterListsLowestRenditionFirst(): void
+    {
+        $videoId = $this->createVideo();
+
+        // Create the taller rung first so a create-order cache would list it ahead of 360p.
+        $taller = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('480p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $taller['headers']['status-code']);
+        $tallerId = $taller['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $tallerId)['status']);
+
+        $lower = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('360p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $lower['headers']['status-code']);
+        $lowerId = $lower['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $lowerId)['status']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $variantIds = [];
+        $pendingStream = false;
+        foreach (\explode("\n", (string) $response['body']) as $raw) {
+            $line = \trim($raw);
+            if (\str_starts_with($line, '#EXT-X-STREAM-INF:')) {
+                $pendingStream = true;
+                continue;
+            }
+            if (!$pendingStream || \str_starts_with($line, '#')) {
+                continue;
+            }
+            $variantIds[] = $this->playlistToken($line, '/renditions/', '/', 'STREAM-INF URI carries no rendition id: ' . $line);
+            $pendingStream = false;
+        }
+
+        $this->assertSame([$lowerId, $tallerId], $variantIds, 'Expected 360p before 480p in the HLS master');
+    }
+
+    /**
+     * The master lists the renditions as they are when it is requested. Every
+     * step fetches it before the change, so a copy kept from that moment would
+     * show as a rendition that is missing or still listed.
+     */
+    public function testMasterFollowsRenditions(): void
+    {
+        $videoId = $this->createVideo();
+        $master = '/videos/' . $videoId . '/outputs/hls/master.m3u8';
+
+        $firstId = $this->createReadyRendition($videoId, 'hls');
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('/renditions/' . $firstId . '/', (string) $response['body']);
+
+        // A second rendition reaches ready and joins the first.
+        $second = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('480p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $second['headers']['status-code']);
+        $secondId = $second['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $secondId)['status']);
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('/renditions/' . $firstId . '/', (string) $response['body']);
+        $this->assertStringContainsString('/renditions/' . $secondId . '/', (string) $response['body']);
+
+        // Deleting the first leaves only the second.
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $firstId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringNotContainsString('/renditions/' . $firstId . '/', (string) $response['body']);
+        $this->assertStringContainsString('/renditions/' . $secondId . '/', (string) $response['body']);
+
+        // Deleting the last leaves nothing to play.
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $secondId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('video_rendition_not_found', $response['body']['type']);
+    }
+
+    /**
+     * The master lists the captions as they are when it is requested: a caption
+     * appears once it is ready, shows its new name and default flag after an
+     * update, serves the new cue after its source is replaced, and is gone
+     * after a delete. Every step fetches the master before the change.
+     */
+    public function testMasterFollowsCaptions(): void
+    {
+        $videoId = $this->createVideo();
+        $this->createReadyRendition($videoId, 'hls');
+        $master = '/videos/' . $videoId . '/outputs/hls/master.m3u8';
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringNotContainsString('TYPE=SUBTITLES', (string) $response['body']);
+
+        // A ready caption is listed with its name and default flag.
+        $captionId = $this->createReadyCaption($videoId);
+
+        $line = $this->subtitleLine($videoId, $captionId);
+        $this->assertStringContainsString('NAME="English"', $line);
+        $this->assertStringContainsString('DEFAULT=YES', $line);
+        $this->assertStringNotContainsString('OVERRIDE CUE', $this->captionCue($videoId, $captionId));
+        // The HLS playlist is built from the caption's own segments, read before the replace.
+        $this->assertStringNotContainsString('OVERRIDE CUE', $this->hlsCaptionCue($videoId, $captionId));
+
+        // A rename and a cleared default flag show on the next request.
+        $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $this->headers(), [
+            'name' => 'French',
+            'default' => false,
+        ]);
+        $this->assertEquals(200, $update['headers']['status-code']);
+
+        $line = $this->subtitleLine($videoId, $captionId);
+        $this->assertStringContainsString('NAME="French"', $line);
+        $this->assertStringContainsString('DEFAULT=NO', $line);
+
+        // A replaced source is unlisted while it is repackaged, then serves the new cue.
+        $replace = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $this->headers(), [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getOverrideCaptionFile()['$id'],
+        ]);
+        $this->assertEquals(200, $replace['headers']['status-code']);
+        $this->assertEquals('ready', $this->waitForCaptionTerminalState($videoId, $captionId)['status']);
+        $this->assertStringContainsString('OVERRIDE CUE', $this->captionCue($videoId, $captionId));
+        $this->assertStringContainsString('OVERRIDE CUE', $this->hlsCaptionCue($videoId, $captionId));
+
+        // A deleted caption is no longer listed.
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/captions/' . $captionId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringNotContainsString('TYPE=SUBTITLES', (string) $response['body']);
+    }
+
+    /**
+     * A stream playlist and the DASH manifest list the segments of the rendition
+     * as it is when they are requested. Both are fetched before the rendition is
+     * deleted, so segments kept from that moment would still be served.
+     */
+    public function testStreamPlaylistFollowsRendition(): void
+    {
+        $videoId = $this->createVideo();
+        $dash = '/videos/' . $videoId . '/outputs/dash/master.mpd';
+
+        $firstId = $this->createReadyRendition($videoId, 'hls');
+        $dashId = $this->createReadyRendition($videoId, 'dash');
+
+        $playlists = $this->renditionPlaylists($videoId, $firstId);
+        $firstSegments = [];
+        foreach ($playlists as $playlist) {
+            foreach (\explode("\n", $playlist) as $raw) {
+                $line = \trim($raw);
+                if ($line !== '' && !\str_starts_with($line, '#')) {
+                    $firstSegments[] = $this->playlistToken($line, '/segments/', '?', 'Segment line carries no id: ' . $line);
+                }
+            }
+        }
+        $this->assertNotEmpty($firstSegments);
+
+        $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('/renditions/' . $dashId . '/segments/', (string) $response['body']);
+
+        // A second DASH rendition reaches ready and joins the first in the manifest.
+        $added = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('480p')['$id'],
+            'output' => 'dash',
+        ]);
+        $this->assertEquals(202, $added['headers']['status-code']);
+        $addedId = $added['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $addedId)['status']);
+
+        $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('/renditions/' . $dashId . '/segments/', (string) $response['body']);
+        $this->assertStringContainsString('/renditions/' . $addedId . '/segments/', (string) $response['body']);
+
+        // The deleted rendition's playlists stop answering.
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $firstId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        foreach (\array_keys($playlists) as $uri) {
+            $response = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($uri), $this->headers());
+            $this->assertEquals(404, $response['headers']['status-code'], $uri);
+            $this->assertEquals('video_rendition_not_found', $response['body']['type'], $uri);
+        }
+
+        // A new rendition's playlists list its own segments, none of the old ones.
+        $second = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('480p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $second['headers']['status-code']);
+        $secondId = $second['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $secondId)['status']);
+
+        foreach ($this->renditionPlaylists($videoId, $secondId) as $playlist) {
+            $this->assertStringContainsString('/renditions/' . $secondId . '/segments/', $playlist);
+            foreach ($firstSegments as $segmentId) {
+                $this->assertStringNotContainsString('/segments/' . $segmentId . '?', $playlist);
+            }
+        }
+
+        // The DASH manifest follows its own rendition the same way.
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $dashId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringNotContainsString('/renditions/' . $dashId . '/segments/', (string) $response['body']);
+        $this->assertStringContainsString('/renditions/' . $addedId . '/segments/', (string) $response['body']);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $addedId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('video_rendition_not_found', $response['body']['type']);
+    }
+
+    /**
+     * Nothing of a deleted video plays, including what was fetched just before
+     * the delete.
+     */
+    public function testPlaybackGoneAfterVideoDelete(): void
+    {
+        $videoId = $this->createVideo();
+        // Let the create-time timeline job finish so it cannot write into the video after delete.
+        $this->waitForTimeline($videoId);
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
+        $master = '/videos/' . $videoId . '/outputs/hls/master.m3u8';
+
+        $response = $this->client->call(Client::METHOD_GET, $master, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $playlists = $this->renditionPlaylists($videoId, $renditionId);
+        $playlistUri = (string) \array_key_first($playlists);
+        $segmentUri = $this->firstPlaylistSegmentUri($playlists[$playlistUri]);
+        $this->assertNotSame('', $segmentUri, 'Playlist did not reference a segment');
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code']);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        foreach ([$master, $this->manifestRequestPath($playlistUri), $this->manifestRequestPath($segmentUri)] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+            $this->assertEquals(404, $response['headers']['status-code'], $path);
+            $this->assertEquals('video_not_found', $response['body']['type'], $path);
+        }
+    }
+
+    /**
      * Segment bytes exist on disk before a rendition is `ready`. Playback must
      * still answer as if the rendition does not exist.
      */
     public function testSegmentUnavailableUntilRenditionReady(): void
     {
-        $create = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
-            'videoId' => Id::unique(),
-            'bucketId' => $this->getVideoBucket()['$id'],
-            'fileId' => $this->getVideoFile()['$id'],
-        ]);
-        $this->assertEquals(201, $create['headers']['status-code']);
-        $videoId = $create['body']['$id'];
+        $videoId = $this->createVideo();
+        // Wait for the worker to settle the rendition: it never writes the row
+        // again, so the park below is the last word on its status.
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
 
-        $rendition = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
-            'profileId' => $this->profile('360p')['$id'],
-            'output' => 'hls',
-        ]);
-        $this->assertEquals(202, $rendition['headers']['status-code']);
+        $playlists = $this->renditionPlaylists($videoId, $renditionId);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) \reset($playlists));
+        $this->assertNotSame('', $segmentUri, 'Playlist did not reference a segment');
+        $segmentPath = $this->manifestRequestPath($segmentUri);
 
-        // Park off the encode path so the worker cannot settle the row to ready
-        // between this write and the playback request.
-        $this->timeTravelRendition($this->getProject()['$id'], $rendition['body']['$id'], status: 'aborted');
+        $segment = $this->client->call(Client::METHOD_GET, $segmentPath, $this->headers());
+        $this->assertSame(200, $segment['headers']['status-code']);
 
-        $response = $this->client->call(
-            Client::METHOD_GET,
-            '/videos/' . $videoId . '/outputs/hls/renditions/' . $rendition['body']['$id'] . '/segments/nope',
-            $this->headers()
-        );
-        $this->assertEquals(404, $response['headers']['status-code']);
-        $this->assertEquals('video_rendition_not_found', $response['body']['type']);
+        // `ended` is the state where segment rows and bytes exist but the rendition is not yet `ready`.
+        $this->timeTravelRendition($this->getProject()['$id'], $renditionId, status: 'ended');
+
+        $response = $this->client->call(Client::METHOD_GET, $segmentPath, $this->headers());
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('video_rendition_not_found', $response['body']['type']);
     }
 
     /**
@@ -2681,6 +3152,14 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals(202, $hls720['headers']['status-code']);
         $hls720Body = $this->waitForRenditionTerminalState($videoId, $hls720['body']['$id']);
         $this->assertEquals('ready', $hls720Body['status']);
+
+        // A profile's bitrate is its rung's budget, and the fixture's detailed
+        // leaves spend it: at 720p they stream at about the profile's rate and
+        // not above it. An encoder that treats the rate only as a ceiling (CRF 22
+        // under -maxrate) stopped near 55% of it.
+        $rate = $this->videoBitRate($videoId, $hls720['body']['$id']);
+        $this->assertGreaterThan(0.8 * $profile720['videoBitRate'], $rate, 'The 720p rendition left most of its profile bitrate unused');
+        $this->assertLessThan(1.15 * $profile720['videoBitRate'], $rate, 'The 720p rendition streamed above its profile bitrate');
 
         $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
         $this->assertEquals(200, $master['headers']['status-code']);
@@ -2793,6 +3272,8 @@ final class VideosCustomServerTest extends Scope
         $this->assertStringContainsString('segmentAlignment="true"', (string) $mpd['body']);
         $this->assertStringContainsString('startWithSAP="1"', (string) $mpd['body']);
         $this->assertStringNotContainsString('bitstreamSwitching=', (string) $mpd['body']);
+        // A single audio track needs no title to be told apart.
+        $this->assertStringNotContainsString('<Label', (string) $mpd['body']);
 
         $this->assertSame(
             1,
@@ -3333,6 +3814,69 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
+     * Every audio track of a source is a choice in each manifest, under the
+     * same title. HLS titles every track. DASH titles the ones a player cannot
+     * tell apart by language: it keeps a single track of those, and the others
+     * could not be chosen.
+     */
+    public function testManifestsNameAudioTracks(): void
+    {
+        // Audio tracks tagged eng, eng, spa and nothing, in that order.
+        $videoId = $this->createReadyVideo($this->getFourAudiosVideoFile())['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+        $this->createReadyRendition($videoId, 'dash');
+        $this->createReadyRendition($videoId, 'cmaf');
+
+        /**
+         * Test for SUCCESS
+         */
+        foreach (['hls', 'cmaf'] as $output) {
+            $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.m3u8', $this->headers());
+            $this->assertEquals(200, $master['headers']['status-code']);
+
+            $names = [];
+            foreach (\explode("\n", (string) $master['body']) as $line) {
+                if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                    $names[] = $this->attributeValue($line, 'NAME');
+                }
+            }
+
+            // A number is the track's place among the audio tracks, whatever
+            // stream the packager made of it.
+            $this->assertSame(['eng 0', 'eng 1', 'spa', 'Audio 3'], $names, 'Audio track names of the ' . $output . ' master');
+        }
+
+        foreach (['dash', 'cmaf'] as $output) {
+            $mpd = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.mpd', $this->headers());
+            $this->assertEquals(200, $mpd['headers']['status-code']);
+
+            $document = new \DOMDocument();
+            $this->assertNotFalse(@$document->loadXML((string) $mpd['body']), 'MPD is not valid XML');
+
+            $languages = [];
+            $labels = [];
+            foreach ($document->getElementsByTagName('AdaptationSet') as $set) {
+                if ($set->getAttribute('contentType') !== 'audio') {
+                    continue;
+                }
+
+                $languages[] = $set->getAttribute('lang');
+                $label = $set->getElementsByTagName('Label')->item(0);
+                $labels[] = $label?->textContent;
+
+                // The schema puts Label ahead of every Representation.
+                if ($label !== null) {
+                    $this->assertSame('Label', $set->firstElementChild?->nodeName);
+                }
+            }
+
+            $this->assertSame(['eng', 'eng', 'spa', ''], $languages, 'Audio languages of the ' . $output . ' MPD');
+            // The Spanish track is the only one of its language and needs no title.
+            $this->assertSame(['eng 0', 'eng 1', null, 'Audio 3'], $labels, 'Audio track titles of the ' . $output . ' MPD');
+        }
+    }
+
+    /**
      * Masters, a media playlist, and the timeline are rewritten in place and sent with no-store.
      */
     public function testManifestHeaders(): void
@@ -3638,7 +4182,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertNotNull($embedded, 'Expected an auto-extracted caption after timeline');
         $this->assertEquals('ready', $embedded['status']);
         $this->assertEquals('eng', $embedded['language']);
-        $this->assertTrue(($embedded['fileId'] ?? '') === '' || ($embedded['fileId'] ?? null) === null);
+        $this->assertSame('', $embedded['fileId'] ?? '');
 
         // GET list: confirm the extracted track is registered on the video.
         $list = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/captions', $this->headers());
@@ -3790,7 +4334,7 @@ final class VideosCustomServerTest extends Scope
         foreach ($embedded as $caption) {
             $byCode[$caption['language']] = $caption;
             $this->assertEquals('ready', $caption['status']);
-            $this->assertTrue(($caption['fileId'] ?? '') === '' || ($caption['fileId'] ?? null) === null);
+            $this->assertSame('', $caption['fileId'] ?? '');
         }
 
         $this->assertArrayHasKey('eng', $byCode);
@@ -4633,6 +5177,60 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
+     * The HLS subtitles line for one caption in the current master.
+     */
+    private function subtitleLine(string $videoId, string $captionId): string
+    {
+        $response = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        foreach (\explode("\n", (string) $response['body']) as $raw) {
+            $line = \trim($raw);
+            if (\str_starts_with($line, '#EXT-X-MEDIA:') && \str_contains($line, '/captions/' . $captionId . '/manifest')) {
+                return $line;
+            }
+        }
+
+        $this->fail('HLS master did not list subtitle ' . $captionId);
+    }
+
+    /**
+     * WebVTT body of the first segment the HLS captions playlist lists.
+     */
+    private function hlsCaptionCue(string $videoId, string $captionId): string
+    {
+        $playlist = $this->client->call(
+            Client::METHOD_GET,
+            '/videos/' . $videoId . '/outputs/hls/captions/' . $captionId . '/manifest',
+            $this->headers()
+        );
+        $this->assertEquals(200, $playlist['headers']['status-code']);
+
+        $segmentUri = $this->firstPlaylistSegmentUri((string) $playlist['body']);
+        $this->assertNotSame('', $segmentUri, 'HLS captions playlist did not reference a segment');
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code']);
+
+        return (string) $segment['body'];
+    }
+
+    /**
+     * Current WebVTT body served for a caption.
+     */
+    private function captionCue(string $videoId, string $captionId): string
+    {
+        $response = $this->client->call(
+            Client::METHOD_GET,
+            '/videos/' . $videoId . '/outputs/dash/captions/' . $captionId . '/manifest',
+            $this->headers()
+        );
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        return (string) $response['body'];
+    }
+
+    /**
      * BaseURL of the WebVTT adaptation set for this caption.
      */
     private function subtitleBaseUrl(string $mpd, string $captionId): string
@@ -4910,6 +5508,58 @@ final class VideosCustomServerTest extends Scope
         $codecs = \strtolower($this->attributeValue($variant, 'CODECS'));
         $this->assertStringContainsString('avc1.64', $codecs, 'Expected High profile, got: ' . $codecs);
         $this->assertStringNotContainsString('avc1.6e', $codecs);
+    }
+
+    /**
+     * Bits per second a rendition's HLS video variant streams at: the bytes of
+     * every segment its playlist names over their summed EXTINF seconds,
+     * MPEG-TS overhead included.
+     */
+    private function videoBitRate(string $videoId, string $renditionId): float
+    {
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $master['headers']['status-code']);
+
+        $uri = '';
+        $variant = false;
+        foreach (\explode("\n", (string) $master['body']) as $raw) {
+            $line = \trim($raw);
+            if (\str_starts_with($line, '#EXT-X-STREAM-INF:')) {
+                $variant = true;
+                continue;
+            }
+            if (!$variant || $line === '' || \str_starts_with($line, '#')) {
+                continue;
+            }
+            if (\str_contains($line, '/renditions/' . $renditionId . '/')) {
+                $uri = $line;
+                break;
+            }
+            $variant = false;
+        }
+        $this->assertNotSame('', $uri, 'The master names no video variant of this rendition');
+
+        $playlist = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($uri), $this->headers());
+        $this->assertEquals(200, $playlist['headers']['status-code'], 'Playlist unreachable: ' . $uri);
+
+        $seconds = 0.0;
+        $bytes = 0;
+        foreach (\explode("\n", (string) $playlist['body']) as $raw) {
+            $line = \trim($raw);
+            if (\str_starts_with($line, '#EXTINF:')) {
+                $seconds += (float) \explode(',', \substr($line, \strlen('#EXTINF:')))[0];
+                continue;
+            }
+            if ($line === '' || \str_starts_with($line, '#')) {
+                continue;
+            }
+            $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($line), $this->headers());
+            $this->assertEquals(200, $segment['headers']['status-code'], 'Segment unreachable: ' . $line);
+            $bytes += \strlen((string) $segment['body']);
+        }
+        $this->assertGreaterThan(0, $seconds, 'The variant playlist lists no media time: ' . $uri);
+
+        return $bytes * 8 / $seconds;
     }
 
     /**

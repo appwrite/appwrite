@@ -174,9 +174,7 @@ class Create extends Action
 
         $dbForProject->purgeCachedDocument('users', $user->getId());
 
-        $url = Template::parseURL($url);
-        $url['query'] = Template::mergeQuery(((isset($url['query'])) ? $url['query'] : ''), ['userId' => $user->getId(), 'secret' => $verificationSecret, 'expire' => $expire]);
-        $url = Template::unParseURL($url);
+        $url = Template::mergeURL($url, ['userId' => $user->getId(), 'secret' => $verificationSecret, 'expire' => $expire]);
 
         $projectName = $project->isEmpty()
             ? 'Console'

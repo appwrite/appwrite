@@ -47,16 +47,17 @@ trait Reviews
 
     /**
      * The comment author's standing in the repository, as GitHub's author association names it:
-     * OWNER, MEMBER or COLLABORATOR lets the pull request's author queue work, anything else does
-     * not. A provider that sends none asks for the author's permission through the installation.
+     * OWNER, MEMBER or COLLABORATOR when their approval would count on the pull request, which
+     * takes write access or more, anything else when it would not. Read from the author's
+     * permission on the repository wherever the delivery does not settle it.
      */
     abstract protected function getCommentAuthorAssociation(array $parsedPayload, Document $installation, VcsFactory $vcsFactory, InstallationTokens $installationTokens, Database $dbForPlatform): string;
 
     /**
-     * Whether the comment's author opened the pull request. Only they may queue work from a
-     * comment: the pull request and its findings are theirs to answer for. Logins are compared as
-     * the delivery names them; a provider whose comment deliveries do not name the pull request's
-     * author reads it instead.
+     * Whether the comment's author opened the pull request. Another app may queue work from a
+     * comment only on a pull request it opened (an agent answering a finding on its own change).
+     * Logins are compared as the delivery names them; a provider whose comment deliveries do not
+     * name the pull request's author reads it instead.
      */
     protected function isPullRequestAuthor(array $parsedPayload, Document $installation, VcsFactory $vcsFactory): bool
     {
@@ -188,26 +189,6 @@ trait Reviews
             try {
                 $delivery = $this->withStoredRepository($provider, $parsedPayload, $repository, $installation, $vcsFactory, $installationTokens, $dbForPlatform, $authorization);
 
-                // Every answer is a model run the project pays for: only the pull request's author
-                // may ask, if trusted or another app, and never the reviewer itself. Checked once
-                // code review is known to be on, as a provider may have to be asked who the author is.
-                if (!($authors[$installation->getId()] ??= $this->isPullRequestAuthor($delivery, $installation, $vcsFactory))) {
-                    if ($authorType !== 'Bot' && $authorType !== 'App') {
-                        Console::info("Ignored {$subject} for repository '{$repository->getId()}': the author did not open the pull request");
-                    }
-                    continue;
-                }
-
-                $association = $associations[$installation->getId()] ??= $this->getCommentAuthorAssociation($delivery, $installation, $vcsFactory, $installationTokens, $dbForPlatform);
-                if (!$this->canTriggerFromComment($author, $authorType, $association, $this->getReviewerLogin($installation))) {
-                    // Other apps may ask, so the only bot refused here is the reviewer itself, whose
-                    // own comments arrive on every review. Everyone else refused gets a line.
-                    if ($authorType !== 'Bot' && $authorType !== 'App') {
-                        Console::info("Ignored {$subject} for repository '{$repository->getId()}': the author is not an owner, member or collaborator");
-                    }
-                    continue;
-                }
-
                 $intent = $this->getMentionIntent($body, $this->getReviewerHandle($installation));
 
                 $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $repository->getAttribute('projectId', '')));
@@ -220,6 +201,32 @@ trait Reviews
                 }
 
                 $dbForProject = $getProjectDB($project);
+
+                // A comment that cannot be talking to the reviewer is left before anyone is asked
+                // about its author.
+                $unmentioned = $intent === null;
+                if ($unmentioned && !($isReviewThread ? $replyToId !== '' : $this->hasOpenBodyFindings($repository, $pullNumber, $dbForProject, $authorization))) {
+                    continue;
+                }
+
+                // Every answer is a model run the project pays for, so only people whose approval
+                // would count on the pull request may ask: anyone with write access to the
+                // repository, whether they opened it or review it. Other apps may ask on a pull
+                // request they opened, and the reviewer itself never. Asked once code review is
+                // known to be on and the comment may be for it, as a provider may have to be
+                // asked who the author is.
+                $association = $associations[$installation->getId()] ??= $this->getCommentAuthorAssociation($delivery, $installation, $vcsFactory, $installationTokens, $dbForPlatform);
+                if (!$this->canTriggerFromComment($author, $authorType, $association, $this->getReviewerLogin($installation))) {
+                    // The only bot refused here is the reviewer itself, whose own comments arrive
+                    // on every review. Everyone else refused gets a line.
+                    if ($authorType !== 'Bot' && $authorType !== 'App') {
+                        Console::info("Ignored {$subject} for repository '{$repository->getId()}': the author has no write access to the repository");
+                    }
+                    continue;
+                }
+                if (($authorType === 'Bot' || $authorType === 'App') && !($authors[$installation->getId()] ??= $this->isPullRequestAuthor($delivery, $installation, $vcsFactory))) {
+                    continue;
+                }
 
                 if ($intent === 'review') {
                     // The service reviews whatever the head is when it runs, so no head is read here.
@@ -239,11 +246,6 @@ trait Reviews
                         // One review per comment, however often the provider delivers it.
                         $this->getClaimId('mention-', $commentId),
                     );
-                    continue;
-                }
-
-                $unmentioned = $intent === null;
-                if ($unmentioned && !($isReviewThread ? $replyToId !== '' : $this->hasOpenBodyFindings($repository, $pullNumber, $dbForProject, $authorization))) {
                     continue;
                 }
 
@@ -486,10 +488,11 @@ trait Reviews
     }
 
     /**
-     * Whether the pull request's author may queue work with a comment. Humans need an owner,
-     * member or collaborator association; other apps and bots may ask too (an agent answering a
-     * finding on its pull request), but never the reviewer itself, so it does not answer itself in
-     * a loop. $self is the login the reviewer comments as.
+     * Whether a comment's author may queue work. Humans need an owner, member or collaborator
+     * association, standing for write access to the repository, so their approval of the pull
+     * request would count; other apps and bots may ask too (on a pull request they opened, see
+     * isPullRequestAuthor()), but never the reviewer itself, so it does not answer itself in a
+     * loop. $self is the login the reviewer comments as.
      */
     private function canTriggerFromComment(string $login, string $type, string $association, string $self): bool
     {

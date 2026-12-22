@@ -4,6 +4,8 @@ use Appwrite\Autogravity\Client as AutogravityClient;
 use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
@@ -25,8 +27,6 @@ use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Publisher\Video as VideoPublisher;
 use Appwrite\Execution\Store as ExecutionStore;
-use Appwrite\Exiftool\Client as ExiftoolClient;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Locking\Locks;
 use Appwrite\Logs\Adapter\ClickHouse as LogsClickHouse;
 use Appwrite\Logs\Logs;
@@ -36,10 +36,8 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
-use Appwrite\Screenshots\Client as ScreenshotsClient;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Utopia\Database\Documents\Project;
@@ -61,6 +59,7 @@ use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Client\Psr18\StreamingClientInterface;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
@@ -172,14 +171,6 @@ $container->set('jobs', function () {
     return new Jobs($client);
 }, []);
 
-$container->set('screenshots', function () {
-    $client = (new Client(new CurlAdapter()))
-        ->withBaseUri(System::getEnv('_APP_BROWSER_HOST', 'http://appwrite-browser:3000/v1'))
-        ->withTimeout((int) System::getEnv('_APP_SITES_TIMEOUT', 60));
-
-    return new ScreenshotsClient($client);
-}, []);
-
 $container->set('autogravity', function (Cache $cache) {
     $host = System::getEnv('_APP_AUTOGRAVITY_HOST', '');
     $client = $host === ''
@@ -190,17 +181,6 @@ $container->set('autogravity', function (Cache $cache) {
 
     return new AutogravityDetector($client === null ? null : new AutogravityClient($client), $cache);
 }, ['cache']);
-
-$container->set('exiftool', function () {
-    $host = System::getEnv('_APP_EXIFTOOL_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new ExiftoolClient($client);
-}, []);
 
 $container->set('telemetry', fn () => new NoTelemetry(), []);
 
@@ -299,9 +279,10 @@ $container->set('usageConnection', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
 
     $connection = System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection);
     if ($connection === '') {
@@ -325,9 +306,10 @@ $container->set('executionStore', function (): ExecutionStore {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -340,7 +322,6 @@ $container->set('executionStore', function (): ExecutionStore {
         dsn: $connection,
         client: $client,
         retention: (int) System::getEnv('_APP_MAINTENANCE_RETENTION_EXECUTION', 1209600),
-        insertBuffer: max(0, (int) System::getEnv('_APP_EXECUTIONS_INSERT_BUFFER', 0)),
     );
 }, []);
 
@@ -353,9 +334,10 @@ $container->set('logs', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -432,8 +414,11 @@ $container->set('databaseFactory', fn (Registry $register, Group $pools, Cache $
 $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
     APP_DATABASE_TIMEOUT_MILLISECONDS_API,
     APP_DATABASE_QUERY_MAX_VALUES,
-    ['host' => \gethostname(), 'project' => 'console']
+    ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
+
+// Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+$container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
@@ -441,8 +426,6 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
 
     return $cache;
 }, ['register', 'telemetry']);
-
-$container->set('cacheControlForStorage', fn () => fn (StorageCacheControl $config): string => \sprintf('private, max-age=%d', $config->maxAge));
 
 // Cloud replaces this with a Fastly purge of the video Surrogate-Key.
 // Self-hosted has no CDN in front of playback, so the default does nothing.
@@ -571,13 +554,6 @@ $container->set('cacheClient', fn () => new HttpClientPool(new Connections(
     ),
     timeout: 1.0,
 )), []);
-
-$container->set('geoClient', function () {
-    $endpoint = System::getEnv('_APP_GEO_ENDPOINT', '');
-    $secret = System::getEnv('_APP_GEO_SECRET', '');
-
-    return empty($endpoint) || empty($secret) ? null : GeoClient::pooled($endpoint, $secret);
-}, []);
 
 $container->set('passwordsDictionary', fn ($register) => $register->get('passwordsDictionary'), ['register']);
 

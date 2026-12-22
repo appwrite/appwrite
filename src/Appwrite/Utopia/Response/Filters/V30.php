@@ -9,6 +9,20 @@ use Appwrite\Utopia\Response\Filter;
 // Convert 2.8.0 Data format to 2.7.1 format
 class V30 extends Filter
 {
+    /**
+     * The auth method IDs in the 2.7.1 SDKs' ProjectAuthMethodId enum.
+     */
+    private const array AUTH_METHODS = [
+        'email-password',
+        'magic-url',
+        'email-otp',
+        'anonymous',
+        'invites',
+        'jwt',
+        'phone',
+        'passkey',
+    ];
+
     public function parse(array $content, string $model): array
     {
         return match ($model) {
@@ -28,7 +42,7 @@ class V30 extends Filter
         if (isset($content['authMethods'])) {
             $content['authMethods'] = \array_values(\array_filter(
                 $content['authMethods'],
-                fn ($method) => ($method['$id'] ?? '') !== 'ldap',
+                fn ($method) => \in_array($method['$id'] ?? '', self::AUTH_METHODS, true),
             ));
         }
 

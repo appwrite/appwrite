@@ -1,4 +1,4 @@
-import { LAUNCH_EVENTS } from './events'
+import { getActiveLaunchEvent, LAUNCH_EVENTS } from './events'
 import {
   formatInitEventDebugLabel,
   isKnownLaunchEventId,
@@ -8,6 +8,11 @@ import {
 export const DEFAULT_FEATURED_INIT_EVENT_ID = 'init-nov-2026'
 
 export { isKnownLaunchEventId }
+
+/** The event the Init debug menu simulates: the override, else production's pick. */
+export function getMockInitActiveEvent(id: string | null) {
+  return getActiveLaunchEvent(new Date(), { activeEventId: id })
+}
 
 export function formatMockInitActiveEventLabel(id: string | null): string {
   if (!id) return 'Production default (Init 5 featured)'
