@@ -23,13 +23,14 @@ use utopia_validators::object::{HexColor, Range, Text, Type, WhiteList};
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Limit, Part, Route};
+use appwrite_core::unported::refuse;
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::contents;
 use crate::response_cache::{self, Store};
 use crate::schema::{self, bucket as bucket_attr, cache as cache_attr, file as file_attr};
-use crate::{FILES_READ, GROUPS, LABELS};
+use crate::{FILES_READ, GROUPS, LABELS, encryption};
 
 const PATH: &str = "/v1/storage/buckets/:bucketId/files/:fileId/preview";
 
@@ -324,6 +325,9 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let mut req = PreviewRequest::parse(context)?;
     let db = context.db()?;
     let (bucket, file) = contents::file(context, &db, &req.bucket_id, &req.file_id, true).await?;
+    if encryption::project_keyed(&file) {
+        return Err(refuse(context, contents::ProjectKey));
+    }
 
     let mime = file.string_or_empty(file_attr::MIME_TYPE);
     let use_logo =

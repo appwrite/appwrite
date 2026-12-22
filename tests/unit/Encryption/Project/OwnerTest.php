@@ -37,6 +37,8 @@ final class OwnerTest extends TestCase
 
     private const string MASTER_KEY = '_APP_OPENSSL_KEY_V3';
 
+    private const string PLATFORM_OWNER_CASES = __DIR__ . '/../../../resources/encryption/platform-owners.json';
+
     /**
      * Every encrypted attribute of the platform database, a row of its collection,
      * and the project that row belongs to, as `collection.attribute` with an optional
@@ -333,6 +335,33 @@ final class OwnerTest extends TestCase
         }
     }
 
+    /**
+     * The platform rows Rust's get_project() runs too (tests/resources/encryption/platform-owners.json).
+     */
+    public static function platformOwnerCases(): \Iterator
+    {
+        $fixture = \json_decode((string) \file_get_contents(self::PLATFORM_OWNER_CASES), true);
+        foreach ($fixture['cases'] as $case) {
+            yield $case['name'] => [$case['collection'], $case['document'], $case['owner']];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    #[DataProvider('platformOwnerCases')]
+    public function testAPlatformRowBelongsToTheProjectRustNamesToo(string $collection, array $row, ?string $owner): void
+    {
+        $platform = $this->factory()->platform();
+        $this->storedProject($platform, 'project42', '42');
+
+        if ($owner === null) {
+            $this->expectExceptionObject(new \RuntimeException("No owning project for encrypted values of collection '{$collection}'."));
+        }
+
+        $this->assertSame($owner, Owner::getProject($platform, $platform, $collection, new Document($row)));
+    }
+
     public function testATransferOfAResourceOtherThanAProjectHasNoProject(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -446,7 +475,7 @@ final class OwnerTest extends TestCase
     /**
      * A project stored in the platform database, with the platform's `projects` and `projectKeys` collections.
      */
-    private function storedProject(Database $platform, string $id): Document
+    private function storedProject(Database $platform, string $id, ?string $sequence = null): Document
     {
         $platform->create();
         // CE's own schema, not the merged Config an extending image adds to
@@ -454,7 +483,12 @@ final class OwnerTest extends TestCase
         $platform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
         $platform->createCollection(Collection::create(id: 'projects'));
 
-        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', new Document(['$id' => $id])));
+        $project = new Document(['$id' => $id]);
+        if ($sequence !== null) {
+            $project->setAttribute('$sequence', $sequence);
+        }
+
+        return $platform->getAuthorization()->skip(fn () => $platform->createDocument('projects', $project));
     }
 
     private function project(): Document

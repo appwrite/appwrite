@@ -89,7 +89,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
-    if encryption::envelope(&file).is_some_and(|envelope| envelope.get("projectKey").is_some()) {
+    if encryption::project_keyed(&file) {
         return Err(refuse(context, ProjectKey));
     }
 
@@ -427,7 +427,7 @@ async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>)
 
 /// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`): not served yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ProjectKey;
+pub(crate) struct ProjectKey;
 
 impl Reason for ProjectKey {
     fn name(self) -> &'static str {
