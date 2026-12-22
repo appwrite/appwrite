@@ -1465,6 +1465,15 @@
                 "filter": ""
             },
             {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES",
+                "description": "Lifecycle schedule of runtime versions, as a JSON object keyed by runtime version. Each entry can set \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version. From its deprecation date a version can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. Versions without an entry stay supported. Example: {\"node-16.0\": {\"deprecatedAt\": \"2026-12-22\", \"frozenAt\": \"2027-02-01\", \"replacement\": \"node-26\"}}. Empty by default.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_COMPUTE_BUILD_TIMEOUT",
                 "description": "The maximum number of seconds allowed as a timeout value when building a new function or site. The default value is 2700 seconds.",
                 "introduction": "1.7.0",
