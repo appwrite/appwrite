@@ -4,6 +4,8 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 use Utopia\DNS\Adapter\Swoole;
 use Utopia\DNS\DNSSEC\Key;
+use Utopia\DNS\DNSSEC\Keyset;
+use Utopia\DNS\DNSSEC\PublicKey;
 use Utopia\DNS\DNSSEC\Signer;
 use Utopia\DNS\Message;
 use Utopia\DNS\Message\Record;
@@ -97,12 +99,32 @@ $secret = random_bytes(32);
 $key = Key::decrypt(Key::encrypt(Key::generate(), $secret, 'signed.test'), $secret, 'signed.test');
 $signer = new Signer($key, [$key]);
 
+// Signed with two keys. Only OpenSSL holds the main one, as a KMS would.
+$keysetZone = new Zone(
+    name: 'keyset.test',
+    records: [new Record(name: 'keyset.test', type: Record::TYPE_A, ttl: 60, rdata: '203.0.113.4')],
+    soa: $signedZone->soa->withName('keyset.test'),
+);
+$main = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']) ?: throw new RuntimeException('Failed to create the main key');
+/** @var array{key: string} $details */
+$details = openssl_pkey_get_details($main);
+$working = new Key(Key::generate(), Key::WORKING);
+$keyset = Keyset::sign('keyset.test', PublicKey::fromPem($details['key']), [$working->publicKey], function (string $data) use ($main): string {
+    openssl_sign($data, $signature, $main, OPENSSL_ALGO_SHA256);
+
+    return \is_string($signature) ? $signature : '';
+});
+$keysetSigner = new Signer($working, Keyset::parse($keyset->toString()));
+
 /**
  * Simple multi-zone resolver for testing purposes
  */
-$multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone, $signedZone], $signer) implements Resolver {
-    /** @param list<Zone> $zones */
-    public function __construct(private array $zones, private Signer $signer)
+$multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone, $signedZone, $keysetZone], ['signed.test' => $signer, 'keyset.test' => $keysetSigner]) implements Resolver {
+    /**
+     * @param list<Zone> $zones
+     * @param array<string, Signer> $signers By zone
+     */
+    public function __construct(private array $zones, private array $signers)
     {
     }
 
@@ -123,8 +145,8 @@ $multiZoneResolver = new readonly class ([$appwriteZone, $localhostZone, $signed
         foreach ($this->zones as $zone) {
             $zoneName = $zone->name;
             if ($queryName === $zoneName || str_ends_with($queryName, '.' . $zoneName)) {
-                return $zoneName === 'signed.test'
-                    ? $this->signer->lookup($message, $zone)
+                return isset($this->signers[$zoneName])
+                    ? $this->signers[$zoneName]->lookup($message, $zone)
                     : ZoneResolver::lookup($message, $zone);
             }
         }

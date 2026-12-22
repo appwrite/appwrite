@@ -20,38 +20,36 @@ use Utopia\DNS\Zone\Resolver;
  */
 final readonly class Signer
 {
-    /** Signatures start in the past and outlive the answer, so resolvers with a wrong clock accept them. */
-    private const int INCEPTION_OFFSET = 3600;
+    /** Signatures outlive the answer, so resolvers with a fast clock accept them. */
     private const int VALIDITY = 172800;
-
-    /** Types whose record data holds names, signed in lowercase (RFC 4034 section 6.2, RFC 6840 section 5.1). */
-    private const array NAME_TYPES = [
-        Record::TYPE_NS,
-        Record::TYPE_CNAME,
-        Record::TYPE_SOA,
-        Record::TYPE_PTR,
-        Record::TYPE_MX,
-        Record::TYPE_SRV,
-    ];
 
     /**
      * @param Key $key Signs the zone's records
-     * @param non-empty-list<Key> $published Keys the zone publishes, $key among them. A key is published before it
-     *                             signs, and after it stops, while resolvers may hold the other.
-     * @param int $ttl How long resolvers may keep the published keys, in seconds
+     * @param non-empty-list<Key>|Keyset $published Keys the zone publishes, $key among them: a keyset when its main
+     *                                    key is kept elsewhere. A key is published before it signs, and after it
+     *                                    stops, while resolvers may hold the other.
+     * @param int $ttl How long resolvers may keep the published keys, in seconds. A keyset has its own.
      */
     public function __construct(
         private Key $key,
-        private array $published,
+        private array|Keyset $published,
         private int $ttl = 3600,
     ) {
-        if (!array_any($published, fn (Key $candidate): bool => $candidate->public === $key->public)) {
+        $isPublished = $published instanceof Keyset
+            ? $published->contains($key)
+            : array_any($published, fn (Key $candidate): bool => $candidate->public === $key->public);
+        if (!$isPublished) {
             throw new \InvalidArgumentException('The signing key must be published');
         }
     }
 
     public function lookup(Message $query, Zone $zone): Message
     {
+        // Resolvers would reject answers signed with a key the zone doesn't publish
+        if ($this->published instanceof Keyset && $this->published->zone !== $zone->name) {
+            throw new \InvalidArgumentException("The keyset is not for {$zone->name}");
+        }
+
         $question = $query->questions[0] ?? null;
         $signed = Edns::fromMessage($query)->dnssec ?? false;
 
@@ -61,11 +59,9 @@ final readonly class Signer
         }
 
         if ($question?->type === Record::TYPE_DNSKEY && $question->name === $zone->name) {
-            $keys = array_map(fn (Key $key): Record => $key->toRecord($zone->name, $this->ttl), $this->published);
+            [$keys, $signatures] = $this->published($zone);
 
-            return $this->answer($query, $signed
-                ? [...$keys, ...array_map(fn (Key $key): Record => $this->signature($keys, $key, $zone), $this->published)]
-                : $keys);
+            return $this->answer($query, $signed ? [...$keys, ...$signatures] : $keys);
         }
 
         $response = Resolver::lookup($query, $zone);
@@ -137,6 +133,22 @@ final readonly class Signer
     }
 
     /**
+     * The zone's keys, and their signatures.
+     *
+     * @return array{non-empty-list<Record>, non-empty-list<Record>}
+     */
+    private function published(Zone $zone): array
+    {
+        if ($this->published instanceof Keyset) {
+            return [$this->published->keys, [$this->published->signature]];
+        }
+
+        $keys = array_map(fn (Key $key): Record => $key->toRecord($zone->name, $this->ttl), $this->published);
+
+        return [$keys, array_map(fn (Key $key): Record => $this->signature($keys, $key, $zone), $this->published)];
+    }
+
+    /**
      * @param list<Record> $answers
      */
     private function answer(Message $query, array $answers): Message
@@ -166,43 +178,11 @@ final readonly class Signer
     }
 
     /**
-     * RRSIG record over a set of records (RFC 4034 section 3).
-     *
      * @param non-empty-list<Record> $records
      */
     private function signature(array $records, Key $key, Zone $zone): Record
     {
-        [$first] = $records;
-        $name = Domain::encode($first->name);
-        // The root and a leading wildcard label are not counted
-        $labels = explode('.', $first->name);
-        if ($labels[0] === '*' || $labels[0] === '') {
-            array_shift($labels);
-        }
-        $now = time();
-
-        $fields = pack(
-            'nCCNNNn',
-            $first->type,
-            Key::ALGORITHM,
-            \count($labels),
-            $first->ttl,
-            $now + self::VALIDITY,
-            $now - self::INCEPTION_OFFSET,
-            $key->tag,
-        ) . Domain::encode($zone->name);
-
-        $set = array_map(fn (Record $record): string => \in_array($record->type, self::NAME_TYPES, true)
-            ? $record->withRdata(strtolower($record->rdata))->encodeRdata()
-            : $record->encodeRdata(), $records);
-        sort($set, SORT_STRING);
-
-        $data = $fields;
-        foreach (array_unique($set) as $rdata) {
-            $data .= $name . pack('nnNn', $first->type, $first->class, $first->ttl, \strlen($rdata)) . $rdata;
-        }
-
-        return new Record($first->name, Record::TYPE_RRSIG, $first->class, $first->ttl, bin2hex($fields . $key->sign($data)));
+        return Signature::record($records, $key->tag, $zone->name, self::VALIDITY, $key->sign(...));
     }
 
     /**
