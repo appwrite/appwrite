@@ -17,11 +17,13 @@ use Appwrite\Utopia\Database\Validator\Queries\Identities;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
+use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Validator\File;
 use Utopia\Config\Config;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
@@ -66,7 +68,7 @@ final class Declaration
     }
 
     /**
-     * Rebuild validators for retired Rust routes loaded by GraphQL (Users, Storage).
+     * Rebuild validators for retired Rust routes loaded by GraphQL.
      *
      * @param array<string, mixed> $param
      * @return Validator|\Closure
@@ -89,6 +91,9 @@ final class Declaration
             'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false, normalize: $param['normalize'] ?? false),
             'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
             'Boolean' => new Boolean($param['loose'] ?? true),
+            'Teams' => new Teams(),
+            'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
+            'Redirect' => static fn ($redirectValidator) => $redirectValidator,
             'Users' => new Users(),
             'Passkeys' => new Passkeys(),
             'Targets' => new Targets(),

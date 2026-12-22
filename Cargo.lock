@@ -151,6 +151,7 @@ dependencies = [
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
+ "appwrite-s3",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
@@ -382,6 +383,7 @@ dependencies = [
  "appwrite-core",
  "serde",
  "serde_json",
+ "tokio",
  "utopia-http",
 ]
 
@@ -464,6 +466,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-s3"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-storage",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "crc32fast",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http",
+ "http-body-util",
+ "indexmap",
+ "md-5 0.10.6",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "time",
+ "tower",
+ "tracing",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-storage",
+ "utopia-system",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
@@ -479,6 +519,7 @@ dependencies = [
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
+ "appwrite-s3",
  "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
@@ -6094,6 +6135,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-cache",
+ "utopia-dsn",
  "utopia-mongo",
  "utopia-php-std",
  "utopia-pools",
@@ -6426,6 +6468,8 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "tokio",
+ "utopia-dsn",
+ "utopia-php-std",
  "utopia-telemetry",
 ]
 

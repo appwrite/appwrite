@@ -17,6 +17,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "announcing-runtime-logs",
+    "href": "/blog/post/announcing-runtime-logs",
+    "title": "Announcing runtime logs for Functions, Sites, and databases",
+    "description": "Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.",
+    "date": "2026-12-21",
+    "lastUpdated": "2026-12-21",
+    "timeToRead": 7,
+    "author": "torsten-dittmann",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-runtime-logs/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-kotlin-runtime",
     "href": "/blog/post/announcing-kotlin-runtime",
     "title": "Announcing Kotlin runtimes for Appwrite Functions on Cloud",

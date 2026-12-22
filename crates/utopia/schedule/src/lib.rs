@@ -40,7 +40,7 @@ pub use error::{BoxError, Error};
 pub use occurrence::Occurrence;
 pub use scheduler::{Options, Scheduler};
 pub use source::{Entry, Row, Source};
-pub use store::{Claim, MemoryStore, RedisStore, Store};
+pub use store::{Claim, MemoryStore, RedisConfig, RedisStore, Store};
 pub use trigger::{At, Cron, Interval, Shifted, Trigger};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
