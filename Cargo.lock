@@ -148,6 +148,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
  "appwrite-projects",
@@ -429,6 +430,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-notifications"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-ping"
 version = "0.1.0"
 dependencies = [
@@ -542,6 +556,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
  "appwrite-projects",

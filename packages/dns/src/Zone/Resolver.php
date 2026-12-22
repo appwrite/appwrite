@@ -14,8 +14,8 @@ final readonly class Resolver
      *
      * Implements the DNS resolution algorithm following these steps:
      * 1. Validates the query has a question section
-     * 2. Selects the best matching records for the query
-     * 3. Handles exact matches or wildcard matches appropriately
+     * 2. Refers delegated names to their own nameservers
+     * 3. Answers from the name's own records, or from the wildcard that covers it
      *
      * Algorithm reference:
      * - Flowchart: https://www.usenix.org/sites/default/files/styles/article_embedded/public/tree.png
@@ -38,6 +38,12 @@ final readonly class Resolver
             );
         }
 
+        // Names at or below a delegation belong to other nameservers
+        $delegation = $zone->delegation($question->name);
+        if ($delegation !== null) {
+            return self::referral($query, $zone, $delegation);
+        }
+
         // Step 1: Select best matching records for the query
         $records = self::selectBestRecords($query, $zone);
 
@@ -47,35 +53,20 @@ final readonly class Resolver
                 return self::soaApexResponse($query, $zone);
             }
 
+            // A name with no records of its own still exists when a name below it does
             return Message::response(
                 header: $query->header,
-                responseCode: Message::RCODE_NXDOMAIN,
+                responseCode: $zone->exists($question->name) ? Message::RCODE_NOERROR : Message::RCODE_NXDOMAIN,
                 questions: $query->questions,
                 authority: [$zone->soa],
                 authoritative: true,
             );
         }
 
-        $rname = $records[0]->name;
-
-        // Step 2: Check for exact match
-        if ($rname === $question->name) {
-            return self::handleExactMatch($records, $query, $zone);
-        }
-
-        // Step 3: Check if wildcard match
-        if (self::isWildcardMatch($question->name, $rname)) {
-            return self::handleWildcardMatch($records, $query, $zone);
-        }
-
-        // Should be unreachable
-        return Message::response(
-            header: $query->header,
-            responseCode: Message::RCODE_NXDOMAIN,
-            questions: $query->questions,
-            authority: [$zone->soa],
-            authoritative: true,
-        );
+        // Step 2: Exact match, or records synthesized from a wildcard
+        return $records[0]->name === $question->name
+            ? self::handleExactMatch($records, $query, $zone)
+            : self::handleWildcardMatch($records, $query, $zone);
     }
 
     /**
@@ -114,27 +105,28 @@ final readonly class Resolver
     }
 
     /**
-     * Find the closest enclosing wildcard for a query name
+     * Find the wildcard that covers a query name with no records, at any depth below it (RFC 4592).
+     *
+     * A name that exists between the two hides the wildcard. The query name itself does not: when
+     * only names below it have records, the wildcard directly above still answers for it. That
+     * departs from RFC 4592, but zones rely on it.
      */
     private static function findClosestWildcard(string $questionName, Zone $zone): ?Record
     {
-        // Generate potential wildcard names from most specific to least
-        // For example, for "a.b.c.example.com":
-        // - *.b.c.example.com
-        // - *.c.example.com
-        // - *.example.com
-
         $parts = explode('.', $questionName);
         $counter = \count($parts);
 
         for ($i = 1; $i < $counter; $i++) {
-            $wildcardName = '*.' . implode('.', \array_slice($parts, $i));
+            $encloser = implode('.', \array_slice($parts, $i));
 
-            // Check if this wildcard exists in the zone
             foreach ($zone->records as $record) {
-                if ($record->name === $wildcardName) {
+                if ($record->name === "*.$encloser") {
                     return $record;
                 }
+            }
+
+            if ($zone->exists($encloser)) {
+                return null;
             }
         }
 
@@ -142,7 +134,7 @@ final readonly class Resolver
     }
 
     /**
-     * Handle exact match case (E1, E2, E3, E4 paths)
+     * Handle exact match case (E1, E2, E3 paths)
      *
      * @param list<Record> $records
      */
@@ -150,71 +142,79 @@ final readonly class Resolver
     {
         $question = $query->questions[0] ?? throw new \RuntimeException('Not reachable');
 
-        // Check if zone is authoritative for this name
-        $isAuthoritative = $zone->isAuthoritative($question->name);
+        // SOA is stored separately in Zone; handle SOA queries at the zone apex
+        if ($question->type === Record::TYPE_SOA && $question->name === $zone->name) {
+            return self::soaApexResponse($query, $zone);
+        }
 
-        if ($isAuthoritative) {
-            // SOA is stored separately in Zone; handle SOA queries at the zone apex
-            if ($question->type === Record::TYPE_SOA && $question->name === $zone->name) {
-                return self::soaApexResponse($query, $zone);
-            }
+        // Path E1: Exact match of type
+        $exactTypeRecords = array_filter(
+            $records,
+            fn (\Utopia\DNS\Message\Record $r): bool => $r->type === $question->type,
+        );
 
-            // Path E1: Exact match of type
-            $exactTypeRecords = array_filter(
-                $records,
-                fn (\Utopia\DNS\Message\Record $r): bool => $r->type === $question->type,
-            );
-
-            if ($exactTypeRecords !== []) {
-                // E1: Return exact type match (randomized for load balancing)
-                return Message::response(
-                    header: $query->header,
-                    responseCode: Message::RCODE_NOERROR,
-                    questions: $query->questions,
-                    answers: self::randomizeRRSet(array_values($exactTypeRecords)),
-                    authoritative: true,
-                    recursionAvailable: false,
-                );
-            }
-
-            // Check for CNAME
-            $cnameRecords = array_filter($records, fn (\Utopia\DNS\Message\Record $r): bool => $r->type === Record::TYPE_CNAME);
-
-            if ($cnameRecords !== []) {
-                // E2: CNAME exists
-                return Message::response(
-                    header: $query->header,
-                    responseCode: Message::RCODE_NOERROR,
-                    questions: $query->questions,
-                    answers: array_values($cnameRecords),
-                    authoritative: true,
-                    recursionAvailable: false,
-                );
-            }
-
-            // E3: No matching type, no CNAME (NODATA)
+        if ($exactTypeRecords !== []) {
+            // E1: Return exact type match (randomized for load balancing)
             return Message::response(
                 header: $query->header,
                 responseCode: Message::RCODE_NOERROR,
                 questions: $query->questions,
-                authority: [$zone->soa],
+                answers: self::randomizeRRSet(array_values($exactTypeRecords)),
                 authoritative: true,
                 recursionAvailable: false,
             );
         }
-        // E4: Not authoritative - referral
-        // Find NS records for delegation
-        $nsRecords = array_filter($records, fn (\Utopia\DNS\Message\Record $r): bool => $r->type === Record::TYPE_NS);
+
+        // Check for CNAME
+        $cnameRecords = array_filter($records, fn (\Utopia\DNS\Message\Record $r): bool => $r->type === Record::TYPE_CNAME);
+
+        if ($cnameRecords !== []) {
+            // E2: CNAME exists
+            return Message::response(
+                header: $query->header,
+                responseCode: Message::RCODE_NOERROR,
+                questions: $query->questions,
+                answers: array_values($cnameRecords),
+                authoritative: true,
+                recursionAvailable: false,
+            );
+        }
+
+        // E3: No matching type, no CNAME (NODATA)
+        return Message::response(
+            header: $query->header,
+            responseCode: Message::RCODE_NOERROR,
+            questions: $query->questions,
+            authority: [$zone->soa],
+            authoritative: true,
+            recursionAvailable: false,
+        );
+    }
+
+    /**
+     * Refer the query to the nameservers a name is delegated to, with the addresses this zone holds for them.
+     */
+    private static function referral(Message $query, Zone $zone, string $delegation): Message
+    {
+        $nameservers = array_values(array_filter(
+            $zone->records,
+            fn (Record $record): bool => $record->name === $delegation && $record->type === Record::TYPE_NS,
+        ));
+        $targets = array_map(fn (Record $record): string => strtolower(rtrim($record->rdata, '.')), $nameservers);
 
         return Message::response(
             header: $query->header,
             responseCode: Message::RCODE_NOERROR,
             questions: $query->questions,
-            authority: array_values($nsRecords),
+            authority: $nameservers,
+            additional: array_values(array_filter(
+                $zone->records,
+                fn (Record $record): bool => \in_array($record->type, [Record::TYPE_A, Record::TYPE_AAAA], true)
+                    && \in_array($record->name, $targets, true),
+            )),
             authoritative: false,
             recursionAvailable: false,
         );
-
     }
 
     /**
@@ -252,27 +252,6 @@ final readonly class Resolver
         // Randomization helps load balance across multiple A/AAAA records
         shuffle($records);
         return $records;
-    }
-
-    /**
-     * Check if a query name matches a wildcard record name
-     *
-     * @param string $queryName The query name (e.g., "sub.example.com")
-     * @param string $recordName The record name (e.g., "*.example.com")
-     */
-    private static function isWildcardMatch(string $queryName, string $recordName): bool
-    {
-        if (!str_starts_with($recordName, '*.')) {
-            return false;
-        }
-
-        $wildcardSuffix = substr($recordName, 2); // Remove "*."
-        $queryParts = explode('.', $queryName);
-
-        // Build the suffix that should match
-        $querySuffix = implode('.', \array_slice($queryParts, 1));
-
-        return $querySuffix === $wildcardSuffix;
     }
 
     /**
