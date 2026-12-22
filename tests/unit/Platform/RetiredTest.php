@@ -30,6 +30,12 @@ final class RetiredTest extends TestCase
         $storage->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $this->assertTrue(Retired::serves(new Request($storage)));
 
+        $locale = new SwooleRequest();
+        foreach (['/v1/locale' => true, '/v1/locale/countries/eu' => true, '/v1/locales' => false] as $uri => $retired) {
+            $locale->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($locale)), $uri);
+        }
+
         $teams = new SwooleRequest();
         foreach ([
             '' => ['GET', 'HEAD', 'POST'],

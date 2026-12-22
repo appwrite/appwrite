@@ -208,10 +208,13 @@ mod tests {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Storage (retired from PHP) on the configured domains.
+        // The self-hosted file routes the same modules plus Storage and Locale (retired from PHP) on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
-        let expected = format!("{hosts} && ({} || PathPrefix(`/v1/storage`)) && {guard}", prefixes(&modules));
+        let expected = format!(
+            "{hosts} && ({} || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`)) && {guard}",
+            prefixes(&modules)
+        );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_list_rule(&self_hosted, router)), expected, "{router}");
         }
