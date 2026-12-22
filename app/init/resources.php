@@ -446,6 +446,11 @@ function getDevice(string $root, string $connection = '', (ClientInterface&Strea
     $s3Bucket = System::getEnv('_APP_STORAGE_S3_BUCKET', '');
     $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
 
+    // Function and site code can have a connection of its own, apart from every other file.
+    if ($connection === '' && \array_any([APP_STORAGE_FUNCTIONS, APP_STORAGE_SITES, APP_STORAGE_BUILDS], fn (string $folder): bool => \str_starts_with($root . '/', $folder . '/'))) {
+        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
+    }
+
     // An explicit connection remains authoritative. Otherwise the generic S3
     // configuration takes precedence and the legacy internal DSN is a fallback.
     if ($connection === '' && (! \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true) || ! $hasS3Configuration)) {

@@ -1389,6 +1389,14 @@
                 "question": ""
             },
             {
+                "name": "_APP_CONNECTIONS_STORAGE_CODE",
+                "description": "DSN of the storage device for function and site code, sources and builds alike, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the same device as every other file. Existing code is not moved, and the Open Runtimes Orchestrator needs access to the bucket.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
                 "name": "_APP_CONNECTIONS_STORAGE_CACHE",
                 "description": "DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.",
                 "introduction": "2.8.0",

@@ -980,9 +980,10 @@ readonly class Deployments
     }
 
     /**
-     * Map a builds device path to the s3://bucket/key artifact URL the sidecar
-     * uploads to, resolving the bucket from the same configuration getDevice()
-     * reads so artifact writes and device reads land on the same object. An
+     * Map a code device path (a build, its cache or a source) to the
+     * s3://bucket/key artifact URL the sidecar uploads to, resolving the
+     * bucket from the same configuration getDevice() reads so artifact
+     * writes and device reads land on the same object. An
      * S3 device with an explicit endpoint (S3-compatible stores such as MinIO)
      * is path-style and already keys objects under its bucket, so the path is
      * the URL as is; a virtual-host device passes paths verbatim, so the
@@ -996,10 +997,11 @@ readonly class Deployments
         $s3AccessSecret = System::getEnv('_APP_STORAGE_S3_SECRET', '');
         $s3Bucket = System::getEnv('_APP_STORAGE_S3_BUCKET', '');
         $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
-        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE', '');
-        $usesS3Configuration = $hasS3Configuration && ($connection === '' || \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true));
+        $codeConnection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
+        $connection = $codeConnection !== '' ? $codeConnection : System::getEnv('_APP_CONNECTIONS_STORAGE', '');
+        $usesS3Configuration = $codeConnection === '' && $hasS3Configuration && ($connection === '' || \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true));
 
-        if ($usesS3Configuration && \in_array($type, [DeviceType::S3, DeviceType::AwsS3], true) && System::getEnv('_APP_STORAGE_S3_ENDPOINT', '') !== '') {
+        if (\in_array($type, [DeviceType::S3, DeviceType::AwsS3], true) && System::getEnv('_APP_STORAGE_S3_ENDPOINT', '') !== '') {
             $bucket = '';
         } elseif (! $usesS3Configuration && $connection !== '') {
             $bucket = \trim((new DSN($connection))->getPath() ?? '', '/');
