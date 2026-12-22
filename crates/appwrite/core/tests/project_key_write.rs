@@ -321,4 +321,11 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(fields, ["data", "method", "iv", "tag", "version"]);
     assert_eq!((value["method"].as_str(), value["version"].as_str()), (Some("aes-128-gcm"), Some("1")));
     assert_eq!(read(&dedicated, "secrets", "one", "secret").await, Ok(Value::from("plain text")));
+
+    // Its own table named `projects` is no platform row: an empty value is encrypted there too.
+    collection(&dedicated, "projects", vec![encrypted("secret")]).await;
+    write(&dedicated, "projects", "one", "secret", "[]").await.unwrap();
+    let value: Json = serde_json::from_str(&stored(&dedicated, "projects", "one", "secret").await).unwrap();
+    assert_eq!(value["version"].as_str(), Some("1"));
+    assert_eq!(read(&dedicated, "projects", "one", "secret").await, Ok(Value::from("[]")));
 }

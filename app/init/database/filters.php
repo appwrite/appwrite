@@ -318,7 +318,7 @@ Database::addFilter(
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         // A project's row has no key to bind to while it is created, nor at version 0, until `migrate` gives it one: its empty
         // values, such as smtp's default, are stored as they are. Any other value is encrypted, an empty one too
-        if (\in_array($value, ['', '[]', '{}'], true) && ($collection ?: $document->getCollection()) === 'projects' && (($document->getSequence() ?? '') === '' || (int) $document->getAttribute('encryptionKeyVersion', 0) < 1)) {
+        if (\in_array($value, ['', '[]', '{}'], true) && ($collection ?: $document->getCollection()) === 'projects' && !\Appwrite\Encryption\Project\Owner::isDedicated($database) && (($document->getSequence() ?? '') === '' || (int) $document->getAttribute('encryptionKeyVersion', 0) < 1)) {
             return $value;
         }
 
