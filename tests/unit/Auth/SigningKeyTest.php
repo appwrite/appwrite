@@ -193,6 +193,29 @@ final class SigningKeyTest extends TestCase
         SigningKey::claims(self::token('other-key', issued: \time() - 7200));
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function malformedHeaders(): array
+    {
+        return [
+            'array kid' => ['{"alg":"HS256","kid":[]}'],
+            'object kid' => ['{"alg":"HS256","kid":{}}'],
+            'array alg' => ['{"alg":["HS256"]}'],
+            'object alg' => ['{"alg":{"a":1}}'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('malformedHeaders')]
+    public function testMalformedHeaderIsInvalidToken(string $header): void
+    {
+        $encode = fn (string $data) => \rtrim(\strtr(\base64_encode($data), '+/', '-_'), '=');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWT::ERROR_TOKEN_INVALID);
+        SigningKey::decode($encode($header) . '.' . $encode('{"userId":"user"}') . '.signature');
+    }
+
     public function testPhpAndRustTokensVerifyEachOther(): void
     {
         \putenv('_APP_SIGNING_KEY_V1=parity-signing-key');
