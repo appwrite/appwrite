@@ -6,6 +6,9 @@ use Utopia\Database\Document;
 
 class Context
 {
+    private const int QUERY_NAMES_MAX = 20;
+    private const int QUERY_NAME_MAX_BYTES = 64;
+
     protected array $metrics = [];
     protected array $reduce = [];
     protected string $path = '';
@@ -235,6 +238,37 @@ class Context
     {
         $this->queryKeys = $queryKeys;
         return $this;
+    }
+
+    /**
+     * Records the parameter names of a raw query string, never their values: in the order they were
+     * sent, without repeats, numbered brackets written as empty ones (`queries[0]` as `queries[]`).
+     *
+     * The list is bounded. A name that is too long, is not valid UTF-8 or contains the separator is
+     * left out rather than cut, so no name is recorded that nobody sent.
+     */
+    public function setQuery(string $query): static
+    {
+        $names = [];
+        foreach (\explode('&', $query) as $pair) {
+            $name = \strtolower(\urldecode(\explode('=', $pair, 2)[0]));
+            $name = (string) \preg_replace('/\[[0-9]+\]/', '[]', $name);
+            if (
+                $name === ''
+                || \strlen($name) > self::QUERY_NAME_MAX_BYTES
+                || \str_contains($name, ',')
+                || !\mb_check_encoding($name, 'UTF-8')
+                || \in_array($name, $names, true)
+            ) {
+                continue;
+            }
+            $names[] = $name;
+            if (\count($names) === self::QUERY_NAMES_MAX) {
+                break;
+            }
+        }
+
+        return $this->setQueryKeys(\implode(',', $names));
     }
 
     /**
