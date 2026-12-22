@@ -88,6 +88,11 @@ impl ActionContext<'_> {
         self.0.geo()
     }
 
+    /// Counts the request's result under `provider`, a key of the `oAuthProviders` config.
+    pub fn count_sign_in(&mut self, provider: &'static str) {
+        self.0.extensions.insert(crate::platform::lifecycle::SignInProvider(provider));
+    }
+
     pub fn metric(&mut self, key: &str, value: i64) {
         self.0.metric(key, value);
     }
