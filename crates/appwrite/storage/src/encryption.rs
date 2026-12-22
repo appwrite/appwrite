@@ -91,13 +91,8 @@ pub(crate) fn envelope(file: &Document) -> Option<Json> {
     metadata.get("encryption").filter(|envelope| !envelope.is_null()).cloned()
 }
 
-/// Whether the file's key is wrapped by its project's key, a null `projectKey` included.
-pub(crate) fn project_keyed(file: &Document) -> bool {
-    envelope(file).is_some_and(|envelope| envelope.get("projectKey").is_some())
-}
-
-/// `Encryption::open()`: a file's segmented encryption key, from `metadata.encryption`. A key wrapped by a
-/// project key only opens in the project, `bucket` (the one the file was read from) and file it was wrapped for.
+/// `Encryption::open()`: a file's segmented encryption key, from `metadata.encryption`. `bucket` is the
+/// bucket the file was read from.
 pub(crate) async fn open_file(context: &Context, bucket: &Document, file: &Document) -> Result<Cipher> {
     let Some(envelope) = envelope(file) else {
         return Err(Error::with_message(
@@ -105,12 +100,24 @@ pub(crate) async fn open_file(context: &Context, bucket: &Document, file: &Docum
             format!("File {} has no encryption key", file.id()),
         ));
     };
-    if !project_keyed(file) {
-        return unwrap_envelope(context, &envelope);
+    open_envelope(context, bucket, file.id(), &envelope).await
+}
+
+/// `Encryption::cipher()`: the key of file `file_id` of `bucket`, unwrapped from its stored `envelope`. One
+/// with a `projectKey`, null included, is wrapped by a project key, and only opens in the project, bucket and
+/// file it was wrapped for; any other is wrapped by a master key.
+pub(crate) async fn open_envelope(
+    context: &Context,
+    bucket: &Document,
+    file_id: &str,
+    envelope: &Json,
+) -> Result<Cipher> {
+    if envelope.get("projectKey").is_none() {
+        return unwrap_envelope(context, envelope);
     }
     let fields = envelope.as_object().cloned().unwrap_or_default();
     let platform = context.platform_db()?;
-    let key = project_keys::file_key(&platform, &fields, &context.project.sequence, &sequence_text(bucket), file.id())
+    let key = project_keys::file_key(&platform, &fields, &context.project.sequence, &sequence_text(bucket), file_id)
         .await
         .map_err(|message| Error::with_message(ErrorType::GeneralServerError, message))?;
     Cipher::new(&key).map_err(storage_error)

@@ -1,6 +1,6 @@
 //! `GET .../files/:fileId/preview` as its callers see it, over images on the local device and
 //! the response cache on the filesystem: a resize rendered and recorded on a miss, the same
-//! bytes served on the hit that follows, what is refused to PHP, and PHP's errors. Each test
+//! bytes served on the hit that follows, and PHP's errors. Each test
 //! names the PHP it mirrors: `src/Appwrite/Platform/Modules/Storage/Http/Buckets/Files/Preview/Get.php`
 //! and the `api` group's cache hooks in `app/controllers/shared/api.php`.
 
