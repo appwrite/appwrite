@@ -8,6 +8,7 @@ use utopia_database::Database;
 use super::query_or_header;
 use crate::Result;
 use crate::database::Project;
+use crate::platform::Group;
 use crate::platform::context::Context;
 
 /// The `project` resource for the `api` group: the project the request
@@ -31,9 +32,30 @@ pub(in crate::platform) async fn resolve(context: &mut Context, platform_db: &Da
     Ok(supplied_project)
 }
 
-/// The project the request names: PHP's `Request::getProject()`.
+/// The project the request names: PHP's `Request::getProject()`, plus the SigV4
+/// access key fallback for `s3` routes (`app/init/resources/request.php`).
 fn requested(context: &Context) -> String {
-    query_or_header(&context.request, "project", "x-appwrite-project")
+    let project_id = query_or_header(&context.request, "project", "x-appwrite-project");
+    if !project_id.is_empty() || !context.route.has_group(Group::S3) {
+        return project_id;
+    }
+
+    // S3 uses the Appwrite project ID as its SigV4 access key. Header-signed
+    // requests carry the credential scope in Authorization; presigned URLs
+    // carry it in the X-Amz-Credential query parameter.
+    let authorization = context.request.header_line_or("authorization", "");
+    let credential = extract_auth_credential(&authorization)
+        .or_else(|| context.request.query_value("X-Amz-Credential").map(str::to_owned))
+        .unwrap_or_default();
+    credential.split('/').next().unwrap_or("").to_owned()
+}
+
+/// Extracts the value after `Credential=` up to the first whitespace or comma
+/// (`preg_match('/Credential=([^\s,]+)/', $authorization)`).
+fn extract_auth_credential(authorization: &str) -> Option<String> {
+    let rest = authorization.split_once("Credential=")?.1;
+    let value: String = rest.chars().take_while(|c| !c.is_whitespace() && *c != ',').collect();
+    if value.is_empty() { None } else { Some(value) }
 }
 
 /// The `project` resource alone (for routes outside the `api` group).
