@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 
 use appwrite_core::Result;
-use appwrite_core::config::DatabaseDsn;
+use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::database::project;
+use appwrite_core::database::project::{self, Project};
 use utopia_database::{Database, Document, PermissionType, Query};
 use utopia_dsn::Dsn;
 
@@ -13,14 +13,33 @@ use crate::event::{Delivery, Need};
 
 const PAGE: usize = 100;
 
-/// The region's project databases, as a project's `database` names them. The first configured
-/// database is the console's; with no other, the region's are unknown and this is empty.
-pub fn pools(databases: &[DatabaseDsn]) -> HashSet<String> {
-    databases.iter().skip(1).map(|database| format!("database_{}", database.name)).collect()
+/// What makes a project this region's.
+pub struct Region<'a> {
+    name: &'a str,
+    /// The project databases, as a project's `database` names them.
+    pools: HashSet<String>,
+}
+
+impl<'a> Region<'a> {
+    /// `None` when the configuration names no project database: the first is the console's, and
+    /// with no other every project would look like another region's.
+    pub fn new(config: &'a Config) -> Option<Self> {
+        let pools: HashSet<String> =
+            config.databases.iter().skip(1).map(|database| format!("database_{}", database.name)).collect();
+        if pools.is_empty() { None } else { Some(Self { name: &config.region, pools }) }
+    }
+
+    /// `isProjectInCurrentRegion()` compares the database alone. The project's own region counts
+    /// here too, so a database this process has no name for still reaches PHP.
+    fn holds(&self, project: &Project) -> bool {
+        let dsn = Dsn::parse(&project.database);
+        let pool = dsn.as_ref().map_or(project.database.as_str(), |dsn| dsn.host());
+        project.region == self.name || self.pools.contains(pool)
+    }
 }
 
 /// Whether PHP has something to do here for `delivery`.
-pub async fn needs_work(db: &Database, pools: &HashSet<String>, delivery: &Delivery) -> Result<bool> {
+pub async fn needs_work(db: &Database, region: &Region<'_>, delivery: &Delivery) -> Result<bool> {
     let (types, external) = match &delivery.need {
         Need::Nothing => return Ok(false),
         Need::Work => return Ok(true),
@@ -50,7 +69,7 @@ pub async fn needs_work(db: &Database, pools: &HashSet<String>, delivery: &Deliv
             {
                 return Ok(true);
             }
-            if is_here(db, pools, &repository.string_or_empty("projectId")).await? {
+            if is_here(db, region, &repository.string_or_empty("projectId")).await? {
                 return Ok(true);
             }
         }
@@ -81,14 +100,10 @@ async fn installations(db: &Database, repositories: &[Document], provider_id: &s
     Ok(found.iter().map(|installation| installation.id().to_owned()).collect())
 }
 
-/// `isProjectInCurrentRegion()`; a deleted project is nowhere.
-async fn is_here(db: &Database, pools: &HashSet<String>, project_id: &str) -> Result<bool> {
+/// A deleted project is in no region.
+async fn is_here(db: &Database, region: &Region<'_>, project_id: &str) -> Result<bool> {
     if project_id.is_empty() {
         return Ok(false);
     }
-    let Some(project) = project::load(db, project_id).await? else { return Ok(false) };
-    Ok(match Dsn::parse(&project.database) {
-        Ok(dsn) => pools.contains(dsn.host()),
-        Err(_) => pools.contains(&project.database),
-    })
+    Ok(project::load(db, project_id).await?.is_some_and(|project| region.holds(&project)))
 }

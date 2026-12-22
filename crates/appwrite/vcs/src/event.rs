@@ -40,9 +40,9 @@ pub struct Delivery {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum Event {
-    Push(Push),
-    PullRequest(PullRequest),
-    Comment(Comment),
+    Push(Box<Push>),
+    PullRequest(Box<PullRequest>),
+    Comment(Box<Comment>),
     Installation(Installation),
 }
 
@@ -179,7 +179,7 @@ impl Delivery {
             action: "",
             affected_files: affected_files(payload),
         };
-        Some(Self { events: vec![Event::Push(push)], repository, installation, need })
+        Some(Self { events: vec![Event::Push(Box::new(push))], repository, installation, need })
     }
 
     fn pull_request(payload: &Value) -> Option<Self> {
@@ -223,7 +223,7 @@ impl Delivery {
             pull_request_author: value(payload, "/pull_request/user/login", "".into()),
             action,
         };
-        Some(Self { events: vec![Event::PullRequest(pull_request)], repository, installation, need })
+        Some(Self { events: vec![Event::PullRequest(Box::new(pull_request))], repository, installation, need })
     }
 
     fn comment(payload: &Value, kind: &'static str) -> Option<Self> {
@@ -262,7 +262,7 @@ impl Delivery {
             comment_author_type: value(payload, "/comment/user/type", "".into()),
             comment_author_association: value(payload, "/comment/author_association", "".into()),
         };
-        Some(Self { events: vec![Event::Comment(comment)], repository, installation, need })
+        Some(Self { events: vec![Event::Comment(Box::new(comment))], repository, installation, need })
     }
 
     fn installation(payload: &Value, event: &str) -> Option<Self> {

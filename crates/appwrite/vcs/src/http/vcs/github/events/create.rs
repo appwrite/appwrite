@@ -8,7 +8,7 @@ use sha2::Sha256;
 use utopia_http::Method;
 
 use crate::event::{Delivery, Event};
-use crate::link;
+use crate::link::{Region, needs_work};
 use crate::unported::Unported;
 
 pub const ROUTE: Route = route!(
@@ -33,20 +33,19 @@ async fn action(context: &mut Context) -> Result<Reply> {
     let Some(delivery) = Delivery::parse(&event, context.request.body()) else {
         return Err(refuse(context, Unported::Payload));
     };
-    let pools = link::pools(&context.state.config.databases);
-    if pools.is_empty() {
+    let state = context.state.clone();
+    let Some(region) = Region::new(&state.config) else {
         return Err(refuse(context, Unported::Region));
-    }
+    };
 
     let db = context.platform_db()?;
-    match link::needs_work(&db, &pools, &delivery).await {
+    match needs_work(&db, &region, &delivery).await {
         Ok(false) => {}
         Ok(true) => return Err(refuse(context, Unported::Work)),
         Err(_) => return Err(refuse(context, Unported::Lookup)),
     }
 
-    let hooks = context.state.hooks.clone();
-    if !hooks.forward_webhook(context).await {
+    if !state.hooks.forward_webhook(context).await {
         return Err(refuse(context, Unported::Region));
     }
 
