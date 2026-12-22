@@ -167,6 +167,26 @@ function stages(runtime: Runtime, version: Version): string[] {
   ]
 }
 
+// Stage dates for enforcement, in the `_APP_COMPUTE_RUNTIME_STAGES` format. A
+// stage the docs give as a month takes effect on its last day, so "frozen in
+// February 2027" can't arrive before the 2 months the docs promise.
+function endOfMonth(date: string, add: number): string {
+  const [year, m] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, m + add, 0)).toISOString().slice(0, 10)
+}
+
+// Migration moves a version to the newest LTS of its runtime enabled on Cloud,
+// or the newest enabled version when the runtime has no LTS releases.
+function replacement(runtime: Runtime): string | undefined {
+  const enabled = runtime.versions.filter(
+    (version) =>
+      (functions.has(version.key) || sites.has(version.key)) &&
+      !(scheduled(runtime, version) && version.eol <= data.asOf),
+  )
+  const lts = enabled.filter((version) => version.release === 'lts')
+  return (lts.length ? lts : enabled).at(-1)?.key
+}
+
 function list(items: string[]): string {
   return items.length < 2
     ? (items[0] ?? '')
@@ -391,6 +411,22 @@ for (const runtime of data.runtimes) {
     ].join('\n'),
   )
 }
+
+const STAGES_FILE = join(ROOT, 'public', 'runtime-stages.json')
+const schedule: Record<string, Record<string, string>> = {}
+for (const runtime of data.runtimes) {
+  for (const version of runtime.versions) {
+    if (!scheduled(runtime, version)) continue
+    const target = replacement(runtime)
+    schedule[version.key] = {
+      deprecatedAt: counted(version),
+      frozenAt: endOfMonth(counted(version), frozenAfterMonths),
+      migratedAt: endOfMonth(counted(version), migratedAfterMonths),
+      ...(target && target !== version.key ? { replacement: target } : {}),
+    }
+  }
+}
+await writeFile(STAGES_FILE, `${JSON.stringify(schedule, null, 2)}\n`, 'utf-8')
 
 for (const name of await readdir(PARTIALS_DIR)) {
   if (name.startsWith(PREFIX) && !files.has(name))
