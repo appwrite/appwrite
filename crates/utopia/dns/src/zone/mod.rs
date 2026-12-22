@@ -7,7 +7,7 @@ mod resolver;
 
 pub use file::{export, export_at, import};
 pub use reader::Reader;
-pub use resolver::{lookup, lookup_with};
+pub use resolver::{lookup, lookup_with, records};
 
 use php_std::Str;
 
@@ -110,12 +110,34 @@ impl Zone {
         &self.soa
     }
 
-    /// Whether the zone answers for `name` itself rather than delegating
-    /// it: the apex always, any other name unless it has `NS` records.
+    /// Whether the zone answers for `name` itself: it is not at or below a
+    /// delegation.
     ///
     /// PHP: `isAuthoritative()`.
     pub fn is_authoritative(&self, name: &[u8]) -> bool {
-        name == &*self.name || !self.records.iter().any(|r| r.name() == name && r.ty() == Record::TYPE_NS)
+        self.delegation(name).is_none()
+    }
+
+    /// The name at or above `name` whose `NS` records hand it to other
+    /// nameservers, or `None` when this zone answers for it. A delegation
+    /// hides everything below it, so the one nearest the apex wins.
+    ///
+    /// PHP: `delegation()`.
+    pub fn delegation(&self, name: &[u8]) -> Option<&[u8]> {
+        self.records
+            .iter()
+            // NS records at the apex name this zone's own nameservers
+            .filter(|r| r.ty() == Record::TYPE_NS && r.name() != &*self.name && in_zone(name, r.name()))
+            .map(Record::name)
+            .min_by_key(|owner| owner.len())
+    }
+
+    /// Whether `name` exists: it has records, or a name below it does (RFC
+    /// 8020). The apex always exists.
+    ///
+    /// PHP: `exists()`.
+    pub fn exists(&self, name: &[u8]) -> bool {
+        name == &*self.name || self.records.iter().any(|r| in_zone(r.name(), name))
     }
 }
 

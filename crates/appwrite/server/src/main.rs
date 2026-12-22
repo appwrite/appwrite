@@ -125,7 +125,7 @@ fn serve() {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use appwrite_server::MODULES;
+    use appwrite_server::{MODULES, Routing};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -234,7 +234,10 @@ mod tests {
             "/v1/health",
             "/v1/projects",
             "/v1/avatars",
+            "/v1/notifications",
             "/v1/ping",
+            "/v1/presences",
+            "/v1/presences/:presenceId",
             "/v1/proxy",
             "/v1/reviews",
             "/v1/console/resources",
@@ -245,6 +248,17 @@ mod tests {
             "/v1/mock",
         ] {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
+        }
+    }
+
+    #[test]
+    fn every_module_has_its_own_order() {
+        let mut orders = std::collections::HashSet::new();
+        for (module, routing) in super::runtime_modules() {
+            let (Routing::Live(order) | Routing::Shadow(order) | Routing::Development(order)) = routing else {
+                continue;
+            };
+            assert!(orders.insert(order), "{} repeats order {order}", module.name());
         }
     }
 

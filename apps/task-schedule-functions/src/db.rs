@@ -228,8 +228,8 @@ impl PlatformFunctionStore {
         project_dsns: &[NamedDsn],
         shared_tables: Vec<String>,
         migration_mapping: HashMap<String, String>,
+        cache: Arc<Cache>,
     ) -> Result<Self, String> {
-        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
         let console_pool = Pool::connect(console_dsn, PoolOptions::new("console").size(4))
             .await
             .map_err(|error| format!("console DB connect failed: {error}"))?;

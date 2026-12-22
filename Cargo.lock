@@ -148,7 +148,9 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-notifications",
  "appwrite-ping",
+ "appwrite-presences",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -157,6 +159,7 @@ dependencies = [
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "appwrite-vcs",
  "appwrite-worker",
  "task-stats-resources",
  "utopia-abuse",
@@ -216,6 +219,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-system",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 
@@ -311,6 +315,7 @@ dependencies = [
  "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]
@@ -425,12 +430,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-notifications"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-ping"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
  "utopia-database",
  "utopia-http",
+]
+
+[[package]]
+name = "appwrite-presences"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -526,7 +557,9 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-notifications",
  "appwrite-ping",
+ "appwrite-presences",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -535,6 +568,7 @@ dependencies = [
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "appwrite-vcs",
  "mimalloc",
  "serde_json",
  "tracing",
@@ -645,6 +679,24 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-vcs"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "hex",
+ "hmac 0.12.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -6019,6 +6071,7 @@ dependencies = [
  "tracing",
  "utopia-async",
  "utopia-circuit-breaker",
+ "utopia-dsn",
  "utopia-php-std",
  "utopia-pools",
  "utopia-telemetry",
@@ -6169,6 +6222,7 @@ dependencies = [
 name = "utopia-dns"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "futures-util",
  "getrandom 0.3.4",

@@ -58,7 +58,8 @@ use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
     Adapter, Casting, Connection, ExtraConnection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery,
-    Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody,
+    TransactionEnd, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -249,15 +250,34 @@ pub async fn tracking_writes<F: Future>(future: F) -> F::Output {
     APPLIED.scope(Arc::new(AtomicBool::new(false)), future).await
 }
 
-/// Whether, in [`tracking_writes`], a write or a transaction got a pooled connection, and so
-/// may have applied something; `true` outside it. Overstates doubt (a write that failed, a
-/// transaction rolled back), never understates it, as Cloud's `Pool::$applied` does.
+/// Whether, in [`tracking_writes`], a write outside a transaction got a pooled connection, or a
+/// transaction committed or could not confirm its commit; `true` outside it. A transaction that
+/// was rolled back, or never sent its commit, leaves it as it was, except for its schema changes,
+/// which MySQL and MariaDB commit at once. Overstates doubt (a write that failed), never
+/// understates it, as Cloud's `Pool::$applied` does.
 pub fn may_have_applied() -> bool {
     APPLIED.try_with(|applied| applied.load(Ordering::Relaxed)).unwrap_or(true)
 }
 
 /// The calls [`Pool::is_write`] counts as writes that apply nothing.
 const NOT_APPLYING: [&str; 4] = ["getSequences", "reconnect", "rollbackTransaction", "analyzeCollection"];
+
+/// The calls that apply nothing before the transaction they run in commits. Any other write, such
+/// as a schema change, may apply at once.
+const TRANSACTIONAL: [&str; 12] = [
+    "startTransaction",
+    "commitTransaction",
+    "createDocument",
+    "createDocuments",
+    "updateDocument",
+    "updateDocuments",
+    "increaseDocumentAttribute",
+    "deleteDocument",
+    "deleteDocuments",
+    "deleteDocumentsMatching",
+    "upsertDocument",
+    "upsertDocuments",
+];
 
 /// A call of the current [`tracking_writes`] may have applied something.
 fn applied() {
@@ -852,16 +872,19 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     /// Runs `f` on a connection (`delegate()` / `borrowAndInvoke()`): the
     /// pinned one, else one checked out of the pool the call goes to.
-    /// A write that got a connection may have applied something ([`may_have_applied`]).
+    /// A write that got a connection may have applied something ([`may_have_applied`]); in a
+    /// transaction its commit decides.
     async fn delegate<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
     where
         F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
         Fut: Future<Output = Result<R>> + Send,
         R: Send,
     {
+        let awaits_commit = self.pin().is_some() && (TRANSACTIONAL.contains(&method) || READ_METHODS.contains(&method));
         let result = self.route(method, decides_write, f).await;
         if Self::is_write(method, decides_write)
             && !NOT_APPLYING.contains(&method)
+            && !awaits_commit
             && !result.as_ref().is_err_and(is_exhausted)
         {
             applied();
@@ -1106,6 +1129,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+
+    fn pool_name(&self) -> Option<&str> {
+        Some(self.pool.name())
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -1499,7 +1526,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
-        let decides_write = options.for_update || options.for_permission != PermissionType::Read;
+        let decides_write = options.for_permission != PermissionType::Read || options.for_update;
         let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }
@@ -1554,9 +1581,6 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     ) -> std::result::Result<BoxFuture<'a, Result<()>>, TransactionBody<'a>> {
         Ok(Box::pin(async move {
             let result = self.transaction(body).await;
-            if !result.as_ref().is_err_and(is_exhausted) {
-                applied();
-            }
             if let Some(replica) = &self.replica {
                 replica.stick();
             }
@@ -1585,7 +1609,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         *lock(&self.last) = Some(adapter.clone());
         // The body's own failure reaches the caller through `with_transaction`;
         // here it only decides how the connection is handed back.
-        let (succeeded, refused) = match self.sync_borrowed(&*adapter) {
+        let (end, refused) = match self.sync_borrowed(&*adapter) {
             Ok(()) => {
                 let run = body(adapter.clone());
                 let ignoring = self.state.ignoring_duplicates().get();
@@ -1594,10 +1618,13 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 });
                 (pinned.await, None)
             }
-            Err(e) => (false, Some(e)),
+            Err(e) => (TransactionEnd { succeeded: false, applied: false }, Some(e)),
         };
+        if end.applied {
+            applied();
+        }
         self.release_borrowed(&*adapter);
-        self.pool.release(&connection, !succeeded).await;
+        self.pool.release(&connection, !end.succeeded).await;
         checkout.done();
         match refused {
             Some(e) => Err(e),

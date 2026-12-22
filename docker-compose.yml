@@ -388,6 +388,7 @@ services:
       - _APP_EXECUTOR_HOST
       - _APP_EXECUTOR_SECRET
       - _APP_FUNCTIONS_RUNTIMES
+      - _APP_VCS_GITHUB_WEBHOOK_SECRET
       # PHP serves unmatched paths and requests declined before commit. Without this endpoint
       # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).
       - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
@@ -482,6 +483,8 @@ services:
       - _APP_AUDITS_QUEUE_NAME
       - _APP_MAILS_QUEUE_NAME
       - _APP_MESSAGING_QUEUE_NAME
+      - _APP_NOTIFICATIONS_QUEUE_NAME
+      - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_SMTP_HOST
       - _APP_SMS_PROVIDER
       - _APP_SYSTEM_EMAIL_ADDRESS

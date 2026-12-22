@@ -8,6 +8,7 @@
 //! | [`config`]    | `app/init/constants.php`, env vars                        |
 //! | [`error`]     | `Appwrite\Extend\Exception`, `app/config/errors.php`      |
 //! | [`auth`]      | `Appwrite\Auth`, `app/config/roles.php`, JWT, keys        |
+//! | [`bus`]       | `Utopia\Bus`, `src/Appwrite/Bus`, `app/listeners.php`     |
 //! | [`crypto`]    | the `encrypt` database filter                             |
 //! | [`database`]  | `Appwrite\Database`, collection documents and schemas     |
 //! | [`detector`]  | `Appwrite\Detector` (session OS, client, device)           |
@@ -31,6 +32,7 @@
 
 pub mod auth;
 pub mod avatars;
+pub mod bus;
 pub mod config;
 pub mod console;
 pub mod crypto;

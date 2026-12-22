@@ -51,6 +51,37 @@ pub const USERS: Schema = Schema {
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
 
+/// `Queries\Presences`.
+pub const PRESENCES: Schema = Schema {
+    attributes: &[
+        ("userInternalId", ColumnType::Id, false),
+        ("userId", STRING, false),
+        ("expiresAt", DATETIME, false),
+        ("status", STRING, false),
+        ("source", STRING, false),
+    ],
+};
+
+/// `Queries\Notifications` on the platform database.
+pub const NOTIFICATIONS: Schema = Schema {
+    attributes: &[
+        ("read", BOOLEAN, false),
+        ("type", STRING, false),
+        ("channel", STRING, false),
+        ("messageId", STRING, false),
+        ("projectId", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("firstSeen", DATETIME, false),
+        ("lastSeen", DATETIME, false),
+        ("subjectType", STRING, false),
+        ("subjectId", STRING, false),
+        ("status", STRING, false),
+    ],
+};
+
 /// `Queries\Schedules` on the platform database.
 pub const SCHEDULES: Schema = Schema {
     attributes: &[

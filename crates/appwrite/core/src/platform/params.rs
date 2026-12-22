@@ -4,6 +4,7 @@ mod account;
 mod databases;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
+mod notifications;
 mod static_list;
 mod usage;
 
@@ -89,12 +90,9 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
-    /// Dry-run invites must not notify external listeners.
-    pub async fn email_verified(&self, user: &User) -> Result<()> {
-        if self.is_shadow() {
-            return Ok(());
-        }
-        self.0.state.hooks.email_verified(self.project(), user).await
+    /// [`Context::dispatch`]: runs the listeners of `event`.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        self.0.dispatch(event).await;
     }
 
     pub fn single_organization(&self) -> bool {
@@ -242,6 +240,11 @@ impl<'a> ActionContext<'a> {
 
     pub fn is_key(&self) -> bool {
         self.0.is_key()
+    }
+
+    /// Whether the GraphQL API made the request for its caller.
+    pub fn is_graphql(&self) -> bool {
+        self.0.request.header_or_empty("x-appwrite-source") == "graphql"
     }
 
     pub fn is_privileged(&self) -> bool {

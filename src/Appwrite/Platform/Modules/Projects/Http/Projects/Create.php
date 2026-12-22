@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Projects\Http\Projects;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Utopia\Database\Validator\ProjectId;
@@ -54,6 +55,7 @@ class Create extends Action
             ->inject('request')
             ->inject('response')
             ->inject('dbForPlatform')
+            ->inject('projectKeys')
             ->inject('cache')
             ->inject('databaseFactory')
             ->inject('pools')
@@ -61,7 +63,7 @@ class Create extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $projectId, string $name, string $teamId, string $region, Request $request, Response $response, Database $dbForPlatform, Cache $cache, Provisioner $databaseFactory, Group $pools, Hooks $hooks)
+    public function action(string $projectId, string $name, string $teamId, string $region, Request $request, Response $response, Database $dbForPlatform, Keys $projectKeys, Cache $cache, Provisioner $databaseFactory, Group $pools, Hooks $hooks)
     {
         $team = $dbForPlatform->getDocument('teams', $teamId);
 
@@ -162,27 +164,34 @@ class Create extends Action
         }
 
         try {
-            $project = $dbForPlatform->createDocument('projects', new Document([
-                '$id' => $projectId,
-                '$permissions' => $this->getPermissions($teamId, $projectId),
-                'name' => $name,
-                'teamInternalId' => $team->getSequence(),
-                'teamId' => $team->getId(),
-                'region' => $region,
-                'version' => APP_VERSION_STABLE,
-                'services' => new \stdClass(),
-                'platforms' => null,
-                'oAuthProviders' => [],
-                'webhooks' => null,
-                'keys' => null,
-                'auths' => $auths,
-                'accessedAt' => DateTime::now(),
-                'search' => implode(' ', [$projectId, $name]),
-                'database' => $dsn,
-                'labels' => [],
-                'prefs' => new \stdClass(),
-                'status' => PROJECT_STATUS_ACTIVE,
-            ]));
+            // The project and its first data key are created together, or neither is
+            $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $projectKeys, $projectId, $name, $teamId, $team, $region, $auths, $dsn) {
+                $project = $dbForPlatform->createDocument('projects', new Document([
+                    '$id' => $projectId,
+                    '$permissions' => $this->getPermissions($teamId, $projectId),
+                    'name' => $name,
+                    'teamInternalId' => $team->getSequence(),
+                    'teamId' => $team->getId(),
+                    'region' => $region,
+                    'version' => APP_VERSION_STABLE,
+                    'services' => new \stdClass(),
+                    'platforms' => null,
+                    'oAuthProviders' => [],
+                    'webhooks' => null,
+                    'keys' => null,
+                    'auths' => $auths,
+                    'accessedAt' => DateTime::now(),
+                    'search' => implode(' ', [$projectId, $name]),
+                    'database' => $dsn,
+                    'labels' => [],
+                    'prefs' => new \stdClass(),
+                    'status' => PROJECT_STATUS_ACTIVE,
+                    'encryptionKeyVersion' => 1,
+                ]));
+                $projectKeys->create($project, 1);
+
+                return $project;
+            });
         } catch (Duplicate) {
             throw new Exception(Exception::PROJECT_ALREADY_EXISTS);
         }

@@ -381,6 +381,8 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
+    pub github_webhook_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -389,6 +391,9 @@ pub struct Config {
     pub queue_audits: String,
     pub queue_mails: String,
     pub queue_messaging: String,
+    pub queue_notifications: String,
+    /// `_APP_NOTIFICATIONS_TRACKING_SECRET`: signs the tokens of the logo in notification emails.
+    pub notifications_tracking_secret: utopia_config::Secret<String>,
     /// `_APP_SMTP_HOST`: empty when the instance sends no email.
     pub smtp_host: String,
     /// `_APP_SMS_PROVIDER`: empty when the instance sends no SMS.
@@ -645,6 +650,7 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
@@ -657,6 +663,8 @@ impl Config {
             queue_audits: env_or("_APP_AUDITS_QUEUE_NAME", "v1-audits").into_owned(),
             queue_mails: env_or("_APP_MAILS_QUEUE_NAME", "v1-mails").into_owned(),
             queue_messaging: env_or("_APP_MESSAGING_QUEUE_NAME", "v1-messaging").into_owned(),
+            queue_notifications: env_or("_APP_NOTIFICATIONS_QUEUE_NAME", "v1-notifications").into_owned(),
+            notifications_tracking_secret: env_or("_APP_NOTIFICATIONS_TRACKING_SECRET", "").into_owned().into(),
             smtp_host: env_or("_APP_SMTP_HOST", "").into_owned(),
             sms_provider: env_or("_APP_SMS_PROVIDER", "").into_owned(),
             system_email_address: env_or("_APP_SYSTEM_EMAIL_ADDRESS", "team@localhost.test").into_owned(),

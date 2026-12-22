@@ -13,6 +13,7 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
+use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
 use crate::database::{Connections, Databases};
@@ -57,7 +58,7 @@ fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
-    pub databases: Databases,
+    pub databases: Arc<Databases>,
     pub projects: ProjectStore,
     pub cache: Arc<Cache>,
     /// Publishes onto the queues the workers consume, through [`Hooks::broker`]'s broker or
@@ -86,6 +87,8 @@ pub struct State {
     pub geo: Geo,
     pub pwned: Pwned,
     pub hooks: Arc<dyn Hooks>,
+    /// The edition's listeners ([`Hooks::listeners`]).
+    pub bus: Arc<Bus>,
     /// The hostnames whose certificate this process has seen to, or found
     /// it need not (PHP's `certifiedDomains` table).
     pub certified: std::sync::Mutex<HashSet<String>>,
@@ -149,6 +152,14 @@ pub struct Backends {
 }
 
 impl State {
+    /// Counts an execution's job that could not be published, by the `step` it belongs to.
+    pub(crate) fn execution_publish_failed(&self, step: &'static str) {
+        tracing::error!(step, "execution publish failed");
+        self.telemetry
+            .counter("functions.execution.publish.failures", None, None)
+            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+    }
+
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
@@ -213,8 +224,10 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
-        state.databases.dedicated_cache = dedicated;
+        let state = Self::with_backends(config, hooks, shadow, backends).await?;
+        if let Some(dedicated) = dedicated {
+            let _ = state.databases.dedicated_cache.set(dedicated);
+        }
         let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
@@ -227,7 +240,7 @@ impl State {
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
-        if let Some(cache) = &self.databases.dedicated_cache {
+        if let Some(cache) = self.databases.dedicated_cache.get() {
             cache.set_telemetry(telemetry.clone());
         }
         self.http = HttpInstruments::new(&*telemetry);
@@ -318,8 +331,8 @@ impl State {
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
         let edition = hooks.clone();
-        Ok(Self {
-            databases: Databases::new(
+        let databases = Arc::new(
+            Databases::new(
                 pools,
                 cache.clone(),
                 &config.platform_namespace,
@@ -335,6 +348,19 @@ impl State {
             .with_project_hooks(hooks.project_hooks(&config))
             .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
+        );
+        // The `encrypt` filter reads project keys from this state's platform database.
+        let platform = Arc::downgrade(&databases);
+        crate::database::project_keys::read_from(
+            &config.platform_namespace,
+            Arc::new(move || match platform.upgrade() {
+                Some(databases) => databases.platform(Databases::unchecked()),
+                None => Err(crate::Error::internal("The platform database is closed.")),
+            }),
+        );
+
+        Ok(Self {
+            databases,
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -356,6 +382,7 @@ impl State {
             dictionary,
             geo,
             pwned,
+            bus: Arc::new(Bus::new(hooks.listeners())),
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,

@@ -101,6 +101,8 @@ fn location(answer: &Answer) -> &str {
     answer.headers.get("location").map(String::as_str).unwrap_or_default()
 }
 
+const REDIRECT: &str = "/v1/account/sessions/oauth2/:provider/redirect";
+
 /// Starts a flow at `start` and follows the provider back to the redirect with code `abcdef`.
 async fn sign_in(platform: &Platform, start: &str, headers: &[(&str, &str)]) -> Answer {
     let started = get(platform, start, headers).await;
@@ -138,6 +140,8 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert!(!user.is_empty(), "the account the provider's address names");
     assert_eq!(user.string("name").as_deref(), Some("User Name"));
     assert_eq!(user.boolean("emailVerification"), Some(true));
+    // The provider attested the address of the account it created.
+    assert_eq!(stack.dispatched.verified(), [user.id()]);
     let identity = stack.db.find_one("identities", vec![Query::equal("userId", [user.id()])]).await.unwrap();
     assert_eq!(identity.string("provider").as_deref(), Some("mock"));
     assert_eq!(identity.string("providerUid").as_deref(), Some("1"));
@@ -186,6 +190,10 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
+    assert!(stack.dispatched.verified().is_empty(), "the address was verified before");
+    assert_eq!(stack.results(REDIRECT, "success"), 2.0);
+    assert_eq!(stack.counted(&[("http.route", REDIRECT), ("result", "success"), ("provider", "mock")]), 2.0);
+    assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
     remove_databases("oauth2_sign_in");
 }
 
@@ -205,7 +213,45 @@ async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
     let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
     assert_eq!(error["type"], json!("user_oauth2_state_invalid"));
     assert_eq!(error["code"], json!(401));
+    assert_eq!(["success", "validation"].map(|result| stack.results(REDIRECT, result)), [0.0, 1.0]);
+
+    // The label takes the config's providers only: any other text would make a series of its own.
+    let unknown = get(&stack.platform, "/v1/account/sessions/oauth2/made-up/redirect?code=abcdef", &[]).await;
+    assert_eq!(unknown.status, 400, "{}", unknown.body);
+    assert_eq!(stack.results(REDIRECT, "validation"), 2.0);
+    assert_eq!(["mock", "made-up"].map(|provider| stack.counted(&[("provider", provider)])), [1.0, 0.0]);
     remove_databases("oauth2_state");
+}
+
+#[utopia_async::test]
+async fn a_state_that_cannot_be_read_is_a_bad_request() {
+    let stack = stack("oauth2_unreadable_state", "{}").await;
+    let redirect = "/v1/account/sessions/oauth2/mock/redirect?code=abcdef";
+    let sdk = [("x-sdk-name", "web")];
+    let too_long = format!("&state={}", "a".repeat(2561));
+    // Parameter validation refuses the last two before the state is read.
+    let success_list = "&state=%7B%22success%22%3A%5B%22a%22%5D%7D";
+    let failure_object =
+        "&state=%7B%22success%22%3A%22http%3A%2F%2Flocalhost%22%2C%22failure%22%3A%7B%22a%22%3A%22b%22%7D%7D";
+    for state in [
+        "&state=not-json",
+        "&state=5",
+        "&state=%7B%22success%22%3A",
+        success_list,
+        failure_object,
+        "&state=",
+        &too_long,
+    ] {
+        let answer = get(&stack.platform, &format!("{redirect}{state}"), &sdk).await;
+        assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{state}: {}", answer.body);
+        let page = get(&stack.platform, &format!("{redirect}{state}"), &[]).await;
+        assert_eq!(page.status, 400, "{state}");
+        assert!(page.body.as_str().is_some_and(|html| html.contains("Invalid `state` param")), "{}", page.body);
+    }
+    // Without a state the sign-in ends at the project's URL, which this project does not have.
+    let answer = get(&stack.platform, redirect, &sdk).await;
+    assert_eq!((answer.status, answer.kind()), (400, "project_invalid_success_url"), "{}", answer.body);
+    remove_databases("oauth2_unreadable_state");
 }
 
 #[utopia_async::test]
@@ -261,6 +307,76 @@ async fn the_mock_provider_refuses_a_wrong_secret() {
     let user = get(&platform, "/v1/mock/tests/general/oauth2/user-no-email?token=123456", &[]).await;
     assert_eq!(user.body, json!({"id": 3, "name": "User Name NoEmail"}));
     remove_databases("oauth2_mock");
+}
+
+/// A project whose provider secret was encrypted with a key that is gone.
+struct UnreadableSecret;
+
+impl appwrite_core::platform::Hooks for UnreadableSecret {
+    fn init<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
+        let project = Arc::make_mut(&mut context.project);
+        project.oauth_providers["mockSecret"] = json!({
+            "data": "AAAA", "method": "aes-128-gcm", "iv": "00".repeat(12), "tag": "00".repeat(16), "version": "99",
+        });
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[utopia_async::test]
+async fn a_provider_secret_that_cannot_be_decrypted_ends_the_flow() {
+    let stack = stack("oauth2_unreadable_secret", "{}").await;
+    let platform = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(UnreadableSecret),
+        |_| {},
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let sdk = ("x-sdk-name", "web");
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
+    let refused = get(&platform, start, &[sdk]).await;
+    assert_eq!((refused.status, refused.kind()), (412, "project_provider_disabled"), "{}", refused.body);
+
+    // The secret became unreadable after the flow started. What the provider sent is judged first.
+    let unreadable = "Failed to decrypt the OAuth2 provider secret.";
+    for (sent, kind, code, message) in [
+        ("&code=abcdef", "general_server_error", 500, unreadable),
+        ("&code=abcdef&error=access_denied", "user_oauth2_provider_error", 424, "returned an error: access_denied"),
+        ("", "user_oauth2_provider_error", 424, "Missing OAuth2 code."),
+    ] {
+        let started = get(&stack.platform, &format!("{start}&failure=http%3A%2F%2Flocalhost%2Ffail"), &[]).await;
+        let state = query(location(&started))["state"].as_str().unwrap().to_owned();
+        let state = php_std::encoding::urlencode(state.as_bytes());
+        let nonces = format!("a_oauth2_p1={}", cookie(&started, "a_oauth2_p1"));
+        let target = format!("/v1/account/sessions/oauth2/mock/redirect?state={state}{sent}");
+        let answer = get(&platform, &target, &[("cookie", &nonces)]).await;
+        assert_eq!(answer.status, 301, "{}", answer.body);
+        let to = location(&answer);
+        assert!(to.starts_with("http://localhost/fail?error="), "{to}");
+        let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
+        assert_eq!((&error["type"], &error["code"]), (&json!(kind), &json!(code)), "{error}");
+        assert!(error["message"].as_str().unwrap().contains(message), "{error}");
+    }
+
+    // Extending a session asks the provider for new tokens only when it can read the secret.
+    let mut updates = utopia_database::Document::default();
+    updates.put("provider", "mock".into());
+    updates.put("providerRefreshToken", "tuvwxyz".into());
+    stack.db.update_document("sessions", "s1", updates).await.unwrap();
+    let before = stack.document("sessions", "s1").await;
+    let extended = send(&platform, "PATCH", "/v1/account/sessions/s1", &[support::ADA]).await;
+    assert_eq!((extended.status, extended.kind()), (500, "general_server_error"), "{}", extended.body);
+    let after = stack.document("sessions", "s1").await;
+    assert_eq!(after.string("providerAccessToken"), before.string("providerAccessToken"));
+    assert_eq!(after.string("expire"), before.string("expire"));
+    remove_databases("oauth2_unreadable_secret");
 }
 
 /// Cloud gives the Console its provider settings from the process environment. Model a

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Webhooks;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -90,11 +91,26 @@ final class WebhooksCustomServerTest extends Scope
         }
     }
 
-    public function testWebhookNameWithLineBreaksIsDelivered(): void
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideWebhookNames(): array
     {
-        // Test for SUCCESS: a name with line breaks is accepted and delivered without them in its header.
+        return [
+            'line breaks are left out' => ["Line\r\nBreak\tName", 'LineBreakName'],
+            'accented' => ['Café señal', 'Café señal'],
+            'japanese' => ['注文の通知', '注文の通知'],
+            'emoji' => ['Orders 🚀', 'Orders 🚀'],
+            'non-ASCII with line breaks' => ["Zażółć\r\nGęślą 日本語", 'ZażółćGęślą 日本語'],
+        ];
+    }
+
+    #[DataProvider('provideWebhookNames')]
+    public function testWebhookNameIsDelivered(string $name, string $expected): void
+    {
+        // Test for SUCCESS: any name is accepted, and delivered in its header as UTF-8.
         $userId = Id::unique();
-        $webhook = $this->createWebhook(Id::unique(), "Line\r\nBreak\tName", ["users.{$userId}.create"], true, 'http://request-catcher-webhook:5000/', false, null, null);
+        $webhook = $this->createWebhook(Id::unique(), $name, ["users.{$userId}.create"], true, 'http://request-catcher-webhook:5000/', false, null, null);
         $this->assertSame(201, $webhook['headers']['status-code']);
         $webhookId = $webhook['body']['$id'];
 
@@ -114,7 +130,9 @@ final class WebhooksCustomServerTest extends Scope
             }, 15000, 500);
 
             $delivery = $this->webhookDeliveries($webhookId)[0];
-            $this->assertSame('LineBreakName', $delivery['headers']['X-Appwrite-Webhook-Name'] ?? null);
+            // The request catcher shows each byte of a header as one ISO-8859-1 character.
+            $received = \mb_convert_encoding($delivery['headers']['X-Appwrite-Webhook-Name'] ?? '', 'ISO-8859-1', 'UTF-8');
+            $this->assertSame($expected, $received);
             $this->assertSame(0, $this->getWebhook($webhookId)['body']['attempts']);
         } finally {
             $this->deleteWebhook($webhookId);

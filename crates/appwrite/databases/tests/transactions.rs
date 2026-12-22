@@ -3,12 +3,15 @@
 //! transaction checks of `Get.php:109-124`; and the transactions' own create, get and delete
 //! (`Http/Databases/Transactions`), whose cases mirror `tests/e2e/Services/Databases/Transactions`.
 
+#[path = "../../../utopia/database/tests/probe/mod.rs"]
+mod probe;
 mod support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
+use appwrite_core::database::Connections;
 use php_std::types::Value as CacheValue;
 use serde_json::json;
 use support::{
@@ -16,6 +19,7 @@ use support::{
     transaction_collections,
 };
 use utopia_cache::{Adapter, Memory};
+use utopia_database::adapter::pool::Pooled;
 use utopia_database::{Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -1361,11 +1365,26 @@ async fn refused_stagings_stage_nothing() {
     remove_databases("tx-stage-refused");
 }
 
-/// A memory cache that holds each load of the book `b1` until two requests are at it.
+/// A memory cache that holds each load of the book `b1` until two requests are at it, and fails
+/// every purge of the transaction `t1` from the `refused`th on.
 struct Meeting {
     inner: Memory,
     barrier: utopia_async::sync::Barrier,
     met: AtomicUsize,
+    purges: AtomicUsize,
+    refused: AtomicUsize,
+}
+
+impl Meeting {
+    fn new() -> Arc<Meeting> {
+        Arc::new(Meeting {
+            inner: Memory::new(),
+            barrier: utopia_async::sync::Barrier::new(2),
+            met: AtomicUsize::new(0),
+            purges: AtomicUsize::new(0),
+            refused: AtomicUsize::new(usize::MAX),
+        })
+    }
 }
 
 impl Adapter for Meeting {
@@ -1388,6 +1407,9 @@ impl Adapter for Meeting {
         self.inner.list(key).await
     }
     async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        if key.ends_with(":t1") && self.purges.fetch_add(1, SeqCst) + 1 >= self.refused.load(SeqCst) {
+            return Err(utopia_cache::Error::Runtime("The cache refused the purge".into()));
+        }
         self.inner.purge(key, hash).await
     }
     async fn flush(&self) -> utopia_cache::Result<bool> {
@@ -1427,11 +1449,7 @@ impl Adapter for Meeting {
 /// first check has passed them, so only the check under the lock can refuse one.
 #[utopia_async::test]
 async fn concurrent_stagings_cannot_pass_the_limit() {
-    let cache = Arc::new(Meeting {
-        inner: Memory::new(),
-        barrier: utopia_async::sync::Barrier::new(2),
-        met: AtomicUsize::new(0),
-    });
+    let cache = Meeting::new();
     let stack = stack_over(pools_of("tx-stage-limit", 4).await, cache.clone()).await;
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
@@ -1458,6 +1476,34 @@ async fn concurrent_stagings_cannot_pass_the_limit() {
         assert_eq!(staged(&stack, &id).await, (100, 1));
     }
     remove_databases("tx-stage-limit");
+}
+
+/// An operation is staged once its transaction commits: a purge that fails after that is logged,
+/// and the write is answered as staged.
+#[utopia_async::test]
+async fn a_failed_purge_after_staging_is_not_answered() {
+    let cache = Meeting::new();
+    let stack = stack_over(pools_of("tx-stage-purge", 4).await, cache.clone()).await;
+    transaction_collections(&stack.seeded.db).await;
+    stage(&stack, "t1", "pending", &[], &[]).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let staging = |id: &str| json!({"documentId": id, "data": {"title": "Staged"}, "transactionId": "t1"});
+
+    // The first write shows how many purges one takes: the last is the one after the commit.
+    cache.purges.store(0, SeqCst);
+    assert_eq!(write(&stack, "POST", BOOKS, &keyed, staging("n1")).await.status, 201);
+    support::settle().await;
+    let purges = cache.purges.swap(0, SeqCst);
+    assert!(purges > 0, "a write purges its transaction");
+    cache.refused.store(purges, SeqCst);
+    let answer = write(&stack, "POST", BOOKS, &keyed, staging("n2")).await;
+    support::settle().await;
+    assert!(cache.purges.load(SeqCst) >= cache.refused.load(SeqCst), "a purge failed");
+    cache.refused.store(usize::MAX, SeqCst);
+    assert_eq!(answer.status, 201, "{}", answer.raw);
+    assert_eq!(staged(&stack, "t1").await, (2, 2));
+    remove_databases("tx-stage-purge");
 }
 
 /// A user's write the collection does not allow is refused before anything is staged.
@@ -1937,6 +1983,56 @@ async fn staged_writes_are_committed_in_order() {
     assert_eq!((failed.status, failed.kind()), (404, "document_not_found"));
     assert_eq!(stack.get(&books("b1"), &keyed).await.body["title"], "Dune Messiah");
     remove_databases("tx-commit");
+}
+
+/// A transaction whose commit result is unknown keeps the status `committing`: it cannot be
+/// settled or staged in again. A commit that fails is still `failed`.
+#[utopia_async::test]
+async fn a_commit_with_an_unknown_result_stays_committing() {
+    let mut pools = pools_of("tx-unconfirmed", 1).await;
+    let project = Arc::new(probe::Probe::new("project"));
+    let pooled = Pooled(project.clone());
+    let pool = utopia_pools::Pool::new(
+        utopia_pools::Channel::new(),
+        "database_db_main",
+        1,
+        move || {
+            let pooled = pooled.clone();
+            async move { Ok::<_, utopia_database::Error>(pooled) }
+        },
+        1.0,
+    );
+    pools.insert("database_db_main".into(), Connections { pool: pool.unwrap() });
+    let stack = stack_over(pools, Arc::new(Memory::new())).await;
+    transaction_collections(&stack.seeded.db).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let target = |id: &str| format!("{}/{id}", TRANSACTIONS[0]);
+
+    let change = ("increment", Some("b1"), json!({"attribute": "pages", "value": 1}));
+    stage(&stack, "t1", "pending", &[], std::slice::from_ref(&change)).await;
+    // The claim commits first, then the staged operations.
+    project.unconfirm_commit(2);
+    let unknown = write(&stack, "PATCH", &target("t1"), &keyed, json!({"commit": true})).await;
+    assert_eq!((unknown.status, unknown.kind()), (500, "general_unknown"), "{}", unknown.raw);
+    let stored = stack.get(&target("t1"), &keyed).await;
+    assert_eq!(stored.body["status"], "committing", "{}", stored.raw);
+
+    for body in [json!({"commit": true}), json!({"rollback": true})] {
+        let again = write(&stack, "PATCH", &target("t1"), &keyed, body).await;
+        assert_eq!((again.status, again.kind()), (400, "transaction_not_ready"), "{}", again.raw);
+    }
+    let staging = json!({"data": {"title": "Late"}, "transactionId": "t1"});
+    let staging = write(&stack, "PATCH", &format!("{BOOKS}/b1"), &keyed, staging).await;
+    assert_eq!((staging.status, staging.kind()), (400, "transaction_not_ready"), "{}", staging.raw);
+    let book = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
+    assert_eq!(book.body["pages"], 413, "{}", book.raw);
+
+    stage(&stack, "t2", "pending", &[], &[change, ("update", Some("ghost"), json!({"title": "Never"}))]).await;
+    let failed = write(&stack, "PATCH", &target("t2"), &keyed, json!({"commit": true})).await;
+    assert_eq!((failed.status, failed.kind()), (404, "document_not_found"), "{}", failed.raw);
+    assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "failed");
+    remove_databases("tx-unconfirmed");
 }
 
 /// The writer can commit without reading the document. Only the reader gets the realtime event.

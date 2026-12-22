@@ -113,6 +113,9 @@ pub(in crate::platform) struct Job {
     request: RequestInfo,
     status: StatusCode,
     response_size: usize,
+    /// When true, only flush side effects already committed before a partial-batch error
+    /// (`deletes`, `queued`, and `batch`), skipping route-level events, audits, usage and hooks.
+    committed_only: bool,
 }
 
 /// The request's shutdown work, from its context and the response's status,
@@ -240,7 +243,23 @@ pub(in crate::platform) fn prepare(
         request: info,
         status,
         response_size: 0,
+        committed_only: false,
     }
+}
+
+/// Shutdown work for a failed multi-item request that already committed earlier items: flushes only
+/// the explicitly queued `deletes`, `queued` messages and `batch` emissions.
+pub(in crate::platform) fn prepare_committed(context: Context, status: StatusCode) -> Job {
+    let mut job = prepare(context, status, String::new(), Bytes::new(), false);
+    job.committed_only = true;
+    job.cache = None;
+    job.session_user = None;
+    job.event = None;
+    job.created_users.clear();
+    job.functions_changed = false;
+    job.usage_resource = None;
+    job.metrics.clear();
+    job
 }
 
 /// Audit and usage renderers only look up literal `{request.key}` references.
@@ -313,11 +332,13 @@ impl Job {
             return;
         }
         self.response_size = response_size;
-        self.onboarding().await;
-        // The response cache is written before the response goes out, as PHP's
-        // shutdown writes it in the request: a purge that follows the response
-        // (an overwrite's) must not be undone by a write still pending.
-        self.cache_write().await;
+        if !self.committed_only {
+            self.onboarding().await;
+            // The response cache is written before the response goes out, as PHP's
+            // shutdown writes it in the request: a purge that follows the response
+            // (an overwrite's) must not be undone by a write still pending.
+            self.cache_write().await;
+        }
         utopia_async::spawn(self.run());
     }
 
@@ -329,6 +350,13 @@ impl Job {
     /// shutdown hooks. The response cache is only written for reads.
     pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
         self.response_size = response_size;
+        let project_payload = self.project.message_payload();
+        let trimmed = project_payload.clone();
+        let batch = std::mem::take(&mut self.batch);
+        if self.committed_only {
+            self.dispatch_committed(&project_payload, &trimmed, batch).await;
+            return;
+        }
         run.skipped("onboarding");
         if !self.route.labels().abuse.is_empty() {
             run.skipped("abuse-reset");
@@ -337,9 +365,6 @@ impl Job {
             run.skipped("session-limit");
         }
         run.skipped("edition-shutdown");
-        let project_payload = self.project.message_payload();
-        let trimmed = project_payload.clone();
-        let batch = std::mem::take(&mut self.batch);
         self.dispatch(&project_payload, &trimmed, batch).await;
     }
 
@@ -347,11 +372,15 @@ impl Job {
         // Functions, webhooks and events all carry the project's context.
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
+        let batch = std::mem::take(&mut self.batch);
+        if self.committed_only {
+            self.dispatch_committed(&project_payload, &trimmed, batch).await;
+            return;
+        }
 
         abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
-        let batch = std::mem::take(&mut self.batch);
         utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed, batch));
 
         // The edition's shutdown hooks: its groups' come after the `api` group's.
@@ -364,6 +393,36 @@ impl Job {
             authorization: self.authorization.clone(),
         };
         self.state.hooks.shutdown(&finished).await;
+    }
+
+    /// Flushes only side effects explicitly queued by committed items (`deletes`, `queued`, `batch`).
+    async fn dispatch_committed(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
+        for delete in &self.deletes {
+            self.publish(&self.state.config.queue_deletes, delete).await;
+        }
+        for (queue, message) in &self.queued {
+            self.publish(queue, message).await;
+        }
+        self.dispatch_batch(project_payload, trimmed, batch).await;
+    }
+
+    async fn dispatch_batch(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
+        if batch.is_empty() {
+            return;
+        }
+        let mut job = self.clone();
+        for emission in batch {
+            job.params = emission.params;
+            job.payload = emission.payload;
+            job.sensitive = emission.sensitive;
+            job.database = emission.database;
+            job.bucket = emission.bucket;
+            let database_type = job.database.as_ref().map(|database| database.kind.as_str());
+            match event::generate_database_events(&emission.event, &job.params, database_type) {
+                Ok(events) => job.trigger(&events, &emission.event, project_payload, trimmed).await,
+                Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
+            }
+        }
     }
 
     /// The messages, purges and records of the request, in PHP's order.
@@ -383,7 +442,8 @@ impl Job {
         // Database listener: `users.[userId].create`.
         for (user_id, payload) in &self.created_users {
             let params = vec![("userId".to_owned(), user_id.clone())];
-            let Ok(events) = event::generate_events("users.[userId].create", &params) else { continue };
+            let pattern = "users.[userId].create";
+            let Ok(events) = event::generate_events(pattern, &params) else { continue };
             let payload = raw(payload);
             let message =
                 FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
@@ -393,7 +453,7 @@ impl Job {
                 self.publish(&self.state.config.queue_webhooks, &message).await;
             }
             if !self.project.is_console() {
-                self.realtime(&events, Some(user_id), &payload).await;
+                self.realtime(&events, pattern, &params, &payload).await;
             }
         }
 
@@ -405,28 +465,14 @@ impl Job {
         if let Some(pattern) = self.event.as_deref().or(self.route.event()).filter(|p| !p.is_empty()) {
             let database_type = self.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(pattern, &self.params, database_type) {
-                Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
+                Ok(events) => self.trigger(&events, pattern, &project_payload, &trimmed).await,
                 Err(e) => tracing::warn!(error = %e, pattern, "event generation failed"),
             }
         }
 
         // The batch was moved out before dispatch. Reuse one job for all document events
         // without changing the request context used by audit, usage and edition hooks.
-        if !batch.is_empty() {
-            let mut job = self.clone();
-            for emission in batch {
-                job.params = emission.params;
-                job.payload = emission.payload;
-                job.sensitive = emission.sensitive;
-                job.database = emission.database;
-                job.bucket = emission.bucket;
-                let database_type = job.database.as_ref().map(|database| database.kind.as_str());
-                match event::generate_database_events(&emission.event, &job.params, database_type) {
-                    Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,
-                    Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
-                }
-            }
-        }
+        self.dispatch_batch(&project_payload, &trimmed, batch).await;
 
         self.audit().await;
         self.usage().await;
