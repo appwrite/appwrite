@@ -67,6 +67,8 @@ pub struct Probe {
     pub checkouts: AtomicUsize,
     mutation: Mutex<Option<Mutation>>,
     pause: Mutex<Option<Pause>>,
+    /// What the next commits fail with ([`Probe::fail_commits`]).
+    commit_failures: Mutex<Vec<utopia_database::Error>>,
     /// How long each `find` and `count` takes before it runs ([`Probe::slow_reads`]).
     slow_reads: Mutex<std::time::Duration>,
 }
@@ -88,6 +90,7 @@ impl Probe {
             checkouts: AtomicUsize::new(0),
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
+            commit_failures: Mutex::new(Vec::new()),
             slow_reads: Mutex::new(std::time::Duration::ZERO),
         }
     }
@@ -135,6 +138,11 @@ impl Probe {
 
     pub fn clear_calls(&self) {
         self.calls.lock().unwrap().clear();
+    }
+
+    /// The next commits fail with `errors`, the last one first.
+    pub fn fail_commits(&self, errors: Vec<utopia_database::Error>) {
+        *self.commit_failures.lock().unwrap() = errors;
     }
 
     pub fn mutate_on_next_ping(&self, mutation: impl FnOnce(&Probe) + Send + 'static) {
@@ -261,6 +269,9 @@ impl Adapter for Probe {
 
     async fn commit_transaction(&self) -> Result<bool> {
         self.log("commitTransaction");
+        if let Some(error) = self.commit_failures.lock().unwrap().pop() {
+            return Err(error);
+        }
         self.inner.commit_transaction().await
     }
 

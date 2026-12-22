@@ -392,6 +392,70 @@ async fn test_a_write_that_got_a_connection_may_have_applied() {
     .await;
 }
 
+/// In a transaction the outermost commit decides: a rollback leaves the request as it was, also
+/// one of a nested call, and a commit that may be stored is never forgotten.
+#[utopia_async::test]
+async fn test_a_transaction_may_have_applied_once_it_commits() {
+    use utopia_database::Error;
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let books = collection("books");
+    let refused = || Error::new(Kind::Runtime, "refused");
+    let rolled_back = || {
+        with_transaction(&pool, || async {
+            let _ = pool.delete_document(&books, "b").await;
+            assert!(pool.in_transaction());
+            Err::<(), _>(refused())
+        })
+    };
+
+    tracking_writes(async {
+        rolled_back().await.unwrap_err();
+        assert!(!may_have_applied(), "a rollback");
+
+        let nested = with_transaction(&pool, || async {
+            with_transaction(&pool, || async {
+                let _ = pool.delete_document(&books, "b").await;
+                Ok(())
+            })
+            .await?;
+            assert!(!may_have_applied(), "a nested transaction");
+            Err::<(), _>(refused())
+        });
+        nested.await.unwrap_err();
+        assert!(!may_have_applied(), "a rollback around a nested transaction");
+
+        probe.fail_commits(vec![Error::transaction("the connection no longer holds the transaction"); 3]);
+        with_transaction(&pool, || async { Ok(()) }).await.unwrap_err();
+        assert!(!may_have_applied(), "commits that stored nothing");
+
+        with_transaction(&pool, || async { Ok(()) }).await.unwrap();
+        assert!(may_have_applied(), "a commit");
+        rolled_back().await.unwrap_err();
+        assert!(may_have_applied(), "a rollback after a commit");
+    })
+    .await;
+
+    tracking_writes(async {
+        probe.fail_commits(vec![Error::unconfirmed("the commit could not be confirmed")]);
+        let error = with_transaction(&pool, || async { Ok(()) }).await.unwrap_err();
+        assert_eq!(error.kind(), Kind::Unconfirmed);
+        assert!(may_have_applied(), "an unconfirmed commit");
+    })
+    .await;
+
+    tracking_writes(async {
+        let schema = with_transaction(&pool, || async {
+            let _ = pool.create("schema").await;
+            Err::<(), _>(refused())
+        });
+        schema.await.unwrap_err();
+        assert!(may_have_applied(), "a schema change, which MySQL and MariaDB commit at once");
+    })
+    .await;
+}
+
 // PoolTimeoutTest
 
 #[utopia_async::test]
