@@ -681,6 +681,18 @@ readonly class Deployments
         if ($command !== '') {
             $build->argument($command);
         }
+        // A deprecated runtime still builds, and its build log says from when it won't.
+        $notice = RuntimeStages::current()->buildNotice(
+            $resource->getAttribute($isSite ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $isSite ? 'sites' : 'functions',
+        );
+        $steps = \array_values(\array_filter([
+            $stage,
+            $notice === null ? null : (new Command('echo'))->argument($notice),
+            $build,
+        ]));
+
         $env = self::variables($project, $resource, $deployment, $runtime, $cpus, $memory, $endpoint, $timeout) + [
             'OPEN_RUNTIMES_BUILD_INPUT_DIR' => '/mnt/code/source',
             'OPEN_RUNTIMES_BUILD_COMPRESSION' => static::compression(),
@@ -696,7 +708,7 @@ readonly class Deployments
         return [
             'id' => static::id($projectId, $deploymentId),
             'image' => $runtime['image'],
-            'command' => ($stage === null ? $build : Command::and($stage, $build))->toString(),
+            'command' => (\count($steps) === 1 ? $steps[0] : Command::and(...$steps))->toString(),
             'cpu' => $cpus,
             'memory' => $memory,
             'timeoutSeconds' => $timeout,
