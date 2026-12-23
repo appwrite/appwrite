@@ -147,6 +147,22 @@ final class RuntimeStagesTest extends TestCase
         return $file;
     }
 
+    public function testBuildNoticeOnlyWhileDeprecated(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+
+        $this->assertNull($stages->buildNotice('node-16.0', self::at('2026-12-21'), 'functions'));
+        $this->assertSame(
+            'Warning: runtime "node-16.0" has reached its end of life and is deprecated. From February 1, 2027, new builds on it will be refused. Switch to a supported version, such as "node-26", before then. See https://appwrite.io/docs/products/sites/runtime-lifecycle',
+            $stages->buildNotice('node-16.0', self::at('2027-01-15'), 'sites'),
+        );
+        $this->assertStringContainsString('once it is frozen', (string) $stages->buildNotice('python-3.9', self::at('2027-01-15'), 'functions'));
+        $this->assertStringContainsString('/docs/products/functions/runtimes/lifecycle', (string) $stages->buildNotice('python-3.9', self::at('2027-01-15'), 'functions'));
+        // Frozen versions don't build, so there is nothing to warn about.
+        $this->assertNull($stages->buildNotice('node-16.0', self::at('2027-02-01'), 'functions'));
+        $this->assertNull($stages->buildNotice('node-26', self::at('2027-01-15'), 'functions'));
+    }
+
     /**
      * @return array<string, array{string}>
      */

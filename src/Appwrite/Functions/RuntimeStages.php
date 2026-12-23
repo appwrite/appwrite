@@ -183,6 +183,25 @@ final readonly class RuntimeStages
     }
 
     /**
+     * The line a build on a deprecated version prints first, saying when such
+     * builds stop. Null for any other stage: a frozen version doesn't build.
+     */
+    public function buildNotice(string $runtime, \DateTimeInterface $at, string $resourceType): ?string
+    {
+        if ($this->stage($runtime, $at) !== self::DEPRECATED) {
+            return null;
+        }
+
+        $frozen = $this->date($runtime, self::FROZEN)?->format('F j, Y');
+        $replacement = $this->replacement($runtime);
+
+        return 'Warning: runtime "' . $runtime . '" has reached its end of life and is deprecated. '
+            . ($frozen === null ? 'New builds on it will be refused once it is frozen. ' : 'From ' . $frozen . ', new builds on it will be refused. ')
+            . 'Switch to a supported version' . ($replacement === null ? '' : ', such as "' . $replacement . '"') . ', before then. '
+            . 'See https://appwrite.io/docs/products/' . ($resourceType === 'sites' ? 'sites/runtime-lifecycle' : 'functions/runtimes/lifecycle');
+    }
+
+    /**
      * Refuses picking a deprecated version for a new function or site, or
      * switching one to it.
      *
