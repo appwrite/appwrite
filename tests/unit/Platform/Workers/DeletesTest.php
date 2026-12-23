@@ -452,7 +452,7 @@ final class DeletesTest extends TestCase
     {
         foreach (['first' => '1', 'second' => '1', 'kept' => '2'] as $id => $team) {
             $this->addSchedule($id, $id);
-            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 'projects', 'smtp', $id, 1);
+            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 'projects', 'smtp', 1);
             $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', $id));
             $this->database->getAdapter()->updateDocument($this->database->getCollection('projects'), $id, new Document([
                 ...$project->getArrayCopy(),
@@ -483,7 +483,7 @@ final class DeletesTest extends TestCase
     private function addSealedSchedule(string $projectId, string $id, array $data, array $attributes = []): void
     {
         $this->addSchedule($projectId, $id);
-        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 'schedules', 'data', $id, 1);
+        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 'schedules', 'data', 1);
 
         // Past the filters, which would encrypt it again
         $schedules = $this->database->getCollection('schedules');

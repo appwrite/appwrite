@@ -91,7 +91,7 @@ final class CipherVectorsTest extends TestCase
     #[DataProvider('vectors')]
     public function testAVectorDecrypts(array $vector): void
     {
-        $plaintext = $this->cipher->decrypt(\json_decode($vector['value'], true), $vector['projectInternalId'], $vector['collection'], $vector['attribute'], $vector['id']);
+        $plaintext = $this->cipher->decrypt(\json_decode($vector['value'], true), $vector['projectInternalId'], $vector['collection'], $vector['attribute']);
 
         $this->assertSame($vector['plaintext'], $plaintext);
     }
@@ -111,7 +111,7 @@ final class CipherVectorsTest extends TestCase
     {
         $value = \json_decode($reject['value'], true);
 
-        $error = $this->decryptError($value, $reject['projectInternalId'], $reject['collection'], $reject['attribute'], $reject['id']);
+        $error = $this->decryptError($value, $reject['projectInternalId'], $reject['collection'], $reject['attribute']);
 
         // The error never carries the stored value
         $this->assertStringNotContainsString($value['data'], $error->getMessage());
@@ -121,8 +121,8 @@ final class CipherVectorsTest extends TestCase
     {
         $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
 
-        $first = \json_decode($this->cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 'row1', 1), true);
-        $second = \json_decode($this->cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 'row1', 1), true);
+        $first = \json_decode($this->cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
+        $second = \json_decode($this->cipher->encrypt('same plaintext', '42', 'database_1_collection_2', 'secret', 1), true);
 
         $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
         $this->assertSame(\array_keys($fixture), \array_keys($first));
@@ -135,38 +135,45 @@ final class CipherVectorsTest extends TestCase
 
     public function testAValueDecryptsWithTheKeyVersionItWasWrittenWith(): void
     {
-        $first = $this->cipher->encrypt('written under version 1', '42', 'database_1_collection_2', 'secret', 'row1', 1);
-        $second = $this->cipher->encrypt('written under version 2', '42', 'database_1_collection_2', 'secret', 'row2', 2);
+        $first = $this->cipher->encrypt('written under version 1', '42', 'database_1_collection_2', 'secret', 1);
+        $second = $this->cipher->encrypt('written under version 2', '42', 'database_1_collection_2', 'secret', 2);
 
         $this->assertSame('42:2', \json_decode($second, true)['key']);
-        $this->assertSame('written under version 1', $this->cipher->decrypt(\json_decode($first, true), '42', 'database_1_collection_2', 'secret', 'row1'));
-        $this->assertSame('written under version 2', $this->cipher->decrypt(\json_decode($second, true), '42', 'database_1_collection_2', 'secret', 'row2'));
+        $this->assertSame('written under version 1', $this->cipher->decrypt(\json_decode($first, true), '42', 'database_1_collection_2', 'secret'));
+        $this->assertSame('written under version 2', $this->cipher->decrypt(\json_decode($second, true), '42', 'database_1_collection_2', 'secret'));
     }
 
-    public static function copies(): \Iterator
+    /**
+     * Sealed with no additional authenticated data: what a writer of this format produces, built here
+     * with OpenSSL directly rather than through Cipher::encrypt.
+     */
+    public function testAValueSealedWithoutAdditionalDataDecryptsUnderItsProjectKey(): void
     {
-        yield 'another project' => ['43', 'database_1_collection_2', 'secret', 'row1'];
-        yield 'another collection' => ['42', 'database_1_collection_3', 'secret', 'row1'];
-        yield 'another attribute' => ['42', 'database_1_collection_2', 'notes', 'row1'];
-        yield 'another row' => ['42', 'database_1_collection_2', 'secret', 'row2'];
+        $key = \hex2bin(self::fixture()['projectKeys'][0]['key']);
+        $iv = \random_bytes(12);
+        $tag = '';
+        $data = \openssl_encrypt('sealed without context', 'aes-256-gcm', $key, 0, $iv, $tag, '', 16);
+        $value = ['data' => $data, 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag), 'key' => '42:1'];
+
+        $this->assertSame('sealed without context', $this->cipher->decrypt($value, '42', 'database_1_collection_3', 'notes'));
     }
 
-    #[DataProvider('copies')]
-    public function testAValueCopiedToAnotherProjectCollectionAttributeOrRowIsAnError(string $project, string $collection, string $attribute, string $id): void
+    public function testAValueNamingAnotherProjectsKeyIsAnError(): void
     {
-        $value = \json_decode($this->cipher->encrypt('copied value', '42', 'database_1_collection_2', 'secret', 'row1', 1), true);
-        $this->assertSame('copied value', $this->cipher->decrypt($value, '42', 'database_1_collection_2', 'secret', 'row1'));
+        $value = \json_decode($this->cipher->encrypt('copied value', '42', 'database_1_collection_2', 'secret', 1), true);
+        $this->assertSame('copied value', $this->cipher->decrypt($value, '42', 'database_1_collection_2', 'secret'));
 
-        $this->decryptError($value, $project, $collection, $attribute, $id);
+        $error = $this->decryptError($value, '43', 'database_1_collection_2', 'secret');
+
+        $this->assertStringContainsString('names project key 42:1, but is stored in project 43', $error->getMessage());
     }
 
-    public function testAValueReadWithoutItsRowIdIsAnError(): void
+    public function testAValueReadWithoutItsCollectionOrAttributeIsAnError(): void
     {
-        $value = \json_decode($this->cipher->encrypt('row-bound value', '42', 'database_1_collection_2', 'secret', 'row1', 1), true);
+        $value = \json_decode($this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 1), true);
 
-        $error = $this->decryptError($value, '42', 'database_1_collection_2', 'secret', '');
-
-        $this->assertStringContainsString('row $id', $error->getMessage());
+        $this->assertStringContainsString('collection and attribute', $this->decryptError($value, '42', '', 'secret')->getMessage());
+        $this->assertStringContainsString('collection and attribute', $this->decryptError($value, '42', 'database_1_collection_2', '')->getMessage());
     }
 
     public function testEncryptRefusesAMissingProjectKey(): void
@@ -174,7 +181,7 @@ final class CipherVectorsTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key 42-9 not found.');
 
-        $this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 'row1', 9);
+        $this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 9);
     }
 
     public function testEncryptRefusesKeyVersionZero(): void
@@ -182,7 +189,7 @@ final class CipherVectorsTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key version must be 1 or more.');
 
-        $this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 'row1', 0);
+        $this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 0);
     }
 
     public function testAValueWhoseKeyIsForAnUnknownAlgorithmIsAnError(): void
@@ -191,11 +198,11 @@ final class CipherVectorsTest extends TestCase
         $value = \json_decode($vector['value'], true);
 
         $this->setKeyAlgorithm('42-1', 'chacha20-poly1305');
-        $error = $this->decryptError($value, '42', $vector['collection'], $vector['attribute'], $vector['id']);
+        $error = $this->decryptError($value, '42', $vector['collection'], $vector['attribute']);
         $this->assertStringContainsString('does not support', $error->getMessage());
 
         $this->setKeyAlgorithm('42-1', Keys::ALGORITHM);
-        $this->assertSame($vector['plaintext'], $this->cipher->decrypt($value, '42', $vector['collection'], $vector['attribute'], $vector['id']));
+        $this->assertSame($vector['plaintext'], $this->cipher->decrypt($value, '42', $vector['collection'], $vector['attribute']));
     }
 
     /**
@@ -212,15 +219,15 @@ final class CipherVectorsTest extends TestCase
      *
      * @param array<string, mixed> $value
      */
-    private function decryptError(array $value, string $project, string $collection, string $attribute, string $id): \RuntimeException
+    private function decryptError(array $value, string $project, string $collection, string $attribute): \RuntimeException
     {
         try {
-            $plaintext = $this->cipher->decrypt($value, $project, $collection, $attribute, $id);
+            $plaintext = $this->cipher->decrypt($value, $project, $collection, $attribute);
         } catch (\RuntimeException $error) {
             return $error;
         }
 
-        $this->fail("A value decrypted in {$project} {$collection}.{$attribute} row {$id}: " . \var_export($plaintext, true));
+        $this->fail("A value decrypted in {$project} {$collection}.{$attribute}: " . \var_export($plaintext, true));
     }
 
     private function setKeyAlgorithm(string $id, string $algorithm): void

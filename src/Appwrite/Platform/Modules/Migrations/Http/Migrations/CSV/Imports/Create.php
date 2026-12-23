@@ -166,7 +166,7 @@ class Create extends Action
         $migrationId = Id::unique();
         $newPath = $deviceForMigrations->getPath($migrationId . '_' . $fileId . '.csv');
 
-        $encryption = new Encryption($file, $bucket, $internalFile ? $console : $project, $projectKeys);
+        $encryption = new Encryption($file, $internalFile ? $console : $project, $projectKeys);
         if ($encryption->isSegmented()) {
             $encryption->copy($deviceForFiles, $deviceForMigrations, $newPath, 'text/csv');
         } elseif ($hasEncryption || $hasCompression) {
