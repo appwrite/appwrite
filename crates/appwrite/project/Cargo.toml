@@ -1,0 +1,16 @@
+[package]
+name = "appwrite-project"
+description = "Project settings: reads and SDK route declarations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+serde_json.workspace = true
+utopia-http.workspace = true
+
+[lints]
+workspace = true

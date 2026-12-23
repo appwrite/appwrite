@@ -151,6 +151,7 @@ dependencies = [
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -466,6 +467,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-project"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde_json",
+ "utopia-http",
+]
+
+[[package]]
 name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
@@ -561,6 +571,7 @@ dependencies = [
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",

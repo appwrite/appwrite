@@ -1,12 +1,11 @@
-//! PHP-served Project SDK operations in service order.
-use appwrite_core::platform::params::Bool;
+//! Project SDK operations in service order.
+use appwrite_core::platform::params::{Bool, StaticQueries};
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{ok, param, params, route};
 use utopia_http::Method;
 
 mod fields;
 
-use crate::http::StaticQueries;
 use fields::Field;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Project];

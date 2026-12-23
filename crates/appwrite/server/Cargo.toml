@@ -26,6 +26,7 @@ appwrite-messaging.workspace = true
 appwrite-notifications.workspace = true
 appwrite-ping.workspace = true
 appwrite-presences.workspace = true
+appwrite-project.workspace = true
 appwrite-projects.workspace = true
 appwrite-proxy.workspace = true
 appwrite-reviews.workspace = true
