@@ -383,10 +383,6 @@ export const jaReviewsDictionary: Record<string, string> = {
     '含まれるクレジットをすべて使用しました。次の請求サイクルまで新しいプルリクエストはレビューされません。',
   'All included credits are used. New pull requests are not reviewed until the next billing cycle or an upgrade.':
     '含まれるクレジットをすべて使用しました。次の請求サイクルまたはアップグレードまで、新しいプルリクエストはレビューされません。',
-  'One more normal review uses the rest of the included credits. Reviews then stop until the next billing cycle.':
-    'あと 1 回の通常レビューで、含まれるクレジットを使い切ります。その後、次の請求サイクルまでレビューは停止します。',
-  'One more normal review uses the rest of the included credits. Access is then restricted until the next billing cycle or an upgrade.':
-    'あと 1 回の通常レビューで、含まれるクレジットを使い切ります。その後、次の請求サイクルまたはアップグレードまでアクセスが制限されます。',
   '{extra} extra credits so far, about ${cost} on your next invoice.':
     'これまでの追加クレジットは {extra}、次回の請求書で約 ${cost} です。',
   'Extra credits past the allowance are billed with your usage, up to your budget cap.':

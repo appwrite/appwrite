@@ -378,10 +378,6 @@ export const heReviewsDictionary: Record<string, string> = {
     'כל הקרדיטים הכלולים נוצלו. בקשות משיכה חדשות לא ייסקרו עד מחזור החיוב הבא.',
   'All included credits are used. New pull requests are not reviewed until the next billing cycle or an upgrade.':
     'כל הקרדיטים הכלולים נוצלו. בקשות משיכה חדשות לא ייסקרו עד מחזור החיוב הבא או עד שדרוג.',
-  'One more normal review uses the rest of the included credits. Reviews then stop until the next billing cycle.':
-    'סקירה רגילה אחת נוספת תנצל את יתרת הקרדיטים הכלולים. לאחר מכן הסקירות ייעצרו עד מחזור החיוב הבא.',
-  'One more normal review uses the rest of the included credits. Access is then restricted until the next billing cycle or an upgrade.':
-    'סקירה רגילה אחת נוספת תנצל את יתרת הקרדיטים הכלולים. לאחר מכן הגישה תוגבל עד מחזור החיוב הבא או עד שדרוג.',
   '{extra} extra credits so far, about ${cost} on your next invoice.':
     '{extra} קרדיטים נוספים עד כה, כ-${cost} בחשבונית הבאה שלכם.',
   'Extra credits past the allowance are billed with your usage, up to your budget cap.':

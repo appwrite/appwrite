@@ -43,8 +43,8 @@ const { Credits } = await import(
   )
 )
 
-const LAST_REVIEW =
-  'One more normal review uses the rest of the included credits.'
+/** The amber of the usage limits card's approaching rows. */
+const APPROACHING = '.text-amber-600'
 
 function renderCard(options: {
   allowance: number
@@ -69,42 +69,41 @@ afterAll(() => {
 })
 
 describe('review credits card', () => {
-  test('warns while one normal review is left', () => {
+  test('is approaching while one normal review is left', () => {
     const view = renderCard({ allowance: 100, used: 50 })
-    expect(view.container.textContent).toContain(LAST_REVIEW)
-    expect(view.container.textContent).toContain('Access is then restricted')
+    expect(view.container.querySelector(APPROACHING)).not.toBeNull()
   })
 
-  test('does not warn with more than one review left', () => {
+  test('is not approaching with more than one review left', () => {
     const view = renderCard({ allowance: 100, used: 40 })
-    expect(view.container.textContent).not.toContain(LAST_REVIEW)
+    expect(view.container.querySelector(APPROACHING)).toBeNull()
   })
 
   test('shows the block, not the warning, once the credits are used', () => {
     const view = renderCard({ allowance: 100, used: 100 })
-    expect(view.container.textContent).not.toContain(LAST_REVIEW)
+    expect(view.container.querySelector(APPROACHING)).toBeNull()
     expect(view.container.textContent).toContain(
       'All included credits are used.',
     )
   })
 
-  test('does not warn when extra credits can be bought', () => {
+  test('is not approaching when extra credits can be bought', () => {
     const view = renderCard({
       allowance: 2000,
       used: 1990,
       budgeting: true,
       overage: true,
     })
-    expect(view.container.textContent).not.toContain(LAST_REVIEW)
+    expect(view.container.querySelector(APPROACHING)).toBeNull()
   })
 
-  test('budget plans with extra credits off are told reviews stop', () => {
+  test('budget plans with extra credits off are approaching too', () => {
     const view = renderCard({
       allowance: 2000,
       used: 1990,
       budgeting: true,
       overage: false,
     })
-    expect(view.container.textContent).toContain('Reviews then stop')
+    expect(view.container.querySelector(APPROACHING)).not.toBeNull()
   })
 })
