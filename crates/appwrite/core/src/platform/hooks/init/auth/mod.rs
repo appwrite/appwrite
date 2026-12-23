@@ -1,11 +1,12 @@
 //! Authentication, roles and scopes (PHP: `app/controllers/shared/api.php`,
 //! the `api` group's first init hook; hooks.json `auth`): the project in the
 //! path, the role and scopes of the session, API key or console membership,
-//! impersonation, products and service toggles, the scope check, blocked
-//! users and MFA.
+//! impersonation, products and service toggles, app integrity, the scope
+//! check, blocked users and MFA.
 
 pub(in crate::platform) mod access;
 mod admin;
+pub(in crate::platform) mod integrity;
 mod keys;
 
 use http::Method;
@@ -257,9 +258,8 @@ pub(in crate::platform) async fn auth(
     allowed
 }
 
-fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) -> Result<()> {
-    let state = &context.state;
-    let role = &context.role;
+fn authorize(context: &mut Context, key_actor: bool, actor_email: Option<String>) -> Result<()> {
+    let state = context.state.clone();
     // Impersonation shows the target's account without letting the
     // impersonator change it: account writes are refused unless the route
     // allows them, and `deny` refuses a route on any method.
@@ -290,8 +290,11 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
         return Err(Error::new(ErrorType::GeneralApiDisabled));
     }
 
+    integrity::check(context)?;
+
     // Scopes.
     if !context.route.scopes().iter().any(|s| context.scopes.iter().any(|x| x == s)) {
+        let role = &context.role;
         let label = roles::label(role).or_else(|| state.hooks.role_label(role)).unwrap_or("").to_lowercase();
         let allowed = php_std::json::to_string(&context.route.scopes(), Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "{}".to_owned());

@@ -242,6 +242,9 @@ pub struct Labels {
     /// `impersonation`: `None` refuses an impersonator's account writes
     /// only.
     pub impersonation: Option<Impersonation>,
+    /// `integrity`: `false` serves a client without an integrity token, for the routes that
+    /// create one.
+    pub integrity: bool,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -289,6 +292,7 @@ impl Labels {
         authentication: None,
         session_allow_active: false,
         impersonation: None,
+        integrity: true,
         error_page: false,
         any_origin: false,
         cache: false,

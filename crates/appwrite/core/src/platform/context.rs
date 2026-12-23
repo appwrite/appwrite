@@ -152,6 +152,9 @@ pub struct Context {
     /// The error page the error thrown renders whatever the route and client (`view:` of
     /// `general.php`'s router refusals), with its calls to action.
     pub(in crate::platform) error_view: Option<Vec<super::hooks::error::Cta>>,
+    /// The usage metric of the integrity check, when the request was checked: published once the
+    /// request is known to be served here.
+    pub(in crate::platform) integrity: Option<&'static str>,
     /// What the abuse limits are kept per (`Limit::values()`), for the
     /// release of the failure limits after the action.
     pub abuse_params: Vec<(String, String)>,
@@ -228,6 +231,7 @@ impl Context {
             secured: false,
             rule: None,
             error_view: None,
+            integrity: None,
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
