@@ -578,9 +578,9 @@ impl Database {
     /// failed write ran in a transaction, which rolls the whole batch back,
     /// the batch runs again, at most [`CREATE_RETRIES`] times. It then finds
     /// the document stored, or, when it was deleted meanwhile and no
-    /// transaction encloses the upsert, creates it. Without a transaction the writes before it stay applied, so
-    /// running them again could apply an increase twice: the failure is
-    /// returned instead.
+    /// transaction encloses the upsert, creates it. Without a transaction the
+    /// writes before it stay applied, so running them again could apply an
+    /// increase twice: the failure is returned instead.
     ///
     /// Fails ([`crate::Kind::Duplicate`]) when the create collided with
     /// nothing a locked read finds stored and may not run again
