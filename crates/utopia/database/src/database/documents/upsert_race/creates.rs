@@ -411,6 +411,99 @@ fn a_locking_read_in_an_outer_transaction_is_not_repeated_on_its_own() {
     });
 }
 
+/// Has the peer create the rookie right after the upsert looked for it, among the players of `ids`,
+/// and delete it once the collision rolled the upsert back.
+///
+/// PHP: `UpsertRaceTest::collideAndDelete()`.
+fn collide_and_delete(engine: &Interleaving, peer: Database, ids: &'static [&'static str]) -> Arc<AtomicBool> {
+    let deleted = Arc::new(AtomicBool::new(false));
+    let flag = deleted.clone();
+    let armed = AtomicBool::new(true);
+    let interleaved = engine.clone();
+    engine.after_find(move |reads| {
+        let read = reads.last()?;
+        if read.collection != PLAYERS || read.ids != ids || !armed.swap(false, Ordering::SeqCst) {
+            return None;
+        }
+        let (peer, flag, interleaved) = (peer.clone(), flag.clone(), interleaved.clone());
+        Some(Box::pin(async move {
+            peer.upsert_document(PLAYERS, banned("rookie")).await?;
+            interleaved.after_rollback(Box::pin(async move {
+                let authorization = peer.authorization();
+                let gone = authorization.skip(peer.delete_document(PLAYERS, "rookie")).await?;
+                flag.store(gone, Ordering::SeqCst);
+                Ok(())
+            }));
+            Ok(())
+        }))
+    });
+    deleted
+}
+
+/// PHP: `UpsertRaceTest::testAnUpsertCreatesADocumentWhoseCollidingOneWasDeletedMeanwhile`.
+#[test]
+fn an_upsert_creates_a_document_whose_colliding_one_was_deleted_meanwhile() {
+    block_on(async {
+        for upsert in Upsert::ALL {
+            let context = format!("{upsert:?}");
+            let Race { database, engine, peer } = race(false).await;
+            let deleted = collide_and_delete(&engine, peer, &["rookie"]);
+
+            upsert.run(&database, PLAYERS, active("rookie", 1)).await.expect("the retry creates the document");
+
+            assert!(deleted.load(Ordering::SeqCst), "{context}: the other writer deleted the document it created");
+            assert_eq!(engine.upserts(), 2, "{context}: the create collided once and then succeeded");
+            assert_stored(&database, "rookie", 1, "active", None, &context).await;
+        }
+    });
+}
+
+/// PHP: `UpsertRaceTest::testAnIncreaseIsAppliedOnceWhenTheCollidingDocumentWasDeletedMeanwhile`.
+#[test]
+fn an_increase_is_applied_once_when_the_colliding_document_was_deleted_meanwhile() {
+    block_on(async {
+        let Race { database, engine, peer } = race(false).await;
+        seed(&database, &["player"]).await;
+        let deleted = collide_and_delete(&engine, peer, &["rookie"]);
+
+        increase_score(&database, vec![player("player", 1), active("rookie", 1)]).await.expect("upserted");
+
+        assert!(deleted.load(Ordering::SeqCst));
+        assert_eq!(engine.upserts(), 2);
+        assert_stored(&database, "player", 2, "active", None, "increased").await;
+        assert_stored(&database, "rookie", 1, "active", None, "created").await;
+    });
+}
+
+/// Creates the rookie in each write's own transaction, so that the rollback removes it before the
+/// next read.
+fn always_collide(engine: Interleaving, peer: Database) -> super::Write {
+    Box::pin(async move {
+        peer.create_document(PLAYERS, banned("rookie")).await?;
+        engine.before_upsert(always_collide(engine.clone(), peer));
+        Ok(())
+    })
+}
+
+/// PHP: `UpsertRaceTest::testAnUpsertWhoseCollidingDocumentIsAlwaysGoneFailsAsADuplicate`.
+#[test]
+fn an_upsert_whose_colliding_document_is_always_gone_fails_as_a_duplicate() {
+    block_on(async {
+        for (enclosed, expected) in [(false, 3), (true, 1)] {
+            let Race { database, engine, peer } = race(false).await;
+            engine.before_upsert(always_collide(engine.clone(), peer));
+
+            let upsert = || upsert_many(&database, vec![player("rookie", 1)], BATCH_SIZE);
+            let written = if enclosed { database.with_transaction(upsert).await } else { upsert().await };
+            let error = written.expect_err("The collision reaches the caller");
+
+            assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Document already exists"));
+            assert_eq!(engine.upserts(), expected, "enclosed: {enclosed}");
+            assert!(!is_stored(&database, "rookie").await);
+        }
+    });
+}
+
 /// PHP: `Database::upsertBatch()`, which runs a colliding batch again at
 /// most `CREATE_RETRIES` times, then rethrows the duplicate.
 #[test]
