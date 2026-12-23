@@ -5,6 +5,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use appwrite_core::ErrorType;
 use appwrite_core::auth::jwt;
 use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
 use appwrite_core::shadow::Shadow;
@@ -96,6 +97,44 @@ async fn a_custom_domain_owns_the_form_even_when_the_execution_route_is_retired(
     }
     assert_eq!(count.0.load(Ordering::Relaxed), 0);
     remove_databases("execution-domain");
+}
+
+struct Unconfirmed;
+impl Hooks for Unconfirmed {
+    fn handover_unconfirmed(&self, method: &str, route: &str) -> Option<ErrorType> {
+        (method == "POST" && route == "/v1/functions/:functionId/executions").then_some(ErrorType::GeneralUnknown)
+    }
+}
+
+/// The error an edition names for a request PHP may have served, with its own description where
+/// another 500 says `Server Error`.
+#[utopia_async::test]
+async fn an_unconfirmed_handover_is_answered_with_the_editions_error() {
+    let pools = pools("execution-unconfirmed").await;
+    seed(&pools).await;
+    let (endpoint, php) = support::closing_php();
+    let redis = fake_redis(Commands::default());
+    let hooks = Arc::new(Unconfirmed);
+    let api = support::configured_platform(&pools, None, redis, None, hooks, Arc::new(NoTelemetry), |config| {
+        config.fallback = Some(endpoint);
+    })
+    .await;
+    let path = "/v1/functions/fn1/executions";
+    let form = [("content-type", "application/x-www-form-urlencoded")];
+    let body = "async=true&body=hello";
+
+    let reply = send_body(&api, "POST", path, &form, body.into()).await;
+    assert_eq!(reply.refusal(), (500, "general_unknown"));
+    assert_eq!(reply.body["message"], ErrorType::GeneralUnknown.description());
+    assert_eq!(reply.body["code"], 500);
+    assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
+    assert_eq!(php.join().unwrap(), body.as_bytes());
+
+    // PHP is gone, so nothing is sent and the refusal stays.
+    let reply = send_body(&api, "POST", path, &form, body.into()).await;
+    assert_eq!(reply.status, 405);
+    assert_eq!(reply.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
+    remove_databases("execution-unconfirmed");
 }
 
 #[utopia_async::test]

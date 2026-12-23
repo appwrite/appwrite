@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_AUTH_SESSION,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create email password session",
     description: "/docs/references/account/create-session-email-password.md",

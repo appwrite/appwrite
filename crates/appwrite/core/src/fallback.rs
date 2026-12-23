@@ -15,7 +15,9 @@
 //! client's address, as behind Traefik. What the client gets: PHP's status, headers and body,
 //! buffered (the routes Rust serves answer JSON), with `X-Debug-Speed` measured here. When PHP
 //! cannot be reached in [`TIMEOUT`], or the request already carries the [`MARKER`] header (an
-//! endpoint that routes back to Rust), the refusal is the answer and the failure is logged.
+//! endpoint that routes back to Rust), the refusal is the answer and the failure is logged. An
+//! edition may answer otherwise when PHP may have served the request
+//! ([`crate::platform::Hooks::handover_unconfirmed`]). It is never sent again.
 //!
 //! The `api` hooks a declined request ran are run again by PHP: a session's or key's access
 //! time, which only the first of them writes. A switched-off route is refused before any hook
@@ -36,12 +38,12 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use utopia_client::Client;
+use utopia_client::{Client, SendError};
 use utopia_http::{Request, Response};
 use utopia_telemetry::{Counter, Value};
 
 use crate::platform::HostDeclined;
-use crate::telemetry::Matched;
+use crate::telemetry::{ErrorKind, Matched};
 
 pub use crate::unported::HEADER;
 
@@ -112,6 +114,18 @@ impl Outcome {
     }
 }
 
+/// The answer to a request of this method and route that PHP may have served, if the edition has
+/// one ([`crate::platform::Hooks::handover_unconfirmed`]).
+type Unconfirmed = Box<dyn Fn(&str, &str) -> Option<Response> + Send + Sync>;
+
+/// Why PHP's answer is missing.
+enum Failure {
+    /// Nothing of the request was sent.
+    NotSent(&'static str),
+    /// PHP may have received the request, and served it.
+    Unconfirmed,
+}
+
 /// The PHP API this process falls back to.
 pub struct Fallback {
     client: Client,
@@ -120,6 +134,7 @@ pub struct Fallback {
     requests: Counter,
     /// The routes, by method and path, whose fallback is retired.
     retired: HashSet<(String, &'static str)>,
+    unconfirmed: Option<Unconfirmed>,
 }
 
 impl Fallback {
@@ -127,7 +142,21 @@ impl Fallback {
     pub fn new(endpoint: &str, requests: Counter) -> Self {
         let client =
             Client::new().with_connect_timeout(CONNECT_TIMEOUT).with_timeout(TIMEOUT).with_trace_propagation(false);
-        Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests, retired: HashSet::new() }
+        let endpoint = endpoint.trim_end_matches('/').to_owned();
+        Self { client, endpoint, requests, retired: HashSet::new(), unconfirmed: None }
+    }
+
+    /// Answers a request PHP may have served with `answer`, where it has one, in place of the
+    /// refusal, whose [`HEADER`] says that nothing served it.
+    pub fn answering(mut self, answer: impl Fn(&str, &str) -> Option<Response> + Send + Sync + 'static) -> Self {
+        self.unconfirmed = Some(Box::new(answer));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn waiting(mut self, timeout: Duration) -> Self {
+        self.client = self.client.with_timeout(timeout);
+        self
     }
 
     /// Never sends on what the routes `retired` (method and path, as registered) decline.
@@ -173,10 +202,18 @@ impl Fallback {
                 response.extensions_mut().insert(forwarded);
                 response
             }
-            Err(kind) => {
+            Err(failure) => {
+                let kind = match failure {
+                    Failure::NotSent(kind) => kind,
+                    Failure::Unconfirmed => "unconfirmed",
+                };
                 tracing::error!(kind, reason, route, "fallback to PHP failed");
                 self.count(Outcome::Failed, &reason, route);
-                declined
+                let answer = self.unconfirmed.as_ref().filter(|_| matches!(failure, Failure::Unconfirmed));
+                match answer.and_then(|answer| answer(request.method(), route)) {
+                    Some(answer) => replaced(declined, answer, start),
+                    None => declined,
+                }
             }
         }
     }
@@ -201,7 +238,7 @@ impl Fallback {
         );
     }
 
-    async fn send(&self, request: &Request, start: Instant) -> Result<Response, &'static str> {
+    async fn send(&self, request: &Request, start: Instant) -> Result<Response, Failure> {
         let target = match request.query_string() {
             Some(query) => format!("{}{}?{query}", self.endpoint, request.uri()),
             None => format!("{}{}", self.endpoint, request.uri()),
@@ -231,8 +268,13 @@ impl Fallback {
             forwarded = forwarded.header("x-forwarded-for", header_value(&chain)?);
         }
         forwarded = forwarded.header(MARKER, "1");
-        let forwarded = forwarded.body(request.body().clone()).map_err(|_| "request")?;
-        let (parts, body) = self.client.send(forwarded).await.map_err(|_| "transport")?.into_parts();
+        let forwarded = forwarded.body(request.body().clone()).map_err(|_| Failure::NotSent("request"))?;
+        let (parts, body) = match self.client.send_tracked(forwarded).await {
+            Ok(response) => response.into_parts(),
+            Err(SendError::NotSent(_)) => return Err(Failure::NotSent("transport")),
+            // A timeout too: it does not say how far the request got.
+            Err(SendError::Unconfirmed(_)) => return Err(Failure::Unconfirmed),
+        };
         let mut response = Response::with_body(parts.status, "", body);
         response.set_started(start);
         for (name, value) in &parts.headers {
@@ -246,8 +288,32 @@ impl Fallback {
     }
 }
 
+/// `answer` with the headers the refusal had for the client (CORS, caching), without what
+/// describes the refusal itself.
+fn replaced(mut declined: Response, mut answer: Response, start: Instant) -> Response {
+    for (name, values) in declined.headers().iter() {
+        let name = name.to_ascii_lowercase();
+        if HOP.contains(&name.as_str()) || [HEADER, "content-type", "content-encoding"].contains(&name.as_str()) {
+            continue;
+        }
+        answer.remove_header(&name);
+        for value in values {
+            answer.add_header(&name, value.as_str());
+        }
+    }
+    let error = answer.extensions_mut().remove::<ErrorKind>();
+    *answer.extensions_mut() = std::mem::take(declined.extensions_mut());
+    if let Some(error) = error {
+        answer.extensions_mut().insert(error);
+    }
+    answer.set_started(start);
+    // Sent here, so the metrics count its size.
+    answer.flush();
+    answer
+}
+
 /// `value` as a header value, its bytes as they came: http 1.6 refuses non-ASCII text from a
 /// `&str`, but a header may carry it (obs-text), and PHP takes it as sent.
-fn header_value(value: &str) -> Result<http::HeaderValue, &'static str> {
-    http::HeaderValue::from_bytes(value.as_bytes()).map_err(|_| "request")
+fn header_value(value: &str) -> Result<http::HeaderValue, Failure> {
+    http::HeaderValue::from_bytes(value.as_bytes()).map_err(|_| Failure::NotSent("request"))
 }

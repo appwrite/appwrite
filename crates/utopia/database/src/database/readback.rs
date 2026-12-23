@@ -55,6 +55,8 @@ struct RowCapture {
     pre: RefCell<Option<GrantPreimage>>,
 }
 
+// Only a SQL engine reads grants before a write.
+#[cfg_attr(not(any(feature = "postgres", feature = "mariadb", feature = "sqlite")), allow(dead_code))]
 pub(super) enum GrantPreimage {
     Coherent,
     Drift(Vec<String>),

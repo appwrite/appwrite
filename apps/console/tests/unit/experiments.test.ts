@@ -33,12 +33,10 @@ describe('experiments catalog', () => {
     expect(EXPERIMENTS).toEqual([])
   })
 
-  test('Git installation reuse and DNSSEC are debug-menu flags, not previews', () => {
+  test('Git installation reuse is a debug-menu flag, not a preview', () => {
     const flags: string[] = EXPERIMENTS.map((experiment) => experiment.flag)
     expect(flags).not.toContain('gitInstallationReuse')
     expect(CONSOLE_PROFILES.cloud.features.gitInstallationReuse).toBe(false)
-    expect(flags).not.toContain('dnssec')
-    expect(CONSOLE_PROFILES.cloud.features.dnssec).toBe(false)
   })
 
   test('Origin is generally available: no feature flag and not in the previews menu', () => {
@@ -48,6 +46,17 @@ describe('experiments catalog', () => {
     expect(
       EXPERIMENTS.some(
         (experiment) => (experiment.flag as string) === 'vcsOrigin',
+      ),
+    ).toBe(false)
+  })
+
+  test('DNSSEC is generally available: no feature flag and not in the previews menu', () => {
+    for (const profile of Object.values(CONSOLE_PROFILES)) {
+      expect(profile.features).not.toHaveProperty('dnssec')
+    }
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'dnssec',
       ),
     ).toBe(false)
   })

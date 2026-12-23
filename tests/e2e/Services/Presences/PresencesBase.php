@@ -150,15 +150,21 @@ trait PresencesBase
     public function testUpsertAndGetPresence(): void
     {
         if ($this->getSide() === 'client' || $this->getSide() === 'console') {
-            $userId = $this->getUser()['$id'];
+            $projectId = $this->getProject()['$id'];
+            $originalUser = $this->getUser();
+            // Realtime removes the presence of a closed connection's user in the background.
+            $userId = $this->getUser(true)['$id'];
+            $headers = \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+            ], $this->getHeaders());
+            self::$user[$projectId] = $originalUser;
 
+            $presenceId = Id::unique();
             $upsert = $this->callPresences(
                 Client::METHOD_PUT,
-                '/presences/' . Id::unique(),
-                \array_merge([
-                    'content-type' => 'application/json',
-                    'x-appwrite-project' => $this->getProject()['$id'],
-                ], $this->getHeaders()),
+                '/presences/' . $presenceId,
+                $headers,
                 [
                     'status' => 'online',
                     'metadata' => ['device' => 'web'],
@@ -172,13 +178,10 @@ trait PresencesBase
             $get = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $upsert['body']['$id'],
-                \array_merge([
-                    'content-type' => 'application/json',
-                    'x-appwrite-project' => $this->getProject()['$id'],
-                ], $this->getHeaders())
+                $headers
             );
 
-            $this->assertEquals(200, $get['headers']['status-code']);
+            $this->assertEquals(200, $get['headers']['status-code'], "Sent {$presenceId}, stored {$upsert['body']['$id']}");
             $this->assertEquals($upsert['body']['$id'], $get['body']['$id']);
             $this->assertEquals($userId, $get['body']['userId']);
             $this->assertArrayHasKey('expiresAt', $get['body']);

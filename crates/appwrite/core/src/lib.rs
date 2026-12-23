@@ -15,6 +15,7 @@
 //! | [`event`]     | `Appwrite\Event` publishers                               |
 //! | [`executions`] | `Appwrite\Execution\Store` (executions in ClickHouse)   |
 //! | [`fallback`]  | (Rust only) PHP serves what Rust declines, `_APP_RUST_FALLBACK_ENDPOINT` |
+//! | [`jobs`]      | (Rust only) the work a process does after its answers     |
 //! | [`locale`]    | translations (`app/init.php` `Locale` setup, request locale) |
 //! | [`network`]   | `Appwrite\Network` (CORS, origin, IP)                     |
 //! | [`response`]  | `Appwrite\Utopia\Response` and models                     |
@@ -44,6 +45,7 @@ pub mod event;
 pub mod executions;
 pub mod fallback;
 pub mod geo;
+pub mod jobs;
 pub mod locale;
 pub mod locking;
 pub mod mail;

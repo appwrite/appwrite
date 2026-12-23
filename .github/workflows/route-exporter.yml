@@ -1,0 +1,85 @@
+name: Route exporter image
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - 'crates/**'
+      - 'apps/task-stats-resources/Cargo.toml'
+      - 'apps/task-stats-resources/src/lib.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'Dockerfile'
+      - '.github/workflows/route-exporter.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: route-exporter-${{ github.ref }}
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: appwrite/utopia-extension
+
+jobs:
+  routes:
+    name: Routes (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || format('gcrunner={0}-route-exporter-{1}/runner=image', github.run_id, strategy.job-index) }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+          - arch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve tag
+        id: tag
+        if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+        env:
+          RELEASE: ${{ github.event.release.tag_name }}
+        run: |
+          tag="$(crates/extension/tag.sh routes)-routes-${{ matrix.arch }}"
+          if [ -n "$RELEASE" ]; then
+            tag="${RELEASE#v}-routes-${{ matrix.arch }}"
+          fi
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --retry 3 --retry-all-errors --max-time 30 \
+            "https://hub.docker.com/v2/repositories/$IMAGE/tags/$tag" || true)
+          case "$status" in
+            200) echo "$IMAGE:$tag is already published." ;;
+            404) ;;
+            *) echo "::error::Docker Hub answered $status for $IMAGE:$tag."; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        if: steps.tag.outputs.status != '200'
+
+      - name: Build
+        if: steps.tag.outputs.status != '200'
+        run: docker buildx build --target route-exporter .
+
+      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        if: steps.tag.outputs.status == '404'
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push
+        if: steps.tag.outputs.status == '404'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker buildx build --target route-exporter \
+            --platform "linux/${{ matrix.arch }}" --tag "$IMAGE:$TAG" --push .

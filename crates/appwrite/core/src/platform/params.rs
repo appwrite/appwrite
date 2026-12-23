@@ -512,6 +512,20 @@ impl Parameter for CustomId {
     }
 }
 
+/// The ID of a new user or team.
+pub struct RoleId;
+impl Input for RoleId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &crate::validators::RoleId)
+    }
+}
+impl Parameter for RoleId {
+    fn metadata(&self) -> Value {
+        CustomId.metadata()
+    }
+}
+
 pub struct OptionalEmail;
 impl Input for OptionalEmail {
     type Output = String;
