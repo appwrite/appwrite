@@ -14,8 +14,8 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, CountingCache, Stack, bearer, document, get, platform_configured, pools,
-    recording_redis, remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
+    Answer, Arguments, Commands, CountingCache, Log, Stack, bearer, document, get, platform_configured, pools,
+    recording_redis, refusals, remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
@@ -450,35 +450,6 @@ impl Hooks for ProviderOff {
     }
 }
 
-/// What the process logs while the guard lives.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl Log {
-    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
-        let log = Self::default();
-        let writer = log.clone();
-        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-        (log, tracing::subscriber::set_default(subscriber))
-    }
-
-    /// What was logged since the last call.
-    fn take(&self) -> String {
-        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
-    }
-}
-
-impl std::io::Write for Log {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(data);
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[utopia_async::test]
 async fn a_refused_sign_in_logs_its_kind_and_nothing_of_the_request() {
     let (log, _guard) = Log::capture();
@@ -519,15 +490,6 @@ async fn a_refused_sign_in_logs_its_kind_and_nothing_of_the_request() {
         }
     }
     remove_databases("oauth2_refusal_kind");
-}
-
-/// What each refusal in `logged` says, after its message.
-fn refusals(logged: &str) -> Vec<String> {
-    logged
-        .lines()
-        .filter_map(|line| line.split_once("OAuth2 sign-in refused "))
-        .map(|(_, fields)| fields.to_owned())
-        .collect()
 }
 
 #[utopia_async::test]

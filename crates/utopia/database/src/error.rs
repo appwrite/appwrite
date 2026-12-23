@@ -53,6 +53,9 @@ pub(crate) enum Mark {
     /// The `Unconfirmed` failure of a commit, not one its callback threw
     /// (`$unconfirmedCommits`).
     UnconfirmedCommit = 4,
+    /// A [`Kind::Duplicate`] whose colliding key the engine named, and it is the document id's
+    /// (`Exception\Identifier`).
+    Identifier = 8,
 }
 
 /// The codes a driver error carries besides the integer code.
@@ -459,8 +462,12 @@ impl Error {
         self.kind
     }
 
-    /// The PHP class of the error.
+    /// The PHP class of the error: its kind's, or `Exception\Identifier` for a [`Kind::Duplicate`]
+    /// whose colliding key is the document id's.
     pub fn php_class(&self) -> &'static str {
+        if self.kind == Kind::Duplicate && self.is_marked(Mark::Identifier) {
+            return "Utopia\\Database\\Exception\\Identifier";
+        }
         self.kind.php_class()
     }
 

@@ -56,7 +56,7 @@ use crate::change::Change;
 use crate::collection::Collection;
 use crate::database;
 use crate::document::Document;
-use crate::error::{Error, Kind, Result};
+use crate::error::{Error, Kind, Mark, Result};
 use crate::event::Event;
 use crate::index::Index;
 use crate::query::Query;
@@ -233,7 +233,13 @@ pub fn process_exception(e: Error) -> Error {
         MAXIMUM_TIME_EXPIRED | EXCEEDED_TIME_LIMIT => mapped(Kind::Timeout, "Query timed out"),
         DUPLICATE_KEY | DUPLICATE_KEY_ON_UPDATE => match violated_index(e.message()) {
             Some(index) if index != "_uid" && index != "_id_" => mapped(Kind::Unique, crate::error::UNIQUE_MESSAGE),
-            _ => mapped(Kind::Duplicate, "Document already exists"),
+            index => {
+                let mut error = mapped(Kind::Duplicate, "Document already exists");
+                if index.is_some_and(|index| index == "_uid") {
+                    error.mark(Mark::Identifier);
+                }
+                error
+            }
         },
         NAMESPACE_EXISTS => mapped(Kind::Duplicate, "Collection already exists"),
         INDEX_OPTIONS_CONFLICT => mapped(Kind::Duplicate, "Index already exists"),
@@ -1192,4 +1198,25 @@ pub(crate) fn batch(reply: &BsonDocument, field: &str) -> (Vec<Value>, Option<i6
         },
     };
     (rows, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PHP: `EngineErrorMappingTest::testAMongoDuplicateNamesTheDocumentIdOnlyWhenTheServerDoes`.
+    #[test]
+    fn a_duplicate_names_the_document_id_only_when_the_server_does() {
+        for (index, kind, identifier) in [
+            ("index: _uid dup key: { _uid: \"a\" }", Kind::Duplicate, true),
+            ("index: _id_ dup key: { _id: 1 }", Kind::Duplicate, false),
+            ("index: slug dup key: { slug: \"a\" }", Kind::Unique, false),
+            ("", Kind::Duplicate, false),
+        ] {
+            let error = Error::new(Kind::Mongo, format!("E11000 duplicate key error collection: orders {index}"));
+            let mapped = process_exception(error.with_code(DUPLICATE_KEY));
+            assert_eq!((mapped.kind(), mapped.is_marked(Mark::Identifier)), (kind, identifier), "{index}");
+            assert_eq!(mapped.php_class().ends_with("\\Identifier"), identifier, "{index}");
+        }
+    }
 }

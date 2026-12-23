@@ -3651,6 +3651,14 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertArrayHasKey('base', $runtime);
         $this->assertArrayHasKey('supports', $runtime);
 
+        // No lifecycle schedule is configured in the test env, so every version is supported.
+        $this->assertSame('supported', $runtime['stage']);
+        $this->assertNull($runtime['deprecatedAt']);
+        $this->assertNull($runtime['frozenAt']);
+        $this->assertNull($runtime['migratedAt']);
+        $this->assertNull($runtime['removedAt']);
+        $this->assertNull($runtime['replacement']);
+
         // An API key holds no 'public' scope of its own, but must still reach public endpoints
         $runtimes = $this->client->call(Client::METHOD_GET, '/functions/runtimes', array_merge([
             'content-type' => 'application/json',
@@ -3675,6 +3683,12 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertNotEmpty($runtimes['body']['runtimes']);
         $this->assertSame(['node'], \array_unique(\array_column($runtimes['body']['runtimes'], 'key')));
         $this->assertSame(\count($runtimes['body']['runtimes']), $runtimes['body']['total']);
+
+        // Test for SUCCESS: filtered by lifecycle stage
+        $runtimes = $list([Query::equal('stage', ['supported'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertNotEmpty($runtimes['body']['runtimes']);
+        $this->assertSame(0, $list([Query::equal('stage', ['frozen'])])['body']['total']);
 
         // Test for SUCCESS: a runtime missing from the allowlist stays hidden
         $runtimes = $list([Query::equal('$id', ['java-25'])]);

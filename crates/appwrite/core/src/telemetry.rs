@@ -447,6 +447,29 @@ pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error
     );
 }
 
+/// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
+pub const SLOW_ANSWER: Duration = Duration::from_secs(15);
+
+/// How long the request held database connections, without its waits for them: added up over
+/// those held at once.
+pub fn connected(pools: &utopia_pools::Timings) -> Duration {
+    pools.held().saturating_sub(pools.wait())
+}
+
+/// The longest call the request made on a database connection.
+pub fn longest_call(pools: &utopia_pools::Timings) -> Duration {
+    pools.calls().iter().map(|call| call.longest()).max().unwrap_or_default()
+}
+
+/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and held database
+/// connections ([`connected`]) for as long, or (`timed_out`) the database stopped it at `limit`,
+/// the limit every statement has. A request that only waited for a connection is not, nor one a
+/// shorter limit of its own stopped: its [`longest_call`] ended before `limit`, of which 1 % is
+/// left for the clocks.
+pub fn slow(total: Duration, connected: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
+    (total > SLOW_ANSWER && connected > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
+}
+
 pub fn log_if_slow(
     threshold: Duration,
     served: &Served<'_>,
@@ -917,6 +940,27 @@ mod tests {
             forwarded: None,
             auth: "none",
         }
+    }
+
+    /// Two calls at once add up to more than the answer took, and a wait for a connection is no
+    /// time on one: neither makes it slow. A call the statement limit stopped does, whatever the
+    /// limit, unless there is none; one stopped earlier, or a refusal without a call, does not.
+    #[test]
+    fn an_answer_is_slow_by_the_time_on_a_connection_or_the_statement_limit() {
+        let seconds = Duration::from_secs;
+        let took = |total, connected| slow(seconds(total), seconds(connected), seconds(total), false, seconds(15));
+        assert!(took(16, 16));
+        assert!(!took(15, 15), "over, not at");
+        assert!(!took(8, 16), "page and total at once");
+        assert!(!took(30, 1), "waited");
+
+        let low = Duration::from_millis(500);
+        let stopped = |longest, limit| slow(seconds(1), seconds(1), Duration::from_millis(longest), true, limit);
+        assert!(stopped(495, low));
+        assert!(!stopped(494, low), "a shorter limit of its own");
+        assert!(!stopped(0, low), "refused at once");
+        assert!(!stopped(500, Duration::ZERO), "no limit");
+        assert!(!slow(seconds(1), seconds(1), low, false, low), "answered");
     }
 
     #[test]

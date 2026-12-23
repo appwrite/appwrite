@@ -4,6 +4,7 @@
 
 use std::convert::Infallible;
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -425,6 +426,33 @@ where
                 http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
             }
             drop(active);
+            let slow_answer = response.extensions_mut().remove::<super::lifecycle::MaybeSlow>();
+            if let Some(answer) = slow_answer.filter(|_| served.forwarded.is_none()) {
+                let timed_out = response
+                    .extensions()
+                    .get::<telemetry::ErrorKind>()
+                    .is_some_and(|error| error.0 == crate::ErrorType::DatabaseTimeout.name());
+                let (connected, longest) = (telemetry::connected(&pools), telemetry::longest_call(&pools));
+                let limit = answer.state.config.statement_timeout;
+                if telemetry::slow(served.duration, connected, longest, timed_out, limit) {
+                    let hooks = answer.state.hooks.clone();
+                    let answer = super::SlowAnswer {
+                        state: answer.state,
+                        project: answer.project,
+                        plan: answer.plan,
+                        route: served.route.unwrap_or(""),
+                        status: served.status,
+                        total: served.duration,
+                        connected,
+                        wait: served.pool_wait,
+                    };
+                    // The answer is made: a hook that panics is reported and the answer sent.
+                    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| hooks.slow_answer(answer))) {
+                        let error = super::lifecycle::panicked(panic.as_ref()).message;
+                        tracing::error!(%error, "A hook for a slow answer panicked");
+                    }
+                }
+            }
             let matched = matched.unwrap_or_default();
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();

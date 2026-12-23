@@ -73,6 +73,7 @@ backtrace = { workspace = true }
 [dev-dependencies]
 flate2.workspace = true
 libc.workspace = true
+socket2.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 
 [lints]

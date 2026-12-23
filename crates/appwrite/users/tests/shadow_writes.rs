@@ -1448,6 +1448,41 @@ async fn an_admin_s_verification_dispatches_email_verified_once() {
     rig.done();
 }
 
+/// A role leaves out the identifier `0`, so a user of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_user_cannot_have_the_id_zero() {
+    let rig = Rig::new("zero").await;
+    let creates: Vec<&Case> = CASES.iter().filter(|case| case.method == "POST" && !case.route.contains(':')).collect();
+    assert_eq!(creates.len(), 8);
+    let named = |case: &Case, id: &str| {
+        let mut body = parsed(case.body);
+        body["userId"] = id.into();
+        body["email"] = format!("{}@example.com", case.name).into();
+        body.as_object_mut().unwrap().remove("phone");
+        body.to_string()
+    };
+    let users = async || {
+        rig.project_db
+            .find("users", vec![utopia_database::Query::limit(100)], PermissionType::Read)
+            .await
+            .unwrap()
+            .len()
+    };
+    let before = users().await;
+    for case in &creates {
+        let (status, answer, jobs, _) = rig.live(case.method, case.target, &named(case, "0")).await;
+        assert_eq!((status, &parsed(&answer)["type"]), (400, &json!("general_argument_invalid")), "{}", case.name);
+        assert!(jobs.is_empty(), "{}: {jobs:?}", case.name);
+    }
+    assert_eq!(users().await, before, "a refused user was stored");
+    for (place, case) in creates.iter().enumerate() {
+        let id = if place == 0 { "0a".to_owned() } else { "0".repeat(place + 1) };
+        let (status, answer, ..) = rig.live(case.method, case.target, &named(case, &id)).await;
+        assert_eq!((status, &parsed(&answer)["$id"]), (201, &json!(id)), "{}", case.name);
+    }
+    rig.done();
+}
+
 #[utopia_async::test]
 async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_it() {
     let rig = Rig::new("mfa-mqtt").await;

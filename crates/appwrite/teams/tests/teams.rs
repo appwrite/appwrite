@@ -487,3 +487,24 @@ async fn team_creation_is_atomic_and_server_keys_do_not_join() {
     assert_ne!(server.body["$id"], "unique()");
     remove_databases("team-create");
 }
+
+/// A role leaves out the identifier `0`, so a team of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_team_cannot_have_the_id_zero() {
+    let platform = serving("team-zero", "{}").await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let json = ("content-type", "application/json");
+    let as_key = ("x-appwrite-key", writer.as_str());
+    let body = |id: &str| json!({"teamId": id, "name": "Zero"}).to_string();
+    let before = get(&platform, "/v1/teams", &[as_key]).await.body["total"].clone();
+    for caller in [ADA, as_key] {
+        let answer = support::send_body(&platform, "POST", "/v1/teams", &[caller, json], body("0").into()).await;
+        assert_eq!(answer.refusal(), (400, "general_argument_invalid"), "{}", answer.body);
+    }
+    assert_eq!(get(&platform, "/v1/teams", &[as_key]).await.body["total"], before, "a refused team was stored");
+    for id in ["00", "0a", "unique()"] {
+        let answer = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], body(id).into()).await;
+        assert_eq!(answer.status, 201, "{id}: {}", answer.body);
+    }
+    remove_databases("team-zero");
+}
