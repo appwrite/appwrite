@@ -146,11 +146,14 @@ impl Client {
 
         let base_url = format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" });
         // ClickHouse prepends URL SQL to the body, so even a SELECT body
-        // can complete an INSERT. Allow only bound parameters in the URL.
+        // can complete an INSERT. Allow only bound parameters and a read-only mode in the URL.
         let adapter = HyperAdapter::retry_reused_reset(|request| {
-            let bindings_only =
-                request.uri().query().is_none_or(|query| query.split('&').all(|field| field.starts_with("param_")));
-            bindings_only
+            let read_only = request.uri().query().is_none_or(|query| {
+                query
+                    .split('&')
+                    .all(|field| field.starts_with("param_") || matches!(field, "readonly=1" | "readonly=2"))
+            });
+            read_only
                 && request
                     .body()
                     .trim_ascii_start()
@@ -274,8 +277,8 @@ impl Client {
 
     /// Runs a read query and returns ClickHouse's response body. `sql` is sent as the request
     /// body; each `(name, value)` of `params` fills the query parameter `{name:Type}`
-    /// (`param_<name>=<value>`). A SELECT with only bindings in the URL retries once
-    /// on a reused connection reset before headers.
+    /// (`param_<name>=<value>`). A SELECT with only bindings and `readonly=1` or
+    /// `readonly=2` in the URL retries once on a reused connection reset before headers.
     pub async fn select(&self, sql: &str, params: &[(String, String)]) -> Result<Bytes> {
         let mut query: Vec<(String, &str)> = Vec::with_capacity(params.len() + self.settings.len());
         for (name, value) in params {
@@ -537,6 +540,42 @@ mod tests {
         assert!(client.insert_json_each_row("events", "{}").await.is_err());
         assert!(client.select("SELECT 3", &[]).await.is_err());
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_read_only_setting_keeps_the_replay() {
+        for (key, value, replayed) in [
+            ("readonly", "1", true),
+            ("readonly", "2", true),
+            ("readonly", "0", false),
+            ("readonly", "20", false),
+            ("max_threads", "1", false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let client = Client::from_dsn(&format!("clickhouse://{}", listener.local_addr().unwrap()))
+                .unwrap()
+                .with_setting(key, value);
+            let server = tokio::spawn(async move {
+                let (mut reused, _) = listener.accept().await.unwrap();
+                read_request(&mut reused).await;
+                reused.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+                let read = read_request(&mut reused).await;
+                assert!(read.starts_with(&format!("POST /?param_p0=a%20b&{key}={value} ")), "{read}");
+                reused.set_zero_linger().unwrap();
+                drop(reused);
+                let Ok(second) = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await else {
+                    return false;
+                };
+                let (mut fresh, _) = second.unwrap();
+                assert_eq!(read_request(&mut fresh).await, read);
+                fresh.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await.unwrap();
+                true
+            });
+            client.select("SELECT 1", &[]).await.unwrap();
+            let answer = client.select("SELECT {p0:String}", &[("p0".into(), "a b".into())]).await;
+            assert_eq!(server.await.unwrap(), replayed, "{key}={value}");
+            assert_eq!(answer.ok().as_deref(), replayed.then_some(b"ok".as_slice()), "{key}={value}");
+        }
     }
 
     #[tokio::test]
