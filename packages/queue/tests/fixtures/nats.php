@@ -8,6 +8,7 @@ declare(strict_types=1);
  * listens on, then the message id of each publish.
  */
 
+/** @var list<string> $argv */
 $answers = \array_slice($argv, 1);
 $server = stream_socket_server('tcp://127.0.0.1:0');
 if ($server === false) {

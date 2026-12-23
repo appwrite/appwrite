@@ -86,7 +86,7 @@ final class NatsBrokerInProcessTest extends TestCase
 
     private function broker(string ...$answers): Nats
     {
-        $process = proc_open([PHP_BINARY, __DIR__ . '/fixtures/nats.php', ...$answers], [1 => ['pipe', 'w']], $this->pipes);
+        $process = proc_open([PHP_BINARY, __DIR__ . '/fixtures/nats.php', ...array_values($answers)], [1 => ['pipe', 'w']], $this->pipes);
         $this->assertIsResource($process);
         $this->process = $process;
 
