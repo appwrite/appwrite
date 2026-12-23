@@ -77,5 +77,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         rules.push(Rule::with_certificate(&db, &row.0, attributes).await?.render(render));
     }
 
-    Ok(ctx.ok(&RuleList { rules, total }))
+    Ok(ctx.ok(&RuleList { total, rules }))
 }

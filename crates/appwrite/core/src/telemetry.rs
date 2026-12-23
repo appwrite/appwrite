@@ -10,7 +10,7 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use utopia_cache::redis;
-use utopia_cache::redis::aio::ConnectionManager;
+use utopia_cache::redis::aio::{ConnectionLike, ConnectionManager};
 use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
@@ -783,6 +783,89 @@ impl Drop for RuntimeDelay {
     }
 }
 
+/// The `reason` a cache command failed: no reply or no new connection in time, any other failure
+/// of its connection, or anything else, such as an error the server answered with.
+const TIMEOUT: &str = "timeout";
+const CONNECTION: &str = "connection";
+const OTHER: &str = "other";
+
+/// The cache's connection, whose failed commands count in `cache.command.failures` by `reason`,
+/// each command of a pipeline on its own. Every reason starts at 0, so that its first failure is
+/// seen as a change. `NOSCRIPT` is none: the cache answers it by sending the script. Nor is a
+/// command whose request was given up while it waited. Not in PHP.
+#[derive(Clone)]
+pub struct CountedConnection<C> {
+    connection: C,
+    failures: Counter,
+}
+
+impl<C> CountedConnection<C> {
+    pub fn new(connection: C, telemetry: &dyn Telemetry) -> Self {
+        let failures =
+            telemetry.counter("cache.command.failures", Some("{command}"), Some("Cache commands that failed"));
+        for reason in [TIMEOUT, CONNECTION, OTHER] {
+            failures.add(0, &[("reason", reason.into())]);
+        }
+        Self { connection, failures }
+    }
+
+    /// Counts `commands` that failed with `error`.
+    fn failed(&self, error: &redis::RedisError, commands: usize) {
+        if !error.is_io_error() {
+            return self.refused(error.code(), commands);
+        }
+        let reason = if error.is_timeout() { TIMEOUT } else { CONNECTION };
+        self.failures.add(commands, &[("reason", reason.into())]);
+    }
+
+    /// Counts `commands` that the server answered with the error `code`.
+    fn refused(&self, code: Option<&str>, commands: usize) {
+        if code != Some("NOSCRIPT") {
+            self.failures.add(commands, &[("reason", OTHER.into())]);
+        }
+    }
+}
+
+impl<C: ConnectionLike + Send> ConnectionLike for CountedConnection<C> {
+    fn req_packed_command<'a>(&'a mut self, cmd: &'a redis::Cmd) -> redis::RedisFuture<'a, redis::Value> {
+        Box::pin(async move {
+            let answer = self.connection.req_packed_command(cmd).await;
+            match &answer {
+                Ok(redis::Value::ServerError(error)) => self.refused(Some(error.code()), 1),
+                Ok(_) => {}
+                Err(error) => self.failed(error, 1),
+            }
+            answer
+        })
+    }
+
+    fn req_packed_commands<'a>(
+        &'a mut self,
+        cmd: &'a redis::Pipeline,
+        offset: usize,
+        count: usize,
+    ) -> redis::RedisFuture<'a, Vec<redis::Value>> {
+        Box::pin(async move {
+            let answers = self.connection.req_packed_commands(cmd, offset, count).await;
+            match &answers {
+                Ok(answers) => {
+                    for answer in answers {
+                        if let redis::Value::ServerError(error) = answer {
+                            self.refused(Some(error.code()), 1);
+                        }
+                    }
+                }
+                Err(error) => self.failed(error, cmd.len()),
+            }
+            answers
+        })
+    }
+
+    fn get_db(&self) -> i64 {
+        self.connection.get_db()
+    }
+}
+
 /// How often [`CacheConnections`] times the connections.
 const CACHE_PING_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -885,7 +968,7 @@ impl Drop for CacheConnections {
 }
 
 /// How long a `PING` took on `connection`; `None` when it failed or took [`CACHE_PING_TIMEOUT`].
-async fn ping(connection: &(impl redis::aio::ConnectionLike + Clone)) -> Option<Duration> {
+async fn ping(connection: &(impl ConnectionLike + Clone)) -> Option<Duration> {
     let mut connection = connection.clone();
     let start = Instant::now();
     let ping = redis::cmd("PING");
@@ -896,6 +979,48 @@ async fn ping(connection: &(impl redis::aio::ConnectionLike + Clone)) -> Option<
 
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// How far the commit of a transaction got, the `state` of `databases.transactions.commits`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitState {
+    Claimed,
+    Committed,
+    Failed,
+    Unconfirmed,
+}
+
+impl CommitState {
+    const ALL: [Self; 4] = [Self::Claimed, Self::Committed, Self::Failed, Self::Unconfirmed];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Claimed => "claimed",
+            Self::Committed => "committed",
+            Self::Failed => "failed",
+            Self::Unconfirmed => "unconfirmed",
+        }
+    }
+}
+
+/// `databases.transactions.commits`. Each commit is counted as claimed, and once more when its end
+/// is stored or its result is unknown.
+#[derive(Clone)]
+pub struct TransactionCommits(Counter);
+
+impl TransactionCommits {
+    /// Every state starts at 0.
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        let counter = telemetry.counter("databases.transactions.commits", Some("{commit}"), None);
+        for state in CommitState::ALL {
+            counter.add(0, &[("state", state.name().into())]);
+        }
+        Self(counter)
+    }
+
+    pub fn add(&self, state: CommitState) {
+        self.0.add(1, &[("state", state.name().into())]);
+    }
 }
 
 #[cfg(test)]
