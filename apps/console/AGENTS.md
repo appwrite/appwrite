@@ -145,6 +145,10 @@ import { RequireAuth } from '@/components/global/auth/RequireAuth'
 const { account, isAuthenticated } = useAuth()
 ```
 
+### 5. Memoization
+
+The [React Compiler](https://react.dev/learn/react-compiler) memoizes components and hooks at build time (`babel-plugin-react-compiler` in `vite.config.ts`). Do not add `useMemo`, `useCallback` or `React.memo` for render performance: write plain values and functions and let the compiler cache them. Existing calls keep working; remove them only when you are already editing that code. To keep the compiler away from one component, put `'use no memo'` at the top of the function with a comment saying why.
+
 ---
 
 ## UI Patterns
@@ -998,15 +1002,10 @@ storage/
 ### Tab Navigation (Route-Based)
 
 ```typescript
-const activeTab = useMemo(() => {
-  const pathParts = location.pathname.split('/').filter(Boolean)
-  const serviceIndex = pathParts.findIndex((part) => part === 'service-name')
-  if (serviceIndex >= 0 && pathParts[serviceIndex + 1]) {
-    const tab = pathParts[serviceIndex + 1]
-    if (['tab1', 'tab2'].includes(tab)) return tab
-  }
-  return 'main-tab'
-}, [location.pathname])
+const pathParts = location.pathname.split('/').filter(Boolean)
+const serviceIndex = pathParts.indexOf('service-name')
+const tab = serviceIndex >= 0 ? pathParts[serviceIndex + 1] : undefined
+const activeTab = tab && ['tab1', 'tab2'].includes(tab) ? tab : 'main-tab'
 
 const tabs = [
   {
@@ -1251,7 +1250,7 @@ const { features } = useConsoleProfile()
 const { access } = useOrganizationScopes(project?.teamId)
 const showSecuritySettings = canShowBucketSecuritySettings(access, features)
 
-const tabs = useMemo(() => [
+const tabs = [
   { id: 'files', label: 'Files', to: '...', params: { ... } },
   ...(showSecuritySettings
     ? [
@@ -1259,7 +1258,7 @@ const tabs = useMemo(() => [
         { id: 'settings', label: 'Settings', to: '...', params: { ... } },
       ]
     : []),
-], [projectId, bucketId, showSecuritySettings])
+]
 ```
 
 **2. Redirect when user is on a tab they can’t access**
