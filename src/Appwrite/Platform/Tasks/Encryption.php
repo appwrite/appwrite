@@ -386,10 +386,10 @@ class Encryption extends Action
                     // The same row only decrypted. Without a name, skipFilters() would skip `encrypt` too
                     $decrypted = $others === [] ? $document : $database->skipFilters(fn () => $database->getDocument($collection, $raw->getId(), forUpdate: true), $others);
 
-                    // The whole row is encoded again, so a value its other filters read as nothing would be stored as nothing
+                    // The whole row is encoded again, so a value its other filters do not give back would be stored as another
                     foreach ($keys as $key) {
                         if ($this->isLost($decrypted->getAttribute($key), $document->getAttribute($key))) {
-                            Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' holds a value that reads as empty, skipped');
+                            Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' holds a value that would not be written back as it is, skipped');
                             return 0;
                         }
                     }
@@ -620,17 +620,24 @@ class Encryption extends Action
     }
 
     /**
-     * Whether a decrypted value holds something while its other filters read it as empty, such as text that is
-     * not JSON in a JSON attribute.
+     * Whether writing back what a decrypted value reads as would store something else. The `json` filter reads text
+     * that is not JSON as an empty array, and stores a scalar as it is, so `""` would come back as an empty array.
      */
     private function isLost(mixed $decrypted, mixed $decoded): bool
     {
+        if ($decrypted === null || $decrypted === '') {
+            return false;
+        }
+
         if (\is_array($decrypted)) {
             return \array_any($decrypted, fn (mixed $item, int|string $index) => $this->isLost($item, \is_array($decoded) ? $decoded[$index] ?? null : null));
         }
 
-        return \in_array($decoded, [null, false, '', []], true)
-            && !\in_array($decrypted, [null, '', '[]', '{}', 'null', 'false'], true);
+        if ($decoded === null || \is_scalar($decoded)) {
+            return $decrypted === false || (string) $decoded !== (string) $decrypted;
+        }
+
+        return $decoded === [] && !\json_validate((string) $decrypted);
     }
 
     /**

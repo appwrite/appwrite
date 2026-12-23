@@ -449,14 +449,16 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('moved', $this->dbForProject->getDocument('variables', 'moved')->getAttribute('value'));
     }
 
-    public function testAValueThatReadsAsEmptyIsNeverOverwritten(): void
+    public function testAValueTheJsonFilterDoesNotGiveBackIsLeftAsItIs(): void
     {
-        // Not JSON, so the attribute's `json` filter reads it as null
-        $this->setSmtp($broken = $this->legacy('not json'));
+        // Text that is not JSON reads as an empty array, and a JSON scalar is stored unquoted, so it would next read as one
+        foreach (['not json', '""', '"text"', 'false'] as $plain) {
+            $this->setSmtp($stored = $this->legacy($plain));
 
-        $this->assertSame(0, $this->move(commit: true));
+            $this->assertSame(0, $this->move(commit: true), $plain);
 
-        $this->assertSame($broken, $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'));
+            $this->assertSame($stored, $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), $plain);
+        }
     }
 
     public function testAValueUnderAProjectKeyThatReadsAsEmptyIsNeverOverwritten(): void
@@ -497,13 +499,15 @@ final class EncryptionProjectKeysTest extends TestCase
     public function testAnEncryptedEmptyValueMovesAndStaysEmpty(): void
     {
         $this->raw($this->dbForProject, 'variables', ['$id' => 'empty', 'value' => $this->legacy('')]);
-        $this->setSmtp($this->legacy('[]'));
-
-        $this->assertSame(2, $this->move(commit: true));
-
+        $this->assertSame(1, $this->move(commit: true));
         $this->assertArrayHasKey('key', $this->envelope($this->dbForProject, 'variables', 'empty', 'value'));
         $this->assertSame('', $this->dbForProject->getDocument('variables', 'empty')->getAttribute('value'));
-        $this->assertSame([], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
+
+        foreach (['[]', '{}', '[ ]'] as $json) {
+            $this->setSmtp($this->legacy($json));
+            $this->assertSame(1, $this->move(commit: true), $json);
+            $this->assertSame([], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'), $json);
+        }
     }
 
     public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
