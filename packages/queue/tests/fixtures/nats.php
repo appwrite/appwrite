@@ -24,7 +24,7 @@ fwrite($peer, 'INFO {"server_id":"t","version":"2.12.0","proto":1,"headers":true
 
 $sid = '';
 while (($line = fgets($peer)) !== false) {
-    $words = preg_split('/\s+/', trim($line)) ?: [];
+    $words = explode(' ', trim($line));
     switch ($words[0]) {
         case 'PING':
             fwrite($peer, "PONG\r\n");
@@ -38,8 +38,11 @@ while (($line = fgets($peer)) !== false) {
             if (str_starts_with($words[1], '$JS.API')) {
                 $answer = '{"error":{"code":404,"err_code":10059,"description":"stream not found"}}';
             } else {
-                preg_match('/^Nats-Msg-Id: *(\S+)/m', $data, $id);
-                echo $id[1] ?? '', "\n";
+                foreach (explode("\r\n", $data) as $header) {
+                    if (str_starts_with($header, 'Nats-Msg-Id:')) {
+                        echo trim(substr($header, \strlen('Nats-Msg-Id:'))), "\n";
+                    }
+                }
                 $answer = \count($answers) > 1 ? array_shift($answers) : $answers[0];
             }
             fwrite($peer, "MSG {$words[2]} {$sid} " . \strlen($answer) . "\r\n{$answer}\r\n");
