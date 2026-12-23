@@ -68,9 +68,10 @@ fn contains_ci(haystack: &str, needle: &str) -> bool {
     haystack.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
 }
 
-/// `MariaDB::getViolatedKey()`: the key a duplicate entry names.
+/// `MariaDB::getViolatedKey()`: the key a duplicate entry names, at the end of the message: the value
+/// before it is printed unescaped, so it may hold the same words.
 pub(crate) fn violated_key(message: &str) -> Option<String> {
-    first_group(br"/for key '(?:[^'.]*\.)?([^']+)'/", message.as_bytes())
+    first_group(br"/for key '(?:[^'.]*\.)?([^']+)'$/D", message.as_bytes())
         .map(|g| String::from_utf8_lossy(&g).into_owned())
 }
 
@@ -459,6 +460,12 @@ mod tests {
                 (engine, entry("'orders.PRIMARY'"), Kind::Duplicate, false),
                 (engine, entry("'orders_perms._index1'"), Kind::Duplicate, false),
                 (engine, entry("'orders.slug'"), Kind::Unique, false),
+                (
+                    engine,
+                    driver("23000", 1062, "Duplicate entry 'for key '_uid'' for key 'orders.slug'"),
+                    Kind::Unique,
+                    false,
+                ),
                 (engine, entry("?"), Kind::Duplicate, false),
             ]);
         }
