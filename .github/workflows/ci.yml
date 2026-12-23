@@ -635,7 +635,7 @@ jobs:
     name: Extension / ${{ matrix.task }}
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build
+    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build/disk=${{ matrix.task == 'tests' && 150 || 100 }}gb
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -1286,7 +1286,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p utopia-database --all-features
 
-      - name: Test increments and decrements over HTTP against MariaDB
+      - name: Test the databases routes over HTTP against MariaDB and MySQL
         env:
           RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
           KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
@@ -1294,7 +1294,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers
 
   build-rust:
     name: Build / Rust

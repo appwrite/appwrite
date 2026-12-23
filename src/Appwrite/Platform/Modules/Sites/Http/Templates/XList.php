@@ -2,6 +2,8 @@
 
 namespace Appwrite\Platform\Modules\Sites\Http\Templates;
 
+use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -13,6 +15,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\System\System;
 use Utopia\Validator\Boolean;
 
 class XList extends Base
@@ -58,7 +61,7 @@ class XList extends Base
     {
         $templates = [];
         foreach (Config::getParam('templates-site', []) as $template) {
-            $templates[$template['key']] = $template;
+            $templates[$template['key']] = $this->withSelectableRuntimes($template);
         }
 
         // Best templates first, as before queries were supported
@@ -80,5 +83,26 @@ class XList extends Base
             'templates' => \array_map(fn (Document $match) => $templates[$match->getId()], $matches),
             'total' => $total,
         ]), Response::MODEL_TEMPLATE_SITE_LIST);
+    }
+
+    /**
+     * Each framework's default build runtime, moved off a version that can no longer be picked.
+     *
+     * @param array<string, mixed> $template
+     * @return array<string, mixed>
+     */
+    private function withSelectableRuntimes(array $template): array
+    {
+        $stages = RuntimeStages::current();
+        $catalog = Config::getParam('runtimes', []);
+        $enabled = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+        $now = new \DateTimeImmutable();
+
+        foreach ($template['frameworks'] as &$framework) {
+            $framework['buildRuntime'] = $stages->pick($framework['buildRuntime'], $catalog, $enabled, $now);
+        }
+        unset($framework);
+
+        return $template;
     }
 }

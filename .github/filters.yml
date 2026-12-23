@@ -376,6 +376,7 @@ extension:
   - 'app/config/scopes/**'
   - 'app/config/storage/**'
   - 'app/assets/security/**'
+  - '.github/workflows/ci.yml'
 
 database:
   - 'crates/utopia/database*/**'

@@ -1998,6 +1998,54 @@ async fn remove_transaction(db: &utopia_database::Database, id: &str) {
     db.authorization().skip(db.delete_document("transactions", id)).await.unwrap();
 }
 
+/// A commit compares the operations it read with the locked transaction: PHP serves one whose
+/// `operations` differ, and nothing is claimed.
+#[utopia_async::test]
+async fn a_commit_compares_the_operations_it_read_with_the_transaction() {
+    let stack = serving("tx-compare").await;
+    let db = &stack.seeded.db;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let status_of = async |id: &str| {
+        let stored = db.authorization().skip(db.get_document("transactions", id, Vec::new(), false)).await.unwrap();
+        stored.get("status").map(utopia_database::value::to_text)
+    };
+    for (n, path) in TRANSACTIONS.into_iter().enumerate() {
+        let id = format!("compare{n}");
+        let row = format!("compared{n}");
+        let target = format!("{path}/{id}");
+        let commit = json!({"commit": true});
+        stage(&stack, &id, "pending", &[], &[("create", Some(&row), json!({"$id": row, "title": "x"}))]).await;
+
+        for counted in [0, 2] {
+            let mut operations = utopia_database::Document::default();
+            operations.put("operations", Value::Int(counted));
+            db.update_document("transactions", &id, operations).await.unwrap();
+            let declined = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&commit)).await;
+            assert_eq!((declined.status, declined.kind()), (405, "general_not_implemented"), "{}", declined.raw);
+            assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+            assert_eq!(status_of(&id).await.as_deref(), Some("pending"));
+            assert_eq!(stack.get(&format!("{BOOKS}/{row}"), &keyed).await.status, 404);
+        }
+
+        let mut operations = utopia_database::Document::default();
+        operations.put("operations", Value::Int(1));
+        db.update_document("transactions", &id, operations).await.unwrap();
+        let committed = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&commit)).await;
+        assert_eq!((committed.status, &committed.body["status"]), (200, &json!("committed")), "{}", committed.raw);
+        assert_eq!(stack.get(&format!("{BOOKS}/{row}"), &keyed).await.status, 200);
+
+        // Without a number there is nothing to compare, even when no operation was read.
+        let id = format!("uncounted{n}");
+        let fields = [("status", Value::from("pending")), ("operations", Value::Null), ("type", Value::from("legacy"))];
+        db.create_document("transactions", document(&id, &[], &fields)).await.unwrap();
+        let declined = send_json(&stack.platform, "PATCH", &format!("{path}/{id}"), &keyed, Some(&commit)).await;
+        assert_eq!((declined.status, declined.kind()), (405, "general_not_implemented"), "{}", declined.raw);
+        assert_eq!(status_of(&id).await.as_deref(), Some("pending"));
+    }
+    remove_databases("tx-compare");
+}
+
 /// Only the user who made a transaction may settle it; for anyone else it is not found. Two
 /// rollbacks of the same transaction at once settle it once.
 #[utopia_async::test]

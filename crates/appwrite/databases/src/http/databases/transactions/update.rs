@@ -251,7 +251,8 @@ async fn fail(context: &ActionContext<'_>, db: &Database, id: &str) {
 /// `$claim()`: the transaction read again under a lock and marked `status`, so a concurrent
 /// commit cannot apply its operations twice, a rollback cannot follow a commit, and staging,
 /// which takes the same lock, cannot add operations after they are read. A commit passes
-/// `expected`, the operations it read, and claims only a transaction that still holds that many.
+/// `expected`, the operations it read, and claims only a transaction whose locked row counts that
+/// many.
 /// `writing` is set before the write.
 async fn claim(
     db: &Database,
@@ -268,9 +269,7 @@ async fn claim(
         if !staging::pending(&current) {
             return Ok(Claim::Settled);
         }
-        if let Some(expected) = expected
-            && transaction::staged_count(db, &current, expected as i64 + 1).await? != expected
-        {
+        if expected.is_some_and(|expected| current.get("operations") != Some(&Value::Int(expected as i64))) {
             return Ok(Claim::Staged);
         }
         writing.store(true, Ordering::SeqCst);

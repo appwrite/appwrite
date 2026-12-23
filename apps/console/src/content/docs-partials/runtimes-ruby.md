@@ -44,17 +44,17 @@ Ruby sets a version's end-of-life date a few years after its release. Versions w
 
 - `ruby-3.4`
 - No
-- Not set
-- —
-- —
+- Mar 2028
+- May 2028
+- Jul 2028
 
 ---
 
 - `ruby-4.0`
 - Functions
-- Not set
-- —
-- —
+- Mar 2029
+- May 2029
+- Jul 2029
 
 {% /table %}
 

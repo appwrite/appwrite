@@ -174,7 +174,8 @@ enum Stored {
 
 /// Completes the sign-in ([`sign_in`]) and logs a refusal's project and kind: the error's type,
 /// or `code_missing`, which shares its type with the errors a provider sends. An
-/// `user_already_exists` also names the check it came from. Nothing of the request goes into the
+/// `user_already_exists` also names the check it came from, and a refusal by the provider its
+/// error, if it is a known one. Nothing of the request goes into the
 /// log, so neither does the error's message.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let provider = config::definition(&params.provider).map_or("unknown", |definition| definition.key);
@@ -198,7 +199,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 /// signed in (linking the identity), the one the identity or a session of it belongs to, the
 /// one with the address the provider verified, else a new one. The sign-in ends with a session
 /// cookie, or a token in the success URL to trade for one. `case` becomes the check that found
-/// the account to exist already.
+/// the account to exist already, or the provider's error ([`oauth2::Exception::known`]).
 async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Option<&'static str>) -> Result<Response> {
     let Params { provider, code, state_param, provider_error, error_description, device_id, profile } = params;
 
@@ -352,6 +353,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
         Ok(exchanged) => exchanged,
         Err(Failure::Provider(exception)) => {
             tracing::warn!(provider = definition.key, status = exception.code, "OAuth2 provider refused the sign-in");
+            *case = Some(exception.known());
             let detail = if php_empty(&exception.error) { exception.message.clone() } else { exception.error.clone() };
             return Err(failing
                 .fail(context, Error::with_params(ErrorType::UserOauth2ProviderFailure, &[provider_name, &detail])));

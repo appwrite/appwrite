@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Functions\Http\Templates;
 
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -56,8 +57,17 @@ class XList extends Base
 
     public function action(array $queries, bool $includeTotal, Response $response)
     {
+        $stages = RuntimeStages::current();
+        $now = new \DateTimeImmutable();
+
         $templates = [];
         foreach (Config::getParam('templates-function', []) as $template) {
+            // Deprecated versions can't be picked for a new function, and a template left with none isn't listed.
+            $selectable = $stages->selectable(\array_column($template['runtimes'], 'name'), $now);
+            $template['runtimes'] = \array_values(\array_filter($template['runtimes'], fn (array $runtime): bool => \in_array($runtime['name'], $selectable, true)));
+            if ($template['runtimes'] === []) {
+                continue;
+            }
             $templates[$template['id']] = $template;
         }
 

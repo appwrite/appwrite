@@ -105,6 +105,8 @@ pub struct Matched {
     pub user: UserSize,
     /// `default` or `admin` (`X-Appwrite-Mode`); empty before the mode is resolved.
     pub mode: &'static str,
+    /// The route logs the refusals it answers ([`log_refused`]).
+    pub log_refusals: bool,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -378,6 +380,94 @@ impl Drop for Active {
 
 fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2] {
     [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
+}
+
+/// How many [`log_refused`] lines a process writes a second at most for each error type: any
+/// client can cause refusals, and a flood of one type must not hide another. The dropped ones are
+/// counted, and `rust.writes.results` still counts every refused write.
+const REFUSED_LOGS: u64 = 10;
+
+static REFUSED_LOGGED: std::sync::Mutex<Refusals> =
+    std::sync::Mutex::new(Refusals { second: 0, seen: std::collections::BTreeMap::new() });
+
+/// The refusals seen in one second (since [`EPOCH`]), by error type.
+struct Refusals {
+    second: u64,
+    seen: std::collections::BTreeMap<&'static str, u64>,
+}
+
+impl Refusals {
+    /// Counts a refusal with `error` in the second `now`: whether its line may be written, and
+    /// the types the last counted second dropped lines of, with how many and how many seconds ago
+    /// that was. A stale `now` counts against the current second, as in [`within_budget`].
+    fn admit(&mut self, error: &'static str, now: u64) -> (bool, Vec<(&'static str, u64, u64)>) {
+        let mut dropped = Vec::new();
+        if now > self.second {
+            let ago = now - self.second;
+            self.second = now;
+            dropped = std::mem::take(&mut self.seen)
+                .into_iter()
+                .filter(|(_, seen)| *seen > REFUSED_LOGS)
+                .map(|(error, seen)| (error, seen - REFUSED_LOGS, ago))
+                .collect();
+        }
+        let seen = self.seen.entry(error).or_default();
+        *seen += 1;
+        (*seen <= REFUSED_LOGS, dropped)
+    }
+}
+
+/// Logs a 4xx or 5xx this process answered itself, by its error type (`unknown` for a response
+/// that carries none): never the error's message or anything of the request but its project. At
+/// most [`REFUSED_LOGS`] a second for each type; the next refusal in a later second logs how many
+/// were dropped, and how long ago.
+pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+    if served.status < 400 || served.forwarded.is_some() {
+        return;
+    }
+    let error = error.map_or("unknown", |e| e.0);
+    let (admitted, dropped) = REFUSED_LOGGED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .admit(error, EPOCH.elapsed().as_secs());
+    for (error, count, seconds_ago) in dropped {
+        tracing::info!(error, count, seconds_ago, "refusal lines dropped");
+    }
+    if !admitted {
+        return;
+    }
+    tracing::info!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        request_mode,
+        status = served.status,
+        error,
+        "request refused"
+    );
+}
+
+/// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
+pub const SLOW_ANSWER: Duration = Duration::from_secs(15);
+
+/// How long the request held database connections, without its waits for them: added up over
+/// those held at once.
+pub fn connected(pools: &utopia_pools::Timings) -> Duration {
+    pools.held().saturating_sub(pools.wait())
+}
+
+/// The longest call the request made on a database connection.
+pub fn longest_call(pools: &utopia_pools::Timings) -> Duration {
+    pools.calls().iter().map(|call| call.longest()).max().unwrap_or_default()
+}
+
+/// Whether an answer after `total` was slow: it took over [`SLOW_ANSWER`] and held database
+/// connections ([`connected`]) for as long, or (`timed_out`) the database stopped it at `limit`,
+/// the limit every statement has. A request that only waited for a connection is not, nor one a
+/// shorter limit of its own stopped: its [`longest_call`] ended before `limit`, of which 1 % is
+/// left for the clocks.
+pub fn slow(total: Duration, connected: Duration, longest: Duration, timed_out: bool, limit: Duration) -> bool {
+    (total > SLOW_ANSWER && connected > SLOW_ANSWER) || (timed_out && !limit.is_zero() && longest >= limit * 99 / 100)
 }
 
 pub fn log_if_slow(
@@ -852,6 +942,27 @@ mod tests {
         }
     }
 
+    /// Two calls at once add up to more than the answer took, and a wait for a connection is no
+    /// time on one: neither makes it slow. A call the statement limit stopped does, whatever the
+    /// limit, unless there is none; one stopped earlier, or a refusal without a call, does not.
+    #[test]
+    fn an_answer_is_slow_by_the_time_on_a_connection_or_the_statement_limit() {
+        let seconds = Duration::from_secs;
+        let took = |total, connected| slow(seconds(total), seconds(connected), seconds(total), false, seconds(15));
+        assert!(took(16, 16));
+        assert!(!took(15, 15), "over, not at");
+        assert!(!took(8, 16), "page and total at once");
+        assert!(!took(30, 1), "waited");
+
+        let low = Duration::from_millis(500);
+        let stopped = |longest, limit| slow(seconds(1), seconds(1), Duration::from_millis(longest), true, limit);
+        assert!(stopped(495, low));
+        assert!(!stopped(494, low), "a shorter limit of its own");
+        assert!(!stopped(0, low), "refused at once");
+        assert!(!stopped(500, Duration::ZERO), "no limit");
+        assert!(!slow(seconds(1), seconds(1), low, false, low), "answered");
+    }
+
     #[test]
     fn unauthorized_lines_are_bounded_a_second() {
         let logged = std::sync::atomic::AtomicU64::new(0);
@@ -860,6 +971,55 @@ mod tests {
         // A stale second counts against the current one and does not reset it.
         assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 9);
         assert!(!within_budget(&logged, 8, 10));
+    }
+
+    /// What [`log_refused`] writes for an answer with `status` and `error`.
+    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
+            log_refused(&served, "p1", "default", error.map(ErrorKind));
+        });
+        let logged = log.0.lock().unwrap().clone();
+        String::from_utf8(logged).unwrap()
+    }
+
+    #[test]
+    fn only_a_refusal_answered_here_is_logged() {
+        let not_implemented = Some("general_not_implemented");
+        assert_eq!(refusal_line(501, not_implemented, Some("disabled")), "", "PHP answered");
+        assert_eq!(refusal_line(201, None, None), "");
+        let line = refusal_line(501, not_implemented, None);
+        assert!(line.trim_end().ends_with(
+            "request refused method=\"POST\" route=\"/v1/account\" project=\"p1\" request_mode=\"default\" status=501 error=\"general_not_implemented\""
+        ), "{line}");
+        let line = refusal_line(503, None, None);
+        assert!(line.trim_end().ends_with("status=503 error=\"unknown\""), "{line}");
+    }
+
+    #[test]
+    fn a_flood_of_one_refusal_does_not_hide_another() {
+        let mut refusals = Refusals { second: 0, seen: Default::default() };
+        let flood = (0..100).filter(|_| refusals.admit("general_rate_limit_exceeded", 7).0).count();
+        assert_eq!(flood, 10);
+        assert_eq!(refusals.admit("user_already_exists", 7), (true, Vec::new()));
+        // A stale second counts against the current one and does not reset it.
+        assert_eq!(refusals.admit("general_rate_limit_exceeded", 6), (false, Vec::new()));
+        assert_eq!(refusals.admit("user_already_exists", 12), (true, vec![("general_rate_limit_exceeded", 91, 5)]));
+        assert_eq!(refusals.admit("user_already_exists", 13), (true, Vec::new()));
     }
 
     /// A pop that times out waits without holding a connection: its wait is `pool_wait`, and
