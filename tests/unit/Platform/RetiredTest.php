@@ -268,6 +268,36 @@ final class RetiredTest extends TestCase
         $this->assertSame('general_server_error', $decoded['type'] ?? null);
     }
 
+    public function testPreservesHeadContentLengthAndAvoidsDuplicateQuery(): void
+    {
+        $head = new SwooleRequest();
+        $head->server = [
+            'request_method' => 'HEAD',
+            'request_uri' => '/v1/s3/bucket/object.txt',
+        ];
+        $headClient = new CapturingClient([
+            (new HttpResponse(200))->withHeader('Content-Length', '439'),
+        ]);
+        $headLog = [];
+        $headSwoole = $this->recordingResponse($headLog);
+
+        $this->assertSame(200, (new Retired('http://rust.test', $headClient))->forward(new Request($head), $headSwoole));
+        $this->assertSame('439', $headLog['headers']['content-length'] ?? null);
+
+        $presigned = new SwooleRequest();
+        $presigned->server = [
+            'request_method' => 'GET',
+            'request_uri' => '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256',
+            'query_string' => 'X-Amz-Algorithm=AWS4-HMAC-SHA256',
+        ];
+        $queryClient = new CapturingClient([new HttpResponse(200)]);
+        $queryLog = [];
+        $querySwoole = $this->recordingResponse($queryLog);
+
+        $this->assertSame(200, (new Retired('http://rust.test', $queryClient))->forward(new Request($presigned), $querySwoole));
+        $this->assertSame('http://rust.test/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256', (string) $queryClient->requests[0]->getUri());
+    }
+
     /**
      * @param array<string, mixed> $log
      */

@@ -282,6 +282,10 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             None => size,
         };
 
+        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer),
+        // including HEAD so Content-Length reflects the raw object size even with Accept-Encoding: gzip.
+        response.disable_compression();
+
         if is_head {
             if context.request.method() == "HEAD" {
                 response.add_header("Content-Length", length.to_string());
@@ -293,9 +297,6 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             response.stage(Bytes::new());
             return Ok(response);
         }
-
-        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer).
-        response.disable_compression();
 
         let delivery = deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await;
         match delivery {

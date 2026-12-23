@@ -122,8 +122,13 @@ final class Retired
             $headers['x-forwarded-for'] = [$chain === '' ? $peer : $chain . ', ' . $peer];
         }
 
+        $rawUri = $request->getURI();
         $query = (string) $request->getServer('query_string', '');
-        $uri = \rtrim($this->endpoint, '/') . $request->getURI() . ($query === '' ? '' : '?' . $query);
+        if ($query !== '' && !\str_contains($rawUri, '?')) {
+            $rawUri .= '?' . $query;
+        }
+        $uri = \rtrim($this->endpoint, '/') . $rawUri;
+        $preserveContentLength = $request->getMethod() === 'HEAD';
 
         try {
             $body = $request->getRawPayload();
@@ -155,7 +160,7 @@ final class Retired
                 $meta = $answer;
                 $status = $answer->getStatusCode();
             };
-            $writeChunk = static function (string $chunk) use ($response, &$meta, &$flushed, &$buffer): void {
+            $writeChunk = static function (string $chunk) use ($response, &$meta, &$flushed, &$buffer, $preserveContentLength): void {
                 if ($chunk === '') {
                     return;
                 }
@@ -168,7 +173,7 @@ final class Retired
                     return;
                 }
                 if ($meta !== null) {
-                    self::writeResponseHeaders($meta, $response);
+                    self::writeResponseHeaders($meta, $response, $preserveContentLength);
                 }
                 $flushed = true;
                 if ($buffer !== '') {
@@ -184,7 +189,7 @@ final class Retired
                 if ($flushed) {
                     $response->end();
                 } else {
-                    self::writeResponseHeaders($meta ?? $answer, $response);
+                    self::writeResponseHeaders($meta ?? $answer, $response, $preserveContentLength);
                     $response->end($buffer);
                 }
 
@@ -207,7 +212,7 @@ final class Retired
             return self::sendUnavailable($response);
         }
 
-        self::writeResponseHeaders($answer, $response);
+        self::writeResponseHeaders($answer, $response, $preserveContentLength);
         $reply = (string) $answer->getBody();
         if (\strlen($reply) <= self::WRITE_CHUNK_SIZE) {
             $response->end($reply);
@@ -232,12 +237,12 @@ final class Retired
         return 502;
     }
 
-    private static function writeResponseHeaders(ResponseInterface $answer, SwooleResponse $response): void
+    private static function writeResponseHeaders(ResponseInterface $answer, SwooleResponse $response, bool $preserveContentLength = false): void
     {
         $response->status($answer->getStatusCode());
         foreach ($answer->getHeaders() as $name => $values) {
             $name = \strtolower((string) $name);
-            if (\in_array($name, self::HOP, true)) {
+            if (\in_array($name, self::HOP, true) && !($preserveContentLength && $name === 'content-length')) {
                 continue;
             }
             // Preserve each Set-Cookie line, including attributes and commas in Expires.
