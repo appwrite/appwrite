@@ -309,6 +309,10 @@ fn upsert(mut state: Staged, fields: Array, document_id: &str) -> Option<Staged>
         Staged::Deleted | Staged::None => {
             let mut document = Document::from_array_unchecked(fields);
             document.put("$id", Value::from(document_id));
+            // Staged without any, a new document reads with none, as it would once stored.
+            if document.get("$permissions").is_none_or(|value| matches!(value, Value::Null)) {
+                document.put("$permissions", Value::Array(Array::new()));
+            }
             Some(if matches!(state, Staged::Deleted) {
                 Staged::Created(document)
             } else {

@@ -1315,6 +1315,9 @@ async fn refused_stagings_stage_nothing() {
     ] {
         let answer = write(&stack, "DELETE", &format!("{BOOKS}/b1"), &keyed, json!({"transactionId": id})).await;
         assert_eq!((answer.status, answer.kind()), (status, row), "{id}: {}", answer.raw);
+        let body = json!({"data": {"title": "New"}, "transactionId": id});
+        let upsert = write(&stack, "PUT", &format!("{BOOKS}/b1"), &keyed, body).await;
+        assert_eq!((upsert.status, upsert.kind()), (status, row), "{id}: {}", upsert.raw);
         let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
         let batch = write(&stack, "POST", &target, &keyed, json!({"operations": [delete]})).await;
         assert_eq!((batch.status, batch.kind()), (status, operations), "{id}: {}", batch.raw);
@@ -1763,6 +1766,134 @@ async fn staged_patches_return_inherited_fields_but_log_only_the_patch() {
         assert_eq!(data, json!({"$id":id,(field):"edited"}));
     }
     remove_databases("tx-partial");
+}
+
+/// `Upsert.php` with a `transactionId`: answered 201 with what was sent and the permissions the
+/// document keeps, those stored or staged before. Only what was sent is logged. The commit lays it
+/// over the stored document, and leaves an upsert that sets permissions to PHP, as a new document's does.
+#[utopia_async::test]
+async fn staged_upserts_are_committed_over_what_is_stored() {
+    let stack = serving("tx-upsert-route").await;
+    let key = key(&["documents.read", "documents.write", "rows.read", "rows.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let db = &stack.seeded.db;
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+    let people = "/v1/tablesdb/tables/tables/people/rows";
+    for (transactions, base, id, field, group, kept) in [
+        (TRANSACTIONS[0], notes, "n1", "text", ("$collectionId", "notes"), json!(["read(\"user:u1\")"])),
+        (TRANSACTIONS[1], people, "r1", "name", ("$tableId", "people"), json!([])),
+    ] {
+        let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
+        let transaction = created.body["$id"].as_str().unwrap().to_owned();
+        let put = |transaction: &str, id: &str, mut body: serde_json::Value| {
+            body["transactionId"] = json!(transaction);
+            let target = format!("{base}/{id}");
+            let (stack, keyed) = (&stack, &keyed);
+            async move { write(stack, "PUT", &target, keyed, body).await }
+        };
+
+        let stored = put(&transaction, id, json!({"data": {(field): "Edited"}})).await;
+        assert_eq!(stored.status, 201, "{}", stored.raw);
+        assert_eq!((&stored.body["$id"], &stored.body[group.0]), (&json!(id), &json!(group.1)), "{}", stored.raw);
+        assert_eq!((&stored.body[field], &stored.body["$permissions"]), (&json!("Edited"), &kept), "{}", stored.raw);
+
+        let grants = json!(["read(\"any\")"]);
+        let new = put(&transaction, "fresh", json!({"data": {(field): "New"}, "permissions": grants})).await;
+        assert_eq!((new.status, &new.body["$permissions"]), (201, &grants), "{}", new.raw);
+        // The permissions staged above are kept, and what was not sent is not answered.
+        let again = put(&transaction, "fresh", json!({"data": {(field): "Newer"}})).await;
+        assert_eq!((again.status, &again.body["$permissions"]), (201, &grants), "{}", again.raw);
+        let only = put(&transaction, "fresh", json!({"permissions": grants})).await;
+        assert_eq!((only.status, only.body.get(field)), (201, None), "{}", only.raw);
+        assert_eq!(staged(&stack, &transaction).await, (4, 4));
+
+        let query = Query::equal("documentId", [id]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(logs[0].get("action").map(utopia_database::value::to_text).as_deref(), Some("upsert"));
+        assert_eq!(logs[0].get("data").unwrap().try_to_json().unwrap(), json!({"$id": id, (field): "Edited"}));
+
+        let within = stack.get(&format!("{base}/fresh?transactionId={transaction}"), &keyed).await;
+        assert_eq!(within.body[field], "Newer", "{}", within.raw);
+        assert_eq!(stack.get(&format!("{base}/fresh"), &keyed).await.status, 404);
+        support::settle().await;
+        assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
+
+        let target = format!("{transactions}/{transaction}");
+        let declined = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], "pending");
+
+        let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
+        let plain = created.body["$id"].as_str().unwrap();
+        // A key has no default permissions, so none are staged for a new document.
+        let bare = put(plain, "bare", json!({"data": {(field): "New"}})).await;
+        assert_eq!((bare.status, &bare.body["$permissions"]), (201, &json!([])), "{}", bare.raw);
+        let query = Query::equal("documentId", ["bare"]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(
+            logs.last().unwrap().get("data").unwrap().try_to_json().unwrap(),
+            json!({"$id": "bare", (field): "New"})
+        );
+        let within = stack.get(&format!("{base}/bare?transactionId={plain}"), &keyed).await;
+        assert_eq!(within.body["$permissions"], json!([]), "{}", within.raw);
+        for value in ["New", "Newer"] {
+            let answer = put(plain, id, json!({"data": {(field): value}})).await;
+            assert_eq!(answer.status, 201, "{}", answer.raw);
+        }
+        let target = format!("{transactions}/{plain}");
+        let committed = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!(committed.body["status"], "committed", "{}", committed.raw);
+        let read = stack.get(&format!("{base}/{id}"), &keyed).await;
+        assert_eq!((&read.body[field], &read.body["$permissions"]), (&json!("Newer"), &kept), "{}", read.raw);
+        support::settle().await;
+        stack.sent.lock().unwrap().clear();
+    }
+    remove_databases("tx-upsert-route");
+}
+
+/// A user stages an upsert only in a transaction of their own and grants only roles they hold.
+/// Whether they may write the document is decided by the commit, as in PHP.
+#[utopia_async::test]
+async fn the_commit_authorizes_a_users_staged_upsert() {
+    let stack = serving("tx-upsert-user").await;
+    grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+    let body = |permissions: serde_json::Value| json!({"data": {"text": "New"}, "permissions": permissions, "transactionId": id});
+
+    let foreign = write(&stack, "PUT", &format!("{notes}/n9"), &[BOB], body(json!(null))).await;
+    assert_eq!((foreign.status, foreign.kind()), (404, "transaction_not_found"), "{}", foreign.raw);
+    let grants = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(json!(["read(\"user:u2\")"]))).await;
+    assert_eq!((grants.status, grants.kind()), (401, "user_unauthorized"), "{}", grants.raw);
+    assert_eq!(staged(&stack, id).await, (0, 0));
+
+    // A new document gets the caller's own permissions.
+    let new = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(json!(null))).await;
+    assert_eq!(new.status, 201, "{}", new.raw);
+    let own = json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"]);
+    assert_eq!(new.body["$permissions"], own, "{}", new.raw);
+    // The log marks them as the default ones, and none that were sent.
+    let sent = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(own.clone())).await;
+    assert_eq!(sent.status, 201, "{}", sent.raw);
+    let db = &stack.seeded.db;
+    let query = vec![Query::equal("documentId", ["n9"]), Query::order_asc("", None)];
+    let logs = db.find("transactionLogs", query, utopia_database::PermissionType::Read).await.unwrap();
+    let marks: Vec<_> = logs.iter().map(|log| json!(log.permissions().unwrap())).collect();
+    assert_eq!(marks, [own, json!([])]);
+
+    // `n2` is anyone's to read and nobody's to change.
+    let before = stack.get(&format!("{notes}/n2"), &[ADA]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let change = json!({"data": {"text": "New"}, "transactionId": id});
+    let other = write(&stack, "PUT", &format!("{notes}/n2"), &[ADA], change).await;
+    assert_eq!(other.status, 201, "{}", other.raw);
+    let target = format!("{}/{id}", TRANSACTIONS[0]);
+    let refused = write(&stack, "PATCH", &target, &[ADA], json!({"commit": true})).await;
+    assert_eq!((refused.status, refused.kind()), (401, "user_unauthorized"), "{}", refused.raw);
+    assert_eq!(stack.get(&format!("{notes}/n2"), &[ADA]).await.body, before.body);
+    remove_databases("tx-upsert-user");
 }
 
 /// `Transactions/Update.php`, rollback and an empty commit: the claim marks the transaction
