@@ -96,10 +96,8 @@ class Generator
         ],
     ];
 
-    private const array YAML_DOCUMENT_MARKER_PATTERNS = [
-        '/^---\R/',
-        '/\R\\.\\.\\.\R?$/',
-    ];
+    private const string YAML_DOCUMENT_START = "---\n";
+    private const string YAML_DOCUMENT_END = "\n...\n";
 
     /**
      * @var array<string, mixed>
@@ -407,8 +405,12 @@ class Generator
     {
         $yaml = \yaml_emit($compose, YAML_UTF8_ENCODING, YAML_LN_BREAK);
 
-        foreach (self::YAML_DOCUMENT_MARKER_PATTERNS as $pattern) {
-            $yaml = \preg_replace($pattern, '', $yaml) ?? $yaml;
+        if (\str_starts_with($yaml, self::YAML_DOCUMENT_START)) {
+            $yaml = \substr($yaml, \strlen(self::YAML_DOCUMENT_START));
+        }
+
+        if (\str_ends_with($yaml, self::YAML_DOCUMENT_END)) {
+            $yaml = \substr($yaml, 0, -\strlen(self::YAML_DOCUMENT_END));
         }
 
         return $yaml;
