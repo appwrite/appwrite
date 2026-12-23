@@ -1566,6 +1566,28 @@ fn test_engine_answers_need_no_connection_once_a_handle_checked_one_out() {
     });
 }
 
+/// A handle that never set the schema mode keeps the connections' own while every connection is
+/// out, instead of taking the pool for one without defined attributes.
+#[test]
+fn test_the_schema_mode_of_the_connections_is_known_while_every_connection_is_out() {
+    without_freezing(|| async {
+        for schemaless in [false, true] {
+            let probe = Arc::new(Probe::new("mongo").schemaless());
+            probe.set_own_schemaless(schemaless);
+            let connections = waiting_pool(&probe);
+            Pool::new(connections.clone()).warm().await.unwrap();
+            let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+            let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+            let holder = hold(&connections, entered_tx, release_rx);
+            entered_rx.await.unwrap();
+
+            assert_eq!(Pool::new(connections).supports(Capability::DefinedAttributes), !schemaless);
+            release_tx.send(()).unwrap();
+            holder.await.unwrap();
+        }
+    });
+}
+
 /// A synchronous call that does need a connection while every one is out
 /// waits for one in place on one thread at most: the others take one only
 /// when it is free at once, so the runtime keeps a thread to run the task

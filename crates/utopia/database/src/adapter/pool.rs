@@ -20,11 +20,12 @@
 //! and kept for every handle over it while the pool lives: the capabilities, each feature,
 //! the limits per shared-tables mode, and [`Capability::DefinedAttributes`] per schema mode
 //! this handle set (a connection with a schema mode of its own is asked every time while the
-//! handle leaves the mode unset). Timeouts are this handle's own state: setting one
-//! opens no connection; each checkout is put in them.
+//! handle leaves the mode unset, or answers as one last did when none is free). Timeouts are
+//! this handle's own state: setting one opens no connection; each checkout is put in them.
 //!
-//! The synchronous methods of the contract (capabilities, limits, casting,
-//! builders) check a connection out too, and take one that is free at once.
+//! The synchronous methods of the contract (capabilities, limits, builders,
+//! and casting that names no [`Conversion`]) check a connection out too, and
+//! take one that is free at once.
 //! When none is, on a multi-threaded runtime one call at a time waits for it
 //! in place ([`IN_PLACE_WAITS`]); the others fail. Each wait in place holds a
 //! thread of the runtime, so letting every call wait lets a burst that has
@@ -57,8 +58,8 @@ use utopia_pools::{Channel, Connection as Lent, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Adapter, Casting, Connection, ExtraConnection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery,
-    Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody,
+    Adapter, Casting, Connection, Conversion, ExtraConnection, Feature, Features, Find, Geometry, Limits, QueryBuilder,
+    RawQuery, Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody,
     TransactionEnd, Upserts,
 };
 use crate::attribute::Attribute;
@@ -169,6 +170,9 @@ struct Answers {
     /// The form the connections return geometries in, once asked; `Some(None)` when decoding one
     /// needs a connection.
     geometry: Mutex<Option<Option<Geometry>>>,
+    /// The conversions of the connections, once asked; `Some(None)` when casting needs a
+    /// connection.
+    conversion: Mutex<Option<Option<&'static dyn Conversion>>>,
 }
 
 impl Answers {
@@ -180,6 +184,14 @@ impl Answers {
         let mut known = lock(&self.limits);
         if !known.iter().any(|(mode, _)| *mode == shared_tables) {
             known.push((shared_tables, limits));
+        }
+    }
+
+    fn keep_defined_attributes(&self, mode: i8, answer: bool) {
+        let mut known = lock(&self.defined_attributes);
+        match known.iter_mut().find(|(m, _)| *m == mode) {
+            Some((_, kept)) => *kept = answer,
+            None => known.push((mode, answer)),
         }
     }
 }
@@ -727,7 +739,8 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     /// Not in PHP, whose synchronous calls check a connection out.
     pub async fn warm(&self) -> Result<()> {
         let shared_tables = self.shared_tables();
-        let (capabilities, features, limits, other_limits, geometry) = self
+        let mode = lock(&self.schemaless).map_or(FIXED_SCHEMA, i8::from);
+        let (capabilities, features, limits, other_limits, geometry, conversion, defined) = self
             .delegate("capabilities", false, |a| async move {
                 let features: Vec<(Feature, bool)> = Feature::ALL.iter().map(|f| (*f, a.has_feature(*f))).collect();
                 let geometry = geometry_of(&*a);
@@ -737,10 +750,13 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
                 a.set_shared_tables(!shared_tables);
                 let other_limits = a.limits();
                 a.set_shared_tables(shared_tables);
-                Ok((a.capabilities(), features, limits, other_limits, geometry))
+                let defined = a.supports(Capability::DefinedAttributes);
+                Ok((a.capabilities(), features, limits, other_limits, geometry, conversion_of(&*a), defined))
             })
             .await?;
         *lock(&self.answers.geometry) = Some(geometry);
+        *lock(&self.answers.conversion) = Some(conversion);
+        self.answers.keep_defined_attributes(mode, defined);
         self.answers.keep_limits(shared_tables, limits.clone());
         self.answers.keep_limits(!shared_tables, other_limits);
         *lock(&self.answers.capabilities) = Some(capabilities);
@@ -1056,23 +1072,47 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     /// `supports(DefinedAttributes)`: asked every time while the handle
     /// leaves the schema mode unset over connections with a mode of their
-    /// own; otherwise once per pool and mode.
+    /// own; otherwise once per pool and mode. While no connection is free to
+    /// ask, the answer follows the mode this handle set, else it is the one a
+    /// connection last gave.
     fn supports_defined_attributes(&self) -> bool {
         let mode = *lock(&self.schemaless);
-        if mode.is_none() && self.has_feature(Feature::Schemaless) {
-            return self.delegate_sync("supports", |a| Ok(a.supports(Capability::DefinedAttributes))).unwrap_or(false);
+        let key = mode.map_or(FIXED_SCHEMA, i8::from);
+        let kept = lock(&self.answers.defined_attributes).iter().find(|(m, _)| *m == key).map(|(_, known)| *known);
+        let has_mode = self.has_feature(Feature::Schemaless);
+        if let Some(kept) = kept
+            && (mode.is_some() || !has_mode)
+        {
+            return kept;
         }
-        let mode = mode.map_or(FIXED_SCHEMA, i8::from);
-        if let Some((_, known)) = lock(&self.answers.defined_attributes).iter().find(|(m, _)| *m == mode) {
-            return *known;
+        let unasked = if has_mode { mode.map_or(kept, |schemaless| Some(!schemaless)) } else { None };
+        if let Some(unasked) = unasked
+            && self.pin().is_none()
+            && self.read_pool().count() == 0
+        {
+            return unasked;
         }
         match self.delegate_sync("supports", |a| Ok(a.supports(Capability::DefinedAttributes))) {
             Ok(answer) => {
-                lock(&self.answers.defined_attributes).push((mode, answer));
+                self.answers.keep_defined_attributes(key, answer);
                 answer
             }
-            Err(_) => false,
+            Err(_) => unasked.unwrap_or(false),
         }
+    }
+
+    /// The conversions to cast with outside a transaction, whose pinned connection casts itself:
+    /// kept per pool, else asked of one connection ([`Pool::warm`] asks it ahead).
+    fn known_conversion(&self) -> Result<Option<&'static dyn Conversion>> {
+        if self.pin().is_some() {
+            return Ok(None);
+        }
+        if let Some(known) = *lock(&self.answers.conversion) {
+            return Ok(known);
+        }
+        let answer = self.delegate_sync("conversion", |a| Ok(conversion_of(a)))?;
+        *lock(&self.answers.conversion) = Some(answer);
+        Ok(answer)
     }
 
     /// The hostname of the connections, unless this handle was given one
@@ -1635,18 +1675,27 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
 impl<S: utopia_pools::Adapter<Pooled>> Casting for Pool<S> {
     fn cast_before(&self, collection: &Collection, document: Document) -> Result<Document> {
+        if let Some(conversion) = self.known_conversion()? {
+            return conversion.cast_before(self.supports_defined_attributes(), collection, document);
+        }
         self.delegate_sync("castBefore", move |a| {
             feature(a.casting(), Feature::Casting)?.cast_before(collection, document)
         })
     }
 
     fn cast_after(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
+        if let Some(conversion) = self.known_conversion()? {
+            return conversion.cast_after(self.supports_defined_attributes(), collection, documents);
+        }
         self.delegate_sync("castAfter", move |a| {
             feature(a.casting(), Feature::Casting)?.cast_after(collection, documents)
         })
     }
 
     fn cast_datetime(&self, value: &str) -> Result<Value> {
+        if let Some(conversion) = self.known_conversion()? {
+            return conversion.cast_datetime(value);
+        }
         self.delegate_sync("castDatetime", |a| feature(a.casting(), Feature::Casting)?.cast_datetime(value))
     }
 }
@@ -1786,6 +1835,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         *lock(&self.answers.geometry) = Some(answer);
         Ok(answer)
     }
+}
+
+/// The conversions of an adapter that casts without a connection.
+fn conversion_of(adapter: &dyn Adapter) -> Option<&'static dyn Conversion> {
+    adapter.casting().and_then(|c| c.conversion())
 }
 
 /// The form an adapter's engine returns geometries in, when it names one.
