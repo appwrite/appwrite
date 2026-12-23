@@ -494,8 +494,8 @@ class Create extends Base
                 }
             }
 
-            $logs = $this->truncate('Logs', $executionResponse['logs'] ?? '', APP_FUNCTION_LOG_LENGTH_LIMIT);
-            $errors = $this->truncate('Errors', $executionResponse['errors'] ?? '', APP_FUNCTION_ERROR_LENGTH_LIMIT);
+            $logs = $this->truncate('Logs', $executionResponse['logs'] ?? null, APP_FUNCTION_LOG_LENGTH_LIMIT);
+            $errors = $this->truncate('Errors', $executionResponse['errors'] ?? null, APP_FUNCTION_ERROR_LENGTH_LIMIT);
 
             /** Update execution status */
             $status = $executionResponse['statusCode'] >= 500 ? 'failed' : 'completed';
@@ -563,10 +563,14 @@ class Create extends Base
 
     /**
      * Logs are text, but a function can write any bytes. Invalid ones are replaced, then the
-     * last characters within the limit are kept behind a warning.
+     * last characters within the limit are kept behind a warning. Anything but text is left out.
      */
-    private function truncate(string $kind, string $text, int $limit): string
+    private function truncate(string $kind, mixed $text, int $limit): string
     {
+        if (!\is_string($text)) {
+            return '';
+        }
+
         $substitute = \mb_substitute_character();
         \mb_substitute_character(0xFFFD);
         $text = \mb_scrub($text, 'UTF-8');
