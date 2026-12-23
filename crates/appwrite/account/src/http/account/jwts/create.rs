@@ -29,6 +29,7 @@ pub const ROUTE: Route = route!(
         abuse: JWT_LIMITS,
         authentication: Some(Authentication::Jwt),
         impersonation: Some(Impersonation::Allow),
+        admin_mode: true,
         ..Labels::NONE
     },
     dry_run: true,

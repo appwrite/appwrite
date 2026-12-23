@@ -300,6 +300,10 @@ impl Outcome {
 
     fn record(&self, word: &'static str, reason: &'static str) {
         self.count(word, reason);
+        // The counter is enough for a row that was stored as written.
+        if word == "match" {
+            return;
+        }
         if self.update {
             tracing::info!(parent: None, route = self.route, word, pre = self.pre, reason, "database update readback");
         } else {
