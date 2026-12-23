@@ -18,8 +18,8 @@ use utopia_http::{Method as HttpMethod, Response};
 use utopia_query::{CursorDirection, Method};
 use utopia_validators::object::Range;
 
-use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
+use appwrite_core::database::{LIMIT_COUNT, server};
 use appwrite_core::platform::params::{Bool, Input, Parameter, ProjectUid, SdkOptions};
 use appwrite_core::platform::{ActionContext, Context, Labels, ListedQuery, Route};
 use appwrite_core::telemetry::ListTimeoutStage as Stage;
@@ -215,8 +215,21 @@ pub(crate) async fn list(
         }
     };
     let project_sequence = context.project().sequence.clone();
+    let project_dsn = context.project().database.clone();
+    let running = Instant::now();
     // A list that times out here marks its collection's lists as timing out.
     let answered = |error: &Error| {
+        if error.kind == ErrorType::DatabaseTimeout {
+            let dsn = parents.database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            tracing::warn!(
+                project = project_sequence,
+                table = parents.table,
+                server = server(&dsn, &project_dsn),
+                duration_ms = running.elapsed().as_millis() as u64,
+                alone = in_flight.as_ref().is_some_and(InFlight::alone),
+                "a list timed out"
+            );
+        }
         if in_flight.as_ref().is_some_and(|in_flight| in_flight.answered(error)) {
             tracing::warn!(
                 project = project_sequence,
