@@ -579,10 +579,10 @@ mod tests {
         Request::from_http(&parts, Bytes::copy_from_slice(body), None)
     }
 
-    fn presigned_request(method: &str, uri: &str, secret: &str, date: &str, expires: i64) -> Request {
+    fn presigned_request(access_key: &str, method: &str, uri: &str, secret: &str, date: &str, expires: i64) -> Request {
         let short_date = &date[..8];
         let scope = format!("{short_date}/us-east-1/s3/aws4_request");
-        let cred = format!("project-test/{scope}");
+        let cred = format!("{access_key}/{scope}");
         let expires_str = expires.to_string();
         let params = [
             ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
@@ -638,8 +638,46 @@ mod tests {
         );
         assert_eq!(verify(&unsigned, &project, &["files.read"]).unwrap().id, "key-test");
 
-        let pre = presigned_request("PUT", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
+        let pre = presigned_request("project-test", "PUT", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
         assert_eq!(verify(&pre, &project, &["files.write"]).unwrap().id, "key-test");
+    }
+
+    #[test]
+    fn matches_the_access_key_to_the_project_or_environment() {
+        let secret = "test-api-key-secret";
+        let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
+        let mut environment = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
+        environment.id = "environment-test".into();
+        environment.document.put("parentId", "project-test".into());
+        environment.document.put("environmentId", "staging".into());
+
+        for (access_key, resolved, accepted) in [
+            ("project-test/staging", &environment, true),
+            ("project-test/staging", &project, false),
+            ("project-test", &environment, false),
+            ("project-test/other", &environment, false),
+        ] {
+            // The access key is not part of what a header signature covers.
+            let signed = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", None, &[]);
+            let mut builder = http::Request::builder().method("GET").uri("/v1/s3/bucket/object.txt");
+            for (name, values) in signed.headers().iter() {
+                for v in values {
+                    builder = builder
+                        .header(name, v.replace("Credential=project-test/", &format!("Credential={access_key}/")));
+                }
+            }
+            let (parts, ()) = builder.body(()).unwrap().into_parts();
+            let header = Request::from_http(&parts, Bytes::new(), None);
+            assert_eq!(verify(&header, resolved, &["files.read"]).is_ok(), accepted, "{access_key} in {}", resolved.id);
+
+            let presigned = presigned_request(access_key, "GET", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
+            assert_eq!(
+                verify(&presigned, resolved, &["files.read"]).is_ok(),
+                accepted,
+                "presigned {access_key} in {}",
+                resolved.id
+            );
+        }
     }
 
     #[test]
@@ -695,7 +733,7 @@ mod tests {
         let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
 
         // Expired presigned URL.
-        let expired = presigned_request("GET", "/v1/s3/bucket/object.txt", secret, &amz_now(-120), 60);
+        let expired = presigned_request("project-test", "GET", "/v1/s3/bucket/object.txt", secret, &amz_now(-120), 60);
         assert!(verify(&expired, &project, &["files.read"]).is_err());
 
         // Missing scope.
