@@ -92,7 +92,7 @@ impl Hooks for Brands {
 #[utopia_async::test]
 async fn an_edition_picks_the_platform_a_mail_is_sent_for() {
     let pools = pools("account-brand").await;
-    seed(&pools, "{}").await;
+    seed(&pools, r#"{"sessionAlerts": true}"#).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
     let served =
@@ -118,5 +118,19 @@ async fn an_edition_picks_the_platform_a_mail_is_sent_for() {
         assert_eq!(mail["platform"]["platformName"], name);
     }
     assert_eq!(mails[0]["platform"]["logoUrl"], "https://brand.example/logo.png");
+
+    // The alert of a sign-in is built apart from the other mails; the first session sends none.
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery"});
+    let signed_up = send_json(&served, "POST", "/v1/account", &[], Some(&account)).await;
+    assert_eq!(signed_up.status, 201, "{}", signed_up.body);
+    for headers in [vec![], vec![("x-appwrite-platform", "Brand")]] {
+        let answer = send_json(&served, "POST", "/v1/account/sessions/email", &headers, Some(&account)).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+        support::settle().await;
+    }
+    let mails = messages(&sent, "LPUSH", "utopia-queue.queue.v1-mails");
+    assert_eq!(mails.len(), 3, "{mails:?}");
+    let alert = &mails[2]["payload"];
+    assert_eq!((&alert["template"], &alert["platform"]["platformName"]), (&json!("session-alert"), &json!("Brand")));
     remove_databases("account-brand");
 }
