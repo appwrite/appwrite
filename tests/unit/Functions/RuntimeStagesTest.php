@@ -128,6 +128,20 @@ final class RuntimeStagesTest extends TestCase
         $this->assertSame(RuntimeStages::MIGRATED, RuntimeStages::load('enabled', $file, '')->stage('node-16.0', self::at('2030-01-01')));
     }
 
+    public function testAnnounceReportsStagesWithoutRefusingAnything(): void
+    {
+        $stages = RuntimeStages::load('announce', $this->schedule(), '');
+        $frozen = self::at('2027-03-01');
+
+        $this->assertFalse($stages->enforced());
+        $this->assertSame(RuntimeStages::FROZEN, $stages->stage('node-16.0', $frozen));
+        $this->assertSame('node-26', $stages->replacement('node-16.0'));
+        $stages->assertSelectable('node-16.0', $frozen, 'functions');
+        $stages->assertBuildable('node-16.0', $frozen, 'sites');
+
+        $this->assertTrue(RuntimeStages::load('enabled', $this->schedule(), '')->enforced());
+    }
+
     public function testOverridesReplaceTheFilesEntryForAVersion(): void
     {
         $stages = RuntimeStages::load('enabled', $this->schedule(), '{"node-22": {"deprecatedAt": "2027-01-01", "frozenAt": "2027-01-15"}, "python-3.9": {}}');
@@ -140,7 +154,7 @@ final class RuntimeStagesTest extends TestCase
 
     public function testLoadRefusesAnUnknownModeAndAMissingFile(): void
     {
-        foreach ([['enable', $this->schedule()], ['enabled', '/nonexistent/runtime-stages.json']] as [$mode, $file]) {
+        foreach ([['enable', $this->schedule()], ['enabled', '/nonexistent/runtime-stages.json'], ['announce', '/nonexistent/runtime-stages.json']] as [$mode, $file]) {
             try {
                 RuntimeStages::load($mode, $file, '');
                 $this->fail("Loading with {$mode} and {$file} succeeded.");
@@ -152,12 +166,11 @@ final class RuntimeStagesTest extends TestCase
 
     public function testShippedScheduleIsValid(): void
     {
-        $file = __DIR__ . '/../../../app/config/runtime-stages.json';
-        if (!\is_file($file)) {
-            $this->markTestSkipped('app/config/runtime-stages.json is generated with the docs and not present yet.');
-        }
+        // Enforcement loads this file at boot, and refuses to start when it's missing or invalid.
+        $stages = RuntimeStages::load('enabled', __DIR__ . '/../../../app/config/runtime-stages.json', '');
 
-        $this->assertSame(RuntimeStages::SUPPORTED, RuntimeStages::load('enabled', $file, '')->stage('node-26', self::at('2027-01-01')));
+        $this->assertSame(RuntimeStages::SUPPORTED, $stages->stage('node-26', self::at('2027-01-01')));
+        $this->assertSame(RuntimeStages::FROZEN, $stages->stage('node-16.0', self::at('2027-02-28')));
     }
 
     private function schedule(): string
