@@ -733,7 +733,12 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 // A store that cannot be reached is an outage to ride out, not a reason to stop:
                 // the window stays uncommitted and is delivered again, and the lease fences
                 // whichever instance leads once the store answers.
-                Err(Error::Redis(error)) if error.is_io_error() => {
+                Err(Error::Redis(error))
+                    if error.is_io_error()
+                        || error.is_connection_dropped()
+                        || error.is_connection_refusal()
+                        || error.is_timeout() =>
+                {
                     self.metrics.error("store");
                     self.clear_pending();
                     pause = self.tick;
