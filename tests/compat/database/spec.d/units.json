@@ -164,6 +164,7 @@
     "vendor/utopia-php/database/tests/unit/StatisticalAggregateContractTest.php": "Every test stubs PDO/PDOStatement (PHPUnit test doubles scripting the driver's replies)",
     "vendor/utopia-php/database/tests/unit/SwooleAbsentTest.php": "Runs a fixture script in a separate PHP process without the swoole extension: PHP packaging, no counterpart in Rust",
     "vendor/utopia-php/database/tests/unit/TransactionStateTest.php": "Every test drives the library through test-defined subclasses (TransactionStateConnection)",
+    "vendor/utopia-php/database/tests/unit/UnconfirmedCommitTest.php": "Every test scripts the result of a commit through PDO test doubles: an unconfirmed, a rolled back and a never sent commit are covered by Rust tests (crates/utopia/database/tests/unconfirmed_commit.rs)",
     "vendor/utopia-php/database/tests/unit/UnconfirmedSchemaChangeTest.php": "Every test builds anonymous subclasses of Utopia\\Database\\Adapter\\SQLite overriding their internals",
     "vendor/utopia-php/database/tests/unit/UnindexedJoinTenantTest.php": "Every test stubs PDO/PDOStatement (PHPUnit test doubles scripting the driver's replies)",
     "vendor/utopia-php/database/tests/unit/Vector/VectorValidationTest.php": "Every test uses PHPUnit test doubles (Adapter)",
