@@ -7,7 +7,8 @@ mod support;
 use appwrite_databases::unported::Unported;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, BOB, Hashes, Stack, collection_of, column, document, key, remove_databases, stack, stack_with_cache,
+    ADA, BOB, Hashes, Stack, collection_of, column, document, key, remove_databases, set_encryption_key, stack,
+    stack_with_cache,
 };
 use utopia_database::{Attribute, Query, Value};
 
@@ -188,6 +189,7 @@ async fn an_aggregation_answers_aggregate_rows() {
 #[utopia_async::test]
 async fn aggregations_of_an_encrypted_column_are_refused() {
     const VAULTS: &str = "/v1/databases/legacy/collections/vaults/documents";
+    set_encryption_key();
     let stack = stack("encrypted-aggregate").await;
     let seeded = &stack.seeded;
     let columns = vec![
