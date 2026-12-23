@@ -7,12 +7,14 @@ use appwrite_account::Account;
 use appwrite_core::auth::jwt;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::Module;
+use appwrite_core::validators::CustomId;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, key, messages, refused, remove_databases, send, stack,
     stack_configured,
 };
-use utopia_database::{Document, PermissionType, Query, Value};
+use utopia_database::{Document, Query, Value};
+use utopia_validators::object::Validator;
 
 #[utopia_async::test]
 async fn the_name_is_updated() {
@@ -571,8 +573,8 @@ async fn a_new_user_cannot_have_the_id_zero() {
         config.sms_provider = "sms://user:secret@mock".to_owned();
     })
     .await;
-    let users = async || stack.db.find("users", vec![Query::limit(100)], PermissionType::Read).await.unwrap().len();
-    let before = users().await;
+    let stored = async |collection| stack.db.count(collection, Vec::new(), None).await.unwrap();
+    let (users, tokens) = (stored("users").await, stored("tokens").await);
     let body = |route: &str, id: &str, number: usize| match route {
         "/v1/account/tokens/phone" => {
             json!({"userId": id, "phone": format!("+1555000{number}{number}{number}{number}")})
@@ -584,11 +586,19 @@ async fn a_new_user_cannot_have_the_id_zero() {
     };
     let routes =
         ["/v1/account", "/v1/account/tokens/email", "/v1/account/tokens/magic-url", "/v1/account/tokens/phone"];
+    let mut answers = Vec::new();
     for route in routes {
         let answer = stack.send("POST", route, &[], body(route, "0", 1)).await;
-        assert_eq!(refused(&answer), (400, "general_argument_invalid"), "{route}: {}", answer.body);
+        answers.push((route, answer.status, answer.body["type"].clone(), answer.body["message"].clone()));
     }
-    assert_eq!(users().await, before, "a refused user was stored");
+    let message = format!("Invalid `userId` param: {}", CustomId.description());
+    let expected = routes.map(|route| (route, 400, json!("general_argument_invalid"), json!(message)));
+    assert_eq!(answers, expected);
+    assert_eq!((stored("users").await, stored("tokens").await), (users, tokens), "a refused user was stored");
+    for queue in ["v1-mails", "v1-messaging"] {
+        assert!(stack.queued(queue).await.is_empty(), "a refused user was sent a code in {queue}");
+    }
+    assert!(stack.events().await.is_empty(), "a refused user was announced");
 
     for (place, route) in routes.into_iter().enumerate() {
         for (number, id) in [(1, "0".repeat(place + 2)), (2, format!("0{place}a")), (3, "unique()".to_owned())] {
@@ -596,6 +606,15 @@ async fn a_new_user_cannot_have_the_id_zero() {
             assert_eq!(answer.status, 201, "{route} {id}: {}", answer.body);
         }
     }
-    assert_eq!(users().await, before + 12);
+    assert_eq!(stored("users").await, users + 12);
+
+    // An address or a number that has an account leaves the ID unused.
+    for (place, route) in routes.into_iter().enumerate().skip(1) {
+        let answer = stack.send("POST", route, &[], body(route, "0", 1)).await;
+        assert_eq!(answer.status, 201, "{route}: {}", answer.body);
+        let token = stack.document("tokens", answer.body["$id"].as_str().unwrap()).await;
+        assert_eq!(token.string("userId"), Some("0".repeat(place + 2)), "{route}");
+    }
+    assert_eq!(stored("users").await, users + 12);
     remove_databases("zero");
 }

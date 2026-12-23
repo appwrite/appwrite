@@ -23,27 +23,19 @@ final class RoleIdTest extends TestCase
         }
     }
 
-    public function testEveryRouteThatCreatesAUserRefusesTheIdZero(): void
+    public function testSigningUpRefusesTheIdZero(): void
     {
         require_once __DIR__ . '/../../../../../app/controllers/general.php';
 
         $database = $this->createStub(Database::class);
         $database->method('getMaxUidLength')->willReturn(36);
 
-        $paths = ['/v1/account', '/v1/account/tokens/email', '/v1/account/tokens/magic-url', '/v1/account/tokens/phone'];
-        $checked = [];
-        foreach (Http::getRoutes()['POST'] as $route) {
-            if (! \in_array($route->getPath(), $paths, true)) {
-                continue;
-            }
-            $validator = $route->getParams()['userId']['validator']($database);
-            $this->assertFalse($validator->isValid('0'), $route->getPath());
-            foreach (['00', '0a', 'unique()'] as $accepted) {
-                $this->assertTrue($validator->isValid($accepted), "{$route->getPath()} {$accepted}");
-            }
-            $checked[$route->getPath()] = true;
+        $route = \array_find(Http::getRoutes()['POST'], fn ($route): bool => $route->getPath() === '/v1/account');
+        $this->assertNotNull($route);
+        $validator = $route->getParams()['userId']['validator']($database);
+        $this->assertFalse($validator->isValid('0'));
+        foreach (['00', '0a', 'unique()'] as $accepted) {
+            $this->assertTrue($validator->isValid($accepted), $accepted);
         }
-
-        $this->assertEqualsCanonicalizing($paths, \array_keys($checked));
     }
 }

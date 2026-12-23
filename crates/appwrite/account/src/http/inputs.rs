@@ -153,7 +153,7 @@ pub(crate) struct UniqueUserId;
 impl Input for UniqueUserId {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        Ok(context.optional_str(name, "unique()", &RoleId)?.unwrap_or_default())
+        Ok(context.optional_str(name, "unique()", &CustomId)?.unwrap_or_default())
     }
 }
 
