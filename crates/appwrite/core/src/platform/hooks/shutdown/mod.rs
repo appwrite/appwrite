@@ -158,11 +158,12 @@ pub(in crate::platform) fn prepare(
         context.route.audit().map(|audit| resource_params(&context, audit.resource)).unwrap_or_default();
     let audit_user_id = context.roles_user().map(|u| u.id.clone()).unwrap_or_default();
     // The `session` group's session limit: the user of the session created.
-    let session_user = if context.route.has_group(Group::Session) && status.is_success() {
-        serde_json::from_slice::<Value>(&body)
-            .ok()
-            .and_then(|b| b.get("userId").and_then(Value::as_str).map(str::to_owned))
-            .filter(|id| !id.is_empty())
+    let session_user = if context.route.has_group(Group::Session) && status.as_u16() < 400 {
+        let named = || {
+            let body = status.is_success().then(|| serde_json::from_slice::<Value>(&body).ok()).flatten()?;
+            body.get("userId").and_then(Value::as_str).map(str::to_owned)
+        };
+        context.events.session_user.clone().or_else(named).filter(|id| !id.is_empty())
     } else {
         None
     };
