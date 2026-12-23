@@ -293,6 +293,23 @@ fn policy_account_devices() -> Model {
     model
 }
 
+fn policy_integrity() -> Model {
+    let mut model = Model::named("Policy Integrity");
+    model.conditions.insert("$id".into(), json!("integrity"));
+    policy_id(&mut model);
+    model.required(
+        "mode",
+        "enum",
+        "How client requests without a valid integrity token are treated: disabled, monitor or enforced.",
+        "disabled",
+        "monitor",
+    );
+    model.rules["mode"]["enum"] = json!(["disabled", "monitor", "enforced"]);
+    model.rules["mode"]["enumSDKName"] = json!("IntegrityMode");
+    model.required("duration", "integer", "Integrity token lifetime in seconds.", 3600, 3600);
+    model
+}
+
 fn auth_provider() -> Model {
     let mut model = Model::named("AuthProvider");
     model.required("key", "string", "Auth Provider.", "", "github");
@@ -327,6 +344,7 @@ fn platform_web() -> Model {
     );
     platform_fields(&mut model);
     model.required("hostname", "string", "Web app hostname. Empty string for other platforms.", "", "app.example.com");
+    model.required("integrity", "string", "Provider that verifies requests from this web app: proof-of-work, turnstile or recaptcha. Empty when none is set up.", "", "proof-of-work");
     model.required(
         "key",
         "string",
@@ -353,6 +371,28 @@ fn platform_android() -> Model {
     model.required("applicationId", "string", "Android application ID.", "", "com.company.appname");
     model.required("fingerprints", "string", "SHA-256 fingerprints of the certificates the app is signed with. Passkeys created in the app are accepted when its signature matches one.", json!([]), "14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5");
     model.rules["fingerprints"]["array"] = json!(true);
+    model.required(
+        "integrity",
+        "string",
+        "Integrity provider that verifies requests from this app: play-integrity. Empty when none is set up.",
+        "",
+        "play-integrity",
+    );
+    model.required("cloudProjectNumber", "string", "Number of the Google Cloud project the app requests Play Integrity tokens with. Empty when Play Integrity is not set up.", "", "123456789012");
+    model.required(
+        "deviceIntegrity",
+        "string",
+        "Device level a Play Integrity token must meet: none, basic, device or strong.",
+        "none",
+        "none",
+    );
+    model.required(
+        "allowUnrecognizedVersion",
+        "boolean",
+        "Whether versions of the app Google Play does not recognize pass Play Integrity.",
+        false,
+        false,
+    );
     model
 }
 
@@ -487,6 +527,7 @@ pub fn register_policy_models(models: &mut Models) {
     models.insert("policyDenyCorporateEmail".into(), policy_deny_corporate_email());
     models.insert("policyDenyRealtimeGuests".into(), policy_deny_realtime_guests());
     models.insert("policyAccountDevices".into(), policy_account_devices());
+    models.insert("policyIntegrity".into(), policy_integrity());
     models.insert("authProvider".into(), auth_provider());
     models.insert("platformWeb".into(), platform_web());
     models.insert("platformApple".into(), platform_apple());

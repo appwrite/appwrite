@@ -405,6 +405,60 @@ fn jwt() -> Model {
     model
 }
 
+fn integrity_token() -> Model {
+    let mut model = Model::named("Integrity Token");
+    model.required("token", "string", "Integrity token. Send it in the X-Appwrite-Integrity header until it expires.", "", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c");
+    model.rules["token"]["format"] = json!("password");
+    model.required("expire", "datetime", "Token expiration date in ISO 8601 format.", "", DATETIME);
+    model.required(
+        "ttl",
+        "integer",
+        "Token lifetime in seconds, so a client can refresh it without relying on its own clock.",
+        0,
+        3600,
+    );
+    model
+}
+
+fn integrity_challenge() -> Model {
+    let mut model = Model::named("Integrity Challenge");
+    model.required(
+        "$id",
+        "string",
+        "Challenge ID. Send it back with the answer to receive an integrity token.",
+        "",
+        "bb8ea5c16897e9",
+    );
+    model.required("challenge", "string", "Play Integrity only: the value to attest. Pass its hex SHA-256 as the requestHash of the Play Integrity token. Empty for proof-of-work.", "", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08");
+    model.required("cloudProjectNumber", "string", "Play Integrity only: the Google Cloud project number to prepare the standard Play Integrity request with. Empty for proof-of-work.", "", "123456789012");
+    model.required("nonce", "string", "Proof-of-work only: the nonce to hash. The answer is a string where the SHA-256 of nonce, a colon and the answer starts with at least `difficulty` zero bits. Empty for Play Integrity.", "", "5e5ea5c16897e5e5e3b4e9a3c7f0d2a1");
+    model.required(
+        "difficulty",
+        "integer",
+        "Proof-of-work only: leading zero bits the hash must have. 0 for Play Integrity.",
+        0,
+        18,
+    );
+    model.required("expire", "datetime", "Challenge expiration date in ISO 8601 format.", "", DATETIME);
+    model
+}
+
+fn integrity_debug_token() -> Model {
+    let mut model = Model::named("Integrity Debug Token");
+    model.required("$id", "string", "Debug token ID.", "", "5e5ea5c16897e");
+    model.required("$createdAt", "datetime", "Debug token creation date in ISO 8601 format.", "", DATETIME);
+    model.required("name", "string", "Debug token name.", "", "Android emulator");
+    model.required(
+        "secret",
+        "string",
+        "Debug token secret, returned only when the token is created. Empty everywhere else.",
+        "",
+        "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    );
+    model.rules["secret"]["format"] = json!("password");
+    model
+}
+
 fn locale() -> Model {
     let mut model = Model::named("Locale");
     model.required("ip", "string", "User IP address.", "", "127.0.0.1");
@@ -461,6 +515,9 @@ pub fn register_account_models(models: &mut Models) {
     models.insert("notification".into(), notification());
     models.insert("token".into(), token());
     models.insert("jwt".into(), jwt());
+    models.insert("integrityToken".into(), integrity_token());
+    models.insert("integrityChallenge".into(), integrity_challenge());
+    models.insert("integrityDebugToken".into(), integrity_debug_token());
     models.insert("locale".into(), locale());
     models.insert("localeCode".into(), locale_code());
 }

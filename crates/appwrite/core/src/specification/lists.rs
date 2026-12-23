@@ -104,6 +104,7 @@ fn policies() -> Model {
         "policyDenyRealtimeGuests",
         "policyPasskey",
         "policyAccountDevices",
+        "policyIntegrity",
     ],"required":true,"description":"List of policies.","default":[],"example":"","array":true}),
     );
     model
@@ -176,6 +177,10 @@ pub fn general_and_list_models() -> Models {
     models.insert("alertList".into(), list("Alerts List", "alerts", "alert"));
     models.insert("escalationList".into(), list("Escalations List", "escalations", "escalation"));
     models.insert("keyList".into(), list("API Keys List", "keys", "key"));
+    models.insert(
+        "integrityDebugTokenList".into(),
+        list("Integrity Debug Tokens List", "debugTokens", "integrityDebugToken"),
+    );
     models.insert("transferList".into(), list("Transfers List", "transfers", "transfer"));
     models.insert("authProviderList".into(), list("Auth Providers List", "platforms", "authProvider"));
     models.insert("countryList".into(), list("Countries List", "countries", "country"));
