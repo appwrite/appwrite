@@ -141,7 +141,11 @@ fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate
     unported::count(state, reason, route.path());
     let mut response = refusal(state, &crate::Error::with_message(kind, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path()), ..Matched::default() });
+    response.extensions_mut().insert(Matched {
+        route: Some(route.path()),
+        log_refusals: route.labels().log_refusals && !state.is_shadow(),
+        ..Matched::default()
+    });
     response
 }
 
@@ -313,6 +317,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         project: context.project.id.clone(),
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
+        log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()

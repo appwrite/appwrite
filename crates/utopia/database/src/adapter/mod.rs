@@ -1598,6 +1598,27 @@ pub trait Casting: Send + Sync {
     /// A datetime string as the value the engine compares stored datetimes
     /// with (`castDatetime()`).
     fn cast_datetime(&self, value: &str) -> Result<Value>;
+
+    /// The same conversions, when they need nothing of the connection but its schema mode: a pool
+    /// then converts with them and checks no connection out.
+    fn conversion(&self) -> Option<&'static dyn Conversion> {
+        None
+    }
+}
+
+/// The conversions of a [`Casting`] adapter without a connection. `defined` is whether the
+/// connection would answer [`Capability::DefinedAttributes`].
+///
+/// Not in PHP.
+pub trait Conversion: Send + Sync {
+    /// [`Casting::cast_before`].
+    fn cast_before(&self, defined: bool, collection: &Collection, document: Document) -> Result<Document>;
+
+    /// [`Casting::cast_after`].
+    fn cast_after(&self, defined: bool, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>>;
+
+    /// [`Casting::cast_datetime`].
+    fn cast_datetime(&self, value: &str) -> Result<Value>;
 }
 
 /// An adapter that talks to a server over a connection it can check,
