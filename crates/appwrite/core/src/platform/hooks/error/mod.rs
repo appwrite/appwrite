@@ -68,6 +68,9 @@ fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
     let Some(failure) = error.database_failure() else {
         return error;
     };
+    // A write rolled back over a lock applied nothing, whatever the request's flag says: the flag
+    // is set as soon as a write gets a connection.
+    let may_have_applied = may_have_applied && failure != DatabaseFailure::Contention;
     match hooks.database_failure(failure, may_have_applied) {
         Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
         None => error,
@@ -165,7 +168,7 @@ fn xml_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{COMMIT_UNCONFIRMED, CustomType, ErrorType, POOL_EXHAUSTED};
+    use crate::error::{COMMIT_UNCONFIRMED, CONTENTION, CustomType, ErrorType, POOL_EXHAUSTED};
     use crate::platform::{DatabaseFailure, DefaultHooks};
 
     static UNAVAILABLE: CustomType =
@@ -223,5 +226,18 @@ mod tests {
             (own.kind.name(), own.status(), own.public_message()),
             ("database_outcome_unknown", 503, "Read back.")
         );
+    }
+
+    /// A write rolled back over a lock applied nothing: an edition answers it with its type for
+    /// that, also when the request is marked as one that may have applied a write.
+    #[test]
+    fn an_edition_answers_a_write_rolled_back_over_a_lock_as_not_applied() {
+        let lost = || Error::with_code(ErrorType::Custom(&CONTENTION), "Deadlock detected", 500);
+        let ce = edition(&DefaultHooks, lost(), true);
+        assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
+        for may_have_applied in [false, true] {
+            let own = edition(&Refusing, lost(), may_have_applied);
+            assert_eq!((own.kind.name(), own.status(), own.public_message()), ("database_unavailable", 503, "Retry."));
+        }
     }
 }

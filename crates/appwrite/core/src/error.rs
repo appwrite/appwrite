@@ -261,6 +261,16 @@ pub static COMMIT_UNCONFIRMED: CustomType = CustomType {
     publish: true,
 };
 
+/// The type of a write the database rolled back over a lock another writer held
+/// ([`utopia_database::Kind::Contention`], once the library's own tries are used up): CE's
+/// `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONTENTION: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
 /// Status codes that pass through to clients; everything else becomes 500.
 const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
 
@@ -326,6 +336,15 @@ impl Error {
         Self::with_code(ErrorType::GeneralUnknown, message, 500)
     }
 
+    /// A single write the database rolled back over a lock another writer held
+    /// ([`CONTENTION`]), logged under its own message: nothing of the write was applied. Only for
+    /// a failure of the request's one write, as an earlier write of the request would stand.
+    #[track_caller]
+    pub fn contention(error: &utopia_database::Error) -> Self {
+        tracing::warn!(error = %error, "database write contention");
+        Self::with_code(ErrorType::Custom(&CONTENTION), error.to_string(), 500)
+    }
+
     /// The status code sent to clients.
     pub fn status(&self) -> u16 {
         if PUBLIC_CODES.contains(&self.code) { self.code } else { 500 }
@@ -341,13 +360,15 @@ impl Error {
     }
 
     /// The database failure an edition may answer with a type of its own
-    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`]).
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`CONTENTION`]).
     pub fn database_failure(&self) -> Option<DatabaseFailure> {
         let ErrorType::Custom(kind) = self.kind else { return None };
         if std::ptr::eq(kind, &POOL_EXHAUSTED) {
             Some(DatabaseFailure::PoolExhausted)
         } else if std::ptr::eq(kind, &COMMIT_UNCONFIRMED) {
             Some(DatabaseFailure::CommitUnconfirmed)
+        } else if std::ptr::eq(kind, &CONTENTION) {
+            Some(DatabaseFailure::Contention)
         } else {
             None
         }
@@ -446,6 +467,18 @@ mod tests {
         assert_eq!(error.database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
         assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
         assert_eq!(error.public_message(), "Server Error");
+    }
+
+    /// A write rolled back over a lock answers `general_unknown`, 500, told apart from other
+    /// failures; the conversion of a database error alone does not tell it apart.
+    #[test]
+    fn a_write_rolled_back_over_a_lock_is_general_unknown_told_apart() {
+        let lost = utopia_database::Error::new(utopia_database::Kind::Contention, "Deadlock detected");
+        let error = Error::contention(&lost);
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::Contention));
+        assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+        assert_eq!(error.public_message(), "Server Error");
+        assert_eq!(Error::from(lost).database_failure(), None);
     }
 
     #[test]
