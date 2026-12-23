@@ -19,7 +19,11 @@ use crate::base::{new_user, store_target, store_user, user_role};
 use crate::http::inputs::{Custom, EmailInput, NewPassword};
 use crate::{GROUPS_AUTH, SESSIONS_WRITE, audit};
 
-const LIMITS: &[Limit] = &[Limit::attempts(&[Part::Url, Part::Ip], 10, 3600)];
+const LIMITS: &[Limit] = &[
+    // Every alias of one inbox counts as its canonical address, so one inbox cannot open an account per alias
+    Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 3, 86400),
+    Limit::attempts(&[Part::Url, Part::Ip], 10, 3600),
+];
 
 params! { Params {
     user_id: param!("userId", Custom, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),

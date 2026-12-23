@@ -161,18 +161,22 @@ fn values(context: &Context) -> Vec<(String, String)> {
             Value::Number(n) => n.to_string(),
             other => php_std::json::to_string(other, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
         };
-        // Sign in matches emails, and directories match usernames,
-        // case-insensitively, so the limit must too. The aliases of one inbox
-        // (`a.lex+1@gmail.com`, `alex@gmail.com`) reach the same person, so
-        // they share a count.
-        let text = match name.as_str() {
-            "email" => canonical(text.to_ascii_lowercase()),
-            "username" => text.trim_matches(TRIM).to_ascii_lowercase(),
-            _ => text,
-        };
-        values.push((format!("param.{name}"), text));
+        values.push(param(name, text));
     }
     values
+}
+
+/// One `param.<name>` value. Sign in matches emails, and directories match
+/// usernames, case-insensitively, so the limit must too. The aliases of one
+/// inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) reach the same person, so
+/// they share a count.
+fn param(name: &str, text: String) -> (String, String) {
+    let text = match name {
+        "email" => canonical(text.to_ascii_lowercase()),
+        "username" => text.trim_matches(TRIM).to_ascii_lowercase(),
+        _ => text,
+    };
+    (format!("param.{name}"), text)
 }
 
 /// `Limit::canonical()`: the address's canonical form, or the address as
@@ -216,15 +220,25 @@ mod tests {
         assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
     }
 
-    /// Every alias of one inbox counts as its canonical address, as PHP's
-    /// `Limit::values()` keeps it, and an address with no canonical form as written.
+    /// Every alias of one inbox keys one count, as PHP's `Limit::values()`
+    /// keeps it, another inbox its own, and an address with no canonical form
+    /// counts as written.
     #[test]
-    fn inbox_aliases_count_as_one_address() {
-        for alias in ["alexcarter@gmail.com", "alex.carter@gmail.com", "a.l.e.x.c.a.r.t.e.r+1@googlemail.com"] {
-            assert_eq!(canonical(alias.to_owned()), "alexcarter@gmail.com");
+    fn inbox_aliases_share_one_key() {
+        let limit = Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600);
+        let key = |email: &str| {
+            let values = [
+                ("projectId".to_owned(), "p1".to_owned()),
+                ("url".to_owned(), "/v1/account".to_owned()),
+                param("email", email.to_owned()),
+            ];
+            limit.key(&values)
+        };
+        for alias in ["alexcarter@gmail.com", "Alex.Carter@gmail.com", "a.l.e.x.c.a.r.t.e.r+1@googlemail.com"] {
+            assert_eq!(key(alias), "projectId:p1,url:/v1/account,param.email:alexcarter@gmail.com");
         }
-        assert_ne!(canonical("jordanmiller@gmail.com".to_owned()), "alexcarter@gmail.com");
-        assert_eq!(canonical("not an address".to_owned()), "not an address");
+        assert_eq!(key("jordanmiller@gmail.com"), "projectId:p1,url:/v1/account,param.email:jordanmiller@gmail.com");
+        assert_eq!(param("email", "Not An Address".to_owned()).1, "not an address");
     }
 
     /// `param.a|b` is kept per whichever of the params the request carries, under the part's
