@@ -4339,6 +4339,47 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testFunctionsDomainKeepsTheLogEntryOfInvalidCharacters(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Domain with log characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+            'execute' => ['any'],
+        ]);
+        $domain = $this->setupFunctionDomain($functionId);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('log-characters'),
+            'activate' => true,
+        ]);
+
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://' . $domain);
+
+        foreach (['/' => 'invalid', '/?long=1' => 'long'] as $path => $body) {
+            $response = $proxyClient->call(Client::METHOD_GET, $path, [], [], false);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($body, $response['body']);
+
+            $this->assertEventually(function () use ($functionId, $response, $body): void {
+                $execution = $this->getExecution($functionId, $response['headers']['x-appwrite-execution-id']);
+                $this->assertSame(200, $execution['headers']['status-code'], $body);
+                $this->assertSame('completed', $execution['body']['status']);
+                foreach (['logs' => 'Logs', 'errors' => 'Errors'] as $key => $kind) {
+                    if ($body === 'long') {
+                        $this->assertStringStartsWith("[WARNING] {$kind} truncated", $execution['body'][$key]);
+                    } else {
+                        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", $execution['body'][$key]);
+                    }
+                }
+            }, 30_000, 500);
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
     public function testFunctionsDomain()
     {
         $functionId = $this->setupFunction([
