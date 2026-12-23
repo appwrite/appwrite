@@ -189,7 +189,9 @@
     "ip-address": "^10.7.4",
     "seroval": "^1.6.11",
     "seroval-plugins": "^1.6.11",
-    "tar": "^8.0.2"
+    "tar": "^8.0.2",
+    "domutils": "^4.1.2",
+    "es-toolkit": "^1.53.1"
   },
   "pnpm": {
     "overrides": {
@@ -203,7 +205,9 @@
       "ip-address": "^10.7.4",
       "seroval": "^1.6.11",
       "seroval-plugins": "^1.6.11",
-      "tar": "^8.0.2"
+      "tar": "^8.0.2",
+      "domutils": "^4.1.2",
+      "es-toolkit": "^1.53.1"
     }
   },
   "devDependencies": {
