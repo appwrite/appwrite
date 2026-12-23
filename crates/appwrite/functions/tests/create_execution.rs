@@ -505,6 +505,9 @@ async fn subscribers_get_only_the_rendered_execution() {
     for queue in ["v1-functions", "v1-webhooks"] {
         let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
         assert_eq!(event["payload"]["payload"], reply["body"]);
+        // Every message carries the project as `ProjectContext::toArray()` makes it.
+        assert_eq!(event["payload"]["project"], queues[0]["payload"]["project"], "{queue}");
+        assert_eq!(event["payload"]["project"]["readPermissions"], json!(["any"]));
         if queue == "v1-functions" {
             for field in ["function", "functionId", "deployment", "execution"] {
                 assert_eq!(event["payload"].get(field), Some(&Value::Null), "{field}");
@@ -894,6 +897,7 @@ async fn a_stage_completed_meanwhile_is_kept() {
     let pools = pools("onboarding-race").await;
     let seeded = seed(&pools).await;
     seeded.platform.create_attribute("projects", support::filtered("onboarding", "json")).await.unwrap();
+    seeded.platform.update_document("projects", "p1", document_of("onboarding", "{}".into())).await.unwrap();
     let recorder = Arc::new(Failure {
         at: "",
         calls: Default::default(),
