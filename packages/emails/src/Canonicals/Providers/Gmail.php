@@ -36,7 +36,7 @@ class Gmail extends Provider
         $normalizedLocal = $this->removeDots($normalizedLocal);
 
         // Ensure local part is not empty after normalization
-        if (empty($normalizedLocal)) {
+        if ($normalizedLocal === '') {
             throw new \InvalidArgumentException('Email local part cannot be empty after normalization');
         }
 
