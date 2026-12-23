@@ -839,6 +839,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         };
         context.event_param("userId", user.id.clone());
         context.event_param("sessionId", typed.id.clone());
+        context.events().session_user = Some(user.id.clone());
         context.event_payload_sensitive(&model, SESSION_SENSITIVE);
 
         response = redirect("");
