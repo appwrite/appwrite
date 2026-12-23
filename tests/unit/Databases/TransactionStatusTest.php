@@ -141,18 +141,18 @@ final class TransactionStatusTest extends TestCase
         // The claim is stored, the next tries to store `failed` are not.
         $this->project->planCommits(null, ...\array_fill(0, $lost, false));
 
-        $message = $answered = null;
+        $reported = $answered = null;
         $seconds = 0.0;
         // run() leaves every runtime hook on, which breaks the later tests that start a process. A
         // failed assertion inside it would end PHP, so the assertions follow it.
         $hooks = Runtime::getHookFlags();
         try {
-            run(function () use (&$message, &$answered, &$seconds): void {
+            run(function () use (&$reported, &$answered, &$seconds): void {
                 $started = \hrtime(true);
                 try {
                     $this->commit(static fn (): never => throw new \RuntimeException('No database'));
                 } catch (\Throwable $error) {
-                    $message = $error->getMessage();
+                    $reported = $error;
                 }
                 $seconds = (\hrtime(true) - $started) / 1e9;
                 $answered = $this->storedStatus();
@@ -164,7 +164,8 @@ final class TransactionStatusTest extends TestCase
             Runtime::setHookFlags($hooks);
         }
 
-        $this->assertSame('No database', $message);
+        $this->assertInstanceOf(\RuntimeException::class, $reported);
+        $this->assertSame('No database', $reported->getMessage());
         $this->assertLessThan(0.5, $seconds, 'The answer waits for no further try');
         $this->assertSame('committing', $answered);
         $this->assertSame($status, $this->storedStatus());
