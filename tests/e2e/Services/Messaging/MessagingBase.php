@@ -3219,6 +3219,76 @@ trait MessagingBase
         $this->assertEquals($data, $updated['body']['data']['data']);
     }
 
+    public function testCreatePushWithDataAsText(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $push = [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'draft' => true,
+        ];
+
+        $invalid = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            ...$push,
+            'data' => '{"route":',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+
+        $created = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            ...$push,
+            'data' => '{"route":"/home","meta":{"count":2,"flags":["a","b"]}}',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+
+        $message = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $push['messageId'], $headers);
+        $this->assertSame(200, $message['headers']['status-code']);
+        $this->assertEquals([
+            'route' => '/home',
+            'meta' => ['count' => 2, 'flags' => ['a', 'b']],
+        ], $message['body']['data']['data']);
+    }
+
+    public function testUpdatePushWithDataAsText(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $created = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'data' => ['route' => '/home'],
+            'draft' => true,
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $messageId = $created['body']['$id'];
+
+        $invalid = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'data' => '{"route":',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'data' => '{"route":"/posts","meta":{"count":2}}',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+
+        $message = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+        $this->assertSame(200, $message['headers']['status-code']);
+        $this->assertEquals([
+            'route' => '/posts',
+            'meta' => ['count' => 2],
+        ], $message['body']['data']['data']);
+    }
+
     public function testCreateDraftEmailKeepsNullAttachments(): void
     {
         $headers = [

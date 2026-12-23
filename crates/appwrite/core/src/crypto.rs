@@ -90,11 +90,12 @@ pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<
     Some(buffer)
 }
 
-/// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)`: the value encrypted
-/// with a project `key`, `data` being the base64 ciphertext ([`decode`]d as PHP reads it),
-/// authenticated with `aad`: the exact bytes, which need not be UTF-8. `None` when it does not open.
-pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16], aad: &[u8]) -> Option<Vec<u8>> {
-    open_bytes_with_project_key(key, decode(data.as_bytes())?, iv, tag, aad)
+/// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag)`: the value encrypted with a
+/// project `key` and no additional authenticated data, `data` being the base64 ciphertext
+/// ([`decode`]d as PHP reads it): the exact bytes, which need not be UTF-8. `None` when it does
+/// not open.
+pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16]) -> Option<Vec<u8>> {
+    open_bytes_with_project_key(key, decode(data.as_bytes())?, iv, tag, b"")
 }
 
 /// [`open_with_project_key`] of raw `sealed` bytes.
@@ -258,18 +259,23 @@ mod tests {
     #[test]
     fn opens_project_key_values_byte_exact_and_lenient_base64() {
         let key = [7u8; 32];
-        let (iv, aad, plain) = ([1u8; 12], b"appwrite/1|42|users|secret", b"\xff\x00\xc3\x28");
-        let mut sealed = plain.to_vec();
-        let tag =
-            Aes256Gcm::new(&key.into()).encrypt_in_place_detached(Nonce::from_slice(&iv), aad, &mut sealed).unwrap();
-        let tag: [u8; 16] = tag.into();
-        let data = base64::engine::general_purpose::STANDARD.encode(&sealed);
-        assert_eq!(open_with_project_key(&key, &data, &iv, &tag, aad).as_deref(), Some(&plain[..]));
+        let (iv, plain) = ([1u8; 12], b"\xff\x00\xc3\x28");
+        let seal = |aad: &[u8]| {
+            let mut sealed = plain.to_vec();
+            let tag = Aes256Gcm::new(&key.into())
+                .encrypt_in_place_detached(Nonce::from_slice(&iv), aad, &mut sealed)
+                .unwrap();
+            (base64::engine::general_purpose::STANDARD.encode(&sealed), <[u8; 16]>::from(tag))
+        };
+        let (data, tag) = seal(b"");
+        assert_eq!(open_with_project_key(&key, &data, &iv, &tag).as_deref(), Some(&plain[..]));
         // `openssl_decrypt()` under options `0` reads base64 without its padding.
         let unpadded = data.trim_end_matches('=');
         assert_ne!(unpadded, data);
-        assert_eq!(open_with_project_key(&key, unpadded, &iv, &tag, aad).as_deref(), Some(&plain[..]));
-        assert!(open_with_project_key(&key, &data, &iv, &tag, b"appwrite/1|42|users|other").is_none());
+        assert_eq!(open_with_project_key(&key, unpadded, &iv, &tag).as_deref(), Some(&plain[..]));
+        // A value sealed with additional authenticated data is not this format.
+        let (bound, tag) = seal(b"appwrite/1|42|users|secret");
+        assert!(open_with_project_key(&key, &bound, &iv, &tag).is_none());
     }
 
     #[test]

@@ -586,6 +586,12 @@ impl Connection {
         self.lost.is_some() || self.link.in_transaction()
     }
 
+    /// Whether the open transaction was lost with the connection and not rolled back yet:
+    /// every statement but a `ROLLBACK` is refused without being sent.
+    pub fn lost_transaction(&self) -> bool {
+        self.lost.is_some()
+    }
+
     /// Runs one statement with its bound values and returns its rows.
     ///
     /// SQLite prepares the statement with the values bound natively;

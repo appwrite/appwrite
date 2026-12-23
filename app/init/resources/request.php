@@ -10,6 +10,7 @@ use Appwrite\Auth\Validator\PasswordPwned\HIBP as PasswordPwnedHIBP;
 use Appwrite\Auth\Validator\PasswordPwned\Mock as PasswordPwnedMock;
 use Appwrite\Auth\Validator\PasswordPwned\None as PasswordPwnedNone;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Database\Searches;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Encryption\Project\Keys;
@@ -98,6 +99,8 @@ return function (Container $context): void {
             $project
         );
     }, ['pools', 'telemetry', 'project']);
+
+    $context->set('searches', fn (): Searches => new Searches(), []);
 
     $context->set('authorization', fn () => new Authorization(), []);
 

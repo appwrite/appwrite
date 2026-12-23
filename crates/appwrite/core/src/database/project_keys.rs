@@ -42,8 +42,7 @@ const FIELDS: [&str; 4] = ["data", "iv", "tag", "key"];
 /// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
 /// `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the value carries other fields, the key is another project's,
-/// its row is missing or does not unwrap, or the value was encrypted for another project,
-/// collection, attribute or row.
+/// its row is missing or does not unwrap, or the value does not open under that key.
 pub async fn decrypt(
     fields: &Map<String, Value>,
     database: &Database,
@@ -71,12 +70,6 @@ pub async fn decrypt(
     if project.is_empty() {
         return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
-    // A value is bound to its row: a read that did not carry the row's `$id` fails closed.
-    let id = document.id();
-    if id.is_empty() {
-        return Err("An encrypted value needs its project, collection, attribute and row $id.".to_owned());
-    }
-
     let name = format!("{collection}.{attribute}");
     let Some((key_project, key_version)) =
         fields.get("key").and_then(Value::as_str).and_then(|key| key.rsplit_once(':'))
@@ -106,8 +99,7 @@ pub async fn decrypt(
     };
 
     let key = key(if on_platform { database } else { &opened }, &project, version).await?;
-    let aad = aad(&project, collection, attribute, id);
-    crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
+    crypto::open_with_project_key(&key, data, &iv, &tag)
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
 
@@ -179,12 +171,6 @@ fn to_php_string(value: &Value) -> String {
         Value::Number(number) => number.to_string(),
         _ => String::new(),
     }
-}
-
-/// `Project\Cipher::aad()`: what a value is bound to, its project, collection, attribute and
-/// row `$id`.
-pub fn aad(project: &str, collection: &str, attribute: &str, id: &str) -> String {
-    format!("appwrite/1|{project}|{collection}|{attribute}|{id}")
 }
 
 /// `Project\Cipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
