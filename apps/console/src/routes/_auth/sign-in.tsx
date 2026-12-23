@@ -32,6 +32,7 @@ import {
   passkeySignInErrorMessage,
   signInWithPasskey,
 } from '@/lib/passkeys'
+import { useAccountBlockedToast } from '@/hooks/use-account-blocked-toast'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -58,6 +59,8 @@ const searchSchema = z.object({
     .refine((val) => !val || isValidRelativeRedirect(val), {
       message: 'Redirect must be a relative URL',
     }),
+  /** Set by the server when a provider sign-in fails. */
+  error: z.unknown().optional(),
   // Operator account switching: when an operator is already signed in, this keeps
   // the sign-in form (instead of bouncing to the console) so a second account can
   // join the account switching device. See ConsoleAccountSwitcherDialog.
@@ -118,6 +121,7 @@ function SignInPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
+  const showBlocked = useAccountBlockedToast(search.error)
   const [oauthLoading, setOauthLoading] = useState<OAuthLoginMethod | null>(
     null,
   )
@@ -243,6 +247,11 @@ function SignInPage() {
     onError: async (error: unknown) => {
       if (await openMfaIfRequired(error)) return
 
+      if (error instanceof AppwriteException && error.type === 'user_blocked') {
+        showBlocked()
+        return
+      }
+
       // Show error for other failures
       toast.error(getErrorMessage(error, t('Failed to sign in')))
       console.error('Sign in error:', error)
@@ -288,6 +297,11 @@ function SignInPage() {
       if (await openMfaIfRequired(error)) return
       // Autofill starts before any choice, so stay quiet until the user has picked a passkey.
       if (request.mediation === 'conditional' && !request.selected) return
+
+      if (error instanceof AppwriteException && error.type === 'user_blocked') {
+        showBlocked()
+        return
+      }
 
       toast.error(
         passkeySignInErrorMessage(error, t) ??
