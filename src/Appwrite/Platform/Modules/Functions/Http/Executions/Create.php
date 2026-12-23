@@ -174,6 +174,15 @@ class Create extends Base
 
         $headers = Headers::stripReserved($headers);
 
+        // These wait in the queue or in a schedule, which hold only valid UTF-8. A synchronous one takes any bytes.
+        if ($async) {
+            foreach (['path' => $path, 'headers' => $headers, 'body' => $body] as $param => $value) {
+                if (!\mb_check_encoding($value, 'UTF-8')) {
+                    throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, "Invalid `{$param}` param: Value must be valid UTF-8 when the execution is asynchronous.");
+                }
+            }
+        }
+
         /* @var Document $function */
         $function = $authorization->skip(fn () => $dbForProject->getDocument('functions', $functionId));
 
