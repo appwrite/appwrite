@@ -169,9 +169,7 @@ async fn an_identity_is_deleted_by_its_user_alone() {
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0].0, "users.u1.identities.i1.delete");
     assert_eq!((&events[0].1["$id"], &events[0].1["userId"]), (&json!("i1"), &json!("u1")));
-    // PHP's `audits.resource` names `{request.$identityId}`, a param the
-    // route does not have: the resource never renders and no audit is queued.
-    assert_eq!(stack.audits().await, []);
+    assert_eq!(stack.audits().await, [("identity.delete".into(), "identity/i1".into(), "u1".into())]);
 
     for id in ["i1", "i2", "missing"] {
         let answer = send(&stack.platform, "DELETE", &format!("/v1/account/identities/{id}"), &[ADA]).await;

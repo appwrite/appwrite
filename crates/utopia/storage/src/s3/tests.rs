@@ -832,3 +832,20 @@ async fn list_files_and_delete_path_stream_paginated_listings() {
     assert!(deletes[0].contains("<Key>root/dir/a &amp; 1.txt</Key>"), "{}", deletes[0]);
     assert!(deletes[1].contains("<Key>root/dir/b.txt</Key>"), "{}", deletes[1]);
 }
+
+#[utopia_async::test]
+async fn hashed_body_reuses_valid_precomputed_sha256() {
+    let marker = "a".repeat(64);
+    let body = Body::from_bytes_with_sha256(Bytes::from_static(b"hello world"), marker.clone());
+    let hashed = Hashed::body(body).await.unwrap();
+    assert_eq!(hashed.sha256, marker);
+    assert_eq!(hashed.length, 11);
+}
+
+#[utopia_async::test]
+async fn hashed_body_ignores_invalid_precomputed_sha256() {
+    let body = Body::from_bytes_with_sha256(Bytes::from_static(b"hello world"), "not-a-sha256".to_owned());
+    let hashed = Hashed::body(body).await.unwrap();
+    assert_eq!(hashed.sha256, sha256_hex(b"hello world"));
+    assert_eq!(hashed.length, 11);
+}

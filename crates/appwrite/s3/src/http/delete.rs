@@ -45,7 +45,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     }
 
     if unsupported_subresource(&context.request) {
-        authorize(context, &[if key.is_empty() { "buckets.write" } else { "files.write" }])?;
+        authorize(context, &[if key.is_empty() { "buckets.write" } else { "files.write" }]).await?;
         return Ok(base::send_error(
             "NotImplemented",
             "This S3 feature is not supported by Appwrite Storage.",
@@ -56,7 +56,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
 
     // DeleteBucket (`DELETE /v1/s3/<bucket>`)
     if key.is_empty() {
-        let actor = authorize(context, &["buckets.write"])?;
+        let actor = authorize(context, &["buckets.write"]).await?;
         let db = context.db()?;
         let bucket_doc = bucket(&db, &bucket_id).await?;
         let collection = schema::bucket_collection(&sequence_text(&bucket_doc));
@@ -78,7 +78,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         return Ok(Response::no_content_response());
     }
 
-    let actor = authorize(context, &["files.write"])?;
+    let actor = authorize(context, &["files.write"]).await?;
     let db = context.db()?;
     let bucket_doc = bucket(&db, &bucket_id).await?;
 
