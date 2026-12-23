@@ -252,36 +252,16 @@ pub fn process_exception(e: Error) -> Error {
     }
 }
 
-/// `getViolatedIndex($message)`: the index a duplicate key error names
-/// (`... index: <name> dup key ...`).
+/// `getViolatedIndex($message)`: the index a duplicate key error names, at the first `index:` of the
+/// message. The collation of an index that has one stands between its name and the value, which may
+/// hold the same words.
 pub fn violated_index(message: &str) -> Option<String> {
-    // `/index:\s*(\S+)\s+dup key/`
-    let bytes = message.as_bytes();
-    let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c');
-    let mut from = 0;
-    while let Some(at) = message[from..].find("index:") {
-        let mut i = from + at + "index:".len();
-        while i < bytes.len() && space(bytes[i]) {
-            i += 1;
-        }
-        let start = i;
-        while i < bytes.len() && !space(bytes[i]) {
-            i += 1;
-        }
-        // `\S+` backtracks: the name is the longest run of non-spaces after
-        // which spaces and `dup key` follow, else a shorter one cannot be.
-        if i > start {
-            let mut j = i;
-            while j < bytes.len() && space(bytes[j]) {
-                j += 1;
-            }
-            if j > i && bytes[j..].starts_with(b"dup key") {
-                return Some(message[start..i].to_owned());
-            }
-        }
-        from += at + 1;
-    }
-    None
+    // `/^(?:(?!index:).)*index:\s*(\S+)\s+(?:collation:|dup key)/s`
+    let space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c');
+    let named = message.split_once("index:")?.1.trim_start_matches(space);
+    let (name, rest) = named.split_once(space)?;
+    let rest = rest.trim_start_matches(space);
+    (!name.is_empty() && (rest.starts_with("collation:") || rest.starts_with("dup key"))).then(|| name.to_owned())
 }
 
 /// The client's [`Options`] of a call: the session when one is given, and
@@ -1207,8 +1187,15 @@ mod tests {
     /// PHP: `EngineErrorMappingTest::testAMongoDuplicateNamesTheDocumentIdOnlyWhenTheServerDoes`.
     #[test]
     fn a_duplicate_names_the_document_id_only_when_the_server_does() {
+        const COLLATION: &str = "collation: { locale: \"en\", caseLevel: false, caseFirst: \"off\", strength: 1, numericOrdering: false, alternate: \"non-ignorable\", maxVariable: \"punct\", normalization: false, backwards: false, version: \"57.1\" }";
+        let identifier = format!("index: _uid {COLLATION} dup key: {{ _uid: \"CollationKey(0x29)\" }}");
+        let unique = format!("index: slug {COLLATION} dup key: {{ slug: \"CollationKey(0x29)\" }}");
         for (index, kind, identifier) in [
+            (identifier.as_str(), Kind::Duplicate, true),
+            (unique.as_str(), Kind::Unique, false),
             ("index: _uid dup key: { _uid: \"a\" }", Kind::Duplicate, true),
+            ("index: slug dup key: { slug: \"index: _uid dup key\" }", Kind::Unique, false),
+            ("index: ? { slug: \"index: _uid dup key\" }", Kind::Duplicate, false),
             ("index: _id_ dup key: { _id: 1 }", Kind::Duplicate, false),
             ("index: slug dup key: { slug: \"a\" }", Kind::Unique, false),
             ("", Kind::Duplicate, false),

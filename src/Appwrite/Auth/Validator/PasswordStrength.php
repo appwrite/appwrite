@@ -9,6 +9,10 @@ namespace Appwrite\Auth\Validator;
  */
 class PasswordStrength extends Password
 {
+    private const string UPPERCASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    private const string LOWERCASE = 'abcdefghijklmnopqrstuvwxyz';
+    private const string DIGITS = '0123456789';
+
     protected int $min;
     protected bool $uppercase;
     protected bool $lowercase;
@@ -68,15 +72,15 @@ class PasswordStrength extends Password
             return false;
         }
 
-        if ($this->uppercase && !\preg_match('/[A-Z]/', $value)) {
+        if ($this->uppercase && \strpbrk($value, self::UPPERCASE) === false) {
             return false;
         }
 
-        if ($this->lowercase && !\preg_match('/[a-z]/', $value)) {
+        if ($this->lowercase && \strpbrk($value, self::LOWERCASE) === false) {
             return false;
         }
 
-        if ($this->number && !\preg_match('/\d/', $value)) {
+        if ($this->number && \strpbrk($value, self::DIGITS) === false) {
             return false;
         }
 
