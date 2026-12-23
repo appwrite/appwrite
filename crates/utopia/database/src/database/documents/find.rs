@@ -23,7 +23,7 @@ use super::joins::{
     outer_join_id_selections, selected_attributes, with_join_authorization,
 };
 use crate::adapter::Find;
-use crate::aggregation::Aggregation;
+use crate::aggregation::{Aggregation, RowId};
 use crate::capability::Capability;
 use crate::collection::{Collection, DOCUMENT_SECURITY};
 use crate::cooperative::Pace;
@@ -67,6 +67,27 @@ pub(crate) struct Fetched {
     pub(crate) joined_by_alias: Joined,
 }
 
+/// The `$id` of the collection read (`""`) or of the join `source`, as the
+/// queries name it.
+fn qualified_id(source: &str) -> String {
+    if source.is_empty() { document::ID.to_owned() } else { format!("{source}.{}", document::ID) }
+}
+
+/// The hidden ids of a distinct read as its collection carries them to the
+/// adapter: by column, the join alias and the encrypted attributes.
+fn distinct_row_ids(ids: &[RowId]) -> Value {
+    let text = |s: &str| Value::Str(Str::from(s));
+    Value::Array(
+        ids.iter()
+            .map(|id| {
+                let mut entry = vec![text(&id.source)];
+                entry.extend(id.attributes.iter().map(|attribute| text(attribute)));
+                (ArrayKey::Str(Str::from(id.column.as_str())), Value::Array(Array::from_list(entry)))
+            })
+            .collect(),
+    )
+}
+
 /// The adapter's collection, its queries and whether authorization is
 /// skipped for the read, or `None` when no document can match.
 type Prepared = Option<(Collection, Vec<Query>, bool)>;
@@ -106,24 +127,27 @@ impl Database {
             definition,
             queries,
             |hook, q| hook.split_find(definition, q),
-            |q| self.fetch(definition, q, for_permission, false),
+            |q| self.fetch(definition, q, for_permission, false, false),
         )
         .await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
     /// (`fetch()`): `aggregate` is whether the queries must aggregate
-    /// (`aggregate()`) or must not (`find()`). The bulk writes read their
-    /// pages through it under the definition they resolved.
+    /// (`aggregate()`) or must not (`find()`); `for_update` locks the rows
+    /// read until the open transaction ends, read past the query cache. The
+    /// bulk writes read their pages through it under the definition they
+    /// resolved.
     pub(crate) fn fetch<'a>(
         &'a self,
         collection: &'a Collection,
         queries: Vec<Query>,
         for_permission: PermissionType,
         aggregate: bool,
+        for_update: bool,
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
-            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, false).await?.documents)
+            Ok(self.fetch_documents(collection, queries, for_permission, aggregate, for_update).await?.documents)
         })
     }
 
@@ -303,6 +327,16 @@ impl Database {
 
         let selections = self.validate_selections(collection, &selects, distinct)?;
 
+        // An encrypted value decodes with the `$id` of its row, which a group and a distinct row do not carry
+        let mut distinct_ids: Vec<RowId> = Vec::new();
+        if is_aggregation {
+            for id in Aggregation::from(self, collection, &by_alias, &queries).row_ids() {
+                queries.push(Query::min(qualified_id(&id.source), id.column));
+            }
+        } else if distinct {
+            distinct_ids = self.distinct_row_ids(collection, &selects, &by_alias);
+        }
+
         let hook = self.relationship_hook();
         let nested = match &hook {
             Some(h) if !is_aggregation => {
@@ -339,7 +373,9 @@ impl Database {
                 let mut results: Option<Vec<Document>> = None;
                 let mut entry = None;
                 let mut version = String::new();
+                // Rows with a hidden id are not what another reader of the same queries expects cached
                 if let Some(query_cache) = &query_cache
+                    && distinct_ids.is_empty()
                     && !for_update
                     && collection.id() != METADATA
                     && adapter.supports(Capability::Caching)
@@ -409,8 +445,11 @@ impl Database {
                 match results {
                     Some(results) => results,
                     None => {
-                        let adapter_collection =
+                        let mut adapter_collection =
                             self.read_collection(collection, &joins, &joined_by_id, &security, collection_granted)?;
+                        if !distinct_ids.is_empty() {
+                            adapter_collection.set(super::super::DISTINCT_ROW_IDS, distinct_row_ids(&distinct_ids))?;
+                        }
                         let options = Find {
                             limit: Some(limit.unwrap_or(25)),
                             offset: Some(offset.unwrap_or(0)),
@@ -486,12 +525,20 @@ impl Database {
             if !node.is_empty() {
                 node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
             }
+            for id in &distinct_ids {
+                let value = node.get(&id.column).cloned().unwrap_or(Value::Null);
+                node.remove(&id.column);
+                node.put(qualified_id(&id.source), value);
+            }
             let mut node = self.decode(collection, node, &selections).await?;
             if !joined_collections.is_empty() {
                 node = self.decode_joins(node, &joined_collections).await?;
                 for id in &outer_ids {
                     node.remove(id);
                 }
+            }
+            for id in &distinct_ids {
+                node.remove(&qualified_id(&id.source));
             }
             if custom_type {
                 node = self.new_document(collection_id, node.array_copy())?;
@@ -537,6 +584,31 @@ impl Database {
             return Err(Error::query("Join queries are not supported by this adapter"));
         }
         assert_join_count(parsed.joins.len())
+    }
+
+    /// The `$id` each collection a distinct read selects an encrypted
+    /// attribute of needs selected with it: none for one whose `$id` the
+    /// selects name, by itself or in a wildcard, or that select everything.
+    fn distinct_row_ids(&self, collection: &Collection, selects: &[Query], joined_by_alias: &Joined) -> Vec<RowId> {
+        let selected: Vec<String> = selects
+            .iter()
+            .flat_map(|select| select.values().values())
+            .filter_map(|value| match value {
+                QValue::Str(s) => Some(String::from_utf8_lossy(s.as_bytes()).into_owned()),
+                _ => None,
+            })
+            .collect();
+        let selects_all = |source: &str| {
+            let wildcard = if source.is_empty() { "*".to_owned() } else { format!("{source}.*") };
+            selected.iter().any(|s| *s == wildcard || *s == qualified_id(source))
+        };
+        if selected.iter().any(|s| s == "*") {
+            return Vec::new();
+        }
+        let mut ids =
+            Aggregation::from(self, collection, joined_by_alias, &[Query::group_by(selected.clone())]).row_ids();
+        ids.retain(|id| !selects_all(&id.source));
+        ids
     }
 
     /// The queries the adapter reads for `aggregate()` and `find()`, and for

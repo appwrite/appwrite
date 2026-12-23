@@ -20,7 +20,7 @@ utopia-telemetry.workspace = true
 
 [dev-dependencies]
 time = { workspace = true, features = ["macros"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util", "time"] }
 
 [package.metadata.utopia]
 category = "runtime"

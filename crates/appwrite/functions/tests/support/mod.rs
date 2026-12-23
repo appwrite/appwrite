@@ -309,7 +309,7 @@ fn collection(id: &str, attributes: Vec<Attribute>) -> Collection {
     Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
 }
 
-fn filtered(key: &str, filter: &str) -> Attribute {
+pub fn filtered(key: &str, filter: &str) -> Attribute {
     let mut attribute = Attribute::string(key, 16384);
     attribute.filters.push(filter.to_owned());
     attribute

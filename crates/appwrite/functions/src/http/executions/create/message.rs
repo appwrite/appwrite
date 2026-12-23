@@ -10,23 +10,6 @@ use utopia_database::{Document, datetime};
 
 use super::Form;
 
-pub(super) fn project(context: &ActionContext<'_>) -> Value {
-    let mut project = context.project().message_payload();
-    if let Some(parent) = context.project().parent_internal_id.as_deref().filter(|s| !s.is_empty()) {
-        project["parentInternalId"] = json!(parent);
-    }
-    for key in ["parentId", "environmentId"] {
-        if let Some(value) = context.project().document.string(key).filter(|s| !s.is_empty()) {
-            project[key] = Value::String(value);
-        }
-    }
-    let roles = context.project().read_roles();
-    if !roles.is_empty() {
-        project["readPermissions"] = json!(roles);
-    }
-    project
-}
-
 fn deployment(document: &Document) -> Value {
     let mut result = json!({"$id":document.id(), "$sequence":sequence_text(document)});
     for key in [
@@ -140,7 +123,7 @@ pub(super) async fn build(context: &ActionContext<'_>, function: &Document, acti
         "duration": 0
     });
     let mut job = json!({
-        "project": project(context),
+        "project": context.project().message_payload(),
         "user": user.map_or_else(appwrite_core::event::empty_user, User::message_payload),
         "userId": null,
         "functionId": function.id(),

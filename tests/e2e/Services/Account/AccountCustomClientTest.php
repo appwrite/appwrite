@@ -4279,6 +4279,28 @@ final class AccountCustomClientTest extends Scope
         $error = \json_decode($failureParams['error'], true);
         $this->assertEquals('user_oauth2_state_invalid', $error['type']);
 
+        // A state that cannot be read is a bad request: JSON for an SDK, the error page for a browser.
+        foreach (['not-json', '5', '{"success":["a"]}', '{"success":"http://localhost","failure":{"a":"b"}}'] as $unreadable) {
+            foreach ([['x-sdk-name' => 'web'], []] as $sdk) {
+                $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider . '/redirect', array_merge([
+                    'origin' => 'http://localhost',
+                    'x-appwrite-project' => $projectId,
+                ], $signedInCookieHeader, $sdk), [
+                    'code' => 'abcdef',
+                    'state' => $unreadable,
+                ], followRedirects: false);
+
+                $this->assertSame(400, $response['headers']['status-code']);
+                $this->assertArrayNotHasKey($sessionCookieKey, $response['cookies']);
+
+                if ($sdk === []) {
+                    $this->assertStringStartsWith('text/html', $response['headers']['content-type']);
+                } else {
+                    $this->assertSame('general_argument_invalid', $response['body']['type']);
+                }
+            }
+        }
+
         // The signed-in browser keeps the session it had and gained no identity.
         $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', array_merge([
             'x-appwrite-project' => $projectId,
@@ -5251,6 +5273,13 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertJwtRefused(['x-appwrite-jwt' => $jwt], 'user_jwt_invalid');
+
+        // Header parameters that are not strings are refused like any other invalid token
+        [, $payload, $signature] = \explode('.', $jwt);
+        foreach ([['alg' => 'HS256', 'kid' => ['key']], ['alg' => ['HS256']]] as $header) {
+            $header = \rtrim(\strtr(\base64_encode(\json_encode($header)), '+/', '-_'), '=');
+            $this->assertJwtRefused(['x-appwrite-jwt' => "$header.$payload.$signature"], 'user_jwt_invalid');
+        }
     }
 
     /** @param array<string, string> $headers */

@@ -13,6 +13,7 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
+use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
 use crate::database::{Connections, Databases};
@@ -33,6 +34,25 @@ pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> cr
         return Ok(());
     }
     Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
+}
+
+fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
+    let dsn = if config.edition == "cloud" {
+        utopia_system::env("_APP_CONNECTIONS_DB_USAGE")?
+    } else if config.usage_stats {
+        crate::config::usage_dsn()
+    } else {
+        return None;
+    };
+    let parsed = utopia_dsn::Dsn::parse(&dsn).ok()?;
+    // PHP requires explicit credentials, port and database for this adapter.
+    parsed.user()?;
+    parsed.password()?;
+    parsed.port()?;
+    if parsed.path().iter().all(|byte| *byte == b'/') {
+        return None;
+    }
+    utopia_clickhouse::Client::from_dsn(&dsn).ok()
 }
 
 /// Shared state, created once at startup.
@@ -67,6 +87,8 @@ pub struct State {
     pub geo: Geo,
     pub pwned: Pwned,
     pub hooks: Arc<dyn Hooks>,
+    /// The edition's listeners ([`Hooks::listeners`]).
+    pub bus: Arc<Bus>,
     /// The hostnames whose certificate this process has seen to, or found
     /// it need not (PHP's `certifiedDomains` table).
     pub certified: std::sync::Mutex<HashSet<String>>,
@@ -105,6 +127,8 @@ pub struct State {
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
+    /// Reuse the usage HTTP pool across probes without sharing execution storage settings.
+    pub(super) usage_health: Option<utopia_clickhouse::Client>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -128,6 +152,14 @@ pub struct Backends {
 }
 
 impl State {
+    /// Counts an execution's job that could not be published, by the `step` it belongs to.
+    pub(crate) fn execution_publish_failed(&self, step: &'static str) {
+        tracing::error!(step, "execution publish failed");
+        self.telemetry
+            .counter("functions.execution.publish.failures", None, None)
+            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+    }
+
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
@@ -293,6 +325,7 @@ impl State {
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
+        let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
@@ -349,6 +382,7 @@ impl State {
             dictionary,
             geo,
             pwned,
+            bus: Arc::new(Bus::new(hooks.listeners())),
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,
@@ -369,6 +403,7 @@ impl State {
             runtime_delay: None,
             cache_connections: None,
             executions,
+            usage_health,
         })
     }
 

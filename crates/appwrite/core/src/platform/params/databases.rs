@@ -1,12 +1,23 @@
 //! List and write services for database actions.
+use php_std::datetime::{DateTime, TzInfo};
+
 use super::ActionContext;
 use crate::platform::ListedQuery;
 use crate::telemetry::ListTimeoutStage;
 use crate::unported::{self, Reason};
+use crate::{Error, ErrorType, Result};
 
 impl ActionContext<'_> {
-    pub fn write_timestamp_header(&self) -> &str {
-        self.0.request.header_or_empty("x-appwrite-timestamp")
+    /// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
+    /// where PHP's `empty()` skips the header.
+    pub fn request_timestamp(&self) -> Result<Option<DateTime>> {
+        let header = self.0.request.header_or_empty("x-appwrite-timestamp");
+        if header.is_empty() || header == "0" {
+            return Ok(None);
+        }
+        DateTime::new(header.as_bytes(), None, &TzInfo::utc()).map(Some).map_err(|_| {
+            Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value")
+        })
     }
 
     pub async fn publish_realtime(&self, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
@@ -17,7 +28,7 @@ impl ActionContext<'_> {
         crate::fallback::serves(&self.0.state, &self.0.request)
     }
 
-    pub fn refuse_with_pool_state(&mut self, reason: impl Reason, calm: bool) -> crate::Error {
+    pub fn refuse_with_pool_state(&mut self, reason: impl Reason, calm: bool) -> Error {
         unported::refuse_with_pool_state(self.0, reason, Some(calm))
     }
 

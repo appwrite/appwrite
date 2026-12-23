@@ -1,7 +1,7 @@
 //! The `encrypt` filter reads the values PHP encrypted with a project key
 //! (`tests/resources/encryption/project-key-vectors.json`): each key row is read from the
 //! platform database and unwrapped with `_APP_OPENSSL_KEY_V3`, and each value opens only in
-//! the project, collection, attribute and row it was encrypted for.
+//! the project whose key it names.
 //!
 //! On its own in this file: the keys are read from the environment once per process, and the
 //! platform database project keys are read from is the process's.
@@ -16,7 +16,7 @@ use utopia_database::adapter::Adapter;
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::filter::Callback;
-use utopia_database::{Attribute, Collection, Database, Document, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Query, Value};
 
 const FIXTURE: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
 
@@ -206,13 +206,12 @@ async fn store_key(platform: &Database, id: &str, row: &Json, algorithm: &str) {
     platform.authorization().skip(platform.create_document("projectKeys", document)).await.unwrap();
 }
 
-/// `Project\Cipher::encrypt()` of `plain` with version 1 of the key of `case`'s project, in
-/// `case`'s collection, attribute and row: the stored value.
+/// `Project\Cipher::encrypt()` of `plain` with version 1 of the key of `case`'s project, with no
+/// additional authenticated data: the stored value.
 fn seal(fixture: &Json, case: &Json, plain: &[u8]) -> String {
     use aes_gcm::aead::{AeadInPlace, KeyInit};
     use base64::Engine;
-    let (project, collection, attribute) =
-        (text(case, "projectInternalId"), text(case, "collection"), text(case, "attribute"));
+    let project = text(case, "projectInternalId");
     let row = fixture["projectKeys"]
         .as_array()
         .unwrap()
@@ -220,12 +219,11 @@ fn seal(fixture: &Json, case: &Json, plain: &[u8]) -> String {
         .find(|row| text(row, "projectInternalId") == project && row["version"] == 1)
         .unwrap();
     let key = hex::decode(text(row, "key")).unwrap();
-    let aad = project_keys::aad(&project, &collection, &attribute, &text(case, "id"));
     let mut data = plain.to_vec();
     let iv = [9u8; 12];
     let tag = aes_gcm::Aes256Gcm::new_from_slice(&key)
         .unwrap()
-        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), aad.as_bytes(), &mut data)
+        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), b"", &mut data)
         .unwrap();
     serde_json::json!({
         "data": base64::engine::general_purpose::STANDARD.encode(&data),
@@ -254,14 +252,6 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let vectors = fixture["vectors"].as_array().unwrap();
     for vector in vectors {
         let name = text(vector, "name");
-        let (project, collection, attribute, id) = (
-            text(vector, "projectInternalId"),
-            text(vector, "collection"),
-            text(vector, "attribute"),
-            text(vector, "id"),
-        );
-        // Byte for byte the AAD PHP bound the value to.
-        assert_eq!(project_keys::aad(&project, &collection, &attribute, &id), text(vector, "aad"), "{name}");
         let read = databases.store_and_read_case(vector, &text(vector, "value")).await;
         assert_eq!(read, Ok(Value::from(text(vector, "plaintext").as_str())), "{name}");
     }
@@ -269,9 +259,6 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     // Anywhere else, or changed, they fail, each for its reason.
     let reasons = [
         ("stored in another project", "names project key 42:1, but is stored in project 43."),
-        ("stored in another collection", "does not decrypt with project key 42:1."),
-        ("stored in another attribute", "does not decrypt with project key 42:1."),
-        ("stored in another row", "does not decrypt with project key 42:1."),
         ("names another key version", "does not decrypt with project key 42:2."),
         ("names a key version that does not exist", "Project key 42-9 not found."),
         ("names the key of the project it was copied to", "does not decrypt with project key 43:1."),
@@ -329,15 +316,40 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
         "{opened:?}"
     );
 
-    // A row read without its `$id` fails closed rather than decrypt unbound.
+    // A value carries no bound context: a row read without its `$id` still reads it.
     let database = &databases.projects[&project];
     let definition = database.authorization().skip(database.get_collection(&collection)).await.unwrap();
     let mut unbound = Document::default();
     unbound.put("$collection", Value::from(collection.as_str()));
     unbound.put(attribute.as_str(), Value::from(text(vector, "value").as_str()));
     let decoded = database.decode(&definition, unbound, &[]).await.map_err(|e| e.to_string());
-    let reason = "An encrypted value needs its project, collection, attribute and row $id.";
-    assert!(decoded.as_ref().is_err_and(|m| m.contains(reason)), "{decoded:?}");
+    let decoded = decoded.map(|document| document.get(attribute.as_str()).cloned());
+    assert_eq!(decoded, Ok(Some(Value::from(text(vector, "plaintext").as_str()))), "read without its $id");
+
+    // A group and a distinct row read the value of the row they stand for.
+    let mut plain = Vec::new();
+    for id in ["group1", "group2"] {
+        let case = serde_json::json!({
+            "projectInternalId": project, "collection": collection, "attribute": attribute, "id": id,
+        });
+        insert(database, &collection, id, &[(&attribute, &seal(&fixture, &case, id.as_bytes()))]).await;
+        plain.push(Value::from(id));
+    }
+    let of = |rows: Vec<Option<Value>>| {
+        let mut values: Vec<Value> = rows.into_iter().map(|value| value.unwrap_or(Value::Null)).collect();
+        values.sort_by_key(utopia_database::value::to_text);
+        values
+    };
+    let among = || Query::equal("$id", ["group1", "group2"]);
+    let queries = vec![among(), Query::count("*", "total"), Query::group_by([attribute.as_str()])];
+    let grouped = database.authorization().skip(database.aggregate(&collection, queries)).await;
+    let grouped = grouped.map(|rows| of(rows.iter().map(|row| row.get_str(&attribute).cloned()).collect()));
+    assert_eq!(grouped.map_err(|e| e.to_string()), Ok(plain.clone()), "groupBy");
+    let queries = vec![among(), Query::distinct(), Query::select([attribute.as_str()])];
+    let read = database.find(&collection, queries, utopia_database::PermissionType::Read);
+    let distinct = database.authorization().skip(read).await;
+    let distinct = distinct.map(|rows| of(rows.iter().map(|row| row.get(&attribute).cloned()).collect()));
+    assert_eq!(distinct.map_err(|e| e.to_string()), Ok(plain), "distinct");
 
     // A value encrypted with the server key reads as before.
     let read = databases.store_and_read("42", "variables", "value", "legacy", &text(legacy, "value")).await;

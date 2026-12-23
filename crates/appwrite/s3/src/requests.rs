@@ -128,6 +128,9 @@ impl CompleteMultipartUpload {
         if text.trim().is_empty() {
             return Ok(BTreeMap::new());
         }
+        if !text.chars().all(is_valid_xml_char) {
+            return Err(Self::malformed());
+        }
 
         let mut reader = Reader::from_str(text);
         reader.config_mut().check_end_names = true;
@@ -146,39 +149,63 @@ impl CompleteMultipartUpload {
                 Ok(Event::DocType(_)) => return Err(Self::malformed()),
                 Ok(Event::Start(e)) => {
                     depth += 1;
-                    saw_root = true;
+                    if depth == 1 {
+                        if saw_root {
+                            return Err(Self::malformed());
+                        }
+                        saw_root = true;
+                    }
                     let qname = e.name();
                     let local = local_name(qname.as_ref());
                     if part_depth.is_none() && local == b"Part" {
                         part_depth = Some(depth);
                         part_number.clear();
                         etag.clear();
-                    } else if let Some(pd) = part_depth
-                        && depth == pd + 1
-                    {
-                        if local == b"PartNumber" {
-                            current_field = Some(PartField::PartNumber);
-                            field_depth = depth;
-                            part_number.clear();
-                        } else if local == b"ETag" {
-                            current_field = Some(PartField::ETag);
-                            field_depth = depth;
-                            etag.clear();
+                    } else if let Some(pd) = part_depth {
+                        if local == b"Part" {
+                            // Nested `<Part>` inside `<Part>` is malformed.
+                            return Err(Self::malformed());
+                        }
+                        if depth == pd + 1 {
+                            if local == b"PartNumber" {
+                                current_field = Some(PartField::PartNumber);
+                                field_depth = depth;
+                                part_number.clear();
+                            } else if local == b"ETag" {
+                                current_field = Some(PartField::ETag);
+                                field_depth = depth;
+                                etag.clear();
+                            }
                         }
                     }
                 }
                 Ok(Event::Empty(e)) => {
-                    saw_root = true;
+                    if depth == 0 {
+                        if saw_root {
+                            return Err(Self::malformed());
+                        }
+                        saw_root = true;
+                    }
                     let qname = e.name();
                     let local = local_name(qname.as_ref());
-                    if part_depth.is_none() && local == b"Part" {
-                        // `<Part/>` has neither PartNumber nor ETag.
+                    if local == b"Part" {
+                        // `<Part/>` (top-level or nested) has neither PartNumber nor ETag.
+                        return Err(Self::malformed());
+                    }
+                    if let Some(pd) = part_depth
+                        && depth == pd
+                        && (local == b"PartNumber" || local == b"ETag")
+                    {
+                        // `<PartNumber/>` or `<ETag/>` is empty -> malformed.
                         return Err(Self::malformed());
                     }
                 }
                 Ok(Event::Text(e)) => {
+                    let decoded = e.decode().map_err(|_| Self::malformed())?;
+                    if depth == 0 && !decoded.trim().is_empty() {
+                        return Err(Self::malformed());
+                    }
                     if let Some(field) = current_field {
-                        let decoded = e.decode().map_err(|_| Self::malformed())?;
                         match field {
                             PartField::PartNumber => part_number.push_str(&decoded),
                             PartField::ETag => etag.push_str(&decoded),
@@ -186,8 +213,11 @@ impl CompleteMultipartUpload {
                     }
                 }
                 Ok(Event::CData(e)) => {
+                    if depth == 0 {
+                        return Err(Self::malformed());
+                    }
+                    let decoded = std::str::from_utf8(e.as_ref()).map_err(|_| Self::malformed())?;
                     if let Some(field) = current_field {
-                        let decoded = std::str::from_utf8(e.as_ref()).map_err(|_| Self::malformed())?;
                         match field {
                             PartField::PartNumber => part_number.push_str(decoded),
                             PartField::ETag => etag.push_str(decoded),
@@ -195,8 +225,11 @@ impl CompleteMultipartUpload {
                     }
                 }
                 Ok(Event::GeneralRef(e)) => {
+                    if depth == 0 {
+                        return Err(Self::malformed());
+                    }
+                    let resolved = resolve_entity(&e).ok_or_else(Self::malformed)?;
                     if let Some(field) = current_field {
-                        let resolved = resolve_entity(&e).ok_or_else(Self::malformed)?;
                         match field {
                             PartField::PartNumber => part_number.push_str(&resolved),
                             PartField::ETag => etag.push_str(&resolved),
@@ -263,7 +296,7 @@ pub struct DeleteObjects;
 impl DeleteObjects {
     pub fn parse(body: &[u8]) -> Result<DeleteObjectsRequest> {
         let text = std::str::from_utf8(body).map_err(|_| Self::malformed())?;
-        if text.trim().is_empty() {
+        if text.trim().is_empty() || !text.chars().all(is_valid_xml_char) {
             return Err(Self::malformed());
         }
 
@@ -335,15 +368,20 @@ impl DeleteObjects {
                     }
                 }
                 Ok(Event::Text(e)) => {
+                    let decoded = e.decode().map_err(|_| Self::malformed())?;
+                    if depth == 0 && !decoded.trim().is_empty() {
+                        return Err(Self::malformed());
+                    }
                     if in_key {
-                        let decoded = e.decode().map_err(|_| Self::malformed())?;
                         key_buf.push_str(&decoded);
                     } else if in_quiet {
-                        let decoded = e.decode().map_err(|_| Self::malformed())?;
                         quiet_text.push_str(&decoded);
                     }
                 }
                 Ok(Event::CData(e)) => {
+                    if depth == 0 {
+                        return Err(Self::malformed());
+                    }
                     let decoded = std::str::from_utf8(e.as_ref()).map_err(|_| Self::malformed())?;
                     if in_key {
                         key_buf.push_str(decoded);
@@ -352,6 +390,9 @@ impl DeleteObjects {
                     }
                 }
                 Ok(Event::GeneralRef(e)) => {
+                    if depth == 0 {
+                        return Err(Self::malformed());
+                    }
                     let resolved = resolve_entity(&e).ok_or_else(Self::malformed)?;
                     if in_key {
                         key_buf.push_str(&resolved);
@@ -410,9 +451,14 @@ fn local_name(raw: &[u8]) -> &[u8] {
     }
 }
 
+/// Valid XML 1.0 character (`Char ::= #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`).
+fn is_valid_xml_char(ch: char) -> bool {
+    matches!(ch as u32, 0x09 | 0x0A | 0x0D | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF)
+}
+
 fn resolve_entity(e: &quick_xml::events::BytesRef<'_>) -> Option<String> {
     if let Ok(Some(ch)) = e.resolve_char_ref() {
-        return Some(ch.to_string());
+        return is_valid_xml_char(ch).then(|| ch.to_string());
     }
     let name = e.decode().ok()?;
     quick_xml::escape::resolve_xml_entity(name.as_ref()).map(str::to_owned)
@@ -493,6 +539,13 @@ mod tests {
             "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber></Part></CompleteMultipartUpload>",
             "<CompleteMultipartUpload><Part><ETag>\"aaa\"</ETag></Part></CompleteMultipartUpload>",
             "<CompleteMultipartUpload><Part><PartNumber>one</PartNumber><ETag>\"aaa\"</ETag></Part></CompleteMultipartUpload>",
+            "<CompleteMultipartUpload><Part><PartNumber/><ETag>\"aaa\"</ETag></Part></CompleteMultipartUpload>",
+            "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag/></Part></CompleteMultipartUpload>",
+            "<CompleteMultipartUpload><Part><Part><PartNumber>1</PartNumber><ETag>\"aaa\"</ETag></Part></Part></CompleteMultipartUpload>",
+            "<CompleteMultipartUpload/><Extra/>",
+            "<CompleteMultipartUpload/>trailing",
+            "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>&#x01;</ETag></Part></CompleteMultipartUpload>",
+            "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>\x01</ETag></Part></CompleteMultipartUpload>",
             "<!DOCTYPE CompleteMultipartUpload [<!ENTITY e \"aaa\">]><CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>&e;</ETag></Part></CompleteMultipartUpload>",
         ] {
             assert!(CompleteMultipartUpload::parts(body.as_bytes()).is_err(), "{body}");
@@ -556,6 +609,10 @@ mod tests {
             "<Delete><Object><Key>a.txt</Key><Key>b.txt</Key></Object></Delete>",
             "<Delete><Object><Key><Sub>a.txt</Sub></Key></Object></Delete>",
             "<Delete><Quiet>yes</Quiet><Object><Key>a.txt</Key></Object></Delete>",
+            "<Delete><Object><Key>&#x01;</Key></Object></Delete>",
+            "<Delete><Object><Key>\x01</Key></Object></Delete>",
+            "<Delete/>trailing",
+            "leading<Delete/>",
             "<!DOCTYPE Delete [<!ENTITY e \"a.txt\">]><Delete><Object><Key>&e;</Key></Object></Delete>",
         ] {
             assert!(DeleteObjects::parse(body.as_bytes()).is_err(), "{body}");

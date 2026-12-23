@@ -6,6 +6,7 @@
 //! writes, bulk creates, upserts and ID-filtered updates and deletes ([`crate::commit`]) are served here. Any other commit is left to PHP.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use utopia_database::{Document, Value};
 use utopia_http::{Method, Response};
@@ -53,6 +54,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     update(context, Api::Collections, &params.transaction_id, params.commit, params.rollback).await
 }
 
+/// The pauses in seconds before each further try to store `failed`.
+const FAILED_RETRIES: [u64; 5] = [1, 2, 4, 8, 16];
+
 /// What the claim under the transaction's lock found.
 enum Claim {
     /// Not pending when the lock was taken, or not readable.
@@ -97,6 +101,7 @@ pub(crate) async fn update(
     // still be declined to PHP.
     let writing = AtomicBool::new(false);
     let mut replayed = None;
+    let mut readback = None;
     let claimed = if commit {
         // What is staged is read first: nothing is written until the commit is known to be served.
         let logs = transaction::logs(&db, &found).await?;
@@ -130,9 +135,17 @@ pub(crate) async fn update(
         }
         if let (Some(plan), Some(target)) = (plan, target) {
             {
-                let outcome = replay::replay(&target, &plan).await;
+                let operation = plan.readback();
+                // A commit without a row to check takes no permit.
+                let slot = if operation.is_some() { crate::readback::sample(context) } else { Err("bulk") };
+                let checked = operation.filter(|_| slot.is_ok());
+                let outcome = replay::replay(&target, api, &plan, checked).await;
                 match outcome {
-                    Ok(done) => {
+                    Ok(mut done) => {
+                        // Armed before anything else is awaited: the writes stand from here on.
+                        let created = operation.and_then(|operation| plan.created(operation));
+                        let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
+                        readback = Some((check, slot, done.snapshot.take()));
                         let writes = done.writes;
                         context.events().batch = replay::emissions(&target, api, &plan, done).await;
                         let sequence = sequence_text(&plan.database);
@@ -146,7 +159,10 @@ pub(crate) async fn update(
                         replayed = Some(());
                     }
                     Err(failure) => {
-                        let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                        // A transaction whose commit result is unknown keeps the status `committing`.
+                        if !failure.unconfirmed() {
+                            fail(context, &db, id).await;
+                        }
                         return Err(replay::refusal(api, failure));
                     }
                 }
@@ -163,13 +179,13 @@ pub(crate) async fn update(
                     break;
                 }
                 Err(error) if replayed.is_none() => {
-                    let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                    fail(context, &db, id).await;
                     return Err(error.into());
                 }
                 Err(_) if attempt == 3 => {
                     tracing::error!("a transaction committed, but its status could not be stored");
                 }
-                Err(_) => utopia_async::sleep(std::time::Duration::from_millis(100 * attempt)).await,
+                Err(_) => utopia_async::sleep(Duration::from_millis(100 * attempt)).await,
             }
         }
         match stored {
@@ -198,13 +214,38 @@ pub(crate) async fn update(
     let message = delete_message(&context.project().message_payload(), "document", document);
     context.events().deletes.push(message);
 
-    super::render(&claimed)
+    let mut response = super::render(&claimed)?;
+    if let Some((check, slot, snapshot)) = readback {
+        check.schedule(&mut response, slot, snapshot);
+    }
+    Ok(response)
 }
 
 fn status(status: &str) -> Document {
     let mut update = Document::default();
     update.put("status", Value::from(status));
     update
+}
+
+/// Marks a claimed transaction that wrote nothing `failed`. When that cannot be stored, it is tried
+/// again after the answer.
+async fn fail(context: &ActionContext<'_>, db: &Database, id: &str) {
+    if db.authorization().skip(db.update_document("transactions", id, status("failed"))).await.is_ok()
+        || context.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
+        return;
+    }
+    let (db, id) = (db.clone(), id.to_owned());
+    utopia_async::spawn(async move {
+        for seconds in FAILED_RETRIES {
+            utopia_async::sleep(Duration::from_secs(seconds)).await;
+            if db.authorization().skip(db.update_document("transactions", &id, status("failed"))).await.is_ok() {
+                return;
+            }
+        }
+        tracing::error!("a transaction failed, but its status could not be stored");
+    });
 }
 
 /// `$claim()`: the transaction read again under a lock and marked `status`, so a concurrent

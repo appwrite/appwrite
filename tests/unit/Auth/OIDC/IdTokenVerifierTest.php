@@ -229,6 +229,11 @@ final class IdTokenVerifierTest extends TestCase
         $this->assertRejected('Unsupported header algo', fn () => $this->verifier()->verify($this->profile(), $header . '.' . $payload . '.', [self::AUDIENCE], null));
     }
 
+    public function testMalformedAlgorithmIsRejected(): void
+    {
+        $this->assertRejected('Malformed', fn () => $this->verifier()->verify($this->profile(), $this->mint([], ['alg' => ['RS256']]), [self::AUDIENCE], null));
+    }
+
     public function testMalformedTokenIsRejected(): void
     {
         $this->assertRejected('Malformed token', fn () => $this->verifier()->verify($this->profile(), 'only.twoparts', [self::AUDIENCE], null));
