@@ -179,9 +179,7 @@ class Origin extends Validator
      */
     protected function isLoopback(?string $host): bool
     {
-        return $host === Platform::LOOPBACK_HOSTNAME
-            || \str_ends_with($host ?? '', '.' . Platform::LOOPBACK_HOSTNAME)
-            || \in_array($host, Platform::LOOPBACK_ALIASES, true);
+        return Platform::isLoopback($host ?? '');
     }
 
     private function isHttpScheme(?string $scheme): bool
