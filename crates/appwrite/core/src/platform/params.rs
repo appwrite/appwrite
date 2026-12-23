@@ -762,7 +762,7 @@ impl Queries {
     }
 }
 
-fn rename(query: &mut Query, public: &[&str], stored: &str) {
+fn rename(query: &mut utopia_query::Query, public: &[&str], stored: &str) {
     use utopia_query::{Array, Method, Object, Value};
 
     if matches!(query.method(), Method::And | Method::Or) {
