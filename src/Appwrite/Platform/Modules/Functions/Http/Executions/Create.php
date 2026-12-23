@@ -494,26 +494,8 @@ class Create extends Base
                 }
             }
 
-            $maxLogLength = APP_FUNCTION_LOG_LENGTH_LIMIT;
-            $logs = $executionResponse['logs'] ?? '';
-
-            if (\is_string($logs) && \strlen($logs) > $maxLogLength) {
-                $warningMessage = "[WARNING] Logs truncated. The output exceeded {$maxLogLength} characters.\n";
-                $warningLength = \strlen($warningMessage);
-                $maxContentLength = $maxLogLength - $warningLength;
-                $logs = $warningMessage . \substr($logs, -$maxContentLength);
-            }
-
-            // Truncate errors if they exceed the limit
-            $maxErrorLength = APP_FUNCTION_ERROR_LENGTH_LIMIT;
-            $errors = $executionResponse['errors'] ?? '';
-
-            if (\is_string($errors) && \strlen($errors) > $maxErrorLength) {
-                $warningMessage = "[WARNING] Errors truncated. The output exceeded {$maxErrorLength} characters.\n";
-                $warningLength = \strlen($warningMessage);
-                $maxContentLength = $maxErrorLength - $warningLength;
-                $errors = $warningMessage . \substr($errors, -$maxContentLength);
-            }
+            $logs = $this->truncate('Logs', $executionResponse['logs'] ?? '', APP_FUNCTION_LOG_LENGTH_LIMIT);
+            $errors = $this->truncate('Errors', $executionResponse['errors'] ?? '', APP_FUNCTION_ERROR_LENGTH_LIMIT);
 
             /** Update execution status */
             $status = $executionResponse['statusCode'] >= 500 ? 'failed' : 'completed';
@@ -553,10 +535,11 @@ class Create extends Base
         $execution->setAttribute('responseBody', $executionResponse['body'] ?? '');
         $execution->setAttribute('responseHeaders', $headers);
 
+        // JSON unless multipart is asked for, so output it cannot carry is refused the same way for every client.
+        $response->setContentType(Response::CONTENT_TYPE_JSON);
         $acceptTypes = \explode(', ', $request->getHeaderLine('accept'));
         foreach ($acceptTypes as $acceptType) {
             if (\str_starts_with($acceptType, 'application/json') || \str_starts_with($acceptType, 'application/*')) {
-                $response->setContentType(Response::CONTENT_TYPE_JSON);
                 break;
             } elseif (\str_starts_with($acceptType, 'multipart/form-data') || \str_starts_with($acceptType, 'multipart/*')) {
                 $response->setContentType(Response::CONTENT_TYPE_MULTIPART);
@@ -576,6 +559,31 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic($execution, Response::MODEL_EXECUTION);
+    }
+
+    /**
+     * Logs are text, but a function can write any bytes. Invalid ones are replaced, then the
+     * last characters within the limit are kept behind a warning.
+     */
+    private function truncate(string $kind, string $text, int $limit): string
+    {
+        $substitute = \mb_substitute_character();
+        \mb_substitute_character(0xFFFD);
+        $text = \mb_scrub($text, 'UTF-8');
+        \mb_substitute_character($substitute);
+
+        if (\strlen($text) <= $limit) {
+            return $text;
+        }
+
+        $warning = "[WARNING] {$kind} truncated. The output exceeded {$limit} characters.\n";
+        $length = \strlen($text);
+        $start = $length - ($limit - \strlen($warning));
+        while ($start < $length && (\ord($text[$start]) & 0xC0) === 0x80) {
+            $start++;
+        }
+
+        return $warning . \substr($text, $start);
     }
 
     // After acceptance or execution, a cleanup failure must not encourage
