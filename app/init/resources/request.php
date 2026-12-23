@@ -29,6 +29,7 @@ use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Network\Platform;
+use Appwrite\Network\PlatformHosts;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Network\Validator\Redirect;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -268,12 +269,14 @@ return function (Container $context): void {
         };
     }, ['databaseFactory', 'dbForPlatform', 'request']);
 
+    $context->set('platformHosts', fn (array $platform): PlatformHosts => PlatformHosts::fromPlatform($platform), ['platform']);
+
     /**
      * List of allowed request hostnames for the request: where it may come from and redirect to.
      * Native platforms' app IDs are not hostnames, see Platform::getHostnames().
      */
-    $context->set('allowedHostnames', function (array $platform, Document $project, Document $rule, Request $request, string $mode): array {
-        $allowed = [...($platform['hostnames'] ?? [])];
+    $context->set('allowedHostnames', function (array $platform, PlatformHosts $platformHosts, Document $project, Document $rule, Request $request, string $mode): array {
+        $allowed = $platformHosts->reserved();
 
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
 
@@ -315,7 +318,7 @@ return function (Container $context): void {
         }
 
         return array_unique($allowed);
-    }, ['platform', 'project', 'rule', 'request', 'mode']);
+    }, ['platform', 'platformHosts', 'project', 'rule', 'request', 'mode']);
 
     /**
      * List of allowed request schemes for the request.

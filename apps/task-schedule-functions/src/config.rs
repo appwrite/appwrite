@@ -71,8 +71,6 @@ pub struct PlatformConfig {
     pub console_url: Option<String>,
     #[key(env = "_APP_OPTIONS_FORCE_HTTPS", path = "platform.force_https")]
     pub force_https: Option<String>,
-    #[key(env = "_APP_MIGRATION_HOST", path = "platform.migration_host")]
-    pub migration_host: Option<String>,
     #[key(env = "_APP_CONSOLE_SCHEMA", path = "platform.console_schema", default = "")]
     pub console_schema: String,
     #[key(env = "_APP_DOMAIN_SITES", path = "platform.sites_domain", default = "")]
@@ -335,9 +333,6 @@ impl Config {
         };
         push_unique(api_hostname);
         push_unique(self.platform.console_domain.as_deref().unwrap_or("localhost"));
-        if let Some(mh) = self.platform.migration_host.as_deref() {
-            push_unique(mh);
-        }
 
         let schemas: Vec<Value> = self
             .platform
@@ -474,8 +469,14 @@ mod tests {
             ("_APP_OPTIONS_FORCE_HTTPS", "enabled"),
             ("_APP_DOMAIN_SITES", "appwrite.network,alt.network"),
             ("_APP_DOMAIN_FUNCTIONS", "appwrite.global,alt.global"),
+            ("_APP_MIGRATION_HOST", "appwrite"),
         ]);
         let platform = cfg.platform_payload();
+        assert_eq!(
+            platform["hostnames"],
+            serde_json::json!(["fra.cloud.appwrite.io", "cloud.appwrite.io"]),
+            "the migration host is not a platform hostname"
+        );
         assert_eq!(platform["apiHostname"], "fra.cloud.appwrite.io");
         assert_eq!(platform["consoleHostname"], "cloud.appwrite.io");
         assert_eq!(platform["consoleUrl"], "https://cloud.appwrite.io");
