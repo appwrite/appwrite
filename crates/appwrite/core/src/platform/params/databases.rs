@@ -38,6 +38,16 @@ impl ActionContext<'_> {
         }
     }
 
+    /// The work a stopping process finishes ([`crate::jobs`]).
+    pub fn jobs(&self) -> &crate::jobs::Jobs {
+        &self.0.state.jobs
+    }
+
+    /// `databases.transactions.commits`.
+    pub fn transaction_commits(&self) -> &crate::telemetry::TransactionCommits {
+        &self.0.state.transaction_commits
+    }
+
     pub fn route_path(&self) -> &'static str {
         self.0.route.path()
     }

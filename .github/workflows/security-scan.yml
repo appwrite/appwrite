@@ -114,6 +114,10 @@ jobs:
           --output semgrep.sarif
           src/Appwrite app/controllers app/init
 
+      - name: Drop baselined findings from the SARIF
+        if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
+        run: node .semgrep/baseline.js sarif semgrep.json semgrep.sarif
+
       - name: Upload Rule Scan Results
         uses: github/codeql-action/upload-sarif@e46ed2cbd01164d986452f91f178727624ae40d7 # v4.35.3
         if: always() && hashFiles('semgrep.sarif') != ''
