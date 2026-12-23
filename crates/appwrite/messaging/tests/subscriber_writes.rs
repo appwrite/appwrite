@@ -184,6 +184,20 @@ async fn a_subscriber_whose_target_is_gone_can_be_removed() {
 }
 
 #[utopia_async::test]
+async fn a_subscriber_added_under_another_spelling_of_its_topic_is_read_and_removed() {
+    let stack = Stack::new("spelling").await;
+    let mut spelled = Document::default();
+    spelled.put("topicId", Value::from("T1"));
+    stack.seeded.project.update_document("subscribers", "sb1", spelled).await.unwrap();
+    let reader = key(&["subscribers.read"]);
+    let read = send(&stack.platform, "GET", &format!("{NEWS}/sb1"), &[("x-appwrite-key", &reader)]).await;
+    assert_eq!((read.status, &read.body["topicId"]), (200, &"T1".into()), "{}", read.body);
+    assert_eq!(stack.remove("sb1").await.status, 204);
+    assert!(stack.row("sb1").await.is_empty());
+    assert_eq!(stack.total("emailTotal").await, Some(0));
+}
+
+#[utopia_async::test]
 async fn a_user_removes_only_their_own_subscriber() {
     let stack = Stack::new("own").await;
     let project = &stack.seeded.project;

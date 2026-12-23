@@ -187,6 +187,8 @@ pub(crate) struct Subscriber {
     user_id: String,
     user_name: String,
     topic_id: String,
+    #[serde(skip)]
+    topic_internal_id: String,
     provider_type: String,
 }
 
@@ -199,6 +201,7 @@ impl From<&Document> for Subscriber {
             user_id: d.string_or_empty("userId"),
             user_name: String::new(),
             topic_id: d.string_or_empty("topicId"),
+            topic_internal_id: d.string_or_empty("topicInternalId"),
             provider_type: d.string_or_empty("providerType"),
         }
     }
@@ -246,10 +249,11 @@ impl Subscriber {
         Self { target, user_name: owner.name, ..Self::from(row) }
     }
 
+    /// A row's `topicId` is as its add spelled it, so its topic is told by the internal ID.
     pub async fn load(db: &Database, topic: &Topic, id: &str) -> Result<Self> {
         documents::get::<Self>(db, "subscribers", id)
             .await?
-            .filter(|subscriber| subscriber.topic_id == topic.id())
+            .filter(|subscriber| subscriber.topic_internal_id == topic.sequence)
             .ok_or_else(|| Error::new(ErrorType::SubscriberNotFound))
     }
 
