@@ -14,7 +14,7 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, CountingCache, Stack, get, platform_configured, pools, recording_redis,
+    Answer, Arguments, Commands, CountingCache, Stack, bearer, get, platform_configured, pools, recording_redis,
     remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
 };
 use tower::Service;
@@ -513,14 +513,71 @@ async fn a_refused_sign_in_logs_its_kind_and_nothing_of_the_request() {
         assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
 
         let logged = log.take();
-        let lines: Vec<&str> = logged.lines().filter(|line| line.contains("OAuth2 sign-in refused")).collect();
-        assert_eq!(lines.len(), 1, "{logged}");
-        assert!(lines[0].ends_with(&format!("provider=\"mock\" refusal=\"{refusal}\"")), "{}", lines[0]);
+        assert_eq!(refusals(&logged), [format!("project=p1 provider=\"mock\" refusal=\"{refusal}\"")]);
         for private in ["private", "localhost", nonce.as_str(), state.as_str()] {
             assert!(!logged.contains(private), "{private} in {logged}");
         }
     }
     remove_databases("oauth2_refusal_kind");
+}
+
+/// What each refusal in `logged` says, after its message.
+fn refusals(logged: &str) -> Vec<String> {
+    logged
+        .lines()
+        .filter_map(|line| line.split_once("OAuth2 sign-in refused "))
+        .map(|(_, fields)| fields.to_owned())
+        .collect()
+}
+
+#[utopia_async::test]
+async fn a_sign_in_refused_for_an_existing_account_logs_which_check_refused_it() {
+    const ADDRESS: &str = "useroauth@localhost.test";
+    let (log, _guard) = Log::capture();
+    let stack = stack_with_mock("oauth2_refusal_case", "{}").await;
+    let _ = PLATFORM.set(stack.platform.clone());
+    appwrite_account::oauth2::install_client(Client::with_adapter(Loopback));
+    let ada = bearer("u1", "s1");
+    let signed_in = [("x-appwrite-jwt", ada.as_str())];
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Fprivatepage";
+    let refused = async |headers: &[(&str, &str)], case: &str| {
+        log.take();
+        let answer = sign_in(&stack.platform, start, headers).await;
+        assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
+        assert!(location(&answer).contains("user_already_exists"), "{}", location(&answer));
+        let logged = log.take();
+        let expected = format!("project=p1 provider=\"mock\" refusal=\"user_already_exists\" case=\"{case}\"");
+        assert_eq!(refusals(&logged), [expected]);
+        for private in ["private", "localhost", "abcdef", ada.as_str()] {
+            assert!(!logged.contains(private), "{private} in {logged}");
+        }
+    };
+
+    // Cy's messaging target holds the address the provider names, and no account has it.
+    let cy = stack.document("users", "u3").await;
+    let mut target = Document::default();
+    target.put("$id", Value::from("taken"));
+    target.put("userId", Value::from("u3"));
+    target.put("userInternalId", cy.sequence().unwrap().clone());
+    target.put("providerType", Value::from("email"));
+    target.put("identifier", Value::from(ADDRESS));
+    stack.db.create_document("targets", target).await.unwrap();
+    refused(&[], "new_account").await;
+
+    // Ada has no address, so the sign-in would fill in the provider's.
+    let left = stack.db.find_one("users", vec![Query::equal("email", [ADDRESS])]).await.unwrap();
+    stack.db.delete_document("users", left.id()).await.unwrap();
+    let mut address = Document::default();
+    address.put("email", Value::Null);
+    stack.db.update_document("users", "u1", address).await.unwrap();
+    refused(&signed_in, "storing").await;
+
+    // The provider's identity is linked to the account a guest's sign-in creates.
+    stack.db.delete_document("targets", "taken").await.unwrap();
+    let answer = sign_in(&stack.platform, start, &[]).await;
+    assert!(location(&answer).starts_with("http://localhost/ok"), "{}", location(&answer));
+    refused(&signed_in, "caller_identity").await;
+    remove_databases("oauth2_refusal_case");
 }
 
 /// Cloud gives the Console its provider settings from the process environment. Model a
