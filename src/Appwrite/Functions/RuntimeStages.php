@@ -199,6 +199,37 @@ final readonly class RuntimeStages
     }
 
     /**
+     * The line a build on a deprecated version prints first, saying when such
+     * builds stop. Null for any other stage, since a frozen version doesn't
+     * build, unless stages are only announced: then a version past its freeze
+     * date still builds, and says builds on it will soon be refused.
+     */
+    public function buildNotice(string $runtime, \DateTimeInterface $at, string $resourceType): ?string
+    {
+        $stage = $this->stage($runtime, $at);
+        $replacement = $this->replacement($runtime);
+        $docs = 'See https://appwrite.io/docs/products/' . ($resourceType === 'sites' ? 'sites/runtime-lifecycle' : 'functions/runtimes/lifecycle');
+
+        // Announced stages refuse nothing, so a version past its freeze date still builds.
+        if ($stage !== self::SUPPORTED && $stage !== self::DEPRECATED && !$this->enforced) {
+            return 'Warning: runtime "' . $runtime . '" has reached its end of life and is frozen, so new builds on it will soon be refused. '
+                . 'Switch to a supported version' . ($replacement === null ? '' : ', such as "' . $replacement . '"') . ', now. '
+                . $docs;
+        }
+
+        if ($stage !== self::DEPRECATED) {
+            return null;
+        }
+
+        $frozen = $this->date($runtime, self::FROZEN)?->format('F j, Y');
+
+        return 'Warning: runtime "' . $runtime . '" has reached its end of life and is deprecated. '
+            . ($frozen === null ? 'New builds on it will be refused once it is frozen. ' : 'From ' . $frozen . ', new builds on it will be refused. ')
+            . 'Switch to a supported version' . ($replacement === null ? '' : ', such as "' . $replacement . '"') . ', before then. '
+            . $docs;
+    }
+
+    /**
      * The versions in `$runtimes` that can still be picked at a point in time, in their order.
      *
      * @param array<string> $runtimes
