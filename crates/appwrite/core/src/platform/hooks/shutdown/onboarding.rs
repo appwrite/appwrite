@@ -86,12 +86,20 @@ impl Job {
                     let Some(encoded) = encode_stages(stages, methods, &at, actor_type) else { return };
                     let mut updates = Document::default();
                     updates.put("onboarding", utopia_database::Value::from(encoded.as_str()));
-                    let since =
-                        read.updated_at().and_then(|at| DateTime::new(at.as_bytes(), None, &TzInfo::utc()).ok());
+                    // PHP: `new \DateTime($project->getUpdatedAt() ?? 'now')`. Never without a date, which
+                    // would write unguarded.
+                    let Some(since) = read
+                        .updated_at()
+                        .into_iter()
+                        .chain(["now"])
+                        .find_map(|at| DateTime::new(at.as_bytes(), None, &TzInfo::utc()).ok())
+                    else {
+                        return;
+                    };
                     let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
                     let write =
                         db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &project.id, updates));
-                    match db.with_request_timestamp(since, write).await {
+                    match db.with_request_timestamp(Some(since), write).await {
                         Ok(_) => return state.projects.forget(&project.id),
                         Err(error) if error.is_a(Kind::Conflict) => {}
                         // A missing `onboarding` attribute must not break the request.
