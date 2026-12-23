@@ -10,6 +10,7 @@ use utopia_http::Request;
 
 use appwrite_core::auth::{ApiKey, Owners, roles};
 use appwrite_core::database::Project;
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project::Key;
 use appwrite_core::{Error, ErrorType, Result};
 
