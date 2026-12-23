@@ -37,6 +37,7 @@ pub const ROUTE: Route = route!(
 /// challenge; turning it on gives the session the factors the account
 /// already verified. Either way the user's MQTT connections are revoked.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    context.request_timestamp()?;
     let mfa = params.mfa;
     // PHP's action takes a `Document $session`: without one it fails.
     let Some(session) = context.session().cloned() else {

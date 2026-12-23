@@ -18,6 +18,16 @@ fn transaction_error(prefix: &str, e: Error) -> Error {
     error.with_previous(e)
 }
 
+/// Whether `error`, or a cause of it, is the engine's answer that it rolled
+/// the transaction back: SQLSTATE class 40 (a deadlock, a serialization
+/// failure), except `40003`, which leaves the result open.
+pub(crate) fn rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == crate::Kind::Driver
+            && cause.state().is_some_and(|state| state.starts_with("40") && state != "40003")
+    })
+}
+
 impl Sql {
     fn depth(&self) -> i64 {
         self.state().lock().in_transaction
@@ -83,6 +93,9 @@ impl Sql {
 
     /// `commitTransaction()`: commits the outermost transaction, releases a
     /// savepoint (SQLite) or only counts down a nested one.
+    ///
+    /// Fails ([`crate::Kind::Unconfirmed`]) when the commit was sent but its
+    /// result could not be confirmed.
     pub(crate) async fn commit_transaction(&self) -> Result<bool> {
         let result = self.commit_inner().await;
         if self.engine == Engine::Postgres && self.depth() == 0 {
@@ -126,13 +139,19 @@ impl Sql {
             self.set_depth(depth - 1);
             return Ok(true);
         }
+        // a transaction lost with the connection has its COMMIT refused before it is sent
+        let unsent = connection.lost_transaction();
         match connection.commit().await {
             Ok(()) => {
                 self.set_depth(0);
                 Ok(true)
             }
-            Err(e) if e.kind() == crate::Kind::Driver => Err(transaction_error("Failed to commit transaction: ", e)),
-            Err(e) => Err(e),
+            // COMMIT was sent: only the engine's own answer says that it stored nothing
+            Err(e) if unsent || rolled_back(&e) => Err(transaction_error("Failed to commit transaction: ", e)),
+            Err(e) => {
+                Err(Error::unconfirmed("Failed to commit transaction: the commit could not be confirmed")
+                    .with_previous(e))
+            }
         }
     }
 
@@ -195,5 +214,25 @@ impl Sql {
             return;
         }
         let _ = connection.rollback().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Kind;
+
+    /// Only the engine's own answer says that a commit stored nothing.
+    #[test]
+    fn a_commit_is_rolled_back_only_when_the_engine_says_so() {
+        let driver = |state: &str| Error::new(Kind::Driver, "failed").with_string_code(state.as_bytes());
+        for state in ["40001", "40P01", "40000"] {
+            assert!(rolled_back(&driver(state)), "{state}");
+            assert!(rolled_back(&transaction_error("Failed to commit transaction: ", driver(state))), "{state}");
+        }
+        for state in ["40003", "08006", "08S01", "57P01", "HY000", "70100"] {
+            assert!(!rolled_back(&driver(state)), "{state}");
+        }
+        assert!(!rolled_back(&Error::transaction("Failed to commit transaction")));
     }
 }

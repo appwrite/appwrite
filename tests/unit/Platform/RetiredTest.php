@@ -30,6 +30,25 @@ final class RetiredTest extends TestCase
         $storage->server = ['request_uri' => '/v1/storage/buckets/b1/files'];
         $this->assertTrue(Retired::serves(new Request($storage)));
 
+        $locale = new SwooleRequest();
+        foreach (['/v1/locale' => true, '/v1/locale/countries/eu' => true, '/v1//locale/countries' => true, '//v1/locale//countries/' => true, '/v1/locales' => false, '/v2/locale' => false, '/locale' => false] as $uri => $retired) {
+            $locale->server = ['request_method' => 'GET', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($locale)), $uri);
+        }
+
+        $s3 = new SwooleRequest();
+        foreach ([
+            '/v1/s3' => true,
+            '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256' => true,
+            '/v1/s3/bucket/key.txt' => true,
+            '/v1//s3?X-Amz-Algorithm=AWS4-HMAC-SHA256' => true,
+            '/v1//s3/bucket/a//b.txt' => true,
+            '/v1/s3x' => false,
+        ] as $uri => $retired) {
+            $s3->server = ['request_method' => 'PUT', 'request_uri' => $uri];
+            $this->assertSame($retired, Retired::serves(new Request($s3)), $uri);
+        }
+
         $teams = new SwooleRequest();
         foreach ([
             '' => ['GET', 'HEAD', 'POST'],
@@ -75,14 +94,29 @@ final class RetiredTest extends TestCase
 
             $storage = new SwooleRequest();
             $storage->server = ['request_uri' => '/v1/storage/buckets'];
+            $s3Root = new SwooleRequest();
+            $s3Root->server = ['request_uri' => '/v1/s3'];
+            $s3Presigned = new SwooleRequest();
+            $s3Presigned->server = ['request_uri' => '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256'];
+            $s3Object = new SwooleRequest();
+            $s3Object->server = ['request_uri' => '/v1/s3/bucket/object.txt'];
             $users = new SwooleRequest();
             $users->server = ['request_uri' => '/v1/users'];
 
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($storage)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Root)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Presigned)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
+            $emptySegment = new SwooleRequest();
+            $emptySegment->server = ['request_uri' => '/v1//storage/buckets'];
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($emptySegment)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Root)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Presigned)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
         } finally {
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
@@ -237,6 +271,36 @@ final class RetiredTest extends TestCase
         $this->assertSame(502, $log['statusCode']);
         $decoded = \json_decode($log['ended'] ?? '', true);
         $this->assertSame('general_server_error', $decoded['type'] ?? null);
+    }
+
+    public function testPreservesHeadContentLengthAndAvoidsDuplicateQuery(): void
+    {
+        $head = new SwooleRequest();
+        $head->server = [
+            'request_method' => 'HEAD',
+            'request_uri' => '/v1/s3/bucket/object.txt',
+        ];
+        $headClient = new CapturingClient([
+            (new HttpResponse(200))->withHeader('Content-Length', '439'),
+        ]);
+        $headLog = [];
+        $headSwoole = $this->recordingResponse($headLog);
+
+        $this->assertSame(200, (new Retired('http://rust.test', $headClient))->forward(new Request($head), $headSwoole));
+        $this->assertSame('439', $headLog['headers']['content-length'] ?? null);
+
+        $presigned = new SwooleRequest();
+        $presigned->server = [
+            'request_method' => 'GET',
+            'request_uri' => '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256',
+            'query_string' => 'X-Amz-Algorithm=AWS4-HMAC-SHA256',
+        ];
+        $queryClient = new CapturingClient([new HttpResponse(200)]);
+        $queryLog = [];
+        $querySwoole = $this->recordingResponse($queryLog);
+
+        $this->assertSame(200, (new Retired('http://rust.test', $queryClient))->forward(new Request($presigned), $querySwoole));
+        $this->assertSame('http://rust.test/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256', (string) $queryClient->requests[0]->getUri());
     }
 
     /**

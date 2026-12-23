@@ -87,6 +87,9 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// The user whose session the action created, when its response has no body that names them:
+    /// the project's session limit applies to them.
+    pub session_user: Option<String>,
 }
 
 /// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
@@ -591,14 +594,7 @@ impl Context {
             ))
             .await?;
         if !deleted.is_empty() {
-            // `purgeListCache()`: the deletes committed, so a cache outage is logged, not returned.
-            let purge = async {
-                let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await.map_err(|e| e.to_string())?;
-                ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
-            };
-            if let Err(error) = purge.await {
-                tracing::warn!(%error, project = %self.project.id, "presences list cache purge failed");
-            }
+            ListCache::purge_after_write(&db, PRESENCES).await;
         }
         Ok(deleted)
     }
@@ -623,6 +619,13 @@ impl Context {
         if let Err(e) = self.state.publisher.publish(queue, message).await {
             tracing::warn!(error = %e, queue, "queue publish failed");
         }
+    }
+
+    /// `$bus->dispatch(...)`: runs the listeners of `event` and waits for them. None can fail the
+    /// request.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        let bus = self.state.bus.clone();
+        bus.dispatch(self, event).await;
     }
 
     /// Records a usage metric (database listener equivalent).
@@ -661,10 +664,7 @@ impl Context {
     }
 
     pub fn no_content(&self) -> Response {
-        // `noContent()` sends the default content type.
-        let mut response = Response::no_content_response();
-        response.set("content-type", "text/html");
-        response
+        Response::no_content_response().with_default_content_type()
     }
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).

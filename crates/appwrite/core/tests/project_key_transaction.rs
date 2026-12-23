@@ -148,7 +148,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     row.put("resourceType", Value::from("backup"));
     row.put("projectId", Value::from("project42"));
     row.put("projectInternalId", Value::from(""));
-    row.put("data", Value::from(seal(&fixture, "schedules", "data", "backup", b"policy").as_str()));
+    row.put("data", Value::from(seal(&fixture, b"policy").as_str()));
     writer.authorization().skip(writer.create_document("schedules", row)).await.unwrap();
     // A cold cache: the project is read from the database
     setup.purge_cached_document("projects", "project42").await.unwrap();
@@ -182,7 +182,7 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     writer.set_tenant(shared.tenant());
     let mut row = Document::default();
     row.put("$id", Value::from("variable"));
-    row.put("secret", Value::from(seal(&fixture, "variables", "secret", "variable", b"shared").as_str()));
+    row.put("secret", Value::from(seal(&fixture, b"shared").as_str()));
     writer.authorization().skip(writer.create_document("variables", row)).await.unwrap();
     let read = shared
         .authorization()
@@ -218,9 +218,9 @@ async fn a_platform_row_decoded_in_a_transaction_reads_its_key_on_the_transactio
     assert!(error.contains("but is stored in project console."), "{error}");
 }
 
-/// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, in `collection`,
-/// `attribute` and the row `id`.
-fn seal(fixture: &Json, collection: &str, attribute: &str, id: &str, plain: &[u8]) -> String {
+/// `Project\Cipher::encrypt()` of `plain` with version 1 of project 42's key, with no additional
+/// authenticated data.
+fn seal(fixture: &Json, plain: &[u8]) -> String {
     use aes_gcm::aead::{AeadInPlace, KeyInit};
     use base64::Engine;
     let row = fixture["projectKeys"]
@@ -230,12 +230,11 @@ fn seal(fixture: &Json, collection: &str, attribute: &str, id: &str, plain: &[u8
         .find(|row| row["projectInternalId"] == "42" && row["version"] == 1)
         .unwrap();
     let key = hex::decode(text(row, "key")).unwrap();
-    let aad = format!("appwrite/1|42|{collection}|{attribute}|{id}");
     let mut data = plain.to_vec();
     let iv = [9u8; 12];
     let tag = aes_gcm::Aes256Gcm::new_from_slice(&key)
         .unwrap()
-        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), aad.as_bytes(), &mut data)
+        .encrypt_in_place_detached(aes_gcm::Nonce::from_slice(&iv), b"", &mut data)
         .unwrap();
     serde_json::json!({
         "data": base64::engine::general_purpose::STANDARD.encode(&data),

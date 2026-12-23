@@ -15,6 +15,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Lock\Exception\Contention;
@@ -120,7 +121,7 @@ class Update extends Action
         $cancel = function () use ($dbForProject, $deployment, $duration) {
             try {
                 return $dbForProject->updateDocument('deployments', $deployment->getId(), new Document($this->cancel($deployment, $duration)));
-            } catch (TransactionException) {
+            } catch (TransactionException | UnconfirmedException) {
                 $deployment = $dbForProject->getDocument('deployments', $deployment->getId());
 
                 if ($deployment->isEmpty()) {

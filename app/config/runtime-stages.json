@@ -119,14 +119,12 @@
   "python-ml-3.12": {
     "deprecatedAt": "2028-10-31",
     "frozenAt": "2028-12-31",
-    "migratedAt": "2029-02-28",
-    "replacement": "python-ml-3.11"
+    "migratedAt": "2029-02-28"
   },
   "python-ml-3.13": {
     "deprecatedAt": "2029-10-31",
     "frozenAt": "2029-12-31",
-    "migratedAt": "2030-02-28",
-    "replacement": "python-ml-3.11"
+    "migratedAt": "2030-02-28"
   },
   "php-8.0": {
     "deprecatedAt": "2026-12-22",
@@ -207,8 +205,7 @@
   "dotnet-11": {
     "deprecatedAt": "2028-11-14",
     "frozenAt": "2029-01-31",
-    "migratedAt": "2029-03-31",
-    "replacement": "dotnet-10"
+    "migratedAt": "2029-03-31"
   },
   "java-8.0": {
     "deprecatedAt": "2032-12-31",
@@ -254,7 +251,6 @@
   "java-27": {
     "deprecatedAt": "2027-03-31",
     "frozenAt": "2027-05-31",
-    "migratedAt": "2027-07-31",
-    "replacement": "java-25"
+    "migratedAt": "2027-07-31"
   }
 }

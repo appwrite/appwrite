@@ -32,7 +32,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     event: "users.[userId].recovery.[tokenId].create",
     audit: audit("recovery.create", ""),
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create password recovery",
     description: "/docs/references/account/create-recovery.md",
