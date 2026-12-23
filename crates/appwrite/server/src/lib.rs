@@ -43,14 +43,14 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_functions::Functions, Routing::Shadow(5)),
     (&PhpService("graphql", http::graphql::ROUTES), Routing::Php),
     (&appwrite_health::Health, Routing::Shadow(8)),
-    (&appwrite_locale::Locale, Routing::Shadow(10)),
+    (&appwrite_locale::Locale, Routing::Live(10)),
     (&appwrite_messaging::Messaging, Routing::Live(6)),
     (&appwrite_account::mock::Mock, Routing::Development(9)),
     (&appwrite_notifications::Notifications, Routing::Shadow(20)),
     (&appwrite_sites::Sites, Routing::Shadow(7)),
     (&appwrite_console::Console, Routing::Shadow(13)),
     (&appwrite_proxy::Proxy, Routing::Shadow(11)),
-    (&appwrite_s3::S3, Routing::Shadow(16)),
+    (&appwrite_s3::S3, Routing::Live(16)),
     (&appwrite_teams::Teams, Routing::Live(2)),
     (&PhpService("tokens", http::tokens::ROUTES), Routing::Php),
     (&appwrite_users::Users, Routing::Live(0)),
@@ -70,7 +70,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
 
 /// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its
 /// fallback to send their declined requests to. Retiring a module is one entry here.
-pub const RETIRED: &[&str] = &["users", "storage", "teams"];
+pub const RETIRED: &[&str] = &["users", "storage", "teams", "locale", "s3"];
 
 /// Applies `_APP_RUST_MODULES` to `config`. `retired` serves the [`RETIRED`] modules only: every
 /// other module is declined (`_APP_RUST_ROUTES_DISABLED`) for the fallback to send to PHP, as the

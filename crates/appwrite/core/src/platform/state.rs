@@ -13,6 +13,7 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
+use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
 use crate::database::{Connections, Databases};
@@ -86,6 +87,8 @@ pub struct State {
     pub geo: Geo,
     pub pwned: Pwned,
     pub hooks: Arc<dyn Hooks>,
+    /// The edition's listeners ([`Hooks::listeners`]).
+    pub bus: Arc<Bus>,
     /// The hostnames whose certificate this process has seen to, or found
     /// it need not (PHP's `certifiedDomains` table).
     pub certified: std::sync::Mutex<HashSet<String>>,
@@ -149,6 +152,14 @@ pub struct Backends {
 }
 
 impl State {
+    /// Counts an execution's job that could not be published, by the `step` it belongs to.
+    pub(crate) fn execution_publish_failed(&self, step: &'static str) {
+        tracing::error!(step, "execution publish failed");
+        self.telemetry
+            .counter("functions.execution.publish.failures", None, None)
+            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+    }
+
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
@@ -371,6 +382,7 @@ impl State {
             dictionary,
             geo,
             pwned,
+            bus: Arc::new(Bus::new(hooks.listeners())),
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,
@@ -1049,17 +1061,15 @@ mod tests {
     /// A Redis that answers `PING` with `PONG` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
-        tagging_redis_on(0, received)
+        tagging_redis_with_ping(received, b"+PONG\r\n")
     }
 
-    /// [`tagging_redis`] on `port`, or on a free one for 0.
-    fn tagging_redis_on(port: u16, received: Received) -> u16 {
-        tagging_redis_with_ping(port, received, b"+PONG\r\n")
+    fn tagging_redis_with_ping(received: Received, ping_reply: &'static [u8]) -> u16 {
+        tagging_redis_on(std::net::TcpListener::bind("127.0.0.1:0").unwrap(), received, ping_reply)
     }
 
-    fn tagging_redis_with_ping(port: u16, received: Received, ping_reply: &'static [u8]) -> u16 {
+    fn tagging_redis_on(listener: std::net::TcpListener, received: Received, ping_reply: &'static [u8]) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -1177,7 +1187,7 @@ mod tests {
         // An empty reply leaves the socket open without answering PING.
         for reply in [b"+UNEXPECTED\r\n".as_slice(), b"-ERR private adapter detail\r\n", b""] {
             let failed = Received::default();
-            let port = tagging_redis_with_ping(0, failed.clone(), reply);
+            let port = tagging_redis_with_ping(failed.clone(), reply);
             let client = redis_client(&local("_APP_CONNECTIONS_PUBSUB", port).url()).unwrap();
             let connection = ConnectionManager::new(client).await.unwrap();
             // Half a second of slack over the three-second limit, so a longer limit fails here.
@@ -1220,8 +1230,10 @@ mod tests {
         let port = tagging_redis(Received::default());
         let serving = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
         let serving = ConnectionManager::new(serving).await.unwrap();
-        // Bound, then closed: nothing listens there.
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Bound but not listening: it refuses connections, and no other process gets the port.
+        let reserved = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        reserved.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+        let closed = reserved.local_addr().unwrap().as_socket().unwrap().port();
         let client = redis_client(&local("_APP_CONNECTIONS_CACHE", closed).url()).unwrap();
         let telemetry = utopia_telemetry::MemoryTelemetry::new();
         let every = Duration::from_millis(20);
@@ -1235,7 +1247,8 @@ mod tests {
         let timed_pings = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
         assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
 
-        tagging_redis_on(closed, Received::default());
+        reserved.listen(128).unwrap();
+        tagging_redis_on(reserved.into(), Received::default(), b"+PONG\r\n");
         let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
         for _ in 0..200 {
             if spare() {

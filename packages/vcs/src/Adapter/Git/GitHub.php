@@ -51,6 +51,13 @@ class GitHub extends Git
     protected string $installationId;
 
     /**
+     * Owners by installation ID. Looking one up counts against the rate limit all installations of the app share.
+     *
+     * @var array<string, string>
+     */
+    private array $owners = [];
+
+    /**
      * Global Headers
      *
      * @var array<string, string>
@@ -76,6 +83,7 @@ class GitHub extends Git
     public function initializeVariables(string $installationId, string $privateKey, ?string $appId = null, ?string $accessToken = null, ?string $refreshToken = null): void
     {
         $this->installationId = $installationId;
+        $this->owners = [];
 
         // Cache for 1 minute less than the JWT expiry so we refresh before the token actually expires.
         $response = $this->cache->load($installationId, self::GITHUB_APP_JWT_EXPIRY - 60);
@@ -778,24 +786,32 @@ class GitHub extends Git
      */
     public function getOwnerName(string $installationId, ?int $repositoryId = null): string
     {
+        if (isset($this->owners[$installationId])) {
+            return $this->owners[$installationId];
+        }
+
         // GitHub doesn't use $repositoryId - only installationId
         $url = '/app/installations/' . $installationId;
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->jwtToken"]);
 
         // Only a missing installation is permanent; rate limits and server errors stay retryable failures
         $responseHeaders = $response['headers'] ?? [];
-        if (\is_array($responseHeaders) && ($responseHeaders['status-code'] ?? 0) === 404) {
+        $statusCode = \is_array($responseHeaders) ? ($responseHeaders['status-code'] ?? 0) : 0;
+        $statusCode = \is_int($statusCode) ? $statusCode : 0;
+        if ($statusCode === 404) {
             throw new OwnerNotFound("Installation '{$installationId}' was not found.");
         }
 
         $responseBody = $response['body'] ?? [];
-        $responseBodyAccount = $responseBody['account'] ?? [];
+        $account = \is_array($responseBody) ? ($responseBody['account'] ?? []) : [];
+        $owner = \is_array($account) ? ($account['login'] ?? null) : null;
 
-        if (!\array_key_exists('login', $responseBodyAccount)) {
-            throw new Exception('Owner name retrieval response is missing account login.');
+        if (!\is_string($owner)) {
+            $message = \is_array($responseBody) && \is_string($responseBody['message'] ?? null) ? $responseBody['message'] : '';
+            throw new Exception("Owner name retrieval response is missing account login. Status: {$statusCode}. Response: {$message}", $statusCode);
         }
 
-        return $responseBodyAccount['login'] ?? '';
+        return $this->owners[$installationId] = $owner;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Migrations\Http\Migrations;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -52,10 +53,11 @@ class XList extends Action
             ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, string $search, bool $includeTotal, Request $request, Response $response, Database $dbForProject): void
+    public function action(array $queries, string $search, bool $includeTotal, Request $request, Response $response, Database $dbForProject, Searches $searches): void
     {
         try {
             $queries = Query::parseQueries($queries);
@@ -88,8 +90,12 @@ class XList extends Action
 
         $filterQueries = Query::groupByType($queries)->filters;
         try {
-            $migrations = $dbForProject->find('migrations', $queries);
-            $total = $includeTotal ? $dbForProject->count('migrations', $filterQueries, APP_LIMIT_COUNT) : 0;
+            [$migrations, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $dbForProject->find('migrations', $queries),
+                $includeTotal ? fn (): int => $dbForProject->count('migrations', $filterQueries, APP_LIMIT_COUNT) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }

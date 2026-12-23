@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Sites\Http\Frameworks;
 
 use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -97,22 +98,26 @@ class XList extends Base
         $frameworks = [];
         $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
         $catalog = Config::getParam('runtimes', []);
+        $stages = RuntimeStages::current();
+        $now = new \DateTimeImmutable();
 
         foreach (Config::getParam('frameworks') as $framework) {
             $framework['adapters'] = \array_values($framework['adapters'] ?? []);
 
-            if (!empty($allowList) && !empty($framework['runtimes'])) {
-                $framework['runtimes'] = \array_values(\array_filter(
+            if (!empty($framework['runtimes'])) {
+                // Only versions that are enabled and not deprecated can be picked for a new site.
+                $runtimes = empty($allowList) ? $framework['runtimes'] : \array_filter(
                     $framework['runtimes'],
                     fn ($runtime) => \in_array($runtime, $allowList, true)
-                ));
+                );
+                $framework['runtimes'] = $stages->selectable($runtimes, $now);
 
-                // Drop frameworks that have no enabled build runtimes left.
+                // Drop frameworks that have no build runtimes left.
                 if (empty($framework['runtimes'])) {
                     continue;
                 }
 
-                // A default that isn't enabled falls back to the newest enabled version of its runtime.
+                // A default that can't be picked falls back to the newest version of its runtime that can.
                 $framework['buildRuntime'] = Runtimes::resolve($framework['buildRuntime'] ?? '', $catalog, $framework['runtimes'])
                     ?? Runtimes::latest($catalog[$framework['runtimes'][0]]['key'] ?? '', $catalog, $framework['runtimes'])
                     ?? $framework['runtimes'][0];

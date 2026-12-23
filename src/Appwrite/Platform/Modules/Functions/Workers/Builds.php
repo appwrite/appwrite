@@ -25,6 +25,7 @@ use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Exception\Restricted;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Query;
 use Utopia\Platform\Action;
 use Utopia\Queue\Message;
@@ -681,14 +682,18 @@ class Builds extends Action
         Span::add('deployment.status', 'canceled');
 
         $attempts = 0;
+        $date = \date('H:i:s');
+        $line = "\033[90m[$date] \033[90m[\033[0mappwrite\033[90m]\033[33m Build has been canceled. \033[0m\n";
 
         while (true) {
             try {
                 $deployment = $dbForProject->getDocument('deployments', $deploymentId);
 
                 $logs = $deployment->getAttribute('buildLogs', '');
-                $date = \date('H:i:s');
-                $logs .= "\033[90m[$date] \033[90m[\033[0mappwrite\033[90m]\033[33m Build has been canceled. \033[0m\n";
+                // An attempt whose commit result is unknown may have added the line already
+                if ($attempts === 0 || !\str_contains($logs, $line)) {
+                    $logs .= $line;
+                }
 
                 $deployment->setAttribute('buildLogs', $this->truncateBuildLogs($logs));
                 $deployment = $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
@@ -696,7 +701,7 @@ class Builds extends Action
                 ]));
 
                 break;
-            } catch (TransactionException $exception) {
+            } catch (TransactionException | UnconfirmedException $exception) {
                 if (++$attempts >= 5) {
                     throw $exception;
                 }

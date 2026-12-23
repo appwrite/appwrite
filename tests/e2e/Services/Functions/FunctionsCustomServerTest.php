@@ -3509,6 +3509,78 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testBinaryResponseIsRefusedWithoutAJSONAcceptHeader(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test Binary executions',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('binary-response'),
+            'activate' => true
+        ]);
+
+        foreach (['', '*/*'] as $runs => $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], $this->getHeaders()));
+
+            $this->assertSame(400, $execution['headers']['status-code']);
+            $this->assertStringContainsString('Failed to parse response', (string) $execution['body']['message']);
+
+            // Each call ran the function once, and its log is kept.
+            $this->assertEventually(function () use ($functionId, $runs): void {
+                $executions = $this->listExecutions($functionId);
+                $this->assertSame($runs + 1, $executions['body']['total']);
+                foreach ($executions['body']['executions'] as $stored) {
+                    $this->assertSame('completed', $stored['status']);
+                }
+            });
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testLogCharactersDoNotFailAnExecution(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test log characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('log-characters'),
+            'activate' => true
+        ]);
+
+        $execution = $this->createExecution($functionId);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame('invalid', $execution['body']['responseBody']);
+        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body']['logs']);
+        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body']['errors']);
+
+        $execution = $this->createExecution($functionId, ['path' => '/?long=1']);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame('long', $execution['body']['responseBody']);
+        foreach (['logs' => 'Logs', 'errors' => 'Errors'] as $key => $kind) {
+            $text = (string) $execution['body'][$key];
+            $this->assertStringStartsWith("[WARNING] {$kind} truncated", $text);
+            $this->assertStringNotContainsString("\u{FFFD}", $text);
+            // At most the character the limit falls into is left out.
+            $this->assertLessThanOrEqual(APP_FUNCTION_LOG_LENGTH_LIMIT, \strlen($text));
+            $this->assertGreaterThan(APP_FUNCTION_LOG_LENGTH_LIMIT - 4, \strlen($text));
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
     public function testCreateCustomExecutionBinaryRequest()
     {
         $functionId = $this->setupFunction([

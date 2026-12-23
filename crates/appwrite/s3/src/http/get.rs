@@ -154,7 +154,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &key);
 
     for attempt in 0..=1 {
-        let (file, local_body) = with_lock(context, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+        let (file, local_body) = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
             let file = get_object(&db, &bucket_doc, &key).await?;
             let path = file.string_or_empty(file_attr::PATH);
             let size = int_attr(&file, file_attr::SIZE_ORIGINAL, 0);
@@ -282,6 +282,10 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             None => size,
         };
 
+        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer),
+        // including HEAD so Content-Length reflects the raw object size even with Accept-Encoding: gzip.
+        response.disable_compression();
+
         if is_head {
             if context.request.method() == "HEAD" {
                 response.add_header("Content-Length", length.to_string());
@@ -293,9 +297,6 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             response.stage(Bytes::new());
             return Ok(response);
         }
-
-        // S3 returns the stored object representation verbatim (never HTTP-compressed by CompressionLayer).
-        response.disable_compression();
 
         let delivery = deliver_object(storage.clone(), &captured_path, local_body, valid_range, length).await;
         match delivery {

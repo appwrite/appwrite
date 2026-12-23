@@ -97,6 +97,36 @@ final class RuntimeStagesTest extends TestCase
         }
     }
 
+    public function testSelectableDropsDeprecatedVersions(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+
+        $this->assertSame(['node-16.0', 'node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2026-12-21')));
+        $this->assertSame(['node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2026-12-22')));
+    }
+
+    public function testAnnouncedStagesKeepEveryVersionSelectable(): void
+    {
+        $stages = RuntimeStages::load('announce', $this->schedule(), '');
+        $catalog = ['node-16.0' => ['key' => 'node'], 'node-26' => ['key' => 'node']];
+
+        $this->assertSame(['node-16.0', 'node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2027-03-01')));
+        $this->assertSame('node-16.0', $stages->pick('node-16.0', $catalog, [], self::at('2027-03-01')));
+    }
+
+    public function testPickMovesADeprecatedDefaultToTheNewestSelectableVersion(): void
+    {
+        $stages = RuntimeStages::fromJson('{"node-22": {"deprecatedAt": "2027-04-30"}, "node-26": {"deprecatedAt": "2029-04-30"}}');
+        $catalog = ['node-22' => ['key' => 'node'], 'node-24' => ['key' => 'node'], 'node-26' => ['key' => 'node'], 'bun-1.3' => ['key' => 'bun']];
+        $deprecated = self::at('2027-05-01');
+
+        $this->assertSame('node-22', $stages->pick('node-22', $catalog, [], self::at('2027-04-29')));
+        $this->assertSame('node-26', $stages->pick('node-22', $catalog, [], $deprecated));
+        $this->assertSame('node-24', $stages->pick('node-22', $catalog, ['node-22', 'node-24', 'bun-1.3'], $deprecated));
+        // Nothing of the same runtime can be picked: the default stays, and creating the site is refused.
+        $this->assertSame('node-22', $stages->pick('node-22', $catalog, ['node-22', 'bun-1.3'], $deprecated));
+    }
+
     public function testLoadIsEmptyUnlessEnabled(): void
     {
         $file = $this->schedule();
@@ -105,6 +135,20 @@ final class RuntimeStagesTest extends TestCase
             $this->assertSame(RuntimeStages::SUPPORTED, RuntimeStages::load($mode, $file, '')->stage('node-16.0', self::at('2030-01-01')));
         }
         $this->assertSame(RuntimeStages::MIGRATED, RuntimeStages::load('enabled', $file, '')->stage('node-16.0', self::at('2030-01-01')));
+    }
+
+    public function testAnnounceReportsStagesWithoutRefusingAnything(): void
+    {
+        $stages = RuntimeStages::load('announce', $this->schedule(), '');
+        $frozen = self::at('2027-03-01');
+
+        $this->assertFalse($stages->enforced());
+        $this->assertSame(RuntimeStages::FROZEN, $stages->stage('node-16.0', $frozen));
+        $this->assertSame('node-26', $stages->replacement('node-16.0'));
+        $stages->assertSelectable('node-16.0', $frozen, 'functions');
+        $stages->assertBuildable('node-16.0', $frozen, 'sites');
+
+        $this->assertTrue(RuntimeStages::load('enabled', $this->schedule(), '')->enforced());
     }
 
     public function testOverridesReplaceTheFilesEntryForAVersion(): void
@@ -119,7 +163,7 @@ final class RuntimeStagesTest extends TestCase
 
     public function testLoadRefusesAnUnknownModeAndAMissingFile(): void
     {
-        foreach ([['enable', $this->schedule()], ['enabled', '/nonexistent/runtime-stages.json']] as [$mode, $file]) {
+        foreach ([['enable', $this->schedule()], ['enabled', '/nonexistent/runtime-stages.json'], ['announce', '/nonexistent/runtime-stages.json']] as [$mode, $file]) {
             try {
                 RuntimeStages::load($mode, $file, '');
                 $this->fail("Loading with {$mode} and {$file} succeeded.");
@@ -144,6 +188,34 @@ final class RuntimeStagesTest extends TestCase
         \file_put_contents($file, self::SCHEDULE);
 
         return $file;
+    }
+
+    public function testAnnouncedBuildNoticeOnAFrozenVersion(): void
+    {
+        $stages = RuntimeStages::load('announce', $this->schedule(), '');
+
+        $this->assertSame(
+            'Warning: runtime "node-16.0" has reached its end of life and is frozen, so new builds on it will soon be refused. Switch to a supported version, such as "node-26", now. See https://appwrite.io/docs/products/functions/runtimes/lifecycle',
+            $stages->buildNotice('node-16.0', self::at('2027-03-01'), 'functions'),
+        );
+        $this->assertStringContainsString('is deprecated', (string) $stages->buildNotice('node-16.0', self::at('2027-01-15'), 'functions'));
+        $this->assertNull($stages->buildNotice('node-26', self::at('2027-03-01'), 'functions'));
+    }
+
+    public function testBuildNoticeOnlyWhileDeprecated(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+
+        $this->assertNull($stages->buildNotice('node-16.0', self::at('2026-12-21'), 'functions'));
+        $this->assertSame(
+            'Warning: runtime "node-16.0" has reached its end of life and is deprecated. From February 1, 2027, new builds on it will be refused. Switch to a supported version, such as "node-26", before then. See https://appwrite.io/docs/products/sites/runtime-lifecycle',
+            $stages->buildNotice('node-16.0', self::at('2027-01-15'), 'sites'),
+        );
+        $this->assertStringContainsString('once it is frozen', (string) $stages->buildNotice('python-3.9', self::at('2027-01-15'), 'functions'));
+        $this->assertStringContainsString('/docs/products/functions/runtimes/lifecycle', (string) $stages->buildNotice('python-3.9', self::at('2027-01-15'), 'functions'));
+        // Frozen versions don't build, so there is nothing to warn about.
+        $this->assertNull($stages->buildNotice('node-16.0', self::at('2027-02-01'), 'functions'));
+        $this->assertNull($stages->buildNotice('node-26', self::at('2027-01-15'), 'functions'));
     }
 
     /**

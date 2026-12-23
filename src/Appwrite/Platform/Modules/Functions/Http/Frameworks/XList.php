@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Functions\Http\Frameworks;
 
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -96,6 +97,12 @@ class XList extends Base
                 if (empty($runtimes)) {
                     continue;
                 }
+            }
+
+            // Deprecated versions can't be picked for a new function.
+            $runtimes = RuntimeStages::current()->selectable($runtimes, new \DateTimeImmutable());
+            if (empty($runtimes)) {
+                continue;
             }
 
             $frameworks[] = new Document([

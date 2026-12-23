@@ -30,12 +30,6 @@
 
 ---
 
-- [Ruby](/docs/products/functions/runtimes#ruby)
-- —
-- 3.4, 4.0
-
----
-
 - [Swift](/docs/products/functions/runtimes#swift)
 - 5.5
 - 5.8, 5.9, 5.10, 6.2

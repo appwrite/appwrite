@@ -128,7 +128,7 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
-    // Single creates, updates and deletes stage here when the body names the transaction.
+    // Single creates, updates, upserts and deletes stage here when the body names the transaction.
     // The action decides which relationship shapes can be staged.
     let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
     let reason = if supplied("transactionId") && !staged_here {
@@ -354,9 +354,19 @@ fn named(value: &Json) -> bool {
     value.as_str().is_some_and(|id| !id.is_empty())
 }
 
-/// The single writes Rust stages into a transaction. Upserts and numeric updates stay with PHP.
+/// The single writes Rust stages into a transaction. Numeric updates stay with PHP.
 fn stages_here(route: &str) -> bool {
-    matches!(route, "createDocument" | "createRow" | "updateDocument" | "updateRow" | "deleteDocument" | "deleteRow")
+    matches!(
+        route,
+        "createDocument"
+            | "createRow"
+            | "updateDocument"
+            | "updateRow"
+            | "upsertDocument"
+            | "upsertRow"
+            | "deleteDocument"
+            | "deleteRow"
+    )
 }
 
 /// Check the envelope only. The action still validates field values and permissions.
@@ -925,17 +935,6 @@ pub(crate) async fn purge_after(lists: &ListCache) {
 /// The collection's cached list responses (`getListCache()`).
 pub(crate) async fn list_cache(db: &Database, database: &Document, collection_id: &str) -> ListCache {
     ListCache::new(db.cache(), crate::list_cache::key(db, database, collection_id).await)
-}
-
-/// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
-/// without it.
-pub(crate) fn parse_timestamp(header: &str) -> Result<Option<php_std::datetime::DateTime>> {
-    if header.is_empty() {
-        return Ok(None);
-    }
-    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc()).map(Some).map_err(
-        |_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"),
-    )
 }
 
 /// The keys of the collection's relationships: what realtime leaves out of the payload

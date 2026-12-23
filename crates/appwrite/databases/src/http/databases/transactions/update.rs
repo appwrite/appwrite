@@ -6,6 +6,7 @@
 //! writes, bulk creates, upserts and ID-filtered updates and deletes ([`crate::commit`]) are served here. Any other commit is left to PHP.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use utopia_database::{Document, Value};
 use utopia_http::{Method, Response};
@@ -52,6 +53,9 @@ pub const ROUTE: Route = appwrite_core::route!(
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     update(context, Api::Collections, &params.transaction_id, params.commit, params.rollback).await
 }
+
+/// The pauses in seconds before each further try to store `failed`.
+const FAILED_RETRIES: [u64; 5] = [1, 2, 4, 8, 16];
 
 /// What the claim under the transaction's lock found.
 enum Claim {
@@ -155,7 +159,10 @@ pub(crate) async fn update(
                         replayed = Some(());
                     }
                     Err(failure) => {
-                        let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                        // A transaction whose commit result is unknown keeps the status `committing`.
+                        if !failure.unconfirmed() {
+                            fail(context, &db, id).await;
+                        }
                         return Err(replay::refusal(api, failure));
                     }
                 }
@@ -172,13 +179,13 @@ pub(crate) async fn update(
                     break;
                 }
                 Err(error) if replayed.is_none() => {
-                    let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                    fail(context, &db, id).await;
                     return Err(error.into());
                 }
                 Err(_) if attempt == 3 => {
                     tracing::error!("a transaction committed, but its status could not be stored");
                 }
-                Err(_) => utopia_async::sleep(std::time::Duration::from_millis(100 * attempt)).await,
+                Err(_) => utopia_async::sleep(Duration::from_millis(100 * attempt)).await,
             }
         }
         match stored {
@@ -220,10 +227,32 @@ fn status(status: &str) -> Document {
     update
 }
 
+/// Marks a claimed transaction that wrote nothing `failed`. When that cannot be stored, it is tried
+/// again after the answer.
+async fn fail(context: &ActionContext<'_>, db: &Database, id: &str) {
+    if db.authorization().skip(db.update_document("transactions", id, status("failed"))).await.is_ok()
+        || context.is_shadow()
+        || appwrite_core::shadow::dry_run().is_some()
+    {
+        return;
+    }
+    let (db, id) = (db.clone(), id.to_owned());
+    utopia_async::spawn(async move {
+        for seconds in FAILED_RETRIES {
+            utopia_async::sleep(Duration::from_secs(seconds)).await;
+            if db.authorization().skip(db.update_document("transactions", &id, status("failed"))).await.is_ok() {
+                return;
+            }
+        }
+        tracing::error!("a transaction failed, but its status could not be stored");
+    });
+}
+
 /// `$claim()`: the transaction read again under a lock and marked `status`, so a concurrent
 /// commit cannot apply its operations twice, a rollback cannot follow a commit, and staging,
 /// which takes the same lock, cannot add operations after they are read. A commit passes
-/// `expected`, the operations it read, and claims only a transaction that still holds that many.
+/// `expected`, the operations it read, and claims only a transaction whose locked row counts that
+/// many.
 /// `writing` is set before the write.
 async fn claim(
     db: &Database,
@@ -240,9 +269,7 @@ async fn claim(
         if !staging::pending(&current) {
             return Ok(Claim::Settled);
         }
-        if let Some(expected) = expected
-            && transaction::staged_count(db, &current, expected as i64 + 1).await? != expected
-        {
+        if expected.is_some_and(|expected| current.get("operations") != Some(&Value::Int(expected as i64))) {
             return Ok(Claim::Staged);
         }
         writing.store(true, Ordering::SeqCst);

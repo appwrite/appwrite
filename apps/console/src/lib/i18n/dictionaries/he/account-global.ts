@@ -1388,7 +1388,6 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'תוקף ההתחברות עם מפתח הגישה פג. נסו שוב.',
   'Passkey sign-in is not available right now.':
     'התחברות עם מפתח גישה אינה זמינה כרגע.',
-  'This account has been blocked.': 'החשבון הזה נחסם.',
   'Your browser could not use a passkey. Please try again.':
     'הדפדפן שלכם לא הצליח להשתמש במפתח גישה. נסו שוב.',
   'For your security, sign in again before changing your passkeys.':
