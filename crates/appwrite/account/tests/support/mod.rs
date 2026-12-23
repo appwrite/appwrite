@@ -1099,3 +1099,41 @@ pub fn deleted_cookies(name: &str, attributes: &str) -> String {
     let gone = "deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Max-Age=0; path=/";
     format!("{name}_legacy={gone}{attributes}; HttpOnly, {name}={gone}{attributes}; HttpOnly; SameSite=None")
 }
+
+/// What the process logs while the guard lives.
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    pub fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// What was logged since the last call.
+    pub fn take(&self) -> String {
+        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The fields of each OAuth2 refusal in `logged`.
+pub fn refusals(logged: &str) -> Vec<String> {
+    logged
+        .lines()
+        .filter_map(|line| line.split_once("OAuth2 sign-in refused "))
+        .map(|(_, fields)| fields.to_owned())
+        .collect()
+}
