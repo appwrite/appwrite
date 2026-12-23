@@ -1,8 +1,8 @@
 //! A file whose key is wrapped by its project's key (`metadata.encryption` is
 //! `{key, projectKey}`), from the vector PHP wrote
 //! (`tests/resources/encryption/file-key-vectors.json`): download, view, a range and a preview
-//! open it, a chunked upload resumes under it, and a key read anywhere but the file it was wrapped
-//! for does not open. PHP's reader is `Appwrite\Storage\Encryption::unwrap()`.
+//! open it, a chunked upload resumes under it, and the envelope opens for any file of its project
+//! and in no other project. PHP's reader is `Appwrite\Storage\Encryption::unwrap()`.
 //!
 //! On its own in this file: `_APP_OPENSSL_KEY_V3`, which wraps the project key, is read from
 //! the environment once per process.
@@ -50,25 +50,39 @@ fn image() -> Vec<u8> {
 
 /// File `id` of bucket `public` (`bucket_1`): `plain` encrypted with `key`, its envelope `envelope`.
 async fn put(db: &Database, dir: &std::path::Path, id: &str, key: &[u8], envelope: &Json, plain: &[u8]) {
-    let path = dir.join(format!("{id}.png"));
-    std::fs::write(&path, Cipher::new(key).unwrap().encrypt(plain, 0, true).unwrap()).unwrap();
+    let stored = Cipher::new(key).unwrap().encrypt(plain, 0, true).unwrap();
+    put_stored(db, dir, ("public", "1"), id, envelope, &stored, plain.len()).await;
+}
+
+/// File `id` of `bucket` (its id and sequence): the `stored` bytes of `size` plain ones, its envelope `envelope`.
+async fn put_stored(
+    db: &Database,
+    dir: &std::path::Path,
+    (bucket, sequence): (&str, &str),
+    id: &str,
+    envelope: &Json,
+    stored: &[u8],
+    size: usize,
+) {
+    let path = dir.join(format!("{bucket}-{id}.png"));
+    std::fs::write(&path, stored).unwrap();
     let metadata = serde_json::json!({ "encryption": envelope }).to_string();
     let fields = [
-        ("bucketId", Value::from("public")),
-        ("bucketInternalId", Value::from("1")),
+        ("bucketId", Value::from(bucket)),
+        ("bucketInternalId", Value::from(sequence)),
         ("name", Value::from("photo.png")),
         ("path", Value::from(path.to_str().unwrap())),
         ("signature", Value::from("signature")),
         ("mimeType", Value::from("image/png")),
-        ("sizeOriginal", Value::Int(plain.len() as i64)),
-        ("sizeActual", Value::Int(plain.len() as i64)),
+        ("sizeOriginal", Value::Int(size as i64)),
+        ("sizeActual", Value::Int(size as i64)),
         ("chunksTotal", Value::Int(1)),
         ("chunksUploaded", Value::Int(1)),
         ("algorithm", Value::from("none")),
         ("openSSLCipher", Value::from(Cipher::NAME)),
         ("metadata", Value::from(metadata.as_str())),
     ];
-    db.create_document("bucket_1", document(id, &[], &fields)).await.unwrap();
+    db.create_document(&format!("bucket_{sequence}"), document(id, &[], &fields)).await.unwrap();
 }
 
 /// The platform's `projectKeys` rows, as `Project\Keys::create()` stores them.
@@ -107,7 +121,8 @@ async fn cache_collection(db: &Database) {
 }
 
 /// A platform over `test`'s databases, with the vector's file at `projectkey` and its envelope
-/// copied to `copied`, a file it was not wrapped for. `nulled` has a key the master key opens, and a
+/// copied to `copied`, another file of the project. `foreign` names project 2's key, `truncated` has a
+/// key one byte short, and `nulled` has a key the master key opens, and a
 /// null `projectKey`.
 async fn serving(test: &str) -> (Platform, Database) {
     let fixture = fixture();
@@ -121,11 +136,16 @@ async fn serving(test: &str) -> (Platform, Database) {
     project_keys(&platform_db, &fixture).await;
     cache_collection(&db).await;
     let vector = &fixture["vectors"][0];
-    assert_eq!((text(vector, "projectInternalId"), text(vector, "bucketInternalId")), ("1".into(), "1".into()));
+    assert_eq!(text(vector, "projectInternalId"), "1");
     let key = hex::decode(text(vector, "fileKey")).unwrap();
     let dir = directory(test);
     put(&db, &dir, &text(vector, "fileId"), &key, &vector["envelope"], &image()).await;
     put(&db, &dir, "copied", &key, &vector["envelope"], &image()).await;
+    let foreign = serde_json::json!({ "key": vector["envelope"]["key"], "projectKey": "2:1" });
+    put(&db, &dir, "foreign", &key, &foreign, &image()).await;
+    let rejects = fixture["rejects"].as_array().unwrap();
+    let truncated = rejects.iter().find(|reject| reject["name"] == "a truncated key").unwrap();
+    put(&db, &dir, "truncated", &key, &truncated["envelope"], &image()).await;
     let wrapped = php_std::encoding::base64_encode(&Cipher::new(&key).unwrap().wrap(OPENSSL_KEY.as_bytes()).unwrap());
     let envelope = serde_json::json!({ "key": wrapped, "version": "1", "projectKey": null });
     put(&db, &dir, "nulled", &key, &envelope, &image()).await;
@@ -170,7 +190,7 @@ async fn compressed_project_key_files_are_served() {
     let plain = image();
     let key = hex::decode(text(&fixture()["vectors"][0], "fileKey")).unwrap();
     let stored = Cipher::new(&key).unwrap().encrypt(&Gzip::new().compress(&plain).unwrap(), 0, true).unwrap();
-    std::fs::write(directory(test).join("projectkey.png"), stored).unwrap();
+    std::fs::write(directory(test).join("public-projectkey.png"), stored).unwrap();
     let mut patch = Document::empty();
     patch.put("algorithm", Value::from("gzip"));
     db.update_document("bucket_1", "projectkey", patch).await.unwrap();
@@ -183,30 +203,61 @@ async fn compressed_project_key_files_are_served() {
     cleanup(test);
 }
 
-/// `Encryption::unwrap()` binds the key to its file: an envelope copied to another file does not open.
+/// The content PHP encrypted, under the key PHP wrapped, reads back.
 #[utopia_async::test]
-async fn a_project_key_envelope_copied_to_another_file_does_not_open() {
-    let (platform, _) = serving("project-key-copied").await;
-    for action in ["download", "view", "preview"] {
-        let answer = get(&platform, &format!("{FILES}/copied/{action}")).await;
-        assert_eq!(answer.status, 500, "{action}");
-        let body: Json = serde_json::from_slice(&answer.body).unwrap();
-        assert_eq!(body["type"], "general_server_error", "{action}");
+async fn a_file_php_wrote_under_a_project_key_reads_back() {
+    let test = "project-key-php";
+    let (platform, db) = serving(test).await;
+    for vector in fixture()["vectors"].as_array().unwrap() {
+        let stored = php_std::encoding::base64_decode(text(vector, "stored").as_bytes(), true).unwrap();
+        let (id, content) = (format!("php-{}", text(vector, "fileId")), text(vector, "content"));
+        put_stored(&db, &directory(test), ("public", "1"), &id, &vector["envelope"], &stored, content.len()).await;
+        let answer = get(&platform, &format!("{FILES}/{id}/download")).await;
+        assert_eq!(answer.status, 200, "{id}: {}", String::from_utf8_lossy(&answer.body));
+        assert_eq!(answer.body, content.as_bytes(), "{id}");
     }
-    cleanup("project-key-copied");
+    cleanup(test);
 }
 
-/// `Encryption::cipher()`: a `projectKey` field, null included, never falls back to the master key.
+/// `Encryption::unwrap()` binds the key to its project only: the envelope opens for another file, and in
+/// another bucket.
 #[utopia_async::test]
-async fn a_null_project_key_does_not_open_with_the_master_key() {
-    let (platform, _) = serving("project-key-nulled").await;
-    for action in ["download", "view", "preview"] {
-        let answer = get(&platform, &format!("{FILES}/nulled/{action}")).await;
-        assert_eq!(answer.status, 500, "{action}");
-        let body: Json = serde_json::from_slice(&answer.body).unwrap();
-        assert_eq!(body["type"], "general_server_error", "{action}");
+async fn a_project_key_envelope_opens_for_any_file_of_its_project() {
+    let test = "project-key-copied";
+    let (platform, db) = serving(test).await;
+    let plain = image();
+    let bucket = support::bucket(&db, "other", vec!["read(\"any\")".to_owned()], true, false).await;
+    let vector = &fixture()["vectors"][0];
+    let stored = Cipher::new(&hex::decode(text(vector, "fileKey")).unwrap()).unwrap().encrypt(&plain, 0, true).unwrap();
+    let sequence = bucket.trim_start_matches("bucket_");
+    let id = text(vector, "fileId");
+    put_stored(&db, &directory(test), ("other", sequence), &id, &vector["envelope"], &stored, plain.len()).await;
+
+    for file in [format!("{FILES}/copied"), format!("/v1/storage/buckets/other/files/{id}")] {
+        for action in ["download", "view"] {
+            let answer = get(&platform, &format!("{file}/{action}")).await;
+            assert_eq!(answer.status, 200, "{file}/{action}: {}", String::from_utf8_lossy(&answer.body));
+            assert_eq!(answer.body, plain, "{file}/{action}");
+        }
+        assert_eq!(get(&platform, &format!("{file}/preview?width=32")).await.status, 200, "{file}/preview");
     }
-    cleanup("project-key-nulled");
+    cleanup(test);
+}
+
+/// `Encryption::cipher()`: another project's key and a malformed envelope are errors, and a `projectKey`
+/// field, null included, never falls back to the master key.
+#[utopia_async::test]
+async fn an_envelope_that_does_not_open_is_a_server_error() {
+    let (platform, _) = serving("project-key-refused").await;
+    for file in ["foreign", "truncated", "nulled"] {
+        for action in ["download", "view", "preview"] {
+            let answer = get(&platform, &format!("{FILES}/{file}/{action}")).await;
+            assert_eq!(answer.status, 500, "{file}/{action}");
+            let body: Json = serde_json::from_slice(&answer.body).unwrap();
+            assert_eq!(body["type"], "general_server_error", "{file}/{action}");
+        }
+    }
+    cleanup("project-key-refused");
 }
 
 /// `Files/Create.php`'s chunk size: every chunk but the last.

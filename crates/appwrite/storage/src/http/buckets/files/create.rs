@@ -326,7 +326,7 @@ impl UploadSession<'_> {
             utopia_async::fs::read(&self.file_tmp_name).await.map_err(|e| Error::internal(e.to_string()))?;
         let upload_bytes = if let Some(envelope) = self.meta.get("encryption").filter(|v| !v.is_null()).cloned() {
             // A key that does not open fails here, before anything of the chunk is written.
-            let cipher = encryption::open_envelope(context, self.bucket, &self.file_id, &envelope).await?;
+            let cipher = encryption::open_envelope(context, &self.file_id, &envelope).await?;
             let encrypted = encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?;
             self.cipher = Some(cipher);
             encrypted

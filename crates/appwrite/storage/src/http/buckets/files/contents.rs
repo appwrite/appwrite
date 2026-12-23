@@ -87,7 +87,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     context.optional_str("token", "", &Text::new(512))?;
 
     let db = context.db()?;
-    let (bucket, file) = file(context, &db, &bucket_id, &file_id, false).await?;
+    let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
 
     let path = file.string_or_empty(file_attr::PATH);
     let device = crate::device::files(&context.project.id).map_err(storage_error)?;
@@ -107,7 +107,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
     headers(&mut response, kind, &file);
 
-    let contents = contents(context, device, &bucket, &file, &path, size, range).await?;
+    let contents = contents(context, device, &file, &path, size, range).await?;
     if context.state.is_shadow()
         && context.request.header_line(DIGEST_REQUEST_HEADER).is_some_and(|value| value.eq_ignore_ascii_case("sha256"))
     {
@@ -189,16 +189,10 @@ pub(crate) async fn file(
 
 /// The file's whole bytes as stored at `path` on `device`, decrypted and decompressed, as
 /// the preview reads them (`$deviceForFiles->read($path)`, then `decrypt()` and
-/// `decompress()`). `bucket` is the bucket the file was read from.
-pub(crate) async fn whole(
-    context: &Context,
-    device: Arc<dyn Device>,
-    bucket: &Document,
-    file: &Document,
-    path: &str,
-) -> Result<Bytes> {
+/// `decompress()`).
+pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
     let size = int(file, file_attr::SIZE_ORIGINAL, 0);
-    match contents(context, device, bucket, file, path, size, None).await? {
+    match contents(context, device, file, path, size, None).await? {
         Contents::Whole(bytes) => Ok(bytes),
         Contents::Streamed { first, mut rest, .. } => {
             let mut out = first.to_vec();
@@ -320,7 +314,6 @@ fn peak() -> i64 {
 async fn contents(
     context: &Context,
     device: Arc<dyn Device>,
-    bucket: &Document,
     file: &Document,
     path: &str,
     size: i64,
@@ -336,7 +329,7 @@ async fn contents(
 
     // `Encryption::isSegmented()`: read by range and streamed, never held whole.
     if cipher == Cipher::NAME && algorithm.as_deref() == Some("none") {
-        let key = encryption::open_file(context, bucket, file).await?;
+        let key = encryption::open_file(context, file).await?;
         if let Some((start, end)) = range {
             let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(storage_error)?;
             return Ok(Contents::Whole(bytes.into()));
@@ -354,7 +347,7 @@ async fn contents(
     }
 
     let whole_cipher =
-        if !cipher.is_empty() { Some(encryption::whole_cipher(context, bucket, file, &cipher).await?) } else { None };
+        if !cipher.is_empty() { Some(encryption::whole_cipher(context, file, &cipher).await?) } else { None };
     let compression = match algorithm.as_deref() {
         Some("zstd") => Some(CompressionKind::Zstd),
         Some("gzip") => Some(CompressionKind::Gzip),

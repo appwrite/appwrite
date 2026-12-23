@@ -335,7 +335,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     }
 
     let output = resolve_output(&req.output, &negotiated, logo_relative.unwrap_or(&file_path), &mime)?;
-    let source = load_source(context, &bucket, &file, &file_path, logo_relative).await?;
+    let source = load_source(context, &file, &file_path, logo_relative).await?;
     let data = render_preview(context, &req, source, output.format).await?;
 
     // A console user's view does not count as a transformation.
@@ -371,7 +371,6 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
 
 async fn load_source(
     context: &Context,
-    bucket: &Document,
     file: &Document,
     file_path: &str,
     logo_relative: Option<&'static str>,
@@ -391,7 +390,7 @@ async fn load_source(
     if !device.exists(file_path).await.map_err(contents::storage_error)? {
         return Err(Error::new(ErrorType::StorageFileNotFound));
     }
-    contents::whole(context, device, bucket, file, file_path).await
+    contents::whole(context, device, file, file_path).await
 }
 
 /// Decodes, transforms, and encodes `source` off the async runtime.

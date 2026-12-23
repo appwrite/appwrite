@@ -108,13 +108,12 @@ const FILE_FIELDS: [&str; 2] = ["key", "projectKey"];
 
 /// `Storage\Encryption::unwrap()`: the key of file `file_id`, sealed in its `envelope`
 /// (`{key, projectKey}`) with the project key `projectKey` names, read from `platform`. `key` is
-/// base64 of the IV, the sealed 32-byte key and the tag, authenticated with the project, bucket
-/// and file the file is read at, so it opens nowhere else. Fails with PHP's messages.
+/// base64 of the IV, the sealed 32-byte key and the tag, with no additional authenticated data: it
+/// opens for any file of the project. Fails with PHP's messages.
 pub async fn file_key(
     platform: &Database,
     envelope: &Map<String, Value>,
     project_internal_id: &str,
-    bucket_internal_id: &str,
     file_id: &str,
 ) -> Result<Zeroizing<Vec<u8>>, String> {
     let unexpected: Vec<&str> =
@@ -127,8 +126,8 @@ pub async fn file_key(
     }
 
     // `explode(':', $projectKey, 2)`, then `ctype_digit()` of the version.
-    let named = envelope.get("projectKey").map(to_php_string).unwrap_or_default();
-    let (sequence, version) = named.split_once(':').unwrap_or((&named, ""));
+    let named = envelope.get("projectKey").and_then(Value::as_str).unwrap_or_default();
+    let (sequence, version) = named.split_once(':').unwrap_or((named, ""));
     let version = Some(version)
         .filter(|version| !version.is_empty() && version.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|version| version.parse::<u64>().ok());
@@ -141,19 +140,17 @@ pub async fn file_key(
         .map_err(|e| format!("Unable to load the project key: {e}"))?;
 
     let failed = || format!("Unable to unwrap the key of file {file_id} with project key {named}.");
-    let wrapped = envelope.get("key").map(to_php_string).unwrap_or_default();
+    let wrapped = envelope.get("key").and_then(Value::as_str).unwrap_or_default();
     let bytes = php_std::encoding::base64_decode(wrapped.as_bytes(), true)
         .filter(|bytes| bytes.len() == FILE_IV_LENGTH + FILE_KEY_LENGTH + FILE_TAG_LENGTH)
         .ok_or_else(failed)?;
     let (iv, rest) = bytes.split_at(FILE_IV_LENGTH);
     let (sealed, tag) = rest.split_at(FILE_KEY_LENGTH);
-    let aad = format!("appwrite/file-key/1|{project_internal_id}|{bucket_internal_id}|{file_id}");
     crypto::open_bytes_with_project_key(
         &project_key,
         sealed.to_vec(),
         iv.try_into().expect("12 bytes"),
         tag.try_into().expect("16 bytes"),
-        aad.as_bytes(),
     )
     .map(Zeroizing::new)
     .ok_or_else(failed)
@@ -163,15 +160,6 @@ pub async fn file_key(
 const FILE_IV_LENGTH: usize = 12;
 const FILE_KEY_LENGTH: usize = 32;
 const FILE_TAG_LENGTH: usize = 16;
-
-/// An envelope field as PHP's string functions see it: a string as is, a number as its digits.
-fn to_php_string(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Number(number) => number.to_string(),
-        _ => String::new(),
-    }
-}
 
 /// `Project\Cipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
 fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {

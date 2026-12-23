@@ -4,7 +4,7 @@ use serde_json::Value as Json;
 use utopia_database::Document;
 use utopia_storage::Cipher;
 
-use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project_keys;
 use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
@@ -91,47 +91,35 @@ pub(crate) fn envelope(file: &Document) -> Option<Json> {
     metadata.get("encryption").filter(|envelope| !envelope.is_null()).cloned()
 }
 
-/// `Encryption::open()`: a file's segmented encryption key, from `metadata.encryption`. `bucket` is the
-/// bucket the file was read from.
-pub(crate) async fn open_file(context: &Context, bucket: &Document, file: &Document) -> Result<Cipher> {
+/// `Encryption::open()`: a file's segmented encryption key, from `metadata.encryption`.
+pub(crate) async fn open_file(context: &Context, file: &Document) -> Result<Cipher> {
     let Some(envelope) = envelope(file) else {
         return Err(Error::with_message(
             ErrorType::GeneralServerError,
             format!("File {} has no encryption key", file.id()),
         ));
     };
-    open_envelope(context, bucket, file.id(), &envelope).await
+    open_envelope(context, file.id(), &envelope).await
 }
 
-/// `Encryption::cipher()`: the key of file `file_id` of `bucket`, unwrapped from its stored `envelope`. One
-/// with a `projectKey`, null included, is wrapped by a project key, and only opens in the project, bucket and
-/// file it was wrapped for; any other is wrapped by a master key.
-pub(crate) async fn open_envelope(
-    context: &Context,
-    bucket: &Document,
-    file_id: &str,
-    envelope: &Json,
-) -> Result<Cipher> {
-    if envelope.get("projectKey").is_none() {
+/// `Encryption::cipher()`: the key of file `file_id`, unwrapped from its stored `envelope`. One with a
+/// `projectKey`, null included, opens only with a key of the project the file belongs to; any other is wrapped
+/// by a master key.
+pub(crate) async fn open_envelope(context: &Context, file_id: &str, envelope: &Json) -> Result<Cipher> {
+    let Some(fields) = envelope.as_object().filter(|fields| fields.contains_key("projectKey")) else {
         return unwrap_envelope(context, envelope);
-    }
-    let fields = envelope.as_object().cloned().unwrap_or_default();
+    };
     let platform = context.platform_db()?;
-    let key = project_keys::file_key(&platform, &fields, &context.project.sequence, &sequence_text(bucket), file_id)
+    let key = project_keys::file_key(&platform, fields, &context.project.sequence, file_id)
         .await
         .map_err(|message| Error::with_message(ErrorType::GeneralServerError, message))?;
     Cipher::new(&key).map_err(storage_error)
 }
 
-/// Resolves the [`WholeCipher`] needed to decrypt `file`, read from `bucket`, given its `openSSLCipher`.
-pub(crate) async fn whole_cipher(
-    context: &Context,
-    bucket: &Document,
-    file: &Document,
-    cipher: &str,
-) -> Result<WholeCipher> {
+/// Resolves the [`WholeCipher`] needed to decrypt `file` given its `openSSLCipher`.
+pub(crate) async fn whole_cipher(context: &Context, file: &Document, cipher: &str) -> Result<WholeCipher> {
     if cipher == Cipher::NAME {
-        return Ok(WholeCipher::Segmented(open_file(context, bucket, file).await?));
+        return Ok(WholeCipher::Segmented(open_file(context, file).await?));
     }
     let failed = || Error::with_message(ErrorType::GeneralServerError, format!("Failed to decrypt file {}", file.id()));
     if cipher != "aes-128-gcm" {

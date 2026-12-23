@@ -1,6 +1,6 @@
 //! `project_keys::file_key()` opens the file keys PHP wrapped with a project key
-//! (`tests/resources/encryption/file-key-vectors.json`) to the key PHP wrapped, and only in the
-//! project, bucket and file each was wrapped for, as `Storage\Encryption::unwrap()` does.
+//! (`tests/resources/encryption/file-key-vectors.json`) to the key PHP wrapped, for any
+//! file of the project and in no other project, as `Storage\Encryption::unwrap()` does.
 //!
 //! On its own in this file: `_APP_OPENSSL_KEY_V3` is read from the environment once per process.
 
@@ -52,13 +52,12 @@ async fn platform(fixture: &Json) -> Database {
 
 async fn open(platform: &Database, case: &Json) -> Result<String, String> {
     let envelope = case["envelope"].as_object().unwrap();
-    let (project, bucket, file) =
-        (text(case, "projectInternalId"), text(case, "bucketInternalId"), text(case, "fileId"));
-    project_keys::file_key(platform, envelope, &project, &bucket, &file).await.map(|key| hex::encode(key.as_slice()))
+    let (project, file) = (text(case, "projectInternalId"), text(case, "fileId"));
+    project_keys::file_key(platform, envelope, &project, &file).await.map(|key| hex::encode(key.as_slice()))
 }
 
 #[utopia_async::test]
-async fn file_keys_open_where_they_were_wrapped() {
+async fn file_keys_open_in_their_project() {
     let fixture: Json = serde_json::from_str(FIXTURE).unwrap();
     let platform = platform(&fixture).await;
 
@@ -72,8 +71,6 @@ async fn file_keys_open_where_they_were_wrapped() {
     }
 
     let expected = [
-        ("read from another bucket", "Unable to unwrap the key of file projectkey with project key 1:1."),
-        ("read as another file", "Unable to unwrap the key of file other with project key 1:1."),
         ("stored in another project", "Unable to load the project key: Project key 2-1 not found."),
         (
             "names another project key",
@@ -89,6 +86,11 @@ async fn file_keys_open_where_they_were_wrapped() {
             "Unable to unwrap the key of file projectkey: its envelope has unexpected fields: version.",
         ),
         ("a truncated key", "Unable to unwrap the key of file projectkey with project key 1:1."),
+        ("a key that is not base64", "Unable to unwrap the key of file projectkey with project key 1:1."),
+        (
+            "a key with additional authenticated data",
+            "Unable to unwrap the key of file projectkey with project key 1:1.",
+        ),
     ];
     let rejects = fixture["rejects"].as_array().unwrap();
     assert_eq!(rejects.len(), expected.len());

@@ -17,7 +17,6 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
-use Utopia\Storage\Cipher;
 
 /**
  * Encryption::cipher() against the shared file-key vectors, which Rust storage reads too.
@@ -95,13 +94,11 @@ final class FileKeyVectorsTest extends TestCase
      * @param array<string, mixed> $vector
      */
     #[DataProvider('vectors')]
-    public function testAVectorOpensToItsFileKey(array $vector): void
+    public function testAVectorReadsItsFile(array $vector): void
     {
-        $sealed = new Cipher(\hex2bin($vector['fileKey']))->encrypt('pixels', 0, true);
-
         $cipher = Encryption::cipher($vector['envelope'], $this->projectKeys, ...self::place($vector));
 
-        $this->assertSame('pixels', $cipher->decrypt($sealed, 0, true));
+        $this->assertSame($vector['content'], $cipher->decrypt((string) \base64_decode($vector['stored'], true), 0, true));
     }
 
     public static function rejects(): \Iterator
@@ -119,23 +116,22 @@ final class FileKeyVectorsTest extends TestCase
     {
         try {
             Encryption::cipher($reject['envelope'], $this->projectKeys, ...self::place($reject));
-            $this->fail('The file key opened outside the file it was created for');
+            $this->fail('The file key opened');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
         }
     }
 
     /**
-     * The project, bucket and file id a case is read at.
+     * The project and file id a case is read at.
      *
      * @param array<string, mixed> $case
-     * @return array{Document, Document, string}
+     * @return array{Document, string}
      */
     private static function place(array $case): array
     {
         return [
             new Document(['$id' => 'project' . $case['projectInternalId'], '$sequence' => $case['projectInternalId']]),
-            new Document(['$id' => 'bucket' . $case['bucketInternalId'], '$sequence' => $case['bucketInternalId']]),
             $case['fileId'],
         ];
     }
