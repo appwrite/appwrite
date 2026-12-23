@@ -2,14 +2,15 @@
 //! group's shutdown hook that completes the project's onboarding stages;
 //! hooks.json `onboarding`).
 
+use php_std::datetime::{DateTime, TzInfo};
 use php_std::json::Flags;
 use serde_json::{Map, Value};
-use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
+use utopia_database::{Document, Kind};
 
 use super::Job;
 use crate::auth::KeyType;
-use crate::database::project::ONBOARDING;
+use crate::database::project::{ONBOARDING, Project};
 use crate::database::{Databases, filters};
 use crate::platform::context::Mode;
 
@@ -48,9 +49,7 @@ impl Job {
         if methods.is_empty() {
             return;
         }
-        let Some(stages) = self.project.onboarding.clone() else { return };
-        methods.retain(|m| stages.get(m).and_then(|r| r.get("status")).and_then(Value::as_str) != Some("completed"));
-        if methods.is_empty() {
+        if self.project.onboarding.is_none() || pending(&self.project, &methods).is_empty() {
             return;
         }
         let actor_type = match self.key_kind {
@@ -67,7 +66,6 @@ impl Job {
             None => "guest",
         };
         let at = Timestamp::now().format();
-        let Some(encoded) = encode_stages(stages, methods, &at, actor_type) else { return };
         let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
         let project = self.project.clone();
@@ -77,19 +75,44 @@ impl Job {
             .state
             .lock
             .try_with_key(&lock_key, async move {
-                let mut updates = Document::default();
-                updates.put("onboarding", utopia_database::Value::from(encoded.as_str()));
-                let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
-                let updated = db
-                    .skip_filters(Some(skipped.as_slice()), db.update_document("projects", &project.id, updates))
-                    .await;
-                // A missing `onboarding` attribute must not break the request.
-                if updated.is_ok() {
-                    state.projects.forget(&project.id);
+                // The stages are one JSON attribute, written whole. Write only if the project is
+                // unchanged since it was read, so a skip or another request's stage written
+                // meanwhile is kept: on a conflict, read it again and complete the stages there.
+                let mut read = project.document.clone();
+                for _ in 0..ATTEMPTS {
+                    let current = Project::from(&read);
+                    let methods = pending(&current, &methods);
+                    let Some(stages) = current.onboarding.filter(|_| !methods.is_empty()) else { return };
+                    let Some(encoded) = encode_stages(stages, methods, &at, actor_type) else { return };
+                    let mut updates = Document::default();
+                    updates.put("onboarding", utopia_database::Value::from(encoded.as_str()));
+                    let since =
+                        read.updated_at().and_then(|at| DateTime::new(at.as_bytes(), None, &TzInfo::utc()).ok());
+                    let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+                    let write =
+                        db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &project.id, updates));
+                    match db.with_request_timestamp(since, write).await {
+                        Ok(_) => return state.projects.forget(&project.id),
+                        Err(error) if error.is_a(Kind::Conflict) => {}
+                        // A missing `onboarding` attribute must not break the request.
+                        Err(_) => return,
+                    }
+                    let again = db.get_document("projects", &project.id, Vec::new(), false);
+                    let Ok(document) = db.skip_filters(Some(skipped.as_slice()), again).await else { return };
+                    read = document;
                 }
             })
             .await;
     }
+}
+
+/// How often the stages are written before a project that keeps changing is left alone.
+const ATTEMPTS: usize = 3;
+
+/// The stages of `methods` that `project` has not completed.
+fn pending(project: &Project, methods: &[String]) -> Vec<String> {
+    let status = |method: &str| project.onboarding.as_ref()?.get(method)?.get("status")?.as_str();
+    methods.iter().filter(|method| status(method) != Some("completed")).cloned().collect()
 }
 
 // The json filter passes text through. Skip the update if the stages cannot be encoded.
@@ -105,7 +128,7 @@ fn encode_stages(mut stages: Map<String, Value>, methods: Vec<String>, at: &str,
 mod onboarding_tests {
     #[test]
     fn onboarding_keeps_numeric_entries_and_skips_failed_conversions() {
-        use crate::database::project::Project;
+        use super::Project;
         use utopia_database::value::{Str, list};
         use utopia_database::{Document, Value};
 
