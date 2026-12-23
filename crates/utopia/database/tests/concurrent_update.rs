@@ -1,9 +1,13 @@
-//! Two and three concurrent updates of the same fields on one document.
+//! Two and three concurrent updates of the same fields on one document, and upserts of new
+//! documents whose values are all empty.
 //!
 //! `locks_rows` promises that an update reads its row for update and holds it until commit, so
 //! writers serialize: each sees the previous writer's `$updatedAt`, and `now_after` gives every
 //! one a strictly later version. A readback that finds the same version with different content
 //! reports a Mismatch, so equal versions would mean two writers overwrote each other unseen.
+//!
+//! An upsert skips a document it leaves unchanged. A new one is never unchanged, also when each
+//! value it is given compares equal to none, as `0`, `''` and `null` do.
 //!
 //! The engines Cloud runs, and MongoDB, which has no row lock to rely on. A server that is not
 //! reachable skips its test, except in CI's `database-crate` job, where its fixtures are always
@@ -131,6 +135,93 @@ async fn check(engine: Target, label: &str) {
         }
     }
     main.delete(Some(&database)).await.unwrap();
+}
+
+fn empty(id: &str, values: &[(&str, Value)]) -> Document {
+    let mut document = Document::default();
+    document.put("$id", Value::from(id));
+    for (key, value) in values {
+        document.put(*key, value.clone());
+    }
+    document
+}
+
+/// PHP: `DocumentTests::testUpsertStoresANewDocumentWhoseValuesAreAllEmpty`.
+async fn check_empty_upserts(engine: Target, label: &str) {
+    let database = format!("empty_{label}");
+    let Some(main) = open(engine, &database, "ns").await else { return };
+    let _ = main.delete(Some(&database)).await;
+    main.create(None).await.unwrap();
+    let attributes = vec![Attribute::integer("count"), Attribute::string("label", 16)];
+    main.create_collection(Collection::create("t", "t", attributes, vec![], None, false, Default::default()).unwrap())
+        .await
+        .unwrap();
+
+    for (id, values) in [
+        ("zero", vec![("count", Value::Int(0))]),
+        ("blank", vec![("label", Value::from(""))]),
+        ("null", vec![("count", Value::Null)]),
+        ("bare", vec![]),
+    ] {
+        let single = empty(id, &values);
+        assert_eq!(main.upsert_document("t", single.clone()).await.unwrap().id(), id, "{engine:?}");
+        let batched = empty(&format!("{id}Batched"), &values);
+        assert_eq!(
+            main.upsert_documents("t", vec![batched.clone()], 10, None, None).await.unwrap(),
+            1,
+            "{engine:?} {id}"
+        );
+
+        for document in [single, batched] {
+            let stored = main.get_document("t", document.id(), Vec::new(), false).await.unwrap();
+            assert_eq!(stored.id(), document.id(), "{engine:?}");
+            for (key, value) in &values {
+                assert_eq!(stored.get_or(key, &Value::Null), value, "{engine:?} {id}");
+            }
+            let again = main.upsert_documents("t", vec![document], 10, None, None).await.unwrap();
+            assert_eq!(again, 0, "{engine:?} {id}: the same values again change nothing");
+        }
+    }
+
+    let mixed = vec![
+        empty("new", &[("count", Value::Int(0))]),
+        empty("zero", &[("count", Value::Int(0))]),
+        empty("blank", &[("label", Value::from("filled"))]),
+    ];
+    let count = main.upsert_documents("t", mixed, 10, None, None).await.unwrap();
+    assert_eq!(count, 2, "{engine:?}: the new and the changed document count, the unchanged one does not");
+
+    let mut required = Attribute::string("label", 16);
+    required.required = true;
+    main.create_collection(
+        Collection::create("r", "r", vec![required], vec![], None, false, Default::default()).unwrap(),
+    )
+    .await
+    .unwrap();
+    let error = main.upsert_document("r", empty("incomplete", &[])).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Structure, "{engine:?} {error:?}");
+    main.delete(Some(&database)).await.unwrap();
+}
+
+#[utopia_async::test(threads = 4)]
+async fn an_upsert_stores_a_new_empty_document_on_mariadb() {
+    check_empty_upserts(Target::Sql(Engine::MariaDb), "maria").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn an_upsert_stores_a_new_empty_document_on_mysql() {
+    check_empty_upserts(Target::Sql(Engine::MySql), "mysql").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn an_upsert_stores_a_new_empty_document_on_postgres() {
+    check_empty_upserts(Target::Sql(Engine::Postgres), "pg").await;
+}
+
+#[cfg(feature = "mongo")]
+#[utopia_async::test(threads = 4)]
+async fn an_upsert_stores_a_new_empty_document_on_mongo() {
+    check_empty_upserts(Target::Mongo, "mongo").await;
 }
 
 #[utopia_async::test(threads = 4)]
