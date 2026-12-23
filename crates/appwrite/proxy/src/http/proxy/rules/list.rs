@@ -66,7 +66,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         .skip(queries.resolve_cursor::<RuleRow>(&db, "rules", "Rule", |row| belongs_to_project(&row.0, project)))
         .await?;
 
-    let (rows, total) = authorization.skip(queries.find_page::<RuleRow>(&db, "rules", total)).await?;
+    let (rows, total) = authorization.skip(ctx.search_page::<RuleRow>(&db, "rules", queries, total)).await?;
     let render = ctx.render();
     let mut rules = Vec::with_capacity(rows.len());
     for row in rows {

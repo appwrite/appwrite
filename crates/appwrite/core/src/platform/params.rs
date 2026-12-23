@@ -12,6 +12,7 @@ pub use static_list::StaticList;
 
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
@@ -186,6 +187,29 @@ impl<'a> ActionContext<'a> {
     /// without a fallback header.
     pub fn refuse(&mut self, reason: impl crate::unported::Reason) -> crate::Error {
         crate::unported::refuse(self.0, reason)
+    }
+
+    /// [`Context::search`].
+    pub fn search(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Vec<Query>,
+        total: bool,
+    ) -> BoxFuture<'static, utopia_database::Result<(Vec<Document>, i64)>> {
+        self.0.search(db, collection, queries, total)
+    }
+
+    /// [`Context::search`] with typed documents.
+    pub async fn search_page<T: for<'d> From<&'d Document>>(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Queries,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        let (page, total) = self.search(db, collection, queries.into_inner(), total).await?;
+        Ok((documents::all(&page), total))
     }
 
     /// Reserve the project's share before taking a connection. Shadow reads

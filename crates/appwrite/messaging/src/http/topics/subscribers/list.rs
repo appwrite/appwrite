@@ -38,7 +38,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     queries.search(&params.search);
     queries.push(topic.subscriber_filter());
     db.authorization().skip(queries.resolve_cursor::<Subscriber>(&db, "subscribers", "Subscriber", |_| true)).await?;
-    let (subscribers, total) = queries.find_page::<Subscriber>(&db, "subscribers", params.total).await?;
+    let (subscribers, total) = context.search_page::<Subscriber>(&db, "subscribers", queries, params.total).await?;
     let subscribers =
         futures_util::future::try_join_all(subscribers.into_iter().map(|subscriber| subscriber.with_target(&db)))
             .await?;
