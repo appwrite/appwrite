@@ -76,11 +76,11 @@ A migration works the same way. Appwrite doesn't switch back if the rebuild fail
 
 # Self-hosted {% #self-hosted %}
 
-Appwrite never deprecates, freezes, or migrates runtimes on self-hosted Appwrite. The dates on this page apply to Appwrite Cloud.
+By default, self-hosted Appwrite never deprecates, freezes, or migrates runtimes. The dates on this page apply to Appwrite Cloud.
 
 You choose which runtimes are enabled with the `_APP_FUNCTIONS_RUNTIMES` and `_APP_SITES_RUNTIMES` [environment variables](/docs/advanced/self-hosting/configuration/environment-variables). Functions and sites on older versions keep building and running for as long as you enable them.
 
-To enforce the same schedule on your own instance, set `_APP_COMPUTE_RUNTIME_STAGES` to `enabled`.
+To enforce the same schedule on your own instance, opt in by setting `_APP_COMPUTE_RUNTIME_STAGES` to `enabled`.
 
 {% arrow_link href="/docs/products/functions/runtimes" %}
 See all available runtimes
