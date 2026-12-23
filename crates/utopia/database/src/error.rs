@@ -53,6 +53,9 @@ pub(crate) enum Mark {
     /// The `Unconfirmed` failure of a commit, not one its callback threw
     /// (`$unconfirmedCommits`).
     UnconfirmedCommit = 4,
+    /// A [`Kind::Duplicate`] whose colliding key the engine named, and it is the document id's
+    /// (`Exception\Identifier`).
+    Identifier = 8,
 }
 
 /// The codes a driver error carries besides the integer code.
