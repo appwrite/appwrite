@@ -67,6 +67,7 @@ pub struct Probe {
     pub checkouts: AtomicUsize,
     mutation: Mutex<Option<Mutation>>,
     pause: Mutex<Option<Pause>>,
+    commit_pause: Mutex<Option<Pause>>,
     /// What the next commits fail with ([`Probe::fail_commits`]).
     commit_failures: Mutex<Vec<utopia_database::Error>>,
     /// The commit whose result stays unknown, counted down to 1 ([`Probe::unconfirm_commit`]).
@@ -92,6 +93,7 @@ impl Probe {
             checkouts: AtomicUsize::new(0),
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
+            commit_pause: Mutex::new(None),
             commit_failures: Mutex::new(Vec::new()),
             unconfirmed_commit: AtomicUsize::new(0),
             slow_reads: Mutex::new(std::time::Duration::ZERO),
@@ -162,6 +164,14 @@ impl Probe {
         pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
     ) {
         *self.pause.lock().unwrap() = Some(Box::new(pause));
+    }
+
+    /// Runs `pause` before the next outermost commit is stored.
+    pub fn pause_next_commit(
+        &self,
+        pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
+    ) {
+        *self.commit_pause.lock().unwrap() = Some(Box::new(pause));
     }
 
     /// Makes every `find` and `count` take `duration` before it runs, as a slow list does.
@@ -279,6 +289,12 @@ impl Adapter for Probe {
         self.log("commitTransaction");
         if let Some(error) = self.commit_failures.lock().unwrap().pop() {
             return Err(error);
+        }
+        if self.state().lock().in_transaction == 1 {
+            let pause = self.commit_pause.lock().unwrap().take();
+            if let Some(pause) = pause {
+                pause().await;
+            }
         }
         let committed = self.inner.commit_transaction().await?;
         if self.inner.in_transaction() {
