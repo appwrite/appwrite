@@ -8,7 +8,7 @@ mod probe;
 mod support;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use appwrite_core::database::Connections;
@@ -2033,6 +2033,107 @@ async fn a_commit_with_an_unknown_result_stays_committing() {
     assert_eq!((failed.status, failed.kind()), (404, "document_not_found"), "{}", failed.raw);
     assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "failed");
     remove_databases("tx-unconfirmed");
+}
+
+/// An edition that keeps each database on a server whose pool is full, while `full` is set.
+struct FullServer {
+    server: Arc<dyn utopia_database::Adapter>,
+    full: Arc<AtomicBool>,
+}
+
+impl appwrite_core::platform::Hooks for FullServer {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        _database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            if !self.full.load(SeqCst) {
+                return Ok(None);
+            }
+            let (project, authorization) = (&context.project, context.authorization.clone());
+            let databases = &context.state.databases;
+            databases.dedicated(self.server.clone(), None, "full", "full", project, authorization).map(Some)
+        })
+    }
+}
+
+/// A commit that gets no connection for its staged operations writes nothing and ends `failed`, also
+/// when that status cannot be stored at first. The caller gets the commit's own error, at once.
+#[utopia_async::test]
+async fn a_commit_without_a_connection_ends_failed() {
+    let mut pools = pools_of("tx-no-connection", 1).await;
+    let project = Arc::new(probe::Probe::new("project"));
+    let pool = |name: &str, adapter: Arc<probe::Probe>| {
+        let pooled = Pooled(adapter);
+        let connect = move || {
+            let pooled = pooled.clone();
+            async move { Ok::<_, utopia_database::Error>(pooled) }
+        };
+        utopia_pools::Pool::new(utopia_pools::Channel::new(), name, 1, connect, 0.2).unwrap()
+    };
+    pools.insert("database_db_main".into(), Connections { pool: pool("database_db_main", project.clone()) });
+    let connections = pool("full", Arc::new(probe::Probe::new("full")));
+    let server = utopia_database::adapter::pool::Pool::new(connections.clone());
+    server.warm().await.unwrap();
+    let _taken = connections.pop().await.unwrap();
+    let full = Arc::new(AtomicBool::new(false));
+    let seeded = support::seed(&pools).await;
+    let hooks = Arc::new(FullServer { server: Arc::new(server), full: full.clone() });
+    let redis = support::fake_redis(Default::default());
+    let platform = support::platform_with(&pools, Arc::new(Memory::new()), redis, None, "self-hosted", hooks)
+        .await
+        .module(&appwrite_databases::Databases);
+    let stack = Stack { platform, seeded, sent: Default::default() };
+    transaction_collections(&stack.seeded.db).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let target = |id: &str| format!("{}/{id}", TRANSACTIONS[0]);
+    // Once the claim is stored, the next `count` commits on the project's database fail.
+    let lose = |count: usize| {
+        let failing = project.clone();
+        project.pause_next_commit(move || {
+            Box::pin(async move {
+                let lost = || utopia_database::Error::transaction("the connection no longer holds the transaction");
+                failing.fail_commits((0..count).map(|_| lost()).collect());
+            })
+        });
+    };
+    let change = [("increment", Some("b1"), json!({"attribute": "pages", "value": 1}))];
+    for id in ["t1", "t2"] {
+        stage(&stack, id, "pending", &[], &change).await;
+    }
+    full.store(true, SeqCst);
+    // A transaction is tried three times, so the first try to store `failed` fails.
+    lose(3);
+    let started = std::time::Instant::now();
+    let refused = write(&stack, "PATCH", &target("t1"), &keyed, json!({"commit": true})).await;
+    // The status's own failure would answer 400.
+    assert!(refused.status >= 500, "{}", refused.raw);
+    assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+    let mut status = stack.get(&target("t1"), &keyed).await.body["status"].clone();
+    assert_eq!(status, "committing");
+    for _ in 0..40 {
+        if status == "failed" {
+            break;
+        }
+        utopia_async::sleep(Duration::from_millis(100)).await;
+        status = stack.get(&target("t1"), &keyed).await.body["status"].clone();
+    }
+    assert_eq!(status, "failed");
+
+    // Test for FAILURE: `failed` can never be stored.
+    lose(100);
+    let started = std::time::Instant::now();
+    let again = write(&stack, "PATCH", &target("t2"), &keyed, json!({"commit": true})).await;
+    assert_eq!((again.status, again.kind()), (refused.status, refused.kind()), "{}", again.raw);
+    assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
+    assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "committing");
+
+    full.store(false, SeqCst);
+    let book = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
+    assert_eq!(book.body["pages"], 412, "{}", book.raw);
+    remove_databases("tx-no-connection");
 }
 
 /// The writer can commit without reading the document. Only the reader gets the realtime event.
