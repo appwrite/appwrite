@@ -37,7 +37,7 @@ class Delete extends Action
             ->desc('Delete subscriber')
             ->groups(['api', 'messaging'])
             ->label('audits.event', 'subscriber.delete')
-            ->label('audits.resource', 'subscriber/{request.$subscriberId}')
+            ->label('audits.resource', 'subscriber/{request.subscriberId}')
             ->label('event', 'topics.[topicId].subscribers.[subscriberId].delete')
             ->label('scope', 'subscribers.write')
             ->label('resourceType', RESOURCE_TYPE_SUBSCRIBERS)
