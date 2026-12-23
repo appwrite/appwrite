@@ -1386,7 +1386,6 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'パスキーでのサインインの有効期限が切れました。もう一度お試しください。',
   'Passkey sign-in is not available right now.':
     '現在、パスキーでのサインインは利用できません。',
-  'This account has been blocked.': 'このアカウントはブロックされています。',
   'Your browser could not use a passkey. Please try again.':
     'ブラウザーでパスキーを使用できませんでした。もう一度お試しください。',
   'For your security, sign in again before changing your passkeys.':
