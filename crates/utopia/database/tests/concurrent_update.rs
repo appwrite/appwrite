@@ -237,7 +237,8 @@ async fn check_upserts_beside_deletes(engine: Target, label: &str) {
                     vec![empty(&own, &[("count", Value::Int(1))]), empty("shared", &[("count", Value::Int(1))])];
                 match db.upsert_documents("t", batch, 10, None, Some("count")).await {
                     Ok(_) => stored += 1,
-                    Err(error) if error.kind() == Kind::Duplicate => refused += 1,
+                    // Each has a limit of attempts, and stores nothing of the batch once it is reached.
+                    Err(error) if matches!(error.kind(), Kind::Duplicate | Kind::Contention) => refused += 1,
                     Err(error) => panic!("{engine:?} {error:?}"),
                 }
             }
