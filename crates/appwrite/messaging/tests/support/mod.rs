@@ -33,7 +33,7 @@ use tower::Service;
 use utopia_cache::{DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
-use utopia_database::{Attribute, Collection, Database, Document, PermissionType, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 
 /// What signs JWTs and keys, and encrypts provider credentials (`_APP_OPENSSL_KEY_V1`), in
 /// these tests.
@@ -297,7 +297,22 @@ async fn project_collections(db: &Database) {
         ("tokens", vec![Attribute::string("userInternalId", 64)]),
         ("challenges", vec![Attribute::string("userInternalId", 64)]),
     ] {
-        db.create_collection(collection(id, attributes)).await.unwrap();
+        let mut declared = collection(id, attributes);
+        if id == "subscribers" {
+            let pair = ["targetInternalId", "topicInternalId"];
+            let unique = Index::unique("_unique_target_topic", pair, Vec::new(), Vec::new()).unwrap();
+            declared = Collection::create(
+                id,
+                id,
+                declared.attributes().unwrap().to_vec(),
+                vec![unique],
+                None,
+                true,
+                Default::default(),
+            )
+            .unwrap();
+        }
+        db.create_collection(declared).await.unwrap();
     }
 }
 
@@ -596,6 +611,17 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_body(platform, method, target, headers, Bytes::new()).await
+}
+
+/// [`send`] with `body`.
+pub async fn send_body(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -606,7 +632,7 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();
