@@ -384,6 +384,11 @@ pub struct Config {
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
+    /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
+    pub sites_runtimes: Vec<String>,
+    /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
+    pub runtime_stages: String,
+    pub runtime_stages_overrides: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -656,6 +661,11 @@ impl Config {
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            sites_runtimes: env("_APP_SITES_RUNTIMES")
+                .map(|raw| raw.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
+            runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
+            runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
