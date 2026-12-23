@@ -56,7 +56,7 @@ jobs:
         env:
           RELEASE: ${{ github.event.release.tag_name }}
         run: |
-          tag="$(crates/extension/tag.sh)-routes-${{ matrix.arch }}"
+          tag="$(crates/extension/tag.sh routes)-routes-${{ matrix.arch }}"
           if [ -n "$RELEASE" ]; then
             tag="${RELEASE#v}-routes-${{ matrix.arch }}"
             status=$(curl --silent --output /dev/null --write-out '%{http_code}' \

@@ -7,6 +7,9 @@
 #
 # The inputs are the Cargo workspace and the base image the Dockerfile builds it on. The rest of
 # the Dockerfile does not reach the library, so editing it does not move the tag.
+#
+# `tag.sh routes` prints the tag of the route exporter's image, without its `-routes-<arch>` ending.
+# The Dockerfile's spec-exporter stage is that binary's recipe, so it counts there too.
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -18,9 +21,17 @@ else
 fi
 
 base=$(grep -m 1 ' AS extension-toolchain$' Dockerfile)
+recipe=""
+if [ "${1:-}" = routes ]; then
+    recipe=$(awk '/^FROM / { stage = / AS spec-exporter$/ } stage' Dockerfile | grep .)
+fi
 
 {
     echo "$base"
+    if [ -n "$recipe" ]; then
+        echo "$recipe"
+        $sum apps/task-stats-resources/Cargo.toml apps/task-stats-resources/src/lib.rs
+    fi
     find Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates -type f | LC_ALL=C sort | while read -r file; do
         $sum "$file"
     done
