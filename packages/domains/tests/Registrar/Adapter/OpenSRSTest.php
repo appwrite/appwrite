@@ -202,32 +202,6 @@ XML;
         $this->assertSame(['ns1.appwrite.zone', 'ns2.appwrite.zone'], array_map(strval(...), $items));
     }
 
-    public function testTransferAssignsDefaultNameservers(): void
-    {
-        $client = new Client(self::RESPONSE);
-        $adapter = $this->adapter($client);
-        $adapter->setDefaultNameservers(['ns1.appwrite.zone', 'ns2.appwrite.zone']);
-
-        $adapter->transfer('example.net', 'auth-code');
-
-        $xml = $this->parse((string) $client->last()->getBody());
-        $this->assertSame('transfer', (string) $this->nodes($xml, '//item[@key="reg_type"]')[0]);
-        $this->assertSame('1', (string) $this->nodes($xml, '//item[@key="custom_transfer_nameservers"]')[0]);
-        $names = $this->nodes($xml, '//item[@key="nameserver_list"]/dt_array/dt_assoc/item[@key="name"]');
-        $this->assertSame(['ns1.appwrite.zone', 'ns2.appwrite.zone'], array_map(strval(...), $names));
-    }
-
-    public function testTransferWithoutDefaultsKeepsExistingNameservers(): void
-    {
-        $client = new Client(self::RESPONSE);
-
-        $this->adapter($client)->transfer('example.net', 'auth-code');
-
-        $xml = $this->parse((string) $client->last()->getBody());
-        $this->assertCount(0, $this->nodes($xml, '//item[@key="custom_transfer_nameservers"]'));
-        $this->assertCount(0, $this->nodes($xml, '//item[@key="nameserver_list"]'));
-    }
-
     public function testPurchaseRejectsUnknownContactType(): void
     {
         $client = new Client(self::RESPONSE);

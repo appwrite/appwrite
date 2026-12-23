@@ -196,11 +196,6 @@ class OpenSRS extends Adapter
         }
 
         if ($hasNameservers !== 0) {
-            // Transfers ignore custom_nameservers and keep the losing registrar's nameservers unless told otherwise.
-            if ($regType === Registrar::REG_TYPE_TRANSFER) {
-                $message['attributes']['custom_transfer_nameservers'] = 1;
-            }
-
             $message['attributes']['nameserver_list'] = $nameservers;
         }
 
@@ -250,7 +245,7 @@ class OpenSRS extends Adapter
         $regType = Registrar::REG_TYPE_TRANSFER;
 
         try {
-            $result = $this->register($domain, $regType, $this->user, [], $this->defaultNameservers, 1, $authCode, $purchasePrice);
+            $result = $this->register($domain, $regType, $this->user, [], [], 1, $authCode, $purchasePrice);
             $result = $this->response($result);
             return $result['id'];
 
