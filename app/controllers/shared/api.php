@@ -601,7 +601,7 @@ Http::init()
             && $method instanceof Method
             && ! \in_array($method->getType(), [MethodType::WEBAUTH, MethodType::LOCATION], true)
             && $route->getLabel('integrity', true) !== false
-            && ($request->getHeaderLine('x-appwrite-jwt') === '' || $user->isEmpty())
+            && (empty($request->getHeaderLine('x-appwrite-jwt')) || $user->isEmpty())
             && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
         ) {
             $provider = IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project);
