@@ -19,6 +19,7 @@ on:
 
 concurrency:
   group: route-exporter-${{ github.ref }}
+  queue: max
 
 permissions:
   contents: read
