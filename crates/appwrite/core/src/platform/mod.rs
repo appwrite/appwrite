@@ -909,6 +909,15 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Runs once the action of an `api` request succeeded, before its response is sent, which it may
+    /// add headers and cookies to: `context.user` is the one the action set. The client waits for it,
+    /// so it does nothing unless the request needs it. It cannot fail the request, whose writes are
+    /// made. Not called for a failed request, a response a hook sent or in shadow mode. Nothing by
+    /// default.
+    fn responding<'a>(&'a self, _context: &'a Context, _response: &'a mut Response) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
     /// its context exists: `context.user` is the one the action set. Keep small owned values, not
     /// the context. Not called for a failed request or in shadow mode, which run no such hook.
