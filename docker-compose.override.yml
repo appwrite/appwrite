@@ -36,6 +36,7 @@ services:
       appwrite:
         ipv4_address: 172.16.238.250
       browser:
+      fixtures:
     entrypoint:
       - php
       - -e

@@ -11,6 +11,7 @@
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::Instant;
 
 use futures_util::FutureExt;
 use http::Method;
@@ -26,7 +27,7 @@ use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
 use crate::shadow::{DryRun, Outcome, WriteResult};
-use crate::telemetry::{Matched, UserSize};
+use crate::telemetry::{Matched, SLOW_ANSWER, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
@@ -252,6 +253,7 @@ pub(super) struct SignInProvider(pub &'static str);
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
+    let started = Instant::now();
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
     if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
@@ -326,7 +328,11 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     };
     let provider = context.extensions.remove::<SignInProvider>();
     let result = responding(&context, result).await;
+    let slow = MaybeSlow::of(&context, &result, started);
     let mut response = finalize(context, result);
+    if let Some(slow) = slow {
+        response.extensions_mut().insert(slow);
+    }
     if let Some(provider) = provider {
         response.extensions_mut().insert(provider);
     }
@@ -352,8 +358,30 @@ async fn responding(context: &Context, result: Result<Response>) -> Result<Respo
     Ok(response)
 }
 
+/// What [`super::layers::TelemetryLayer`] needs of a request whose answer may be slow
+/// ([`super::Hooks::slow_answer`]).
+#[derive(Clone)]
+pub(super) struct MaybeSlow {
+    pub state: Arc<super::State>,
+    pub project: Arc<crate::database::Project>,
+    pub plan: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+impl MaybeSlow {
+    /// `None` for a request whose answer cannot be slow, which is spared the plan's copy.
+    fn of(context: &Context, result: &Result<Response>, started: Instant) -> Option<Self> {
+        let timed_out = matches!(result, Err(error) if error.kind == crate::ErrorType::DatabaseTimeout);
+        if !(timed_out || started.elapsed() >= SLOW_ANSWER / 2) || !context.project_found || context.state.is_shadow() {
+            return None;
+        }
+        let state = context.state.clone();
+        let plan = state.hooks.plan(context);
+        Some(Self { state, project: context.project.clone(), plan })
+    }
+}
+
 /// The server error of a panic, with its message.
-fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
+pub(super) fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
     let message =
         panic.downcast_ref::<&str>().map(|m| (*m).to_owned()).or_else(|| panic.downcast_ref::<String>().cloned());
     crate::Error::internal(message.unwrap_or_else(|| "The request handler panicked.".to_owned()))
