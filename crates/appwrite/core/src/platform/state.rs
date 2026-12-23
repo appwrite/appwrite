@@ -104,6 +104,8 @@ pub struct State {
     pub eligible_creates: Counter,
     /// Temporary Cloud create and update readbacks by operation, verdict and skip reason.
     pub create_readbacks: Counter,
+    /// `databases.transactions.commits`, by [`crate::telemetry::CommitState`].
+    pub transaction_commits: crate::telemetry::TransactionCommits,
     /// Concurrent after-send writer checks. Leave room for foreground requests.
     pub readback_readers: Arc<utopia_async::sync::Semaphore>,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
@@ -252,6 +254,7 @@ impl State {
         self.dry_runs = dry_runs(&*telemetry);
         self.eligible_creates = eligible_creates(&*telemetry);
         self.create_readbacks = create_readbacks(&*telemetry);
+        self.transaction_commits = crate::telemetry::TransactionCommits::new(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
@@ -396,6 +399,7 @@ impl State {
             dry_runs: dry_runs(&NoTelemetry),
             eligible_creates: eligible_creates(&NoTelemetry),
             create_readbacks: create_readbacks(&NoTelemetry),
+            transaction_commits: crate::telemetry::TransactionCommits::new(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
