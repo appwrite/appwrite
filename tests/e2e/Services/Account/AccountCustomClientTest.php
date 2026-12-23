@@ -6920,36 +6920,62 @@ final class AccountCustomClientTest extends Scope
         $this->ensurePhoneAuthEnabled();
         $project = $this->getProject();
         $headers = [
+            'host' => \parse_url($this->endpoint, PHP_URL_HOST),
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
         ];
-        $unique = \uniqid();
-        $number = '+1' . \substr(\str_replace('.', '', (string) \microtime(true)) . \getmypid() . \random_int(100, 999), -9);
-        $tokens = [
-            '/account/tokens/email' => ['email' => "zero-email-{$unique}@localhost.test"],
-            '/account/tokens/magic-url' => ['email' => "zero-magic-{$unique}@localhost.test"],
-            '/account/tokens/phone' => ['phone' => $number],
-        ];
-        $account = ['/account' => ['email' => "zero-{$unique}@localhost.test", 'password' => 'correct horse battery']];
-
-        foreach ([...$account, ...$tokens] as $path => $params) {
-            $response = $this->client->call(Client::METHOD_POST, $path, $headers, ['userId' => '0', ...$params]);
-            $this->assertSame(400, $response['headers']['status-code'], $path);
-            $this->assertSame('general_argument_invalid', $response['body']['type'], $path);
-        }
-        $response = $this->client->call(Client::METHOD_GET, '/users/0', [
+        $asServer = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
             'x-appwrite-key' => $project['apiKey'],
-        ]);
-        $this->assertSame(404, $response['headers']['status-code']);
+        ];
+        $countUsers = function (string $attribute, string $value) use ($asServer): int {
+            $response = $this->client->call(Client::METHOD_GET, '/users', $asServer, [
+                'queries' => [Query::equal($attribute, [$value])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
 
-        // Once the address or the number has an account, the ID is not used
-        foreach ($tokens as $path => $params) {
-            foreach (['unique()', '0'] as $userId) {
-                $response = $this->client->call(Client::METHOD_POST, $path, $headers, ['userId' => $userId, ...$params]);
-                $this->assertSame(201, $response['headers']['status-code'], "{$path} {$userId}");
+            return $response['body']['total'];
+        };
+
+        // The proxy may send these routes to the Rust API, so the PHP API is asked directly too
+        $clients = ['proxy' => $this->client, 'php' => (new Client())->setEndpoint('http://appwrite/v1')];
+        foreach ($clients as $name => $client) {
+            $unique = $name . \uniqid();
+            $number = '+1' . \substr(\str_replace('.', '', (string) \microtime(true)) . \getmypid() . \random_int(100, 999), -9);
+            $requests = [
+                '/account' => ['email' => "zero-{$unique}@localhost.test", 'password' => 'correct horse battery'],
+                '/account/tokens/email' => ['email' => "zero-email-{$unique}@localhost.test"],
+                '/account/tokens/magic-url' => ['email' => "zero-magic-{$unique}@localhost.test"],
+                '/account/tokens/phone' => ['phone' => $number],
+            ];
+
+            foreach ($requests as $path => $params) {
+                $attribute = \array_key_first($params);
+
+                /**
+                 * Test for FAILURE
+                 */
+                $response = $client->call(Client::METHOD_POST, $path, $headers, ['userId' => '0', ...$params]);
+                $this->assertSame(400, $response['headers']['status-code'], "{$name} {$path}");
+                $this->assertSame('general_argument_invalid', $response['body']['type'], "{$name} {$path}");
+                $this->assertStringStartsWith('Invalid `userId` param: ', $response['body']['message'], "{$name} {$path}");
+                $this->assertSame(0, $countUsers($attribute, $params[$attribute]), "{$name} {$path}");
+
+                /**
+                 * Test for SUCCESS
+                 */
+                $response = $client->call(Client::METHOD_POST, $path, $headers, ['userId' => 'unique()', ...$params]);
+                $this->assertSame(201, $response['headers']['status-code'], "{$name} {$path}");
+                if ($path === '/account') {
+                    continue;
+                }
+
+                // The address or the number has an account now, so the ID is not used
+                $response = $client->call(Client::METHOD_POST, $path, $headers, ['userId' => '0', ...$params]);
+                $this->assertSame(201, $response['headers']['status-code'], "{$name} {$path}");
+                $this->assertSame(1, $countUsers($attribute, $params[$attribute]), "{$name} {$path}");
             }
         }
     }

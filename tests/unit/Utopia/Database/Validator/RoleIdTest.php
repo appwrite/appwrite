@@ -6,8 +6,6 @@ namespace Tests\Unit\Utopia\Database\Validator;
 
 use Appwrite\Utopia\Database\Validator\RoleId;
 use PHPUnit\Framework\TestCase;
-use Utopia\Database\Database;
-use Utopia\Http\Http;
 
 final class RoleIdTest extends TestCase
 {
@@ -19,22 +17,6 @@ final class RoleIdTest extends TestCase
             $this->assertFalse($validator->isValid($refused), \var_export($refused, true));
         }
         foreach (['00', '0a', '1', 'user1', 'unique()'] as $accepted) {
-            $this->assertTrue($validator->isValid($accepted), $accepted);
-        }
-    }
-
-    public function testSigningUpRefusesTheIdZero(): void
-    {
-        require_once __DIR__ . '/../../../../../app/controllers/general.php';
-
-        $database = $this->createStub(Database::class);
-        $database->method('getMaxUidLength')->willReturn(36);
-
-        $route = \array_find(Http::getRoutes()['POST'], fn ($route): bool => $route->getPath() === '/v1/account');
-        $this->assertNotNull($route);
-        $validator = $route->getParams()['userId']['validator']($database);
-        $this->assertFalse($validator->isValid('0'));
-        foreach (['00', '0a', 'unique()'] as $accepted) {
             $this->assertTrue($validator->isValid($accepted), $accepted);
         }
     }
