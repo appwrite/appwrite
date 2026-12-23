@@ -291,7 +291,7 @@ fn filtered(key: &str, filter: &str) -> Attribute {
     attribute
 }
 
-fn strings(values: &[&str]) -> Value {
+pub fn strings(values: &[&str]) -> Value {
     utopia_database::value::list(values.iter().map(|v| Value::from(*v)))
 }
 
