@@ -50,7 +50,10 @@ import {
   toRedirectNavigateOptions,
 } from '@/lib/post-auth-navigation'
 import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
-import { isAddAccountSearch } from '@/lib/console-devices'
+import {
+  ADD_ACCOUNT_SEARCH_PARAM,
+  isAddAccountSearch,
+} from '@/lib/console-devices'
 
 const searchSchema = z.object({
   redirect: z
@@ -135,14 +138,21 @@ function SignInPage() {
       const successUrl = resolvedRedirect
         ? `${window.location.origin}${resolvedRedirect}`
         : `${window.location.origin}${CONSOLE_ENTRY_PATH}`
-      const failureUrl = `${window.location.origin}/sign-in${search.redirect ? `?redirect=${encodeURIComponent(search.redirect)}` : ''}`
+      const failureUrl = new URL('/sign-in', window.location.origin)
+      if (search.redirect) {
+        failureUrl.searchParams.set('redirect', search.redirect)
+      }
+      // Without this, the loader sends a signed-in operator to the console before the error shows.
+      if (isAddAccountSearch(search)) {
+        failureUrl.searchParams.set(ADD_ACCOUNT_SEARCH_PARAM, '1')
+      }
 
       setLastLoginMethod(provider)
 
       const url = await sdk.forConsole.account.createOAuth2Session({
         provider: CONSOLE_OAUTH_PROVIDERS[provider],
         success: successUrl,
-        failure: failureUrl,
+        failure: failureUrl.toString(),
       })
 
       if (typeof url === 'string') {
