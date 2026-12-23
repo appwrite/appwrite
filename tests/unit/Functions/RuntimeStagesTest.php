@@ -105,6 +105,15 @@ final class RuntimeStagesTest extends TestCase
         $this->assertSame(['node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2026-12-22')));
     }
 
+    public function testAnnouncedStagesKeepEveryVersionSelectable(): void
+    {
+        $stages = RuntimeStages::load('announce', $this->schedule(), '');
+        $catalog = ['node-16.0' => ['key' => 'node'], 'node-26' => ['key' => 'node']];
+
+        $this->assertSame(['node-16.0', 'node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2027-03-01')));
+        $this->assertSame('node-16.0', $stages->pick('node-16.0', $catalog, [], self::at('2027-03-01')));
+    }
+
     public function testPickMovesADeprecatedDefaultToTheNewestSelectableVersion(): void
     {
         $stages = RuntimeStages::fromJson('{"node-22": {"deprecatedAt": "2027-04-30"}, "node-26": {"deprecatedAt": "2029-04-30"}}');

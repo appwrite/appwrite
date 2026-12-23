@@ -206,6 +206,11 @@ final readonly class RuntimeStages
      */
     public function selectable(array $runtimes, \DateTimeInterface $at): array
     {
+        // Announced stages refuse nothing, so every version can still be picked.
+        if (!$this->enforced) {
+            return \array_values($runtimes);
+        }
+
         return \array_values(\array_filter($runtimes, fn (string $runtime): bool => !$this->reached($runtime, self::DEPRECATED, $at)));
     }
 
