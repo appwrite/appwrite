@@ -17,28 +17,7 @@
             "rule": "regular-expression",
             "severity": "ERROR",
             "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
-            "line": 71,
-            "text": "\\preg_match('/[A-Z]/', $value)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
-            "line": 75,
-            "text": "\\preg_match('/[a-z]/', $value)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
-            "line": 79,
-            "text": "\\preg_match('/\\d/', $value)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
-            "line": 83,
+            "line": 87,
             "text": "\\preg_match('/[^\\p{L}\\p{N}\\s]/u', $value)) {"
         },
         {
@@ -49,172 +28,11 @@
             "text": "\\preg_match('/^[\\p{L}\\p{N}]/u', $word) === 1,"
         },
         {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Docker/Compose/Generator.php",
-            "line": 411,
-            "text": "\\preg_replace($pattern, '', $yaml) ?? $yaml;"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Docker/Env.php",
-            "line": 165,
-            "text": "\\preg_match('/\\s+#/', $raw, $matches, PREG_OFFSET_CAPTURE) === 1) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Docker/Env.php",
-            "line": 223,
-            "text": "\\preg_match('/^\\s*[A-Za-z_][A-Za-z0-9_]*\\s*=\\s*$/', $before) === 1;"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Locking/Lock.php",
-            "line": 206,
-            "text": "preg_replace('/:[^:]+$/', ':*', $key));"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Migration/Infrastructure/Migration.php",
-            "line": 82,
-            "text": "\\preg_match('/^\\d+(\\.\\d+)*/', $version, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Network/Platform.php",
-            "line": 198,
-            "text": "preg_match('/^[a-z][a-z0-9+.-]*$/', $scheme)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Network/Validator/Origin.php",
-            "line": 167,
-            "text": "preg_match('/^([a-z][a-z0-9+.-]*):/i', $uri, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Http/Installer/Certificate/Get.php",
-            "line": 89,
-            "text": "preg_split('/\\s+/', trim($line));"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Http/Installer/Install.php",
-            "line": 502,
-            "text": "preg_replace('/[^a-zA-Z0-9]/', '', $username);"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Runtime/State.php",
-            "line": 120,
-            "text": "preg_replace(self::PATTERN_INSTALL_ID_SANITIZE, '', $value);"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Runtime/State.php",
-            "line": 140,
-            "text": "preg_match(self::PATTERN_DIGITS_ONLY, $string)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Runtime/State.php",
-            "line": 154,
-            "text": "preg_match(self::PATTERN_HAS_NON_WHITESPACE, $value) === 1;"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Runtime/State.php",
-            "line": 178,
-            "text": "preg_match(self::PATTERN_IPV6_WITH_PORT, $value, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Runtime/State.php",
-            "line": 379,
-            "text": "preg_split(self::PATTERN_LINE_BREAKS, $contents) as $line) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Server.php",
-            "line": 268,
-            "text": "preg_match('/^\\s*appwrite-worker:\\s*$/m', $composeData) === 1) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Server.php",
-            "line": 272,
-            "text": "preg_match('/^\\s*appwrite-worker-functions:\\s*$/m', $composeData) === 1) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Server.php",
-            "line": 285,
-            "text": "preg_match_all('/^\\s*(?:container_name:\\s*appwrite-(\\w+)|(\\w+):)\\s*$/m', $composeData, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Server.php",
-            "line": 294,
-            "text": "preg_match('/^\\s*' . preg_quote($db, '/') . ':\\s*$/m', $composeData)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Server.php",
-            "line": 302,
-            "text": "preg_match('/^_APP_DB_ADAPTER=(.+)$/m', $envData, $m)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Server.php",
-            "line": 308,
-            "text": "preg_match('/^_APP_DB_HOST=(.+)$/m', $envData, $m)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Installer/Validator/AppDomain.php",
-            "line": 47,
-            "text": "preg_match(self::PATTERN_IPV6_WITH_PORT, $value, $matches)) {"
-        },
-        {
             "rule": "guest-write-without-abuse-limit",
             "severity": "WARNING",
             "path": "src/Appwrite/Platform/Modules/Account/Http/Account/Sessions/OAuth2/Callback/Create.php",
             "line": 25,
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Compute/Validator/VariableKey.php",
-            "line": 38,
-            "text": "\\preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $value) === 1;"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Compute/Validator/VariableKey.php",
-            "line": 55,
-            "text": "\\preg_match('/^[-._a-zA-Z][-._a-zA-Z0-9]*$/', $key) === 1;"
         },
         {
             "rule": "list-search-param",
@@ -401,72 +219,9 @@
         {
             "rule": "regular-expression",
             "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/Install.php",
-            "line": 670,
-            "text": "\\preg_match('/^\\d/', $tag) === 1) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/Install.php",
-            "line": 1295,
-            "text": "preg_match(self::PATTERN_SESSION_COOKIE, $setCookie, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/Install.php",
-            "line": 1399,
-            "text": "preg_match(self::PATTERN_ENV_VAR_NAME, $key)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/Install.php",
-            "line": 1853,
-            "text": "\\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
-            "line": 164,
-            "text": "\\preg_match('/^v?\\d+\\.\\d+\\.\\d+-/', $releaseVersion);"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/SDKs.php",
             "line": 689,
             "text": "\\preg_match('#(https://github\\.com/[^\\s]+/pull/\\d+)#', $line, $urlMatch)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
-            "line": 775,
-            "text": "preg_match($pattern, $changelog, $matches, PREG_OFFSET_CAPTURE)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
-            "line": 792,
-            "text": "preg_match($nextHeaderPattern, $remainingContent, $matches, PREG_OFFSET_CAPTURE)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
-            "line": 810,
-            "text": "\\preg_match('#/pull/(\\d+)#', $existingPrUrl, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Reference/Renderer.php",
-            "line": 28,
-            "text": "preg_match_all('/{([^}]+)}/', $template, $matches);"
         },
         {
             "rule": "regular-expression",
@@ -481,27 +236,6 @@
             "path": "src/Appwrite/Template/Template.php",
             "line": 198,
             "text": "\\preg_replace('/(?<!^)([A-Z][a-z]|(?<=[a-z])[^a-z\\s]|(?<=[A-Z])[0-9_])/', '-$1', $input)));"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/URL/URL.php",
-            "line": 35,
-            "text": "preg_match('/^([a-z][a-z0-9+.-]*):/i', $url, $matches)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Utopia/Database/Validator/Folder.php",
-            "line": 30,
-            "text": "\\preg_match('/[\\x00-\\x1F\\x7F]/', $value)) {"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Utopia/Database/Validator/ProjectId.php",
-            "line": 39,
-            "text": "\\preg_match('/^[a-z0-9][a-z0-9-]*$/', $value)) {"
         }
     ]
 }
