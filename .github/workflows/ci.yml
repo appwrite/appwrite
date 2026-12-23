@@ -375,6 +375,10 @@ jobs:
           --output semgrep.sarif
           src/Appwrite app/controllers app/init
 
+      - name: Drop baselined findings from the SARIF
+        if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
+        run: node .semgrep/baseline.js sarif semgrep.json semgrep.sarif
+
       - name: Comment new findings on the PR
         if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -1846,7 +1850,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId/operations bulk
             /v1/tablesdb/transactions/:transactionId/operations transaction
             /v1/databases/transactions/:transactionId transaction
+            /v1/databases/transactions/:transactionId transactionPermissions
             /v1/tablesdb/transactions/:transactionId transaction
+            /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider

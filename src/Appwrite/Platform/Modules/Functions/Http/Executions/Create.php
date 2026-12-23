@@ -15,6 +15,7 @@ use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Extend\Exception as AppwriteException;
+use Appwrite\Functions\Logs;
 use Appwrite\Functions\Validator\Headers;
 use Appwrite\Geo\Geo;
 use Appwrite\Platform\Modules\Compute\Base;
@@ -503,8 +504,8 @@ class Create extends Base
                 }
             }
 
-            $logs = $this->truncate('Logs', $executionResponse['logs'] ?? null, APP_FUNCTION_LOG_LENGTH_LIMIT);
-            $errors = $this->truncate('Errors', $executionResponse['errors'] ?? null, APP_FUNCTION_ERROR_LENGTH_LIMIT);
+            $logs = Logs::truncate('Logs', $executionResponse['logs'] ?? null, APP_FUNCTION_LOG_LENGTH_LIMIT);
+            $errors = Logs::truncate('Errors', $executionResponse['errors'] ?? null, APP_FUNCTION_ERROR_LENGTH_LIMIT);
 
             /** Update execution status */
             $status = $executionResponse['statusCode'] >= 500 ? 'failed' : 'completed';
@@ -527,7 +528,7 @@ class Create extends Base
             }
         } finally {
             $bus->dispatch(new ExecutionCompleted(
-                execution: $execution->getArrayCopy(),
+                execution: Logs::entry($execution),
                 project: $project->getArrayCopy(),
                 spec: $spec,
                 resource: $function->getArrayCopy(),
@@ -571,35 +572,6 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic($execution, Response::MODEL_EXECUTION);
-    }
-
-    /**
-     * Logs are text, but a function can write any bytes. Invalid ones are replaced, then the
-     * last characters within the limit are kept behind a warning. Anything but text is left out.
-     */
-    private function truncate(string $kind, mixed $text, int $limit): string
-    {
-        if (!\is_string($text)) {
-            return '';
-        }
-
-        $substitute = \mb_substitute_character();
-        \mb_substitute_character(0xFFFD);
-        $text = \mb_scrub($text, 'UTF-8');
-        \mb_substitute_character($substitute);
-
-        if (\strlen($text) <= $limit) {
-            return $text;
-        }
-
-        $warning = "[WARNING] {$kind} truncated. The output exceeded {$limit} characters.\n";
-        $length = \strlen($text);
-        $start = $length - ($limit - \strlen($warning));
-        while ($start < $length && (\ord($text[$start]) & 0xC0) === 0x80) {
-            $start++;
-        }
-
-        return $warning . \substr($text, $start);
     }
 
     // After acceptance or execution, a cleanup failure must not encourage
