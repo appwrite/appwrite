@@ -97,6 +97,27 @@ final class RuntimeStagesTest extends TestCase
         }
     }
 
+    public function testSelectableDropsDeprecatedVersions(): void
+    {
+        $stages = RuntimeStages::fromJson(self::SCHEDULE);
+
+        $this->assertSame(['node-16.0', 'node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2026-12-21')));
+        $this->assertSame(['node-26'], $stages->selectable(['node-16.0', 'node-26'], self::at('2026-12-22')));
+    }
+
+    public function testPickMovesADeprecatedDefaultToTheNewestSelectableVersion(): void
+    {
+        $stages = RuntimeStages::fromJson('{"node-22": {"deprecatedAt": "2027-04-30"}, "node-26": {"deprecatedAt": "2029-04-30"}}');
+        $catalog = ['node-22' => ['key' => 'node'], 'node-24' => ['key' => 'node'], 'node-26' => ['key' => 'node'], 'bun-1.3' => ['key' => 'bun']];
+        $deprecated = self::at('2027-05-01');
+
+        $this->assertSame('node-22', $stages->pick('node-22', $catalog, [], self::at('2027-04-29')));
+        $this->assertSame('node-26', $stages->pick('node-22', $catalog, [], $deprecated));
+        $this->assertSame('node-24', $stages->pick('node-22', $catalog, ['node-22', 'node-24', 'bun-1.3'], $deprecated));
+        // Nothing of the same runtime can be picked: the default stays, and creating the site is refused.
+        $this->assertSame('node-22', $stages->pick('node-22', $catalog, ['node-22', 'bun-1.3'], $deprecated));
+    }
+
     /**
      * @return array<string, array{string}>
      */
