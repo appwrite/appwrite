@@ -303,7 +303,7 @@ parameters:
 		-
 			message: '#^Cannot access offset ''account'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
+			count: 1
 			path: src/Adapter/Git/GitHub.php
 
 		-
@@ -565,12 +565,6 @@ parameters:
 			path: src/Adapter/Git/GitHub.php
 
 		-
-			message: '#^Method Utopia\\VCS\\Adapter\\Git\\GitHub\:\:getOwnerName\(\) should return string but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: src/Adapter/Git/GitHub.php
-
-		-
 			message: '#^Method Utopia\\VCS\\Adapter\\Git\\GitHub\:\:getPullRequest\(\) should return array\<mixed\> but returns mixed\.$#'
 			identifier: return.type
 			count: 1
@@ -687,7 +681,7 @@ parameters:
 		-
 			message: '#^Parameter \#2 \$array of function array_key_exists expects array, mixed given\.$#'
 			identifier: argument.type
-			count: 6
+			count: 5
 			path: src/Adapter/Git/GitHub.php
 
 		-
