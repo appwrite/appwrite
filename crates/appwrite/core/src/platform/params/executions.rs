@@ -60,11 +60,6 @@ impl ActionContext<'_> {
     }
 
     pub fn execution_publish_failed(&self, step: &'static str) {
-        tracing::error!(step, "execution publish failed");
-        self.0
-            .state
-            .telemetry
-            .counter("functions.execution.publish.failures", None, None)
-            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+        self.0.state.execution_publish_failed(step);
     }
 }

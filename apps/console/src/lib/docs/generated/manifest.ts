@@ -3196,7 +3196,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Runtime lifecycle",
     "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/functions/templates",

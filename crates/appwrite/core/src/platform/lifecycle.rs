@@ -94,7 +94,11 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     if write {
         let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
         let result = WriteResult::of(status, response.has_header(unported::HEADER));
-        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+        let mut attributes = vec![("result", Value::from(result.name())), ("http.route", Value::from(path))];
+        if let Some(provider) = response.extensions().get::<SignInProvider>() {
+            attributes.push(("provider", Value::from(provider.0)));
+        }
+        state.write_results.add(1, &attributes);
     }
     response
 }
@@ -137,7 +141,11 @@ fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate
     unported::count(state, reason, route.path());
     let mut response = refusal(state, &crate::Error::with_message(kind, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path()), ..Matched::default() });
+    response.extensions_mut().insert(Matched {
+        route: Some(route.path()),
+        log_refusals: route.labels().log_refusals && !state.is_shadow(),
+        ..Matched::default()
+    });
     response
 }
 
@@ -236,6 +244,11 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 #[derive(Clone, Copy)]
 struct Failed(u16);
 
+/// The OAuth2 provider a sign-in goes through, for `rust.writes.results`: a key of the
+/// `oAuthProviders` config, never the request's own text, which would make a series of its own.
+#[derive(Clone, Copy)]
+pub(super) struct SignInProvider(pub &'static str);
+
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
@@ -304,18 +317,39 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         project: context.project.id.clone(),
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
+        log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
     } else {
         None
     };
+    let provider = context.extensions.remove::<SignInProvider>();
+    let result = responding(&context, result).await;
     let mut response = finalize(context, result);
+    if let Some(provider) = provider {
+        response.extensions_mut().insert(provider);
+    }
     if let Some(stage) = stage {
         response.extensions_mut().insert(stage);
     }
     response.extensions_mut().insert(matched);
     response
+}
+
+/// Runs [`super::Hooks::responding`] on a success the action answered. The request's writes are
+/// made, so a hook that panics is reported and the response sent as it is.
+async fn responding(context: &Context, result: Result<Response>) -> Result<Response> {
+    let mut response = result?;
+    let answered = context.route.has_group(Group::Api) && context.sent.is_none() && !context.failed;
+    if answered && response.status().as_u16() < 400 && !context.state.is_shadow() {
+        // Called inside the guard: a hook can panic before it returns its future.
+        let hook = async { context.state.hooks.responding(context, &mut response).await };
+        if let Err(panic) = AssertUnwindSafe(hook).catch_unwind().await {
+            tracing::error!(error = %panicked(panic.as_ref()).message, "A hook before the response panicked");
+        }
+    }
+    Ok(response)
 }
 
 /// The server error of a panic, with its message.
@@ -430,10 +464,12 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
+    // PHP runs these by the order of the route's groups, which name `auth` before `session` and
+    // `recentSession`: a method that is off is refused before the caller's session is looked at.
+    auth_methods::auth_methods(context).await?;
     session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
-    auth_methods::auth_methods(context).await?;
     Ok(())
 }
 

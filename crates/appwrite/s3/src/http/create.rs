@@ -82,7 +82,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         let mut deleted = Vec::new();
         for object_key in delete_req.keys {
             let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &object_key);
-            let (file, removed) = with_lock(context, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+            let (file, removed) = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
                 let Some(file) = find_object(&db, &bucket_doc, &object_key).await? else {
                     return Ok((None, true));
                 };
@@ -165,9 +165,8 @@ async fn route(context: &mut Context) -> S3Result<Response> {
                     .await?
                     .bytes()
                     .await?
-                    .to_vec()
             } else {
-                storage.read(&source_path, 0, None, None, None).await?.bytes().await?.to_vec()
+                storage.read(&source_path, 0, None, None, None).await?.bytes().await?
             }
         } else {
             request_body(&context.request)?
@@ -175,7 +174,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
 
         let etag = md5_hex(&body);
         let mp_lock = multipart_lock_key(&context.project.id, &upload_id);
-        with_lock(context, &mp_lock, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+        with_lock(&context.state, &mp_lock, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
             let upload = multipart_upload_for_bucket(context, &upload_id, &bucket_id, &key).await?;
             upload_multipart_part(context, &storage, &bucket_doc, upload, part_number, body, &etag).await?;
             Ok(())
@@ -256,12 +255,8 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         } else {
             doc_metadata(&source_file)
         };
-        let source_bytes = storage
-            .read(&source_file.string_or_empty(file_attr::PATH), 0, None, None, None)
-            .await?
-            .bytes()
-            .await?
-            .to_vec();
+        let source_bytes =
+            storage.read(&source_file.string_or_empty(file_attr::PATH), 0, None, None, None).await?.bytes().await?;
         let source_ct =
             source_file.string(file_attr::MIME_TYPE).unwrap_or_else(|| "application/octet-stream".to_owned());
         let (file, ev) =

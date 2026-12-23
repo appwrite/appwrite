@@ -14,10 +14,12 @@ use Utopia\Config\Config;
  *                    "migratedAt": "2027-04-30", "replacement": "node-26"}}
  *
  * It ships with the server as app/config/runtime-stages.json, generated with
- * the docs from the dates they publish, and is enforced when
- * `_APP_COMPUTE_RUNTIME_STAGES` is `enabled`. A version without an entry, or
- * before its first date, is supported. Stages are evaluated at the time given,
- * so a scheduled date takes effect without a deploy.
+ * the docs from the dates they publish. `_APP_COMPUTE_RUNTIME_STAGES` decides
+ * what it does: `enabled` reports the stages and enforces them, `announce`
+ * only reports them (runtime lists, warnings, the console banner) and refuses
+ * nothing, and `disabled`, the default, schedules nothing. A version without
+ * an entry, or before its first date, is supported. Stages are evaluated at
+ * the time given, so a scheduled date takes effect without a deploy.
  */
 final readonly class RuntimeStages
 {
@@ -39,37 +41,51 @@ final readonly class RuntimeStages
 
     /**
      * @param array<string, array{dates: array<string, \DateTimeImmutable>, replacement: ?string}> $schedule
+     * @param bool $enforced false to report the stages without refusing anything
      */
-    private function __construct(private array $schedule)
+    private function __construct(private array $schedule, private bool $enforced = true)
     {
     }
 
+    public const string MODE_DISABLED = 'disabled';
+    public const string MODE_ANNOUNCE = 'announce';
+    public const string MODE_ENABLED = 'enabled';
+
     /**
-     * The schedule to enforce: none unless `$mode` is `enabled`; then the
-     * schedule file, where each version in `$overrides` (same format, e.g. an
-     * early freeze for an exploited vulnerability) replaces the file's entry.
-     * A missing file or an invalid value throws, so a bad configuration stops
-     * the server from starting instead of silently enforcing nothing.
+     * The schedule for a `_APP_COMPUTE_RUNTIME_STAGES` mode: none when
+     * `disabled` (or empty); otherwise the schedule file, where each version
+     * in `$overrides` (same format, e.g. an early freeze for an exploited
+     * vulnerability) replaces the file's entry, enforced when `enabled` and
+     * only reported when `announce`. A missing file or an invalid value throws,
+     * so a bad configuration stops the server from starting instead of
+     * silently doing nothing.
      */
     public static function load(string $mode, string $file, string $overrides): self
     {
-        if ($mode !== 'enabled') {
-            if (!\in_array($mode, ['', 'disabled'], true)) {
-                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES must be enabled or disabled, not \"{$mode}\".");
-            }
-
+        if ($mode === '' || $mode === self::MODE_DISABLED) {
             return new self([]);
+        }
+        if ($mode !== self::MODE_ENABLED && $mode !== self::MODE_ANNOUNCE) {
+            throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES must be enabled, announce or disabled, not \"{$mode}\".");
         }
 
         $contents = \is_file($file) ? \file_get_contents($file) : false;
         if ($contents === false) {
-            throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES is enabled, but the schedule {$file} can't be read.");
+            throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES is {$mode}, but the schedule {$file} can't be read.");
         }
 
         return new self(\array_replace(
             self::fromJson($contents, \basename($file))->schedule,
             self::fromJson($overrides, '_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES')->schedule,
-        ));
+        ), $mode === self::MODE_ENABLED);
+    }
+
+    /**
+     * Whether stages are enforced (`enabled`), not only reported (`announce`).
+     */
+    public function enforced(): bool
+    {
+        return $this->enforced;
     }
 
     /**
@@ -184,25 +200,26 @@ final readonly class RuntimeStages
 
     /**
      * Refuses picking a deprecated version for a new function or site, or
-     * switching one to it.
+     * switching one to it. Refuses nothing when stages are only announced.
      *
      * @throws Exception
      */
     public function assertSelectable(string $runtime, \DateTimeInterface $at, string $resourceType): void
     {
-        if ($this->reached($runtime, self::DEPRECATED, $at)) {
+        if ($this->enforced && $this->reached($runtime, self::DEPRECATED, $at)) {
             throw new Exception(Exception::FUNCTION_RUNTIME_DEPRECATED, $this->reason($runtime, $this->stage($runtime, $at), 'pick a supported version instead', $resourceType));
         }
     }
 
     /**
-     * Refuses building on a frozen version.
+     * Refuses building on a frozen version. Refuses nothing when stages are
+     * only announced.
      *
      * @throws Exception
      */
     public function assertBuildable(string $runtime, \DateTimeInterface $at, string $resourceType): void
     {
-        if ($this->reached($runtime, self::FROZEN, $at)) {
+        if ($this->enforced && $this->reached($runtime, self::FROZEN, $at)) {
             throw new Exception(Exception::FUNCTION_RUNTIME_FROZEN, $this->reason($runtime, $this->stage($runtime, $at), 'switch to a supported version to build again', $resourceType));
         }
     }
