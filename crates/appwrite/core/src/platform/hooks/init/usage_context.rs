@@ -31,13 +31,15 @@ impl RequestInfo {
     /// The metadata of the request `context` serves.
     pub(in crate::platform) fn of(context: &Context) -> Self {
         let request = &context.request;
-        let origin_host = request.header("origin").and_then(crate::network::url_host);
         RequestInfo {
             path: request.path().to_owned(),
             query: request.query_string().unwrap_or_default().to_owned(),
             method: request.method().to_owned(),
             user_agent: request.header_or_empty("user-agent").to_owned(),
-            hostname: origin_host.unwrap_or_else(|| context.hostname.clone()),
+            hostname: match request.header_or_empty("origin") {
+                "" => context.hostname.clone(),
+                origin => origin_hostname(origin),
+            },
             ip: context.ip.clone(),
             sdk: request.header_or_empty("x-sdk-name").to_lowercase(),
             sdk_name: request.header_or_empty("x-sdk-name").to_owned(),
@@ -52,6 +54,38 @@ impl RequestInfo {
             accept: request.header_or_empty("accept").to_owned(),
             accept_language: request.header_or_empty("accept-language").to_owned(),
             size: request.size(),
+        }
+    }
+}
+
+/// The host an `Origin` names. PHP: `Usage\Context::setHostname()`, which also takes a value that
+/// is no URL (the `null` of a sandboxed page) and finds no host in a URL without one.
+fn origin_hostname(origin: &str) -> String {
+    if origin.contains("://") {
+        return crate::network::url_host(origin).unwrap_or_default();
+    }
+    origin.split(['/', '?', ':']).next().unwrap_or_default().to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin_hostname;
+
+    /// Each host is what PHP's `setHostname()` keeps of the origin.
+    #[test]
+    fn an_origin_s_hostname_is_php_s() {
+        for (origin, hostname) in [
+            ("https://EXAMPLE.test:443/path", "example.test"),
+            ("https://user@Example.com", "example.com"),
+            ("appwrite-ios://com.app", "com.app"),
+            ("null", "null"),
+            ("Example.com", "example.com"),
+            ("example.com:3000/path", "example.com"),
+            ("example.com?x", "example.com"),
+            ("http://", ""),
+            ("file://", ""),
+        ] {
+            assert_eq!(origin_hostname(origin), hostname, "{origin}");
         }
     }
 }
