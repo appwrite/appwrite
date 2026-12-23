@@ -1200,6 +1200,10 @@ class Bitbucket extends Git
     {
         $source = \is_array($pullRequest['source'] ?? null) ? $pullRequest['source'] : [];
         $destination = \is_array($pullRequest['destination'] ?? null) ? $pullRequest['destination'] : [];
+        $sourceRepository = \is_array($source['repository'] ?? null) ? $source['repository'] : [];
+        $destinationRepository = \is_array($destination['repository'] ?? null) ? $destination['repository'] : [];
+        $sourceRepositoryId = $sourceRepository['uuid'] ?? null;
+        $destinationRepositoryId = $destinationRepository['uuid'] ?? null;
 
         return [
             'number' => $pullRequest['id'] ?? 0,
@@ -1213,6 +1217,10 @@ class Bitbucket extends Git
             'base' => [
                 'ref' => $destination['branch']['name'] ?? '',
             ],
+            // A pull request from another repository is a fork; unknown without both uuids
+            'external' => $sourceRepositoryId !== null && $destinationRepositoryId !== null
+                ? $sourceRepositoryId !== $destinationRepositoryId
+                : null,
         ];
     }
 
