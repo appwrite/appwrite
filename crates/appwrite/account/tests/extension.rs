@@ -9,7 +9,10 @@ use appwrite_core::database::documents::User;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks};
 use appwrite_core::response::Extension;
 use serde_json::{Value as Json, json};
-use support::{ADA, Commands, fake_redis, platform_with, pools, remove_databases, seed, send_json};
+use support::{
+    ADA, Arguments, Commands, fake_redis, messages, platform_configured, platform_with, pools, recording_redis,
+    remove_databases, seed, send_json,
+};
 use utopia_cache::Memory;
 
 /// Renders the account's owner and project after CE's, as Cloud's console account renders the
@@ -69,4 +72,51 @@ async fn an_edition_s_account_attributes_follow_ce_s() {
     assert_eq!(read.status, 200, "{}", read.body);
     assert_eq!(keys(&read.body).last(), Some(&"impersonatorUserId"));
     remove_databases("account-extension");
+}
+
+/// Sends the mail of a request that names the brand for that brand.
+struct Brands;
+
+impl Hooks for Brands {
+    fn mail_platform(&self, context: &Context) -> Option<Json> {
+        (context.request.header_or_empty("x-appwrite-platform") == "Brand").then(|| {
+            let mut platform = context.state.config.platform.clone();
+            platform["platformName"] = "Brand".into();
+            platform["emailSenderName"] = "Brand Mail".into();
+            platform["logoUrl"] = "https://brand.example/logo.png".into();
+            platform
+        })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_picks_the_platform_a_mail_is_sent_for() {
+    let pools = pools("account-brand").await;
+    seed(&pools, "{}").await;
+    let sent = Arguments::default();
+    let redis = recording_redis(Commands::default(), sent.clone());
+    let served =
+        platform_configured(&pools, Arc::new(Memory::new()), redis, None, "cloud", Arc::new(Brands), |config| {
+            config.smtp_host = "maildev".to_owned();
+        })
+        .await
+        .module(&appwrite_account::Account);
+
+    let body = json!({"email": "root@example.com", "url": "http://localhost/reset"});
+    let console = ("x-appwrite-project", "console");
+    for headers in [vec![console, ("x-appwrite-platform", "Brand")], vec![console]] {
+        let answer = send_json(&served, "POST", "/v1/account/recovery", &headers, Some(&body)).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+    }
+    support::settle().await;
+    let mails = messages(&sent, "LPUSH", "utopia-queue.queue.v1-mails");
+    let mails: Vec<&Json> = mails.iter().map(|job| &job["payload"]).collect();
+    assert_eq!(mails.len(), 2, "{mails:?}");
+    for (mail, name, sender) in [(mails[0], "Brand", "Brand Mail"), (mails[1], "Appwrite", "Appwrite")] {
+        assert_eq!(mail["variables"]["project"], name);
+        assert_eq!(mail["customMailOptions"], json!({"senderName": sender}));
+        assert_eq!(mail["platform"]["platformName"], name);
+    }
+    assert_eq!(mails[0]["platform"]["logoUrl"], "https://brand.example/logo.png");
+    remove_databases("account-brand");
 }
