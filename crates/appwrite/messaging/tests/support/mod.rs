@@ -557,7 +557,8 @@ pub async fn platform_on(
     cache: Arc<dyn DynAdapter>,
 ) -> Platform {
     let mut config = Config::from_env();
-    config.edition = "self-hosted".to_owned();
+    // Audits are queued by every edition but the self-hosted one.
+    config.edition = "cloud".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;

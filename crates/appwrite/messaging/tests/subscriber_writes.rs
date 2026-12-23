@@ -66,9 +66,26 @@ impl Stack {
     }
 
     fn unsubscribed(&self) -> Vec<Json> {
+        self.messages("PUBLISH", "mqtt")
+    }
+
+    /// Each audit queued, as `(event, resource)`.
+    async fn audits(&self) -> Vec<(String, String)> {
+        // The shutdown hooks queue it after the answer.
+        utopia_async::sleep(std::time::Duration::from_millis(300)).await;
+        let text = |value: &Json| value.as_str().unwrap_or_default().to_owned();
+        let audits = self.messages("LPUSH", "utopia-queue.queue.v1-audits");
+        audits
+            .iter()
+            .map(|job| &job["payload"])
+            .map(|audit| (text(&audit["event"]), text(&audit["resource"])))
+            .collect()
+    }
+
+    fn messages(&self, command: &str, key: &str) -> Vec<Json> {
         let sent = self.sent.lock().unwrap();
         sent.iter()
-            .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case("PUBLISH") && args[1] == "mqtt")
+            .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case(command) && args[1] == key)
             .map(|args| serde_json::from_str(&args[2]).unwrap())
             .collect()
     }
@@ -144,6 +161,18 @@ async fn a_removed_subscriber_is_uncounted_and_its_live_subscription_ends() {
     assert_eq!(stack.total("emailTotal").await, Some(0));
     // Another topic's subscriber.
     assert_eq!(stack.remove("sb4").await.refusal(), (404, "subscriber_not_found"));
+}
+
+#[utopia_async::test]
+async fn an_add_and_a_removal_are_each_audited_once() {
+    let stack = Stack::new("audits").await;
+    assert_eq!(stack.add("t1", "push", "tg3", stack.caller()).await.status, 201);
+    assert_eq!(stack.remove("push").await.status, 204);
+    assert_eq!(stack.remove("push").await.status, 404);
+    let mut audits = stack.audits().await;
+    audits.sort();
+    let audit = |event: &str| (event.to_owned(), "subscriber/push".to_owned());
+    assert_eq!(audits, [audit("subscriber.create"), audit("subscriber.delete")]);
 }
 
 #[utopia_async::test]
