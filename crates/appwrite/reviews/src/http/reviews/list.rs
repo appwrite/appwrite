@@ -37,5 +37,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let (mut reviews, total) = queries.find_page::<Review>(&db, "reviews", total).await?;
     Review::count_findings(&db, &mut reviews).await?;
 
-    Ok(ctx.ok(&ReviewList { reviews, total }))
+    Ok(ctx.ok(&ReviewList { total, reviews }))
 }

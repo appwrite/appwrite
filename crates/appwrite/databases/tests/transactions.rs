@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use appwrite_core::database::Connections;
+use appwrite_core::platform::Platform;
 use php_std::types::Value as CacheValue;
 use serde_json::json;
 use support::{
@@ -21,6 +22,7 @@ use support::{
 use utopia_cache::{Adapter, Memory};
 use utopia_database::adapter::pool::Pooled;
 use utopia_database::{Query, Value};
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 
@@ -72,6 +74,30 @@ async fn stage_in(
         let log = document(&format!("{id}-{n}"), &[], &fields);
         db.authorization().skip(db.create_document("transactionLogs", log)).await.unwrap();
     }
+}
+
+/// A platform over `pools` that records its metrics.
+async fn metered(
+    pools: &std::collections::HashMap<String, Connections>,
+    redis: u16,
+    hooks: Arc<dyn appwrite_core::platform::Hooks>,
+) -> (Platform, Arc<MemoryTelemetry>) {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let cache = Arc::new(Memory::new());
+    let state = support::state_configured(pools, cache, redis, None, "self-hosted", hooks, |_| {}).await;
+    let platform = Platform::new(Arc::new(state.with_telemetry(telemetry.clone())));
+    (platform.module(&appwrite_databases::Databases), telemetry)
+}
+
+/// The states commits have reached so far, in order.
+fn commit_states(telemetry: &MemoryTelemetry) -> Vec<String> {
+    let points = telemetry.points(Kind::Counter, "databases.transactions.commits").unwrap_or_default();
+    let state = |(_, value): &(_, utopia_telemetry::Value)| match value {
+        utopia_telemetry::Value::Str(state) => state.to_string(),
+        other => format!("{other:?}"),
+    };
+    let counted = points.iter().filter(|point| point.value != utopia_telemetry::Number::Int(0));
+    counted.flat_map(|point| point.attributes.iter().map(state)).collect()
 }
 
 async fn serving(test: &str) -> Stack {
@@ -1820,7 +1846,10 @@ async fn staged_upserts_are_committed_over_what_is_stored() {
 
         let target = format!("{transactions}/{transaction}");
         let declined = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
-        assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+        assert_eq!(
+            declined.headers.get("x-appwrite-unported-reason").map(String::as_str),
+            Some("transactionPermissions")
+        );
         assert_eq!(stack.get(&target, &keyed).await.body["status"], "pending");
 
         let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
@@ -2182,7 +2211,10 @@ async fn a_commit_with_an_unknown_result_stays_committing() {
         1.0,
     );
     pools.insert("database_db_main".into(), Connections { pool: pool.unwrap() });
-    let stack = stack_over(pools, Arc::new(Memory::new())).await;
+    let seeded = support::seed(&pools).await;
+    let redis = support::fake_redis(Default::default());
+    let (platform, telemetry) = metered(&pools, redis, Arc::new(appwrite_core::platform::DefaultHooks)).await;
+    let stack = Stack { platform, seeded, sent: Default::default() };
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
@@ -2211,6 +2243,15 @@ async fn a_commit_with_an_unknown_result_stays_committing() {
     let failed = write(&stack, "PATCH", &target("t2"), &keyed, json!({"commit": true})).await;
     assert_eq!((failed.status, failed.kind()), (404, "document_not_found"), "{}", failed.raw);
     assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "failed");
+
+    stage(&stack, "t3", "pending", &[], &[("update", Some("b1"), json!({"title": "Kept"}))]).await;
+    let committed = write(&stack, "PATCH", &target("t3"), &keyed, json!({"commit": true})).await;
+    assert_eq!(committed.status, 200, "{}", committed.raw);
+    stage(&stack, "t4", "pending", &[], &[]).await;
+    let rolled_back = write(&stack, "PATCH", &target("t4"), &keyed, json!({"rollback": true})).await;
+    assert_eq!(rolled_back.status, 200, "{}", rolled_back.raw);
+    let states = ["claimed", "unconfirmed", "claimed", "failed", "claimed", "committed"];
+    assert_eq!(commit_states(&telemetry), states, "a refused commit and a rollback are not counted");
     remove_databases("tx-unconfirmed");
 }
 
@@ -2260,9 +2301,7 @@ async fn a_commit_without_a_connection_ends_failed() {
     let seeded = support::seed(&pools).await;
     let hooks = Arc::new(FullServer { server: Arc::new(server), full: full.clone() });
     let redis = support::fake_redis(Default::default());
-    let platform = support::platform_with(&pools, Arc::new(Memory::new()), redis, None, "self-hosted", hooks)
-        .await
-        .module(&appwrite_databases::Databases);
+    let (platform, telemetry) = metered(&pools, redis, hooks).await;
     let stack = Stack { platform, seeded, sent: Default::default() };
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
@@ -2300,6 +2339,7 @@ async fn a_commit_without_a_connection_ends_failed() {
         status = stack.get(&target("t1"), &keyed).await.body["status"].clone();
     }
     assert_eq!(status, "failed");
+    assert_eq!(commit_states(&telemetry), ["claimed", "failed"]);
 
     // Test for FAILURE: `failed` can never be stored.
     lose(100);
@@ -2308,6 +2348,8 @@ async fn a_commit_without_a_connection_ends_failed() {
     assert_eq!((again.status, again.kind()), (refused.status, refused.kind()), "{}", again.raw);
     assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
     assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "committing");
+    // No end is stored, so none is counted.
+    assert_eq!(commit_states(&telemetry), ["claimed", "failed", "claimed"]);
 
     full.store(false, SeqCst);
     let book = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
@@ -2433,7 +2475,7 @@ async fn commit_replays_upserts_and_numeric_changes_in_order() {
     .await;
     let path = format!("{}/grants", TRANSACTIONS[0]);
     let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transactionPermissions"));
     assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.body["pages"], 9);
     remove_databases("tx-commit-changes");
@@ -2642,7 +2684,8 @@ async fn bulk_upserts_check_independent_rows_and_keep_dependent_fields() {
         .await;
         let path = format!("{}/{id}", TRANSACTIONS[0]);
         let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-        assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+        let reason = if id == "grants" { "transactionPermissions" } else { "transaction" };
+        assert_eq!(declined.headers["x-appwrite-unported-reason"], reason, "{id}");
         assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "Changed");
     }
@@ -2739,7 +2782,8 @@ async fn check_filtered_write(test: &str, action: &str) {
             stage(&stack, id, "pending", &[], &[(action, None, json!({"queries":[filter],"data":patch}))]).await;
             let path = format!("{}/{id}", TRANSACTIONS[0]);
             let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-            assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+            let reason = if id == "grants" { "transactionPermissions" } else { "transaction" };
+            assert_eq!(declined.headers["x-appwrite-unported-reason"], reason, "{id}");
             assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
         }
     }
