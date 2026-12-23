@@ -549,6 +549,21 @@ impl Parameter for ProjectUid {
     }
 }
 
+/// UID length depends on the platform database adapter.
+pub struct PlatformUid;
+impl Input for PlatformUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+}
+impl Parameter for PlatformUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForPlatform"]})
+    }
+}
+
 /// Session and device routes accept the current resource as their default.
 pub struct CurrentUid;
 impl Input for CurrentUid {
@@ -705,6 +720,11 @@ impl Queries {
         }
     }
 
+    /// Name the stored attribute in filters and orders, also inside `and` and `or`.
+    pub fn rename(&mut self, public: &[&str], stored: &str) {
+        self.0.iter_mut().for_each(|query| rename(query, public, stored));
+    }
+
     /// Apply a chronological default only when the caller supplied no ordering.
     pub fn default_order_asc(&mut self, attribute: &str) {
         use utopia_query::Method;
@@ -739,6 +759,24 @@ impl Queries {
         visible: impl FnOnce(&T) -> bool,
     ) -> Result<()> {
         cursor::resolve_visible_cursor(db, collection, &mut self.0, label, |doc| visible(&T::from(doc))).await
+    }
+}
+
+fn rename(query: &mut Query, public: &[&str], stored: &str) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    if matches!(query.method(), Method::And | Method::Or) {
+        let mut values = Array::with_capacity(query.values().len());
+        for (index, value) in query.values().iter() {
+            let mut value = value.clone();
+            if let Value::Ext(Object::Query(child)) = &mut value {
+                rename(child, public, stored);
+            }
+            values.set(index.to_owned(), value);
+        }
+        query.set_values(values);
+    } else if public.contains(&query.attribute()) {
+        query.set_attribute(stored);
     }
 }
 

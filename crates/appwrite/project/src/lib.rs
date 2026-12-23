@@ -5,6 +5,8 @@ mod http {
     pub mod project;
 }
 
+mod model;
+
 pub struct Project;
 
 impl Module for Project {

@@ -46,7 +46,6 @@ pub(super) enum Field {
     Duration,
     Keys,
     PlatformId,
-    Platforms,
     PlatformName,
     Hostname,
     LegacyPlatformKey,
@@ -187,7 +186,6 @@ impl Parameter for Field {
             Self::Duration => json!({"validator":"Range","default":null,"example":"600","min":1,"max":3600}),
             Self::Keys => json!({"validator":"Keys","default":[],"optional":true}),
             Self::PlatformId => json!({"validator":"UID","default":"","injections":["dbForPlatform"]}),
-            Self::Platforms => json!({"validator":"Platforms","default":[],"optional":true}),
             Self::PlatformName => json!({"validator":"Text","default":null,"max":128,"requireNonBlank":true}),
             Self::Hostname => json!({"validator":"Hostname","default":"","optional":true,"example":"app.example.com"}),
             Self::LegacyPlatformKey => {

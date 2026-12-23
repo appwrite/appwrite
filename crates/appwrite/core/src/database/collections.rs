@@ -354,6 +354,19 @@ pub const MESSAGES: Schema = Schema {
     ],
 };
 
+/// `Queries\Platforms`: the four identifiers are stored as `key`.
+pub const PLATFORMS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("name", STRING, false),
+        ("hostname", STRING, false),
+        ("bundleIdentifier", STRING, false),
+        ("applicationId", STRING, false),
+        ("packageIdentifierName", STRING, false),
+        ("packageName", STRING, false),
+    ],
+};
+
 /// `Queries\Logs`: `Queries\Executions` without `trigger`.
 pub const LOGS: Schema = Schema {
     attributes: &[

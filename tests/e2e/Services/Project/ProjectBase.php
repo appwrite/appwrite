@@ -4212,6 +4212,36 @@ trait ProjectBase
         $this->deletePlatform($platform['body']['$id']);
     }
 
+    public function testListPlatformsFilterByIdentifier(): void
+    {
+        $platforms = [
+            'bundleIdentifier' => $this->createApplePlatform(Id::unique(), 'Identifier Apple', 'com.example.identifierapple'),
+            'applicationId' => $this->createAndroidPlatform(Id::unique(), 'Identifier Android', 'com.example.identifierandroid'),
+            'packageIdentifierName' => $this->createWindowsPlatform(Id::unique(), 'Identifier Windows', 'com.example.identifierwindows'),
+            'packageName' => $this->createLinuxPlatform(Id::unique(), 'Identifier Linux', 'com.example.identifierlinux'),
+        ];
+
+        foreach ($platforms as $attribute => $platform) {
+            $this->assertSame(201, $platform['headers']['status-code']);
+
+            $filter = Query::equal($attribute, [$platform['body'][$attribute]]);
+            $nested = Query::or([$filter, Query::equal('name', ['No such platform'])]);
+
+            foreach ([$filter, $nested] as $query) {
+                $list = $this->listPlatforms([$query->toString()], true);
+
+                $this->assertSame(200, $list['headers']['status-code']);
+                $this->assertSame(1, $list['body']['total']);
+                $this->assertSame($platform['body'], $list['body']['platforms'][0]);
+            }
+        }
+
+        // Cleanup
+        foreach ($platforms as $platform) {
+            $this->deletePlatform($platform['body']['$id']);
+        }
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================

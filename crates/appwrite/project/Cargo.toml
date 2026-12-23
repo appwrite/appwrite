@@ -9,7 +9,9 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+utopia-database.workspace = true
 utopia-http.workspace = true
 
 [lints]
