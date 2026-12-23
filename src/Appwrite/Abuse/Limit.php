@@ -147,10 +147,10 @@ final readonly class Limit
         foreach (\array_merge($request->getParams(), $pathParams) as $key => $value) {
             if (! empty($value)) {
                 $value = (\is_array($value) || \is_object($value)) ? (string) \json_encode($value) : (string) $value;
-                // Sign in matches emails, and directories match usernames, case-insensitively, so the limit must too. The
-                // aliases of one inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) reach the same person, so they share a count.
+                // Sign in matches emails, and directories match usernames, case-insensitively, so the limit must too. On
+                // the console the aliases of one inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) share a count too.
                 $values['param.' . $key] = match ($key) {
-                    'email' => self::canonical(\strtolower($value)),
+                    'email' => $project->getId() === 'console' ? self::canonical(\strtolower($value)) : \strtolower($value),
                     'username' => \strtolower(\trim($value)),
                     default => $value,
                 };

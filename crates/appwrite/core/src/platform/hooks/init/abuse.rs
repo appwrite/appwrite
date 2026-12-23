@@ -161,18 +161,19 @@ fn values(context: &Context) -> Vec<(String, String)> {
             Value::Number(n) => n.to_string(),
             other => php_std::json::to_string(other, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
         };
-        values.push(param(name, text));
+        values.push(param(name, text, context.project.id == "console"));
     }
     values
 }
 
 /// One `param.<name>` value. Sign in matches emails, and directories match
-/// usernames, case-insensitively, so the limit must too. The aliases of one
-/// inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) reach the same person, so
-/// they share a count.
-fn param(name: &str, text: String) -> (String, String) {
+/// usernames, case-insensitively, so the limit must too. On the console the
+/// aliases of one inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) share a
+/// count too.
+fn param(name: &str, text: String, console: bool) -> (String, String) {
     let text = match name {
-        "email" => canonical(text.to_ascii_lowercase()),
+        "email" if console => canonical(text.to_ascii_lowercase()),
+        "email" => text.to_ascii_lowercase(),
         "username" => text.trim_matches(TRIM).to_ascii_lowercase(),
         _ => text,
     };
@@ -220,25 +221,32 @@ mod tests {
         assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
     }
 
-    /// Every alias of one inbox keys one count, as PHP's `Limit::values()`
-    /// keeps it, another inbox its own, and an address with no canonical form
-    /// counts as written.
+    /// On the console every alias of one inbox keys one count, as PHP's
+    /// `Limit::values()` keeps it, another inbox its own, and an address with
+    /// no canonical form counts as written. Other projects keep the address.
     #[test]
-    fn inbox_aliases_share_one_key() {
+    fn console_inbox_aliases_share_one_key() {
         let limit = Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600);
-        let key = |email: &str| {
+        let key = |email: &str, console: bool| {
             let values = [
                 ("projectId".to_owned(), "p1".to_owned()),
                 ("url".to_owned(), "/v1/account".to_owned()),
-                param("email", email.to_owned()),
+                param("email", email.to_owned(), console),
             ];
             limit.key(&values)
         };
         for alias in ["alexcarter@gmail.com", "Alex.Carter@gmail.com", "a.l.e.x.c.a.r.t.e.r+1@googlemail.com"] {
-            assert_eq!(key(alias), "projectId:p1,url:/v1/account,param.email:alexcarter@gmail.com");
+            assert_eq!(key(alias, true), "projectId:p1,url:/v1/account,param.email:alexcarter@gmail.com");
         }
-        assert_eq!(key("jordanmiller@gmail.com"), "projectId:p1,url:/v1/account,param.email:jordanmiller@gmail.com");
-        assert_eq!(param("email", "Not An Address".to_owned()).1, "not an address");
+        assert_eq!(
+            key("jordanmiller@gmail.com", true),
+            "projectId:p1,url:/v1/account,param.email:jordanmiller@gmail.com"
+        );
+        assert_eq!(param("email", "Not An Address".to_owned(), true).1, "not an address");
+        assert_eq!(
+            key("Alex.Carter+1@gmail.com", false),
+            "projectId:p1,url:/v1/account,param.email:alex.carter+1@gmail.com"
+        );
     }
 
     /// `param.a|b` is kept per whichever of the params the request carries, under the part's

@@ -549,7 +549,8 @@ trait AccountBase
         $create = fn (string $email): array => $this->client->call(Client::METHOD_POST, '/account', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
+            // Inbox aliases share a count on the console only
+            'x-appwrite-project' => 'console',
             // A fresh address each time, so only the per-inbox limit can refuse
             'x-forwarded-for' => '198.51.100.' . random_int(1, 254),
         ], [
