@@ -89,8 +89,9 @@ final class RetiredTest extends TestCase
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
-            $storage->server = ['request_uri' => '/v1//storage/buckets'];
-            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
+            $emptySegment = new SwooleRequest();
+            $emptySegment->server = ['request_uri' => '/v1//storage/buckets'];
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($emptySegment)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
         } finally {
             \putenv($prevGraphql === false ? '_APP_RUST_GRAPHQL_ENDPOINT' : "_APP_RUST_GRAPHQL_ENDPOINT={$prevGraphql}");
