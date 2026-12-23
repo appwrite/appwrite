@@ -797,7 +797,6 @@ pub async fn put_object_locked(
 /// Copies an existing object to `key`, preferring server-side `device.copy()` (zero bytes
 /// buffered in Appwrite RAM) whenever the source is raw/unencoded and the destination bucket
 /// does not require magic-byte content sniffing. Falls back to read+write otherwise.
-#[allow(clippy::too_many_arguments)]
 pub async fn copy_object_locked(
     context: &Context,
     db: &Database,
@@ -938,7 +937,10 @@ async fn put_object(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Persisting an S3 object document takes the resolved attributes and reclaim path"
+)]
 async fn commit_object_document(
     context: &Context,
     db: &Database,
