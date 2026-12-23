@@ -348,7 +348,7 @@ Database::addFilter(
                 $platforms[$database] = \Appwrite\Encryption\Project\Owner::isPlatform($platform, $database) ? false : $platform;
             }
             $platform = $platforms[$database] ?: $database;
-            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $document->getCollection(), $document), $document->getCollection(), $attribute, $document->getId());
+            return (new Cipher(new Keys($platform, new Env())))->decrypt($value, \Appwrite\Encryption\Project\Owner::getProject($platform, $database, $document->getCollection(), $document), $document->getCollection(), $attribute);
         }
 
         $key = EncryptionKey::get((string) $value['version']);
