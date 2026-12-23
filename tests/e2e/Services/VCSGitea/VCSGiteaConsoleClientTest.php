@@ -40,6 +40,27 @@ final class VCSGiteaConsoleClientTest extends Scope
         $this->assertNotEmpty($installation['providerInstallationId']);
     }
 
+    public function testListInstallations(): void
+    {
+        $headers = \array_merge([
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        /**
+         * Test for SUCCESS
+         */
+        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', $headers);
+        $this->assertSame(200, $installations['headers']['status-code']);
+        $this->assertIsArray($installations['body']['installations']);
+
+        /**
+         * Test for FAILURE - installations have no attribute to search
+         */
+        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', $headers, ['search' => 'term']);
+        $this->assertSame(400, $installations['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $installations['body']['type']);
+    }
+
     public function testCreateDeploymentFromGitPush(): void
     {
         $projectId = $this->getProject()['$id'];
