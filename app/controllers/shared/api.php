@@ -143,6 +143,9 @@ Http::init()
         // Step 4: Get scopes for the role
         $scopes = $roles[$role]['scopes'];
 
+        // An API key replaces the user below, so note first whether the request is signed in as one
+        $isSignedIn = ! $user->isEmpty();
+
         // Step 5: API Key Authentication
         if ($request->getHeaderLine('x-appwrite-key') !== '' && $apiKey === null) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
@@ -542,7 +545,9 @@ Http::init()
 
             // Account changes are refused in admin mode on a project, unless the route's label allows them.
             if (
-                $isAdminProjectRequest
+                $isSignedIn
+                && $project->getId() !== 'console'
+                && $mode === APP_MODE_ADMIN
                 && $namespace === 'account'
                 && $route->getMethod() !== Request::METHOD_GET
                 && $route->getLabel('adminMode', null) !== 'allow'

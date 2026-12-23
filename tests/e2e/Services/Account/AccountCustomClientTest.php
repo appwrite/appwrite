@@ -16020,6 +16020,28 @@ final class AccountCustomClientTest extends Scope
             $this->assertSame('Admin mode is not allowed for account changes', $response['body']['message'], $method . ' ' . $path);
         }
 
+        // An API key sent with the session changes nothing; a key alone is not signed in as a user.
+        $key = \array_diff_key($headers, ['cookie' => '']) + ['x-appwrite-key' => $this->getProject()['apiKey']];
+        foreach ([
+            [Client::METHOD_POST, '/account/sessions/anonymous'],
+            [Client::METHOD_DELETE, '/account/targets/' . Id::unique() . '/push'],
+        ] as [$method, $path]) {
+            $response = $this->client->call($method, $path, $key + ['x-appwrite-session' => $this->getRoot()['session']]);
+            $this->assertSame(400, $response['headers']['status-code'], $method . ' ' . $path);
+            $this->assertSame('Admin mode is not allowed for account changes', $response['body']['message'], $method . ' ' . $path);
+        }
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . Id::unique() . '/push', $key);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::USER_TARGET_NOT_FOUND, $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', $key, [
+            'userId' => Id::unique(),
+            'email' => \uniqid() . 'admin.mode@localhost.test',
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
         foreach (['/account/jwts', '/account/devices'] as $path) {
             $response = $this->client->call(Client::METHOD_POST, $path, $headers);
             $this->assertSame(201, $response['headers']['status-code'], $path);

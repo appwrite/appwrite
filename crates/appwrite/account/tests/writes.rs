@@ -9,7 +9,7 @@ use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::Module;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
+    ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, key, messages, refused, remove_databases, send, stack,
 };
 use utopia_database::{Document, Query, Value};
 
@@ -521,7 +521,13 @@ async fn admin_mode_on_a_project_changes_no_account() {
     assert_eq!((account.status, &account.body["$id"]), (200, &json!("admin")), "{}", account.body);
     assert_eq!(send(&stack.platform, "HEAD", "/v1/account", &AS_ADMIN).await.status, 200);
 
-    // Every write of the module is refused, but for those labelled.
+    // Every write of the module is refused, but for those labelled, also when a project key is
+    // sent with the session.
+    let key = key(&["account", "sessions.write", "targets.write"]);
+    let session = ADMIN.1.trim_start_matches("a_session_console=");
+    let with_key = [("x-appwrite-session", session), ("x-appwrite-key", key.as_str()), AS_ADMIN[1]];
+    let cookies = json!({"a_session_console": session}).to_string();
+    let fallback = [("x-fallback-cookies", cookies.as_str()), with_key[1], AS_ADMIN[1]];
     let mut writes = 0;
     for route in Account.rust_routes() {
         if route.namespace() != "account" || *route.method() == "GET" || route.labels().admin_mode {
@@ -529,14 +535,20 @@ async fn admin_mode_on_a_project_changes_no_account() {
         }
         let target = route.path().split('/').map(|part| if part.starts_with(':') { "x" } else { part });
         let target = target.collect::<Vec<_>>().join("/");
-        let answer = stack.send(route.method().as_str(), &target, &AS_ADMIN, json!({})).await;
-        assert_eq!(refused(&answer), (400, "general_bad_request"), "{} {target}: {}", route.method(), answer.body);
-        assert_eq!(answer.body["message"], refused_write, "{} {target}", route.method());
+        for headers in [&AS_ADMIN[..], &with_key[..], &fallback[..]] {
+            let answer = stack.send(route.method().as_str(), &target, headers, json!({})).await;
+            assert_eq!(refused(&answer), (400, "general_bad_request"), "{} {target}: {}", route.method(), answer.body);
+            assert_eq!(answer.body["message"], refused_write, "{} {target}", route.method());
+        }
         writes += 1;
     }
     assert!(writes > 10, "only {writes} account writes were asked");
     let jwt = stack.send("POST", "/v1/account/jwts", &AS_ADMIN, json!({})).await;
     assert_eq!(jwt.status, 201, "{}", jwt.body);
+
+    // A key alone is not signed in as a user.
+    let keyed = stack.send("DELETE", "/v1/account/targets/x/push", &with_key[1..], json!({})).await;
+    assert_eq!(refused(&keyed), (404, "user_target_not_found"), "{}", keyed.body);
 
     let mut allowed: Vec<_> =
         Account.routes().iter().filter(|route| route.labels().admin_mode).map(|route| route.name()).collect();

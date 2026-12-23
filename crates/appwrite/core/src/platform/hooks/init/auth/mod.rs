@@ -277,7 +277,6 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
     if context.mode == Mode::Admin
         && !context.project.is_console()
         && context.user.is_some()
-        && !key_actor
         && context.route.namespace() == "account"
         && *context.route.method() != Method::GET
         && !context.route.labels().admin_mode
