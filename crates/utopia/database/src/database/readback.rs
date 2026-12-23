@@ -188,7 +188,7 @@ pub(super) async fn drawing<F: Future>(insert: F) -> (F::Output, Option<u64>) {
 }
 
 /// Whether this task's insert is to report the sequence it draws.
-#[cfg(feature = "sqlite")]
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn reports_inserted() -> bool {
     capturing() || INSERTED.try_with(|_| ()).is_ok()
 }
