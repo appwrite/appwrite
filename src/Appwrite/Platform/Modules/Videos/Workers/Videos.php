@@ -652,12 +652,12 @@ class Videos extends Action
 
             $stage = 'download';
             $phaseStart = \microtime(true);
-            [$bucket, $file] = $this->resolveFile($dbForProject, $caption);
+            [, $file] = $this->resolveFile($dbForProject, $caption);
             Span::add('caption.source_name', (string) $file->getAttribute('name', ''));
             Span::add('caption.source_path', (string) $file->getAttribute('path', ''));
             Span::add('caption.source_mime', (string) $file->getAttribute('mimeType', ''));
             Span::add('caption.source_size', (int) $file->getAttribute('sizeOriginal', 0));
-            $downloaded = $this->download($deviceForFiles, $file, new Encryption($file, $bucket, $project, $projectKeys), $workspace['inDir']);
+            $downloaded = $this->download($deviceForFiles, $file, new Encryption($file, $project, $projectKeys), $workspace['inDir']);
             $ext = \strtolower(\pathinfo($downloaded, PATHINFO_EXTENSION));
             Span::add('caption.source_ext', $ext);
             $this->phase($telemetry, VideoAction::Caption->value, 'download', $phaseStart);
@@ -1977,7 +1977,7 @@ class Videos extends Action
 
         $stage = 'download';
         $phaseStart = \microtime(true);
-        [$bucket, $file] = $this->resolveFile($dbForProject, $video);
+        [, $file] = $this->resolveFile($dbForProject, $video);
         Span::add('source.name', (string) $file->getAttribute('name', ''));
         Span::add('source.path', (string) $file->getAttribute('path', ''));
         Span::add('source.mime', (string) $file->getAttribute('mimeType', ''));
@@ -1990,7 +1990,7 @@ class Videos extends Action
             'Reading video ' . $video->getId() . ' of project ' . $project->getId()
             . ' for ' . $action . ' (' . (int) $file->getAttribute('sizeOriginal', 0) . ' bytes)'
         );
-        [$inPath, $headers, $read, $why] = $this->source($deviceForFiles, $file, $project, new Encryption($file, $bucket, $project, $projectKeys), $workspace['inDir']);
+        [$inPath, $headers, $read, $why] = $this->source($deviceForFiles, $file, $project, new Encryption($file, $project, $projectKeys), $workspace['inDir']);
         Span::add('source.read', $read);
         Span::add('source.reason', $why);
         $this->log(
