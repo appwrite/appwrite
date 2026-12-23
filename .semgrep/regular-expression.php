@@ -16,6 +16,12 @@ $parts = \preg_split('/\s+/', $line);
 // ruleid: php.appwrite.regular-expression
 $clean = mb_ereg_replace('[^a-z]', '', $value);
 
+// ruleid: php.appwrite.regular-expression
+$clean = \mb_eregi_replace('[^a-z]', '', $value);
+
+// ruleid: php.appwrite.regular-expression
+\mb_ereg_search_init($value, '[a-z]+');
+
 // ok: php.appwrite.regular-expression
 $valid = \ctype_alnum($value);
 
