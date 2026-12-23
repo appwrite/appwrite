@@ -318,11 +318,11 @@ class Model
                 return new \stdClass();
             }
 
-            return \array_map(static fn (mixed $v): mixed => self::toArray($v), $vars);
+            return \array_map(static fn (mixed $v): mixed => self::toArray($v, $preserveEmptyObject), $vars);
         }
 
         if (\is_array($value)) {
-            return \array_map(static fn (mixed $v): mixed => self::toArray($v), $value);
+            return \array_map(static fn (mixed $v): mixed => self::toArray($v, $preserveEmptyObject), $value);
         }
 
         return $value;

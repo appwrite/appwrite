@@ -74,7 +74,8 @@ final class ModelTest extends TestCase
                     "rules": {
                         "object": {"type": "json", "default": {}, "example": {}},
                         "list": {"type": "string", "array": true, "default": [], "example": []},
-                        "map": {"type": "json", "default": null, "example": {"key": "value"}}
+                        "map": {"type": "json", "default": null, "example": {"key": "value"}},
+                        "nested": {"type": "json", "default": {"metadata": {}}, "example": [{}]}
                     }
                 }
             }
@@ -88,6 +89,8 @@ final class ModelTest extends TestCase
         $this->assertSame([], $rules['list']['example']);
         $this->assertNull($rules['map']['default']);
         $this->assertSame(['key' => 'value'], $rules['map']['example']);
+        $this->assertEquals(['metadata' => new \stdClass()], $rules['nested']['default']);
+        $this->assertEquals([new \stdClass()], $rules['nested']['example']);
     }
 
     public function testDefaultNowResolvesWhenTheModelIsBuilt(): void
