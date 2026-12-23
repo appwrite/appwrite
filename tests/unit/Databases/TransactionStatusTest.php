@@ -16,6 +16,7 @@ use Appwrite\Utopia\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine;
+use Swoole\Runtime;
 use Tests\Unit\Database\UnconfirmedSQLite;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -140,6 +141,8 @@ final class TransactionStatusTest extends TestCase
         // The claim is stored, the next tries to store `failed` are not.
         $this->project->planCommits(null, ...\array_fill(0, $lost, false));
 
+        // run() leaves every runtime hook on, which breaks the later tests that start a process.
+        $hooks = Runtime::getHookFlags();
         run(function (): void {
             $started = \hrtime(true);
             try {
@@ -155,6 +158,7 @@ final class TransactionStatusTest extends TestCase
             // End each pause between the tries early.
             $this->endPauses();
         });
+        Runtime::setHookFlags($hooks);
 
         $this->assertSame($status, $this->storedStatus());
     }
