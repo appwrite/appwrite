@@ -3,17 +3,20 @@
 
 mod support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use appwrite_core::database::documents::User;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks};
 use appwrite_core::response::Extension;
+use appwrite_core::shadow::Shadow;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, Arguments, Commands, fake_redis, messages, platform_configured, platform_with, pools, recording_redis,
     remove_databases, seed, send_json,
 };
 use utopia_cache::Memory;
+use utopia_http::Response;
 
 /// Renders the account's owner and project after CE's, as Cloud's console account renders the
 /// user's payment methods.
@@ -72,6 +75,69 @@ async fn an_edition_s_account_attributes_follow_ce_s() {
     assert_eq!(read.status, 200, "{}", read.body);
     assert_eq!(keys(&read.body).last(), Some(&"impersonatorUserId"));
     remove_databases("account-extension");
+}
+
+/// Welcomes the user of each success with a cookie before the response is sent.
+#[derive(Default)]
+struct Welcoming {
+    answered: Mutex<Vec<String>>,
+}
+
+impl Hooks for Welcoming {
+    fn responding<'a>(&'a self, context: &'a Context, response: &'a mut Response) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            // The client waits for the hook: what it adds late is still sent.
+            utopia_async::time::sleep(Duration::from_millis(20)).await;
+            let user = context.user.as_ref().map(|user| user.id.clone()).unwrap_or_default();
+            self.answered.lock().unwrap().push(format!("{} {user}", context.route.path()));
+            response.add("set-cookie", &format!("welcome={user}"));
+            assert!(context.request.header_or_empty("x-panic").is_empty(), "the hook panics");
+        })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_adds_to_a_success_before_it_is_sent() {
+    let pools = pools("account-responding").await;
+    seed(&pools, "{}").await;
+    let hooks = Arc::new(Welcoming::default());
+    let serve = |shadow| {
+        let (pools, hooks) = (pools.clone(), hooks.clone());
+        async move {
+            platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), shadow, "cloud", hooks)
+                .await
+                .module(&appwrite_account::Account)
+        }
+    };
+    let platform = serve(None).await;
+
+    // The user is the one the action created, not the guest who asked.
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery"});
+    let signed_up = send_json(&platform, "POST", "/v1/account", &[], Some(&account)).await;
+    assert_eq!(signed_up.status, 201, "{}", signed_up.body);
+    assert_eq!(signed_up.headers["set-cookie"], "welcome=neo");
+
+    // A refused request is answered without it.
+    let refused = send_json(&platform, "POST", "/v1/account", &[], Some(&account)).await;
+    assert_eq!(refused.status, 409, "{}", refused.body);
+    assert!(!refused.headers.contains_key("set-cookie"));
+    assert_eq!(*hooks.answered.lock().unwrap(), ["/v1/account neo"]);
+
+    // The write is made when the hook runs: its panic leaves the answer a success.
+    let account = json!({"userId": "trin", "email": "trin@example.com", "password": "correct horse battery"});
+    let signed_up = send_json(&platform, "POST", "/v1/account", &[("x-panic", "1")], Some(&account)).await;
+    assert_eq!((signed_up.status, &signed_up.body["$id"]), (201, &json!("trin")));
+
+    // A dry run in shadow mode does not call it.
+    hooks.answered.lock().unwrap().clear();
+    let shadowed = serve(Some(Arc::new(Shadow::new("shadow-key")))).await;
+    let marked =
+        [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", "shadow-key"), ("x-appwrite-shadow-effects", "1")];
+    let session = json!({"email": "neo@example.com", "password": "correct horse battery"});
+    let envelope = send_json(&shadowed, "POST", "/v1/account/sessions/email", &marked, Some(&session)).await.body;
+    assert_eq!(envelope["status"], 201, "{envelope}");
+    assert!(hooks.answered.lock().unwrap().is_empty());
+    remove_databases("account-responding");
 }
 
 /// Sends the mail of a request that names the brand for that brand.

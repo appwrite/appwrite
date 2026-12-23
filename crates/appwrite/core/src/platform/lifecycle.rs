@@ -320,6 +320,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         None
     };
     let provider = context.extensions.remove::<SignInProvider>();
+    let result = responding(&context, result).await;
     let mut response = finalize(context, result);
     if let Some(provider) = provider {
         response.extensions_mut().insert(provider);
@@ -329,6 +330,20 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     }
     response.extensions_mut().insert(matched);
     response
+}
+
+/// Runs [`super::Hooks::responding`] on a success the action answered. The request's writes are
+/// made, so a hook that panics is reported and the response sent as it is.
+async fn responding(context: &Context, result: Result<Response>) -> Result<Response> {
+    let mut response = result?;
+    let answered = context.route.has_group(Group::Api) && context.sent.is_none() && !context.failed;
+    if answered && response.status().as_u16() < 400 && !context.state.is_shadow() {
+        let hook = context.state.hooks.responding(context, &mut response);
+        if let Err(panic) = AssertUnwindSafe(hook).catch_unwind().await {
+            tracing::error!(error = %panicked(panic.as_ref()).message, "A hook before the response panicked");
+        }
+    }
+    Ok(response)
 }
 
 /// The server error of a panic, with its message.
