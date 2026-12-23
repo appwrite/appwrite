@@ -947,6 +947,11 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async {})
     }
 
+    /// Runs for each slow answer of this process ([`crate::telemetry::slow`]), a failed one too,
+    /// before it is sent: an edition starts a task for what takes time. Not called for a request
+    /// PHP served, one without a project, or in shadow mode.
+    fn slow_answer(&self, _answer: SlowAnswer) {}
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
@@ -1105,6 +1110,22 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A slow answer, as [`Hooks::slow_answer`] sees it.
+pub struct SlowAnswer {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    /// The request's plan ([`Hooks::plan`]).
+    pub plan: Option<Map<String, Value>>,
+    pub route: &'static str,
+    pub status: u16,
+    /// From the request's arrival to its answer.
+    pub total: std::time::Duration,
+    /// How long it held database connections, added up over those held at once.
+    pub connected: std::time::Duration,
+    /// How long it waited for them.
+    pub wait: std::time::Duration,
 }
 
 /// Where [`Hooks::credentials`] runs, in PHP's order.
