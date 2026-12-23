@@ -65,8 +65,6 @@ export type ConsoleProfileFeatures = {
   nativeDbsMongo: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
-  /** Internal only, switched on from the debug menu. DNSSEC card in domain settings; the API lets only Appwrite's own organization turn it on. */
-  dnssec: boolean
   /**
    * Internal only, switched on from the debug menu. Sandboxes product (live
    * workspaces you run commands, files, processes and terminals in) via the
@@ -166,7 +164,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   databaseSpecifications: 'Database specifications',
   nativeDbsMongo: 'Native DBs: MongoDB',
   gitInstallationReuse: 'Git installation reuse',
-  dnssec: 'DNSSEC',
   sandboxes: 'Sandboxes',
   ai: 'AI',
   functionFrameworks: 'Function frameworks',
@@ -224,7 +221,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databaseSpecifications: true,
       nativeDbsMongo: false,
       gitInstallationReuse: false,
-      dnssec: false,
       sandboxes: false,
       ai: false,
       functionFrameworks: false,
@@ -270,7 +266,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databaseSpecifications: false,
       nativeDbsMongo: false,
       gitInstallationReuse: false,
-      dnssec: false,
       sandboxes: false,
       ai: false,
       functionFrameworks: false,

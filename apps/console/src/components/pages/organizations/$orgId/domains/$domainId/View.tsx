@@ -122,7 +122,7 @@ import {
 } from './AddPresetDialog'
 import { RetryVerification } from '../RetryVerification'
 import { DnsRecordContextMenu } from '../_components/DnsRecordContextMenu'
-import { DomainDnssecCard } from '../_components/DomainDnssecCard'
+import { DomainProtectionCard } from '../_components/DomainProtectionCard'
 import { DomainPrivacyCard } from '../_components/DomainPrivacyCard'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -1776,13 +1776,15 @@ export function View({ initialData }: ViewProps = {}) {
               )}
 
               {/* An API without DNSSEC doesn't send the attribute */}
-              {features.dnssec &&
+              {features.billing &&
+                orgId &&
                 domain?.dnssec !== undefined &&
                 canManageAutoRenewal &&
                 !transferInProgress && (
-                  <DomainDnssecCard
-                    key={`dnssec-${domainId}`}
+                  <DomainProtectionCard
+                    key={`protection-${domainId}`}
                     domain={domain}
+                    organizationId={orgId}
                   />
                 )}
 
