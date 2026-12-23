@@ -53,14 +53,22 @@ final class Retired
         }
 
         $uri = $request->getURI();
-        foreach (self::MODULES as $module) {
-            if ($uri === "/v1/$module" || \str_starts_with($uri, "/v1/$module/")) {
-                // Cloud also registers installations and SSO under /v1/teams.
-                return $module !== 'teams' || self::servesTeams($request->getMethod(), $uri);
-            }
-        }
 
-        return false;
+        return match (self::module($uri)) {
+            null => false,
+            // Cloud also registers installations and SSO under /v1/teams.
+            'teams' => self::servesTeams($request->getMethod(), $uri),
+            default => true,
+        };
+    }
+
+    /** The retired module `$uri` is under. Empty segments are left out, as the router does: `/v1//locale` is `/v1/locale`. */
+    private static function module(string $uri): ?string
+    {
+        $segments = \array_values(\array_filter(\explode('/', $uri), static fn (string $segment): bool => $segment !== ''));
+        $module = $segments[1] ?? '';
+
+        return ($segments[0] ?? '') === 'v1' && \in_array($module, self::MODULES, true) ? $module : null;
     }
 
     private static function servesTeams(string $method, string $uri): bool
@@ -90,8 +98,7 @@ final class Retired
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
     public static function endpoint(Request $request): string
     {
-        $uri = $request->getURI();
-        if ($uri === '/v1/storage' || \str_starts_with($uri, '/v1/storage/')) {
+        if (self::module($request->getURI()) === 'storage') {
             return System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
         }
 
