@@ -68,6 +68,7 @@ impl Hooks for Recording {
 
     fn slow_answer(&self, answer: SlowAnswer) {
         self.answers.lock().unwrap().push(answer);
+        panic!("an edition's hook failed");
     }
 }
 
@@ -82,7 +83,7 @@ fn mysql(name: &str) -> Connections {
 
 /// A list the server stopped at the limit every statement has is a slow answer, though it failed
 /// and took far less than 15 seconds. One its own shorter limit stopped is not, nor a quick one,
-/// nor any in shadow mode.
+/// nor any in shadow mode. The answer is sent though the edition's hook panics.
 #[utopia_async::test]
 async fn an_edition_is_told_of_a_list_the_statement_limit_stopped() {
     if let Err(error) = TcpStream::connect(("127.0.0.1", SERVER)) {

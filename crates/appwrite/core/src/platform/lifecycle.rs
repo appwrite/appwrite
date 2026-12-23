@@ -381,7 +381,7 @@ impl MaybeSlow {
 }
 
 /// The server error of a panic, with its message.
-fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
+pub(super) fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
     let message =
         panic.downcast_ref::<&str>().map(|m| (*m).to_owned()).or_else(|| panic.downcast_ref::<String>().cloned());
     crate::Error::internal(message.unwrap_or_else(|| "The request handler panicked.".to_owned()))
