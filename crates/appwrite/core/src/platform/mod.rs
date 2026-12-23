@@ -838,6 +838,17 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `proxyRule` model adds after CE's, each rendered as the rule
+    /// document holds it or as its default. None by default.
+    fn rule_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's rule list filters and orders on besides CE's. None by default.
+    fn rule_filters(&self) -> &'static [crate::database::collections::Field] {
+        &[]
+    }
+
     /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
     /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
     fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {
