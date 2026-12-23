@@ -652,6 +652,8 @@ impl Snapshot {
             if grants != intended {
                 fields.push(("intended_grants", "$permissions".into()));
             }
+            // A filter reads the collection from its document, which the adapter's row does not name.
+            actual.put("$collection", Value::from(self.collection.id()));
             actual = self.db.decode(&self.collection, actual, &[]).await?;
             // Only persisted columns participate. API decoration adds parent IDs
             // and expands links. Compare a directly assigned ID against the
