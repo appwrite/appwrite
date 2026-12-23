@@ -16,12 +16,14 @@ import type { DocsMarketingSiteLayout as DocsMarketingSiteLayoutComponent } from
 // Keep a direct module reference once preloaded before `hydrateRoot` (and in
 // `/docs` `beforeLoad`) so initial hydration on `/docs*` renders synchronously
 // without suspending while fast auth probes settle.
-let loadedDocsMarketingSiteLayout:
+// PascalCase because the React Compiler inlines `const DocsLayout = …` into the
+// JSX tag: a lowercase name there renders as an unknown HTML element.
+let LoadedDocsMarketingSiteLayout:
   | typeof DocsMarketingSiteLayoutComponent
   | undefined
 export function preloadDocsMarketingSiteLayout() {
   return import('@/lib/marketing/DocsMarketingSiteLayout').then(
-    (m) => (loadedDocsMarketingSiteLayout = m.DocsMarketingSiteLayout),
+    (m) => (LoadedDocsMarketingSiteLayout = m.DocsMarketingSiteLayout),
   )
 }
 const DocsMarketingSiteLayoutLazy = lazy(() =>
@@ -69,9 +71,12 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
   })
 
   if (isDocsPath(pathname)) {
-    if (loadedDocsMarketingSiteLayout) {
-      const DocsLayout = loadedDocsMarketingSiteLayout
-      return <DocsLayout>{children}</DocsLayout>
+    if (LoadedDocsMarketingSiteLayout) {
+      return (
+        <LoadedDocsMarketingSiteLayout>
+          {children}
+        </LoadedDocsMarketingSiteLayout>
+      )
     }
     return (
       <Suspense fallback={null}>
