@@ -23,7 +23,7 @@ use Utopia\System\System;
  */
 final class Retired
 {
-    public const array MODULES = ['users', 'storage', 'teams', 'locale'];
+    public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3'];
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';
@@ -91,7 +91,10 @@ final class Retired
     public static function endpoint(Request $request): string
     {
         $uri = $request->getURI();
-        if ($uri === '/v1/storage' || \str_starts_with($uri, '/v1/storage/')) {
+        if (
+            $uri === '/v1/storage' || \str_starts_with($uri, '/v1/storage/')
+            || $uri === '/v1/s3' || \str_starts_with($uri, '/v1/s3/')
+        ) {
             return System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
         }
 
