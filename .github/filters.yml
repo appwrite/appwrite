@@ -379,6 +379,8 @@ extension:
 
 database:
   - 'crates/utopia/database*/**'
+  - 'crates/appwrite/databases/src/http/**/{increment,decrement,numeric}.rs'
+  - 'crates/appwrite/databases/tests/{counter_commits.rs,support/**}'
   - 'crates/utopia/{mongo,query}/**'
   - 'packages/{abuse,audit,database,migration,mongo,query}/**'
   - 'tests/compat/**'
