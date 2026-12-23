@@ -80,7 +80,15 @@ if (check) {
 } else if (changes.length) {
   await writeFile(DATA_FILE, `${JSON.stringify(data, null, 2)}\n`, 'utf-8')
   // Keep the file's formatting, so the diff shows only the dates.
-  Bun.spawnSync(['bunx', 'prettier', '--write', DATA_FILE], { cwd: ROOT })
+  const prettier = Bun.spawnSync(['bunx', 'prettier', '--write', DATA_FILE], {
+    cwd: ROOT,
+    stderr: 'pipe',
+  })
+  if (prettier.exitCode !== 0) {
+    throw new Error(
+      `Prettier failed on ${DATA_FILE} (${prettier.exitCode}): ${prettier.stderr.toString().trim()}`,
+    )
+  }
 }
 console.log(
   `${changes.length} end-of-life date(s) ${check ? 'differ' : 'updated'}.`,
