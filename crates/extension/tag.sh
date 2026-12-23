@@ -9,7 +9,8 @@
 # the Dockerfile does not reach the library, so editing it does not move the tag.
 #
 # `tag.sh routes` prints the tag of the route exporter's image, without its `-routes-<arch>` ending.
-# The Dockerfile's spec-exporter stage is that binary's recipe, so it counts there too.
+# The Dockerfile's spec-exporter stage and the toolchain under it are that binary's recipe, so they
+# count there too.
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -23,7 +24,8 @@ fi
 base=$(grep -m 1 ' AS extension-toolchain$' Dockerfile)
 recipe=""
 if [ "${1:-}" = routes ]; then
-    recipe=$(awk '/^FROM / { stage = / AS spec-exporter$/ } stage' Dockerfile | grep .)
+    grep -q ' AS spec-exporter$' Dockerfile
+    recipe=$(awk '/^FROM / { stage = / AS (extension-toolchain|spec-exporter)$/ } stage' Dockerfile)
 fi
 
 {
