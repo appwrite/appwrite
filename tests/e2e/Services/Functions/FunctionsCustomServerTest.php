@@ -3546,6 +3546,54 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testAsyncExecutionTakesOnlyValidUtf8(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test async characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('basic'),
+            'activate' => true
+        ]);
+
+        $create = fn (array $params): array => $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'accept' => 'application/json',
+        ], $this->getHeaders()), ['async' => 'true', ...$params]);
+        $scheduledAt = \date('Y-m-d\TH:i:00.000\Z', \time() + 86400);
+
+        foreach ([[], ['scheduledAt' => $scheduledAt]] as $schedule) {
+            foreach (['path' => "/\xff", 'headers' => ['x-note' => "\xff"], 'body' => "\xff"] as $param => $value) {
+                $execution = $create([$param => $value, ...$schedule]);
+                $this->assertSame(400, $execution['headers']['status-code']);
+                $this->assertSame('general_argument_invalid', $execution['body']['type']);
+                $this->assertStringContainsString("`{$param}`", (string) $execution['body']['message']);
+            }
+        }
+
+        $ids = [];
+        foreach ([[], ['scheduledAt' => $scheduledAt]] as $schedule) {
+            $execution = $create(['path' => '/é', 'headers' => ['x-note' => 'é'], 'body' => '€', ...$schedule]);
+            $this->assertSame(202, $execution['headers']['status-code']);
+            $ids[] = $execution['body']['$id'];
+        }
+
+        // Only the valid ones are ever listed.
+        $this->assertEventually(function () use ($functionId, $ids): void {
+            $executions = $this->listExecutions($functionId);
+            $this->assertEqualsCanonicalizing($ids, \array_column($executions['body']['executions'], '$id'));
+            $this->assertEqualsCanonicalizing(['completed', 'scheduled'], \array_column($executions['body']['executions'], 'status'));
+            $this->assertSame(['/é', '/é'], \array_column($executions['body']['executions'], 'requestPath'));
+        }, 60000, 500);
+
+        $this->cleanupFunction($functionId);
+    }
+
     public function testLogCharactersDoNotFailAnExecution(): void
     {
         $functionId = $this->setupFunction([
