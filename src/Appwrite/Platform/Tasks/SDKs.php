@@ -161,7 +161,7 @@ class SDKs extends Action
 
                     $releaseTitle = $releaseVersion;
                     $releaseTarget = $language['repoBranch'] ?? 'main';
-                    $isPrerelease = (bool) \preg_match('/^v?\d+\.\d+\.\d+-/', $releaseVersion);
+                    $isPrerelease = $this->isPrerelease($releaseVersion);
 
                     if ($repoName === '/') {
                         Console::warning('  Not a releasable SDK, skipping');
@@ -769,34 +769,42 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
             return '';
         }
 
-        // Changelog version header pattern: ## 0.14.0
-        $pattern = '/^##\s+' . preg_quote($version, '/') . '\s*$/m';
-        $startPos = false;
-        if (preg_match($pattern, $changelog, $matches, PREG_OFFSET_CAPTURE)) {
-            $startPos = $matches[0][1];
+        $notes = null;
+        $lines = explode("\n", $changelog);
+        $last = count($lines) - 1;
+        foreach ($lines as $index => $line) {
+            $isHeader = str_starts_with($line, '#');
+            $title = $isHeader ? substr($line, str_starts_with($line, '##') ? 2 : 1) : '';
+            $isHeader = $isHeader && ($title === '' ? $index < $last : str_contains(" \t\r\v\f", $title[0]));
+
+            if ($notes === null) {
+                // Changelog version header: ## 0.14.0
+                if ($isHeader && str_starts_with($line, '##') && trim($title) === $version) {
+                    $notes = [];
+                }
+                continue;
+            }
+
+            if ($isHeader) {
+                break;
+            }
+
+            $notes[] = $line;
         }
 
-        if ($startPos === false) {
-            return '';
+        return trim(implode("\n", $notes ?? []));
+    }
+
+    private function isPrerelease(string $version): bool
+    {
+        $core = strstr($version, '-', true);
+        if ($core === false) {
+            return false;
         }
 
-        $contentStart = strpos($changelog, "\n", $startPos);
-        if ($contentStart === false) {
-            return '';
-        }
-        $contentStart++;
+        $parts = explode('.', str_starts_with($core, 'v') ? substr($core, 1) : $core);
 
-        $nextHeaderPattern = '/^##?\s+/m';
-        $remainingContent = substr($changelog, $contentStart);
-
-        if (preg_match($nextHeaderPattern, $remainingContent, $matches, PREG_OFFSET_CAPTURE)) {
-            $endPos = $matches[0][1];
-            $notes = substr($remainingContent, 0, $endPos);
-        } else {
-            $notes = $remainingContent;
-        }
-
-        return trim($notes);
+        return count($parts) === 3 && array_all($parts, fn (string $part) => ctype_digit($part));
     }
 
     private function updateExistingPr(string $repoName, string $gitBranch, string $prTitle, string $prBody, string $platformName, string $sdkName, array &$prUrls, string $existingPrUrl = ''): void
@@ -807,8 +815,10 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
         $prUrl = '';
 
         // Try extracting from the gh pr create error output first (free, no API call)
-        if (! empty($existingPrUrl) && \preg_match('#/pull/(\d+)#', $existingPrUrl, $matches)) {
-            $prNumber = $matches[1];
+        $pull = empty($existingPrUrl) ? false : strrpos($existingPrUrl, '/pull/');
+        $number = $pull === false ? '' : substr($existingPrUrl, $pull + strlen('/pull/'));
+        if (ctype_digit($number)) {
+            $prNumber = $number;
             $prUrl = $existingPrUrl;
         }
 
