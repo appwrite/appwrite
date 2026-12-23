@@ -6,6 +6,7 @@ namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\Project\Cipher as ProjectCipher;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Platform\Tasks\Encryption;
@@ -456,6 +457,30 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame(0, $this->move(commit: true));
 
         $this->assertSame($broken, $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'));
+    }
+
+    public function testAValueUnderAProjectKeyThatReadsAsEmptyIsNeverOverwritten(): void
+    {
+        // A row is encoded whole, so moving `token` would store what the `json` filter reads `secrets` as
+        $this->collection($this->dbForProject, 'identities', [
+            Attribute::string(key: 'token', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'secrets', size: 16384, filters: ['json', 'encrypt']),
+        ]);
+        $keys = new Keys($this->dbForPlatform, new Env());
+        $broken = new ProjectCipher($keys)->encrypt('not json', (string) $this->project->getSequence(), 1);
+        $sound = new ProjectCipher($keys)->encrypt('{"a":1}', (string) $this->project->getSequence(), 1);
+        foreach (['broken' => $broken, 'sound' => $sound] as $id => $secrets) {
+            $this->raw($this->dbForProject, 'identities', ['$id' => $id, 'token' => $this->legacy($id)]);
+            $adapter = $this->dbForProject->getAdapter();
+            $collection = $this->dbForProject->getCollection('identities');
+            $adapter->updateDocument($collection, $id, new Document([...$adapter->getDocument($collection, $id)->getArrayCopy(), 'secrets' => $secrets]), true);
+        }
+
+        $this->assertSame(1, $this->move(commit: true));
+
+        $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'identities', 'broken', 'secrets'));
+        $this->assertSame(['a' => 1], $this->dbForProject->getDocument('identities', 'sound')->getAttribute('secrets'));
+        $this->assertSame('sound', $this->dbForProject->getDocument('identities', 'sound')->getAttribute('token'));
     }
 
     public function testAValueThatDoesNotDecryptIsLeftAsItIs(): void

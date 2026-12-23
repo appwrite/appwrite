@@ -310,7 +310,9 @@ class Encryption extends Action
         }
 
         $keys = [];
+        $filters = [];
         foreach ($metadata->attributes() as $attribute) {
+            $filters = [...$filters, ...$attribute->filters];
             if (\in_array('encrypt', $attribute->filters, true)) {
                 $keys[] = $attribute->key;
             }
@@ -320,6 +322,7 @@ class Encryption extends Action
             return 0;
         }
 
+        $others = \array_values(\array_diff(\array_unique($filters), ['encrypt']));
         $count = 0;
         $skipped = 0;
         $unowned = 0;
@@ -363,7 +366,7 @@ class Encryption extends Action
 
                 // Locked from read to write, so a client update in between is not overwritten
                 // with the value read here. Writing through the encrypt filter stores the current version.
-                $write = fn (): int => $database->withTransaction(function () use ($database, $collection, $raw, $keys, $version): int {
+                $write = fn (): int => $database->withTransaction(function () use ($database, $collection, $raw, $keys, $others, $version): int {
                     $locked = $database->skipFilters(fn () => $database->getDocument($collection, $raw->getId(), forUpdate: true));
                     // A client may have written the row since it was listed: only what is still stale is written
                     [$stale, $values] = $this->stale($locked, $keys, $version);
@@ -380,10 +383,12 @@ class Encryption extends Action
                     }
 
                     $document = $database->getDocument($collection, $raw->getId(), forUpdate: true);
+                    // The same row only decrypted. Without a name, skipFilters() would skip `encrypt` too
+                    $decrypted = $others === [] ? $document : $database->skipFilters(fn () => $database->getDocument($collection, $raw->getId(), forUpdate: true), $others);
 
                     // The whole row is encoded again, so a value its other filters read as nothing would be stored as nothing
                     foreach ($keys as $key) {
-                        if ($this->isLost($locked->getAttribute($key), $document->getAttribute($key))) {
+                        if ($this->isLost($decrypted->getAttribute($key), $document->getAttribute($key))) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' holds a value that reads as empty, skipped');
                             return 0;
                         }
@@ -604,45 +609,28 @@ class Encryption extends Action
             return \array_all($value, fn (mixed $item) => $this->decrypts($item));
         }
 
-        return !\is_string($value) || $this->decrypt($value) !== false;
-    }
-
-    /**
-     * Whether a raw value holds something while its decoded one is empty, such as text that is not JSON in a JSON attribute.
-     */
-    private function isLost(mixed $value, mixed $decoded): bool
-    {
-        if (\is_array($value)) {
-            return \array_any($value, fn (mixed $item, int|string $index) => $this->isLost($item, \is_array($decoded) ? $decoded[$index] ?? null : null));
-        }
-
-        if (!\is_string($value) || !\in_array($decoded, [null, false, '', []], true)) {
-            return false;
-        }
-
-        // The filter refuses a value its project key does not open, so what it read is what is stored
-        $fields = \json_decode($value, true);
-        if (\is_array($fields) && \array_key_exists('key', $fields)) {
-            return false;
-        }
-
-        return !\in_array($this->decrypt($value), ['', '[]', '{}', 'null', 'false'], true);
-    }
-
-    /**
-     * What a raw value holds: decrypted with the key of its recorded version, or itself when it is not ciphertext.
-     * False when it does not decrypt.
-     */
-    private function decrypt(string $value): string|false
-    {
         $envelope = $this->envelope($value);
         if ($envelope === null) {
-            return $value;
+            return true; // Not ciphertext of a server key
         }
 
         $key = EncryptionKey::get((string) $envelope['version']);
 
-        return $key === '' ? false : OpenSSL::decrypt($envelope['data'], $envelope['method'], $key, 0, \hex2bin($envelope['iv']), \hex2bin($envelope['tag']));
+        return $key !== '' && OpenSSL::decrypt($envelope['data'], $envelope['method'], $key, 0, \hex2bin($envelope['iv']), \hex2bin($envelope['tag'])) !== false;
+    }
+
+    /**
+     * Whether a decrypted value holds something while its other filters read it as empty, such as text that is
+     * not JSON in a JSON attribute.
+     */
+    private function isLost(mixed $decrypted, mixed $decoded): bool
+    {
+        if (\is_array($decrypted)) {
+            return \array_any($decrypted, fn (mixed $item, int|string $index) => $this->isLost($item, \is_array($decoded) ? $decoded[$index] ?? null : null));
+        }
+
+        return \in_array($decoded, [null, false, '', []], true)
+            && !\in_array($decrypted, [null, '', '[]', '{}', 'null', 'false'], true);
     }
 
     /**
