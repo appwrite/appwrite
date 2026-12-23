@@ -34,7 +34,7 @@ indexmap.workspace = true
 tower.workspace = true
 tracing-subscriber.workspace = true
 utopia-cache.workspace = true
-utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+utopia-database = { workspace = true, features = ["mariadb", "memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
 
 [lints]
