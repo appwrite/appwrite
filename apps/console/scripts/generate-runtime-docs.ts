@@ -412,7 +412,12 @@ for (const runtime of data.runtimes) {
   )
 }
 
-const STAGES_FILE = join(ROOT, 'public', 'runtime-stages.json')
+// The server enforces app/config/runtime-stages.json; the copy in public/ is
+// the same schedule, published at appwrite.io/runtime-stages.json.
+const STAGES_FILES = [
+  join(APPWRITE_REPO, 'app', 'config', 'runtime-stages.json'),
+  join(ROOT, 'public', 'runtime-stages.json'),
+]
 const schedule: Record<string, Record<string, string>> = {}
 for (const runtime of data.runtimes) {
   for (const version of runtime.versions) {
@@ -426,7 +431,8 @@ for (const runtime of data.runtimes) {
     }
   }
 }
-await writeFile(STAGES_FILE, `${JSON.stringify(schedule, null, 2)}\n`, 'utf-8')
+for (const file of STAGES_FILES)
+  await writeFile(file, `${JSON.stringify(schedule, null, 2)}\n`, 'utf-8')
 
 for (const name of await readdir(PARTIALS_DIR)) {
   if (name.startsWith(PREFIX) && !files.has(name))
