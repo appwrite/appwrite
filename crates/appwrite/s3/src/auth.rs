@@ -24,7 +24,8 @@ const AUTH_QUERY_PARAMS: [&str; 6] =
 /// Verifies AWS Signature V4 (header or presigned query) against `project`'s API keys
 /// and returns the matching key document.
 ///
-/// The AWS access key ID is the Appwrite project ID; the AWS secret is an Appwrite API key secret.
+/// The AWS access key ID is the Appwrite project ID, or `<projectId>/<environmentId>` for an
+/// environment of the project; the AWS secret is an Appwrite API key secret.
 pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) -> Result<Key> {
     let authorization = request.header_line_or("authorization", "");
     let query_auth = query_authentication(request)?;
@@ -66,20 +67,25 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
         (credential, signed_headers, signature, date, None, false)
     };
 
-    if credential.len() != 5
+    // The scope is the last four parts: the access key of an environment has a slash of its own.
+    let (access_key, credential) = credential.split_at(credential.len().saturating_sub(4));
+    let access_key = access_key.join("/");
+
+    if credential.len() != 4
+        || credential[0].is_empty()
         || credential[1].is_empty()
-        || credential[2].is_empty()
-        || credential[3] != "s3"
-        || credential[4] != "aws4_request"
+        || credential[2] != "s3"
+        || credential[3] != "aws4_request"
     {
         return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 credential scope."));
     }
 
-    let project_id = &credential[0];
-    if project_id.is_empty() {
+    if access_key.is_empty() {
         return Err(Error::with_message(ErrorType::UserUnauthorized, "Missing AWS credential project ID."));
     }
-    if project_id != &project.id {
+    let parent_id = project.document.string("parentId").unwrap_or_default();
+    let environment_id = project.document.string("environmentId").unwrap_or_default();
+    if access_key != project.id && (parent_id.is_empty() || access_key != format!("{parent_id}/{environment_id}")) {
         return Err(Error::with_message(
             ErrorType::UserUnauthorized,
             "AWS credential project ID does not belong to the selected project.",
@@ -103,12 +109,12 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
     verify_signed_amz_headers(request, &normalized_signed_headers)?;
 
     if presigned {
-        validate_presigned_date(&date, &credential[1], expires.as_deref().unwrap_or(""))?;
+        validate_presigned_date(&date, &credential[0], expires.as_deref().unwrap_or(""))?;
     } else {
-        validate_date(&date, &credential[1])?;
+        validate_date(&date, &credential[0])?;
     }
 
-    let scope = format!("{}/{}/{}/{}", credential[1], credential[2], credential[3], credential[4]);
+    let scope = credential.join("/");
     let mut methods = vec![request.method().to_ascii_uppercase()];
     // Fastly may rewrite HeadObject/HeadBucket to GET while forwarding the
     // HEAD signature. Only retry HEAD when the SDK named that operation, so
@@ -127,7 +133,7 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
             if key.secret.is_empty() {
                 continue;
             }
-            let signing_key = signing_key(&key.secret, &credential[1], &credential[2], &credential[3]);
+            let signing_key = signing_key(&key.secret, &credential[0], &credential[1], &credential[2]);
             let expected = hmac_hex(&signing_key, string_to_sign.as_bytes());
             if !constant_time_eq(expected.as_bytes(), signature.as_bytes()) {
                 continue;
