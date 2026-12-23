@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
+import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
 
 /**
@@ -89,9 +90,11 @@ async function listSiteRuntimes(
       },
     )
     return runtimes as RuntimeWithLifecycle[]
-  } catch {
-    // A server without the route: no lifecycle to show.
-    return []
+  } catch (error) {
+    // A server without the route has no lifecycle to show. Any other failure
+    // stays an error, so it isn't cached as an empty list.
+    if (isAppwriteExceptionType(error, 'general_route_not_found')) return []
+    throw error
   }
 }
 

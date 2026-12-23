@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { AlertCircle, AlertTriangle, Info } from 'lucide-react'
@@ -76,13 +76,20 @@ export function RuntimeLifecycleBanner(props: Props) {
       ? (functionRuntimes.data?.runtimes as RuntimeWithLifecycle[] | undefined)
       : siteRuntimes.data
 
+  // Stages start on dates, so a page left open re-evaluates them hourly.
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [])
+
   const banner = useMemo(
     () =>
       lifecycleBanner(
         runtimes?.find((entry) => entry.$id === runtime),
-        new Date(),
+        now,
       ),
-    [runtimes, runtime],
+    [runtimes, runtime, now],
   )
   if (!banner || !runtime) return null
 
