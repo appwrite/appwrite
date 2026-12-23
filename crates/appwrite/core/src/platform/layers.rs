@@ -421,9 +421,6 @@ where
             };
             http.ended(&served);
             http.write_ended(&served, &pools);
-            if served.status == 408 && http.list_timeouts_enabled() {
-                http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
-            }
             drop(active);
             let matched = matched.unwrap_or_default();
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);

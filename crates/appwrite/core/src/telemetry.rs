@@ -43,18 +43,6 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     }
 }
 
-/// The operation whose timeout was returned to the list caller.
-#[derive(Clone, Copy)]
-pub enum ListTimeoutStage {
-    Parent,
-    Tenant,
-    Graph,
-    Cursor,
-    Page,
-    Count,
-    Refusal,
-}
-
 /// utopia-php/http's server instruments.
 #[derive(Clone)]
 pub struct HttpInstruments {
@@ -70,7 +58,6 @@ pub struct HttpInstruments {
     unauthorized: Counter,
     /// Where a write's time went ([`WritePart`]), by method and route. Not in PHP.
     write_parts: Histogram,
-    pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
 }
 
 /// The error type an error response answered (`ErrorType::name`), left in the response's
@@ -148,7 +135,6 @@ pub struct Served<'a> {
 impl HttpInstruments {
     pub fn new(telemetry: &dyn Telemetry) -> Self {
         Self {
-            list_timeouts: None,
             request_duration: telemetry.histogram(
                 "http.server.request.duration",
                 Some("s"),
@@ -162,34 +148,6 @@ impl HttpInstruments {
             unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
             write_parts: telemetry.histogram("http.server.write.part.duration", Some("s"), None, Some(&PART_BUCKETS)),
         }
-    }
-
-    pub fn list_timeouts_enabled(&self) -> bool {
-        self.list_timeouts.is_some()
-    }
-
-    pub(crate) fn list_timeout(&self, served: &Served<'_>, stage: Option<ListTimeoutStage>) {
-        let Some(counter) = &self.list_timeouts else { return };
-        if served.method != "GET"
-            || served.route != Some("/v1/databases/:databaseId/collections/:collectionId/documents")
-        {
-            return;
-        }
-        let source = if served.forwarded.is_some() {
-            "forwarded"
-        } else {
-            match stage {
-                Some(ListTimeoutStage::Parent) => "parent",
-                Some(ListTimeoutStage::Tenant) => "tenant",
-                Some(ListTimeoutStage::Graph) => "graph",
-                Some(ListTimeoutStage::Cursor) => "cursor",
-                Some(ListTimeoutStage::Page) => "page",
-                Some(ListTimeoutStage::Count) => "count",
-                Some(ListTimeoutStage::Refusal) => "refusal",
-                None => "unknown",
-            }
-        };
-        counter.add(1, &[("source", Value::from(source))]);
     }
 
     /// The request stays active until the guard drops, completed or cancelled.

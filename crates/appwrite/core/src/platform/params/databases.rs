@@ -3,7 +3,6 @@ use php_std::datetime::{DateTime, TzInfo};
 
 use super::ActionContext;
 use crate::platform::ListedQuery;
-use crate::telemetry::ListTimeoutStage;
 use crate::unported::{self, Reason};
 use crate::{Error, ErrorType, Result};
 
@@ -30,12 +29,6 @@ impl ActionContext<'_> {
 
     pub fn refuse_with_pool_state(&mut self, reason: impl Reason, calm: bool) -> Error {
         unported::refuse_with_pool_state(self.0, reason, Some(calm))
-    }
-
-    pub fn tag_list_timeout(&mut self, stage: ListTimeoutStage) {
-        if self.0.state.http.list_timeouts_enabled() {
-            self.0.extensions.insert(stage);
-        }
     }
 
     pub fn route_path(&self) -> &'static str {

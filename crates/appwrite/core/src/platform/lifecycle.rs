@@ -314,18 +314,10 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
     };
-    let stage = if result.is_err() && state.http.list_timeouts_enabled() {
-        context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
-    } else {
-        None
-    };
     let provider = context.extensions.remove::<SignInProvider>();
     let mut response = finalize(context, result);
     if let Some(provider) = provider {
         response.extensions_mut().insert(provider);
-    }
-    if let Some(stage) = stage {
-        response.extensions_mut().insert(stage);
     }
     response.extensions_mut().insert(matched);
     response

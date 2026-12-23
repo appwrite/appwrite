@@ -110,8 +110,6 @@ pub struct State {
     pub dry_run_results: Counter,
     /// `rust.writes.results`, by [`crate::shadow::WriteResult`]: a live process's writes.
     pub write_results: Counter,
-    /// Optional per-stage results for the Sydney shadow execution list.
-    pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
     /// The database connections each project's lists hold ([`crate::share`]).
@@ -244,9 +242,6 @@ impl State {
             cache.set_telemetry(telemetry.clone());
         }
         self.http = HttpInstruments::new(&*telemetry);
-        if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
-            self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
-        }
         self.dry_runs = dry_runs(&*telemetry);
         self.eligible_creates = eligible_creates(&*telemetry);
         self.create_readbacks = create_readbacks(&*telemetry);
@@ -258,24 +253,6 @@ impl State {
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
         }
-        self.execution_list_reads = if self.shadow.is_some()
-            && self.config.region == "syd"
-            && utopia_system::env("_APP_RUST_EXECUTION_LIST_DIAGNOSTIC").as_deref() == Some("enabled")
-        {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let counter = telemetry.counter("shadow.execution.list.reads", None, None);
-                // Establish a baseline for rare failures before the first observed error.
-                for stage in ["cursor", "page", "count"] {
-                    for outcome in ["ok", "memory_signature", "other_error"] {
-                        counter.add(0, &[("stage", stage.into()), ("outcome", outcome.into())]);
-                    }
-                }
-                counter
-            }))
-            .ok()
-        } else {
-            None
-        };
         self.telemetry = telemetry;
         self
     }
@@ -396,7 +373,6 @@ impl State {
             create_readbacks: create_readbacks(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
-            execution_list_reads: None,
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,

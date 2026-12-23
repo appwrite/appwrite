@@ -11,7 +11,7 @@ use appwrite_core::{Result, ok, params};
 use utopia_http::{Method as HttpMethod, Response};
 
 params! { Params {
-    database_id: param!("databaseId", ListDatabaseId(Api::Tables), "Database ID."),
+    database_id: param!("databaseId", ListDatabaseId, "Database ID."),
     table_id: param!("tableId", ProjectUid, "Table ID. You can create a new table using the TablesDB service [server integration](https://appwrite.io/docs/products/databases/tables#create-table)."),
     queries: param!("queries", ReadQueries(QUERY_LENGTH), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
     transaction_id: param!("transactionId", TransactionId, "Transaction ID to read uncommitted changes within the transaction."),

@@ -64,9 +64,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let cursor = match cursor_id(&queries)? {
         None => None,
         Some(id) => {
-            let result = store.get(&project, &id, roles.as_deref()).await;
-            context.observe_execution_read("cursor", result.as_ref().err());
-            let cursor = result?;
+            let cursor = store.get(&project, &id, roles.as_deref()).await?;
             if cursor.is_empty() {
                 return Err(Error::with_message(
                     ErrorType::GeneralCursorNotFound,
@@ -101,16 +99,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     }
 
     let filters = Query::group_by_type(&queries)?.filters;
-    let page = store.find(&project, &queries, cursor.as_ref(), roles.as_deref()).await;
-    context.observe_execution_read("page", page.as_ref().err());
-    let mut executions = page?;
-    let total = if include_total {
-        let count = store.count(&project, &filters, LIMIT_COUNT, roles.as_deref()).await;
-        context.observe_execution_read("count", count.as_ref().err());
-        count?
-    } else {
-        0
-    };
+    let mut executions = store.find(&project, &queries, cursor.as_ref(), roles.as_deref()).await?;
+    let total = if include_total { store.count(&project, &filters, LIMIT_COUNT, roles.as_deref()).await? } else { 0 };
 
     if requested.iter().all(|status| status == "failed") {
         for execution in &mut executions {
