@@ -177,11 +177,17 @@ fn verify_payload(request: &Request, presigned: bool) -> Result<()> {
     if presigned {
         return Ok(());
     }
-    let expected = request.header_line_or("x-amz-content-sha256", "").to_ascii_lowercase();
-    if expected.is_empty() || expected == "unsigned-payload" || expected.starts_with("streaming-") {
+    let expected = request.header_line_or("x-amz-content-sha256", "").trim().to_ascii_lowercase();
+    if expected.is_empty() || expected == "unsigned-payload" || expected == "streaming-unsigned-payload-trailer" {
         return Ok(());
     }
-    let actual = hex::encode(Sha256::digest(request.raw_payload()));
+    if expected.starts_with("streaming-") {
+        return Err(Error::with_message(
+            ErrorType::GeneralArgumentInvalid,
+            "Signed aws-chunked payloads are not supported.",
+        ));
+    }
+    let actual = hex::encode(Sha256::digest(request.body().as_ref()));
     if !is_lower_hex_64(&expected) || !constant_time_eq(expected.as_bytes(), actual.as_bytes()) {
         return Err(Error::with_message(
             ErrorType::UserUnauthorized,
@@ -329,12 +335,13 @@ fn query_authentication(request: &Request) -> Result<Option<HashMap<String, Stri
 }
 
 fn operation(request: &Request) -> String {
+    let mut op = String::new();
     for (name, value) in query_pairs(request) {
         if name == "x-id" {
-            return value;
+            op = value;
         }
     }
-    String::new()
+    op
 }
 
 fn canonical_request(request: &Request, signed_headers: &[String], presigned: bool, method: &str) -> String {
@@ -367,7 +374,7 @@ fn canonical_request(request: &Request, signed_headers: &[String], presigned: bo
         "UNSIGNED-PAYLOAD".to_owned()
     } else {
         let header = request.header_line_or("x-amz-content-sha256", "");
-        if header.is_empty() { hex::encode(Sha256::digest(request.raw_payload())) } else { header }
+        if header.is_empty() { hex::encode(Sha256::digest(request.body().as_ref())) } else { header }
     };
 
     format!(
@@ -723,5 +730,48 @@ mod tests {
         let utf8_date = "20260101T0000\u{00E9}Z";
         assert_eq!(utf8_date.len(), 16);
         assert!(parse_amz_timestamp(utf8_date).is_err());
+
+        // Signed aws-chunked streaming payloads (anything other than STREAMING-UNSIGNED-PAYLOAD-TRAILER)
+        // must be rejected rather than silently accepted.
+        let streaming_ecdsa = signed_request(
+            "PUT",
+            "/v1/s3/bucket/object.txt",
+            b"body",
+            secret,
+            Some("STREAMING-AWS4-ECDSA-P256-SHA256-PAYLOAD"),
+            "",
+            None,
+            &[],
+        );
+        let err = verify(&streaming_ecdsa, &project, &["files.read"]).unwrap_err();
+        assert_eq!(err.kind, ErrorType::GeneralArgumentInvalid);
+
+        // Single-byte `"0"` payload must hash `"0"` (not empty string).
+        let zero_req = signed_request("PUT", "/v1/s3/bucket/zero.txt", b"0", secret, None, "", None, &[]);
+        assert_eq!(verify(&zero_req, &project, &["files.read"]).unwrap().id, "key-test");
+
+        // Duplicate `x-id` query parameters must resolve to the LAST value (matching `base::parse_query_map`),
+        // so a HEAD signature cannot be replayed as GET via `?x-id=HeadObject&x-id=GetObject`.
+        let head_dup = signed_request(
+            "HEAD",
+            "/v1/s3/bucket/object.txt",
+            b"",
+            secret,
+            None,
+            "x-id=GetObject&x-id=HeadObject",
+            None,
+            &[],
+        );
+        let mut builder =
+            http::Request::builder().method("GET").uri("/v1/s3/bucket/object.txt?x-id=HeadObject&x-id=GetObject");
+        for (name, values) in head_dup.headers().iter() {
+            for v in values {
+                builder = builder.header(name, v.as_str());
+            }
+        }
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let replayed_dup = Request::from_http(&parts, Bytes::new(), None);
+        assert_eq!(operation(&replayed_dup), "GetObject");
+        assert!(verify(&replayed_dup, &project, &["files.read"]).is_err());
     }
 }
