@@ -192,7 +192,7 @@ jobs:
 
   checks:
     name: Checks
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
     runs-on: gcrunner=${{ github.run_id }}-checks/runner=standard
@@ -1560,7 +1560,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
-            --filter '/::test(HTTPSuccess|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
+            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1570,6 +1570,35 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
+
+      - name: Run pings on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/General/PingTest.php \
+            --filter testPing --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run presences on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Presences
+
+      - name: Run notifications on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
+            --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1682,6 +1711,29 @@ jobs:
               /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           test -s tests/junit-rust-sql.xml
 
+      - name: Run GitHub events on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name vcs-rust -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-rust -e _APP_CONSOLE_DOMAIN=vcs-rust -e _APP_RUST_FALLBACK_ENDPOINT= \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust
+          trap 'docker rm -f vcs-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://vcs-rust/v1 \
+            -e _APP_VCS_GITHUB_PRIVATE_KEY=unused \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/VCSGitHub/VCSGitHubConsoleClientTest.php \
+            --filter '/::testCreateEventWithoutLinkedRepository$/' --fail-on-skipped --fail-on-empty-test-suite
+          docker compose exec -T appwrite curl -s -o /dev/null -D - -X POST -H 'X-GitHub-Event: ping' -d '{}' \
+            http://vcs-rust/v1/vcs/github/events | tr -d '\r' | grep -ix 'x-appwrite-unported-reason: vcsSignature'
+
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1773,8 +1825,10 @@ jobs:
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
+          # PHP records a project's first ping. The ping test checks that Rust declines it.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
+            /v1/ping first-ping
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
@@ -1876,6 +1930,22 @@ jobs:
 
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
+
+      - name: Replay GitHub events on the shadow API
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose run -d --no-deps --name vcs-shadow -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-shadow -e _APP_CONSOLE_DOMAIN=vcs-shadow \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust-shadow
+          trap 'docker rm -f vcs-shadow' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-shadow /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/GitHubEventsReplayTest.php
 
       - name: Run Account with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2310,8 +2380,9 @@ jobs:
         config: ${{ fromJSON(needs.changes.outputs.groups) }}
     env:
       # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
-      # it declines every other module, which its fallback sends to PHP.
-      _APP_RUST_MODULES: ${{ matrix.config.group == 'abuseEnabled' && 'all' || 'retired' }}
+      # it declines every other module, which its fallback sends to PHP. The antivirus lane also
+      # checks Health on Rust against a running ClamAV.
+      _APP_RUST_MODULES: ${{ (matrix.config.group == 'abuseEnabled' || matrix.config.group == 'antivirus') && 'all' || 'retired' }}
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # The S3 lane exercises a 100 MiB native read while an overwrite commits.
       _APP_STORAGE_LIMIT: 134217728
@@ -2431,6 +2502,17 @@ jobs:
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
           -e _APP_E2E_RUST_ENDPOINT
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
+
+      - name: Run the antivirus health check on Rust
+        if: ${{ !cancelled() && matrix.config.group == 'antivirus' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
+            --filter '/::testAntiVirus$/' \
+            --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run tests with the cache device down
         if: matrix.config.group == 'responseCache'
@@ -2687,7 +2769,7 @@ jobs:
             fi
             sleep 1
           done
-          # A fresh install creates no keys (appwrite-labs/cloud#9309); migrate as an upgrade does
+          # A fresh install creates no keys; migrate as an upgrade does
           docker compose exec -T appwrite migrate
 
       - name: Prepare benchmark files
@@ -2760,7 +2842,7 @@ jobs:
             fi
             sleep 1
           done
-          # A fresh install creates no keys (appwrite-labs/cloud#9309); migrate as an upgrade does
+          # A fresh install creates no keys; migrate as an upgrade does
           docker compose exec -T appwrite migrate
 
       - name: Benchmark after

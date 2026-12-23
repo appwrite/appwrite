@@ -5,6 +5,9 @@ mod probe;
 
 mod http {
     pub mod get;
+    pub mod antivirus {
+        pub mod get;
+    }
     pub mod cache {
         pub mod get;
     }
@@ -18,6 +21,9 @@ mod http {
         pub mod get;
     }
     pub mod time {
+        pub mod get;
+    }
+    pub mod usage {
         pub mod get;
     }
     pub mod version {
@@ -54,11 +60,13 @@ impl Module for Health {
     fn routes(&self) -> Vec<Route> {
         vec![
             http::get::ROUTE,
+            http::antivirus::get::ROUTE,
             http::cache::get::ROUTE,
             http::db::get::ROUTE,
             http::geo::get::ROUTE,
             http::pubsub::get::ROUTE,
             http::time::get::ROUTE,
+            http::usage::get::ROUTE,
             http::version::get::ROUTE,
         ]
     }

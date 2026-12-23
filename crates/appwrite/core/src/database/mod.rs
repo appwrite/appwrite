@@ -1401,7 +1401,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:1fbe2aa6e075c85dc616a2468dfb3434",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:b4ceb0c9ed5d1654cfe37dd5745a1896",
                 ]
             );
             assert_eq!(
@@ -1409,13 +1409,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:1fbe2aa6e075c85dc616a2468dfb3434",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:b4ceb0c9ed5d1654cfe37dd5745a1896",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:9b77aa0226510ca323ec925e01c2bdd5"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:7c170b98a24eab9a07b320c0b9ef58fe"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1428,7 +1428,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:1fbe2aa6e075c85dc616a2468dfb3434"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:b4ceb0c9ed5d1654cfe37dd5745a1896"
             );
         });
     }

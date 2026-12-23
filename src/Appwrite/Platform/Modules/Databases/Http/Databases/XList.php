@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Databases\Http\Databases;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -66,10 +67,11 @@ class XList extends Action
             ->param('total', true, new Boolean(true), 'When set to false, the total count returned will be 0 and will not be calculated.', true)
             ->inject('response')
             ->inject('dbForProject')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, string $search, bool $includeTotal, UtopiaResponse $response, Database $dbForProject): void
+    public function action(array $queries, string $search, bool $includeTotal, UtopiaResponse $response, Database $dbForProject, Searches $searches): void
     {
         $queries = Query::parseQueries($queries);
 
@@ -98,8 +100,12 @@ class XList extends Action
 
         try {
             $queries = array_merge($queries, $this->getDatabaseTypeQueryFilters());
-            $databases = $dbForProject->find('databases', $queries);
-            $total = $includeTotal ? $dbForProject->count('databases', $queries, APP_LIMIT_COUNT) : 0;
+            [$databases, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $dbForProject->find('databases', $queries),
+                $includeTotal ? fn (): int => $dbForProject->count('databases', $queries, APP_LIMIT_COUNT) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order column '{$e->getAttribute()}' had a null value. Cursor pagination requires all rows order column values are non-null.");
         } catch (QueryException) {

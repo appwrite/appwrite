@@ -550,8 +550,6 @@ mod tests {
             value: Value,
             _: &crate::document::Document,
             _: &crate::Database,
-            _: &str,
-            _: &str,
         ) -> crate::Result<Value> {
             Ok(value)
         }
@@ -560,7 +558,6 @@ mod tests {
             value: Value,
             _: &crate::document::Document,
             _: &crate::Database,
-            _: &str,
             _: &str,
         ) -> crate::Result<Value> {
             Ok(value)
@@ -610,8 +607,6 @@ mod tests {
             value: Value,
             _: &crate::document::Document,
             _: &crate::Database,
-            _: &str,
-            _: &str,
         ) -> crate::Result<Value> {
             Ok(value)
         }
@@ -620,7 +615,6 @@ mod tests {
             value: Value,
             _: &crate::document::Document,
             _: &crate::Database,
-            _: &str,
             _: &str,
         ) -> crate::Result<Value> {
             Ok(value)

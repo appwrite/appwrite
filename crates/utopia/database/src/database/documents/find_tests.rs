@@ -1490,14 +1490,7 @@ struct Seen(Arc<Mutex<Vec<String>>>);
 
 #[async_trait::async_trait]
 impl crate::database::filters::Filter for Seen {
-    async fn encode(
-        &self,
-        value: Value,
-        _: &Document,
-        _: &crate::Database,
-        _: &str,
-        _: &str,
-    ) -> crate::error::Result<Value> {
+    async fn encode(&self, value: Value, _: &Document, _: &crate::Database) -> crate::error::Result<Value> {
         Ok(value)
     }
 
@@ -1506,7 +1499,6 @@ impl crate::database::filters::Filter for Seen {
         value: Value,
         document: &Document,
         _: &crate::Database,
-        _: &str,
         _: &str,
     ) -> crate::error::Result<Value> {
         self.0.lock().unwrap().push(document.collection().to_owned());

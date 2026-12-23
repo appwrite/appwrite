@@ -13,7 +13,8 @@ use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use http::{Request, Response, Uri};
+use http::header::{CONTENT_LENGTH, TRANSFER_ENCODING};
+use http::{HeaderValue, Method, Request, Response, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client as LegacyClient;
@@ -321,6 +322,14 @@ async fn dispatch(
         let mut builder = Request::builder().method(request.method().clone()).uri(request.uri().clone());
         if let Some(headers) = builder.headers_mut() {
             *headers = request.headers().clone();
+            // Hyper leaves the length of an empty body out, and some servers (Google's token
+            // endpoint) answer 411 without it. RFC 9110 8.6 asks for it where a body is expected.
+            if request.body().is_empty()
+                && matches!(*request.method(), Method::POST | Method::PUT | Method::PATCH)
+                && !headers.contains_key(TRANSFER_ENCODING)
+            {
+                headers.entry(CONTENT_LENGTH).or_insert(HeaderValue::from_static("0"));
+            }
         }
         builder
             .body(Full::new(request.body().clone()))

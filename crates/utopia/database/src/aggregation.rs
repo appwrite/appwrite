@@ -49,6 +49,25 @@ const DATETIMES: [ColumnType; 2] = [ColumnType::Datetime, ColumnType::Timestamp]
 
 const OBJECTS: [ColumnType; 2] = [ColumnType::Json, ColumnType::Object];
 
+/// The filter that binds a stored value to its row.
+const ENCRYPT: &str = "encrypt";
+
+/// The prefix of the hidden columns that carry the `$id` an encrypted value
+/// decodes with, before the position of the collection it is read from. No
+/// alias or attribute can take it: neither may hold a `$` or a `:`.
+const ROW_ID: &str = "$id:";
+
+/// The hidden column a read carries the `$id` of a collection's row in, and
+/// what it is read for.
+pub(crate) struct RowId {
+    /// The column.
+    pub(crate) column: String,
+    /// The join alias of the collection, `""` for the collection read.
+    pub(crate) source: String,
+    /// The encrypted attributes read from it, as a read returns them.
+    pub(crate) attributes: Vec<String>,
+}
+
 /// Shapes a row as the engine reads it into the row
 /// [`Database::aggregate`] returns: each aggregate typed by its method and
 /// the attribute it reads, each group named, typed and decoded as a read
@@ -169,17 +188,47 @@ impl Aggregation {
         aggregation
     }
 
+    /// The `$id` each collection an encrypted group is read from needs
+    /// selected: a value encrypted for its row decodes with that row's `$id`
+    /// alone, and stored with an IV of its own, it is the only one in its
+    /// group.
+    pub(crate) fn row_ids(&self) -> Vec<RowId> {
+        let mut ids: Vec<RowId> = Vec::new();
+        for (name, attribute) in &self.attributes {
+            if !attribute.filters.iter().any(|f| f == ENCRYPT) {
+                continue;
+            }
+            let source = lookup(&self.sources, name).cloned().unwrap_or_default();
+            let Some(position) = self.collections.iter().position(|(alias, _)| *alias == source) else { continue };
+            match ids.iter_mut().find(|id| id.source == source) {
+                Some(id) => id.attributes.push(name.clone()),
+                None => {
+                    ids.push(RowId { column: format!("{ROW_ID}{position}"), source, attributes: vec![name.clone()] })
+                }
+            }
+        }
+        ids
+    }
+
     /// The row the adapter read, shaped (`decode()`).
     ///
     /// Fails as a group's decode filter does.
     pub async fn decode(&self, row: Array) -> Result<Array> {
-        let columns: Vec<String> = row.keys().map(|k| key_text(&k)).collect();
+        let columns: Vec<String> =
+            row.keys().map(|k| key_text(&k)).filter(|column| !column.starts_with(ROW_ID)).collect();
         let names = self.names(&columns);
 
+        let mut ids: Vec<(String, Value)> = Vec::new();
         let mut shaped = Array::with_capacity(row.len());
         let mut filtered: Vec<(String, Vec<(String, Value)>)> = Vec::new();
         for (column, value) in row {
             let column = key_text(&column.as_ref());
+            if let Some(position) = column.strip_prefix(ROW_ID) {
+                if let Some((source, _)) = position.parse().ok().and_then(|p: usize| self.collections.get(p)) {
+                    assign(&mut ids, source, value);
+                }
+                continue;
+            }
             if let Some(method) = lookup(&self.aggregates, &column) {
                 let value = aggregate(*method, lookup(&self.operands, &column), value)?;
                 shaped.set(ArrayKey::Str(Str::from(column.as_str())), value);
@@ -204,7 +253,7 @@ impl Aggregation {
         }
 
         for (alias, values) in filtered {
-            for (name, value) in self.filter(&alias, values).await? {
+            for (name, value) in self.filter(&alias, values, lookup(&ids, &alias)).await? {
                 shaped.set(ArrayKey::Str(Str::from(name.as_str())), value);
             }
         }
@@ -214,8 +263,14 @@ impl Aggregation {
 
     /// Groups read from one collection passed through the filters their
     /// attributes declare, as a read of that collection decodes them
-    /// (`filter()`).
-    async fn filter(&self, alias: &str, values: Vec<(String, Value)>) -> Result<Vec<(String, Value)>> {
+    /// (`filter()`), of the row `id` when one was selected for them
+    /// ([`Aggregation::row_ids`]).
+    async fn filter(
+        &self,
+        alias: &str,
+        values: Vec<(String, Value)>,
+        id: Option<&Value>,
+    ) -> Result<Vec<(String, Value)>> {
         let prefix = if alias.is_empty() { String::new() } else { format!("{alias}.") };
 
         let mut keys: Vec<(String, String)> = Vec::with_capacity(values.len());
@@ -233,7 +288,10 @@ impl Aggregation {
         }
 
         // Decoded as a read of the collection the groups come from: a filter such as `encrypt`
-        // binds a value to that collection
+        // binds a value to that collection, and to its row
+        if let Some(id) = id {
+            stored.put(document::ID, id.clone());
+        }
         let id = lookup(&self.collections, alias).map_or(alias, String::as_str);
         stored.put(document::COLLECTION, Value::Str(Str::from(id)));
         let mut definition = Document::empty();

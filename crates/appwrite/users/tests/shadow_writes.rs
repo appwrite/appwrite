@@ -15,9 +15,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use appwrite_core::bus::events::EmailVerified;
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BootError, BoxFuture, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BootError, BoxFuture, Context, Hooks, Platform, State};
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
@@ -612,6 +614,36 @@ impl Hooks for Supplying {
     fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
         let broker: Arc<dyn Broker> = self.0.clone();
         Box::pin(async move { Ok(Some(broker)) })
+    }
+
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        vec![Box::new(VerifiedEmails(self.0.clone()))]
+    }
+}
+
+/// Keeps the user of each `EmailVerified` among the jobs, as an edition's listener would queue it.
+struct VerifiedEmails(Arc<Recording>);
+
+impl Listener for VerifiedEmails {
+    fn name(&self) -> &'static str {
+        "verifiedEmails"
+    }
+
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>()] }
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let event = (event as &dyn std::any::Any).downcast_ref::<EmailVerified>().unwrap();
+            assert_eq!(event.user.email_verification, Some(true));
+            self.0.0.lock().unwrap().push(("EmailVerified".to_owned(), json!(event.user.id)));
+            Ok(())
+        })
     }
 }
 
@@ -1393,6 +1425,28 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
         "{published:?}"
     );
     rig.assert_untouched(&untouched).await;
+    rig.done();
+}
+
+/// An admin who verifies an address announces it once, and a dry run does not.
+#[utopia_async::test]
+async fn an_admin_s_verification_dispatches_email_verified_once() {
+    let rig = Rig::new("email-verified").await;
+    let path = "/v1/users/u2/verification";
+    let (unverify, verify) = (r#"{"emailVerification":false}"#, r#"{"emailVerification":true}"#);
+    let verified = |jobs: Vec<(String, Json)>| -> Vec<Json> {
+        jobs.into_iter().filter(|(name, _)| name == "EmailVerified").map(|(_, id)| id).collect()
+    };
+    let (status, body, jobs, _) = rig.live("PATCH", path, unverify).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(verified(jobs).is_empty());
+    assert_eq!(rig.dry_run("PATCH", path, verify).await["status"], 200);
+    assert!(rig.shadow_jobs.jobs().is_empty(), "the dry run ran the listener");
+    for expected in [vec![json!("u2")], Vec::new()] {
+        let (status, body, jobs, _) = rig.live("PATCH", path, verify).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(verified(jobs), expected);
+    }
     rig.done();
 }
 

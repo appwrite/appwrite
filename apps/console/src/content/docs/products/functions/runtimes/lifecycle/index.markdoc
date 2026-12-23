@@ -1,0 +1,85 @@
+---
+layout: article
+title: Runtime lifecycle
+description: How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.
+---
+
+Each runtime version, such as `node-22` or `python-3.12`, packages one version of a language with an operating system and its libraries. Language projects support each version for a fixed period. After its end of life (EOL), a version stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you.
+
+This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites. The [Sites runtime lifecycle](/docs/products/sites/runtime-lifecycle) covers upgrading a site.
+
+# Stages {% #stages %}
+
+{% partial file="runtime-lifecycle-stages.md" /%}
+
+# Schedule {% #schedule %}
+
+## By runtime {% #by-runtime %}
+
+{% partial file="runtimes-summary.md" /%}
+
+## First retirements {% #first-cohort %}
+
+{% partial file="runtimes-cohort.md" /%}
+
+## Scheduled versions {% #scheduled %}
+
+These runtime versions are retired after the first ones, listed in the order they're frozen. Each one is deprecated in its end-of-life month. `(LTS)` marks a long-term support release, and `(STS)` a .NET standard-term support release. Some older LTS releases, such as Java 8 and 11, are supported upstream for longer than newer ones, so they're retired later.
+
+{% partial file="runtimes-schedule.md" /%}
+
+## Versions without dates yet {% #not-scheduled %}
+
+The versions below don't have dates yet. Their languages don't publish end-of-life dates, haven't set one for the version, or haven't been scheduled by Appwrite yet. Their dates will be announced at least 2 months before they're frozen. Deprecated versions still run, but no longer receive runtime updates.
+
+{% partial file="runtimes-unscheduled.md" /%}
+
+The [runtimes page](/docs/products/functions/runtimes) lists every version of each runtime, with its end of life, its architectures, and where it's available on Appwrite Cloud.
+
+## Sites frameworks {% #sites-frameworks %}
+
+Each Sites framework builds on a default runtime version, which you can change in the site's **Settings**. The table shows each framework's default and when it reaches end of life.
+
+{% partial file="runtimes-frameworks.md" /%}
+
+# Notifications {% #notifications %}
+
+Before a version is frozen, and again before it's migrated, the owners of every affected project get an email and a notification in the Console.
+
+# Find what uses a runtime {% #find-runtime %}
+
+In the Console, a function's runtime and a site's build runtime are shown in its **Settings**.
+
+With the [Appwrite CLI](/docs/tooling/command-line/installation), you can list the functions in a project that use a given runtime:
+
+```sh
+appwrite functions list --where 'runtime=node-18.0'
+```
+
+Sites can't be filtered by build runtime yet. Run `appwrite sites list` and check the `buildRuntime` of each site.
+
+# Upgrade before the migration {% #upgrade %}
+
+Migration is a fallback. If you upgrade yourself, you pick the version, you can test it first, and you decide when the change goes live.
+
+1. Test your code on the new version. Create a second function or site with the same code, or use a separate project, and deploy it on the new runtime.
+2. Switch the runtime on the original function or site in its **Settings**.
+3. Create a new deployment, so your code is built on the new version.
+
+{% info title="The runtime belongs to the function or site, not the deployment" %}
+Switching the runtime takes effect immediately, including for the active deployment that was built on the old version. That's why step 3 matters. The same applies the other way: activating an older deployment, or rolling a site back, runs it on the current runtime, not the one it was built with.
+{% /info %}
+
+If a build fails on the new version, the [build logs](/docs/products/functions/deployments#build-logs) show why. Most failures come from dependencies that don't support the new language version yet. Update them, then deploy again.
+
+A migration works the same way. Appwrite doesn't switch back if the rebuild fails, so check the build logs, fix the cause, and redeploy.
+
+# Self-hosted {% #self-hosted %}
+
+Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date. Your runtimes never change without an upgrade.
+
+You choose which runtimes are enabled with the `_APP_FUNCTIONS_RUNTIMES` and `_APP_SITES_RUNTIMES` [environment variables](/docs/advanced/self-hosting/configuration/environment-variables).
+
+{% arrow_link href="/docs/products/functions/runtimes" %}
+See all available runtimes
+{% /arrow_link %}

@@ -4970,11 +4970,22 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/runtimes",
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
-    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not all runtimes are available on Appwrite Cloud yet. Check the list below to know which ones are available on Appwrite Cloud. Available runtimes Below is a list of available Functions runtimes. The Appwrite team continually adds support for new runtimes. While still in beta, Appwrite Cloud has limited support for Cloud runtimes. As we continue to improve our Cloud offering, we will add support for…",
+    "excerpt": "Appwrite Functions supports an extensive list of runtimes to meet your unique tech preferences. Not every runtime version is enabled on Appwrite Cloud. The **Appwrite Cloud** column of each table shows where a version is available. Available runtimes Each table below lists the versions of one runtime and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is the month the language project stops supporting the version. From that month the…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
       "Runtimes"
+    ]
+  },
+  {
+    "slug": "products/functions/runtimes/lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
+    "excerpt": "Each runtime version, such as or , packages one version of a language with an operating system and its libraries. Language projects support each version for a fixed period. After its end of life (EOL), a version stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. This applies to Functions runtimes and to Sites build runtimes, which also serve server-side rendered (SSR) sites.…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Runtime lifecycle"
     ]
   },
   {
@@ -5876,6 +5887,28 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Sites",
       "Rendering",
       "Static"
+    ]
+  },
+  {
+    "slug": "products/sites/runtime-lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. After the language version's end of life (EOL), it stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you. Sites that only serve static files use the runtime, which has no…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtime lifecycle"
+    ]
+  },
+  {
+    "slug": "products/sites/runtimes",
+    "title": "Runtimes",
+    "description": "The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.",
+    "excerpt": "Each site builds on a runtime version, such as or , which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. Each framework has a default build runtime, which you can change in the site's **Settings**. The tables below list the versions available for Sites on Appwrite Cloud, and when Appwrite retires each of them. The runtime lifecycle explains what each stage means. - **End of life** is…",
+    "breadcrumbs": [
+      "Sites",
+      "Concepts",
+      "Runtimes"
     ]
   },
   {

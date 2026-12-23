@@ -194,8 +194,6 @@ impl Database {
         reject_joins(&queries, "Join queries are not supported for bulk deletes")?;
 
         let adapter = self.inner.adapter.clone();
-        // Earlier batches committed on their own only when no transaction enclosed the call.
-        let enclosed = adapter.in_transaction();
         if adapter.shared_tables() && php_empty(&adapter.tenant()) {
             return Err(Error::database("Missing tenant. Tenant must be set when table sharing is enabled."));
         }
@@ -235,6 +233,8 @@ impl Database {
         let mut found = 0;
         let mut modified = 0;
         let mut ids: Vec<String> = Vec::new();
+        // Read now: a deadlock ends the transaction, and the batches with it.
+        let enclosed = adapter.in_transaction();
 
         loop {
             if limit != 0 && limit < batch_size && limit > 0 {
@@ -249,8 +249,9 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Delete, false))).await?;
+            let batch = self
+                .silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Delete, false, false)))
+                .await?;
 
             if batch.is_empty() {
                 break;
@@ -401,7 +402,7 @@ impl Database {
 
         let stored = self
             .silent(self.skip_query_hooks(self.skip_validation(self.skip_relationships(
-                self.authorization().skip(self.fetch(collection, queries, PermissionType::Delete, false)),
+                self.authorization().skip(self.fetch(collection, queries, PermissionType::Delete, false, false)),
             ))))
             .await?;
         let stored: Vec<String> = stored.iter().map(|d| d.sequence().map(to_text).unwrap_or_default()).collect();

@@ -185,6 +185,17 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
 
+    // A bulk update writes a project's rows with its key.
+    let after = || doc(&[("secret", Value::from("rotated"))]);
+    assert_eq!(
+        alpha.authorization().skip(alpha.update_documents("secrets", after(), vec![], 100, None)).await.unwrap(),
+        2
+    );
+    for id in ["one", "two"] {
+        assert_eq!(key_of(&stored(&alpha, "secrets", id, "secret").await), format!("{sequence}:1"));
+        assert_eq!(read(&alpha, "secrets", id, "secret").await, Ok(Value::from("rotated")));
+    }
+
     // A first write whose transaction rolled back leaves no key row and no recorded version; nothing
     // of it is kept in memory, so the retry stores its key again and its value reads back.
     platform.authorization().skip(platform.delete_document("projectKeys", &format!("{sequence}-1"))).await.unwrap();
@@ -216,32 +227,27 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
     assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("hash")));
 
-    // A bulk update of platform rows of several projects writes each row with its own project's key.
+    // A bulk update's one document stands for every row, so on the platform it names no project: rows of several
+    // projects are refused, and the console's are written when it names their collection.
     collection(&platform, "webhooks", vec![Attribute::string("projectInternalId", 64), encrypted("signatureKey")])
         .await;
-    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence), ("hook-alpha-2", &sequence)] {
-        insert(
-            &platform,
-            "webhooks",
-            doc(&[("$id", Value::from(id)), ("projectInternalId", Value::from(project.as_str()))]),
-        )
-        .await;
+    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence)] {
+        let row = doc(&[("$id", Value::from(id)), ("projectInternalId", Value::from(project.as_str()))]);
+        insert(&platform, "webhooks", row).await;
     }
-    let mut updates = Document::default();
-    updates.put("signatureKey", Value::from("rotated"));
-    let updated =
-        platform.authorization().skip(platform.update_documents("webhooks", updates, vec![], 100, None)).await.unwrap();
-    assert_eq!(updated, 3);
-    let mut ivs = Vec::new();
-    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence), ("hook-alpha-2", &sequence)] {
-        let value = stored(&platform, "webhooks", id, "signatureKey").await;
-        assert_eq!(key_of(&value), format!("{project}:1"), "{id} is written with its own project's key");
-        assert_eq!(read(&platform, "webhooks", id, "signatureKey").await, Ok(Value::from("rotated")));
-        ivs.push(serde_json::from_str::<Json>(&value).unwrap()["iv"].as_str().unwrap().to_owned());
-    }
-    ivs.sort();
-    ivs.dedup();
-    assert_eq!(ivs.len(), 3, "each row has its own IV");
+    let updates = doc(&[("signatureKey", Value::from("rotated"))]);
+    let refused = platform
+        .authorization()
+        .skip(platform.update_documents("webhooks", updates, vec![], 100, None))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("No owning project"), "{refused}");
+    assert_eq!(read(&platform, "webhooks", "hook-alpha", "signatureKey").await, Ok(Value::Null));
+    let updates = doc(&[("$collection", Value::from("users")), ("password", Value::from(""))]);
+    platform.authorization().skip(platform.update_documents("users", updates, vec![], 100, None)).await.unwrap();
+    assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
+    assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("")));
 
     // A new project's row has no internal id to bind a key to: any empty value is stored as it is.
     for (id, empty) in [("gamma", ""), ("delta", "[]"), ("epsilon", "{}")] {
@@ -311,7 +317,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
         }
     }
 
-    // A dedicated database, its own tables in namespace '', keeps the server key (cloud#9223):
+    // A dedicated database, its own tables in namespace '', keeps the server key:
     // `Owner::isDedicated()`, and the legacy envelope, with no project key.
     let dedicated = database("").await;
     collection(&dedicated, "secrets", vec![encrypted("secret")]).await;

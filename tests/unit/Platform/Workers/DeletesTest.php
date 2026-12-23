@@ -452,7 +452,7 @@ final class DeletesTest extends TestCase
     {
         foreach (['first' => '1', 'second' => '1', 'kept' => '2'] as $id => $team) {
             $this->addSchedule($id, $id);
-            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 'projects', 'smtp', $id, 1);
+            $sealed = new Cipher($this->projectKeys)->encrypt('{"password":"secret"}', $this->sequence($id), 1);
             $project = $this->database->skipFilters(fn (): Document => $this->database->getDocument('projects', $id));
             $this->database->getAdapter()->updateDocument($this->database->getCollection('projects'), $id, new Document([
                 ...$project->getArrayCopy(),
@@ -483,7 +483,7 @@ final class DeletesTest extends TestCase
     private function addSealedSchedule(string $projectId, string $id, array $data, array $attributes = []): void
     {
         $this->addSchedule($projectId, $id);
-        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 'schedules', 'data', $id, 1);
+        $sealed = new Cipher($this->projectKeys)->encrypt((string) \json_encode((object) $data), $this->sequence($projectId), 1);
 
         // Past the filters, which would encrypt it again
         $schedules = $this->database->getCollection('schedules');
@@ -542,6 +542,35 @@ final class DeletesTest extends TestCase
 
         $this->runMaintenance($device);
         $this->assertTrue($this->database->getDocument($collection, 'failing')->isEmpty(), 'the last attempt removes the row');
+    }
+
+    public function testAnExpiredCommittingTransactionIsRemoved(): void
+    {
+        $this->createIdleUploads([]);
+        foreach (['expired' => -60, 'open' => 60] as $id => $seconds) {
+            $transaction = $this->database->createDocument('transactions', new Document([
+                '$id' => $id,
+                'status' => 'committing',
+                'operations' => 1,
+                'expiresAt' => DateTime::addSeconds(new \DateTime(), $seconds),
+            ]));
+            $this->database->createDocument('transactionLogs', new Document([
+                '$id' => $id,
+                'transactionInternalId' => $transaction->getSequence(),
+                'databaseInternalId' => '1',
+                'collectionInternalId' => '1',
+                'documentId' => 'document',
+                'action' => 'update',
+                'data' => ['title' => 'Staged'],
+            ]));
+        }
+
+        $this->runMaintenance($this->createStub(Device::class));
+
+        foreach (['transactions', 'transactionLogs'] as $id) {
+            $left = \array_map(static fn (Document $document): string => $document->getId(), $this->database->find($id));
+            $this->assertSame(['open'], $left, $id);
+        }
     }
 
     public function testUploadCleanupStopsOnceItsLeaseIsLost(): void

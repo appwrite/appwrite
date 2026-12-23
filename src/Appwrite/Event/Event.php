@@ -498,7 +498,8 @@ class Event
     {
         // $params = \array_filter($params, fn($param) => !\is_array($param));
         $paramKeys = \array_keys($params);
-        $paramValues = \array_values($params);
+        // Filled in together: one after another, an id that holds the name of a later param would be changed.
+        $paramValues = \array_map(fn (mixed $value): string => \is_scalar($value) ? (string) $value : '', $params);
 
         $patterns = [];
 
@@ -573,7 +574,7 @@ class Event
          */
         $events = [];
         foreach ($patterns as $eventPattern) {
-            $events[] = \str_replace($paramKeys, $paramValues, $eventPattern);
+            $events[] = \strtr($eventPattern, $paramValues);
             $events[] = \str_replace($paramKeys, '*', $eventPattern);
             // Several permutations produce the same wildcard pattern. Deduplicate
             // before substituting values, preserving the first occurrence order.
@@ -599,7 +600,7 @@ class Event
                 }
             }
             foreach ($wildcards as $wildcard => $_) {
-                $events[] = \str_replace($paramKeys, $paramValues, $wildcard);
+                $events[] = \strtr($wildcard, $paramValues);
             }
         }
 

@@ -21,9 +21,6 @@ use crate::validator::partial_structure::PartialStructure;
 use crate::validator::structure::Structure;
 use crate::value::{Ext, Str, Value};
 
-/// The filter that encrypts a value, bound to the document it is written to.
-const ENCRYPT: &str = "encrypt";
-
 impl Database {
     /// Unmodified attributes whose decode filters were turned off during this update's internal
     /// read (`!is_filtering()` or listed in `filter_exclusions()`).
@@ -146,6 +143,7 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.check_nesting(&collection, &document).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -534,6 +532,7 @@ impl Database {
         if updates.is_empty() {
             return Ok(0);
         }
+        self.check_nesting(&collection, &updates).await?;
 
         if self.checks_grants()
             && self.relationship_hook().is_some_and(|h| h.is_enabled())
@@ -595,24 +594,7 @@ impl Database {
         };
         updates.put(document::UPDATED_AT, Value::Str(Str::from(updated_at)));
 
-        // Encrypted values are encoded per document, with its project's key and a fresh IV, so they
-        // stay out of the shared encoding. A null is never encrypted, so it stays shared.
-        let encrypted: Vec<String> = collection
-            .attributes()?
-            .iter()
-            .filter(|attribute| attribute.filters.iter().any(|filter| filter == ENCRYPT))
-            .filter(|attribute| {
-                updates
-                    .raw(&attribute.key)
-                    .is_some_and(|value| !matches!(value, Value::Null | Value::Ext(Ext::Operator(_))))
-            })
-            .map(|attribute| attribute.key.clone())
-            .collect();
-
         let decoded_updates = updates.clone();
-        for key in &encrypted {
-            updates.remove(key);
-        }
         let mut updates = self.encode(&collection, updates, false).await?;
 
         if self.is_validating() {
@@ -623,10 +605,6 @@ impl Database {
         }
         if let Some(tracked) = tracked {
             *tracked = updates.clone();
-            // A mirror replays the plaintext: its destination encrypts each of its own rows.
-            for key in &encrypted {
-                tracked.put(key.as_str(), decoded_updates.raw(key).cloned().unwrap_or(Value::Null));
-            }
         }
 
         let has_operators = updates.iter().any(|(_, v)| Operator::is_operator(v));
@@ -636,7 +614,8 @@ impl Database {
             Vec::new()
         } else {
             let mut keys = selections.clone();
-            for key in adapter_data.keys().map(|key| key_text(&key)).chain(encrypted.iter().cloned()) {
+            for key in adapter_data.keys() {
+                let key = key_text(&key);
                 if !keys.contains(&key) {
                     keys.push(key);
                 }
@@ -644,8 +623,6 @@ impl Database {
             keys
         };
         let adapter_updates = self.cast_before(&collection, Document::new(adapter_data)?)?;
-        let validator = (self.is_validating() && !encrypted.is_empty())
-            .then(|| PartialStructure::new(collection.document().clone(), self.profile()));
 
         let original_limit = limit;
         let mut last = cursor.filter(|c| !c.is_empty());
@@ -685,7 +662,6 @@ impl Database {
                 .with_mutation(Event::DocumentsUpdate, &target, || {
                     let (collection, updates, decoded_updates, adapter_updates, current_permissions) =
                         (&collection, &updates, &decoded_updates, &adapter_updates, &current_permissions);
-                    let (encrypted, validator) = (&encrypted, &validator);
                     async move {
                         let mut keeps_permissions: Vec<(String, bool)> = Vec::new();
                         let mut written = Vec::with_capacity(found.len());
@@ -723,47 +699,15 @@ impl Database {
                             self.assert_not_updated_after_request(document.updated_at(), true)?;
 
                             let encoded = self.encode(collection, new, true).await?;
-                            if let Some(validator) = validator {
-                                let mut values = Document::empty();
-                                for key in encrypted {
-                                    values.put(key.as_str(), encoded.raw(key).cloned().unwrap_or(Value::Null));
-                                }
-                                if !validator.validate(&mut values)? {
-                                    return Err(Error::structure(validator.description()));
-                                }
-                            }
                             written.push(self.cast_before(collection, encoded)?);
                         }
 
                         let keeps: Vec<String> =
                             keeps_permissions.into_iter().filter(|(_, keeps)| *keeps).map(|(id, _)| id).collect();
-                        if encrypted.is_empty() {
-                            self.inner
-                                .adapter
-                                .update_documents(collection, adapter_updates, written.clone(), &keeps)
-                                .await?;
-                        } else {
-                            // Each row is written with its own ciphertext.
-                            for (index, document) in written.iter().enumerate() {
-                                let mut own = adapter_updates.clone();
-                                for key in encrypted {
-                                    own.put(key.as_str(), document.raw(key).cloned().unwrap_or(Value::Null));
-                                }
-                                let keeps: Vec<String> =
-                                    keeps.iter().filter(|id| *id == document.id()).cloned().collect();
-                                let stored = self
-                                    .inner
-                                    .adapter
-                                    .update_documents(collection, &own, vec![document.clone()], &keeps)
-                                    .await;
-                                if let Err(error) = stored {
-                                    // Without a transaction what was stored stays stored: retire the cache of
-                                    // each row a write reached, the failed one included.
-                                    self.retire_documents(collection.id(), &written[..=index]).await.ok();
-                                    return Err(error);
-                                }
-                            }
-                        }
+                        self.inner
+                            .adapter
+                            .update_documents(collection, adapter_updates, written.clone(), &keeps)
+                            .await?;
                         self.join(Event::DocumentsUpdate, || Domain::DocumentBatchUpdated {
                             collection: collection.id().to_owned(),
                             count: written.len() as i64,
@@ -772,7 +716,15 @@ impl Database {
                         })
                         .await?;
 
-                        self.retire_documents(collection.id(), &written).await?;
+                        for document in &written {
+                            self.with_document_tenant(
+                                document,
+                                self.advance_collection_cache_epoch(collection.id(), document.id()),
+                            )
+                            .await?;
+                        }
+
+                        self.queue_document_purges(collection.id(), &written).await?;
 
                         Ok(written)
                     }

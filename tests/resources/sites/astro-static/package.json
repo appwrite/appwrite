@@ -4,6 +4,7 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "astro dev",
+    "prebuild": "rolldown --version || npm ci",
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro"
@@ -12,6 +13,7 @@
     "astro": "^7.4.0"
   },
   "overrides": {
-    "css-what@^7.0.0": "^8.1.0"
+    "css-what@^7.0.0": "^8.1.0",
+    "domutils@^3.2.2": "^4.1.2"
   }
 }
