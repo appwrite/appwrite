@@ -1719,6 +1719,7 @@ The version tables on the runtimes page and the runtime lifecycle page are gener
   - a release of `appwrite/runtimes` adds or removes a version;
   - Cloud enables or disables a runtime;
   - an upstream end-of-life date is set.
+- **End-of-life dates:** for runtimes whose `policy` is `fixed`, they come from open-runtimes, whose runtime lifecycle workflow keeps an `eol` on every build version in `ci/runtimes.toml` in line with upstream. Run `bun run sync:runtime-eol` to copy them in (`--check` exits 1 when they differ), then regenerate. Never type a date by hand for a version open-runtimes builds; versions it no longer builds keep the date they have.
 - **`asOf`:** the date the per-runtime summary ("next end of life") is computed from. Move it to today whenever you edit the file.
 - **Sites frameworks:** the framework table reads each framework's default `buildRuntime` from `app/config/frameworks.json` at the repository root (`APPWRITE_REPO` overrides the path), so regenerate after changing a default.
 - **Sites runtimes page:** `src/content/docs/products/sites/runtimes` has one section per runtime with a version in the Cloud Sites list, each including `runtimes-sites-<id>.md`. When Cloud enables Sites on another runtime, add its section there.

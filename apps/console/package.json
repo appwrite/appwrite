@@ -66,6 +66,7 @@
     "generate:github-stars": "bun run scripts/generate-github-stars.ts",
     "generate:routes": "tsr generate",
     "generate:runtime-docs": "bun run scripts/generate-runtime-docs.ts",
+    "sync:runtime-eol": "bun run scripts/sync-runtime-eol.ts",
     "generate:sitemap": "bun run scripts/generate-sitemap.ts",
     "generate:specs": "bun run scripts/generate-specs.ts",
     "i18n:audit:he": "bun run scripts/i18n-audit-he.ts",
