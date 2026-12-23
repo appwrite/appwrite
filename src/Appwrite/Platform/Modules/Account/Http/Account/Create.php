@@ -73,7 +73,7 @@ class Create extends Action
             ))
             ->label('abuse', [
                 // Every alias of one inbox counts as its canonical address, so one inbox cannot open an account per alias
-                Limit::attempts(['projectId', 'url', 'param.email'], 3, 86400),
+                Limit::attempts(['projectId', 'url', 'param.email'], 10),
                 Limit::attempts(['url', 'ip'], 10),
             ])
             ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.', false, ['dbForProject'])

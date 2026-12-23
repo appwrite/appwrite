@@ -21,7 +21,7 @@ use crate::{GROUPS_AUTH, SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[
     // Every alias of one inbox counts as its canonical address, so one inbox cannot open an account per alias
-    Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 3, 86400),
+    Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600),
     Limit::attempts(&[Part::Url, Part::Ip], 10, 3600),
 ];
 

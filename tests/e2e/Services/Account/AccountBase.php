@@ -540,12 +540,11 @@ trait AccountBase
 
         // Gmail ignores dots and anything after a plus, so each of these reaches one inbox
         $inbox = 'inbox' . bin2hex(random_bytes(6));
-        $aliases = [
-            $inbox . '@gmail.com',
-            \implode('.', \str_split($inbox, 3)) . '@gmail.com',
-            $inbox . '+second@googlemail.com',
-            \strtoupper($inbox) . '+fourth@gmail.com',
-        ];
+        $aliases = [];
+        for ($i = 0; $i < 11; $i++) {
+            $local = $i % 2 === 0 ? $inbox : \implode('.', \str_split($inbox, 3));
+            $aliases[] = $local . '+' . $i . ($i % 3 === 0 ? '@googlemail.com' : '@gmail.com');
+        }
 
         $create = fn (string $email): array => $this->client->call(Client::METHOD_POST, '/account', [
             'origin' => 'http://localhost',
@@ -560,12 +559,12 @@ trait AccountBase
         ]);
 
         // Test for SUCCESS
-        foreach (\array_slice($aliases, 0, 3) as $email) {
+        foreach (\array_slice($aliases, 0, 10) as $email) {
             $this->assertEquals(201, $create($email)['headers']['status-code'], $email);
         }
 
         // Test for FAILURE
-        $this->assertEquals(429, $create($aliases[3])['headers']['status-code']);
+        $this->assertEquals(429, $create($aliases[10])['headers']['status-code']);
 
         // Another inbox keeps its own count
         $this->assertEquals(201, $create('other' . bin2hex(random_bytes(6)) . '@gmail.com')['headers']['status-code']);

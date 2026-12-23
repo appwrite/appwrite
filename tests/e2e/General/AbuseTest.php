@@ -160,8 +160,7 @@ final class AbuseTest extends Scope
         ]);
 
         $this->assertSame(201, $response['headers']['status-code']);
-        // The headers report the limit closest to its cap: the per-inbox one, 3 a day, raised a hundredfold
-        $this->assertEquals(300, $response['headers']['x-ratelimit-limit']);
+        $this->assertEquals(1000, $response['headers']['x-ratelimit-limit']);
 
         /**
          * Test for FAILURE
@@ -178,7 +177,7 @@ final class AbuseTest extends Scope
         ]);
 
         $this->assertSame(201, $response['headers']['status-code']);
-        $this->assertEquals(3, $response['headers']['x-ratelimit-limit']);
+        $this->assertEquals(10, $response['headers']['x-ratelimit-limit']);
     }
 
     #[Group('abuseEnabled')]
