@@ -11,7 +11,7 @@ use appwrite_core::auth::{self, jwt, proofs};
 use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Session, User};
 use appwrite_core::platform::params::{Input, Parameter};
-use appwrite_core::platform::{ActionContext, Context, Labels, Route};
+use appwrite_core::platform::{ActionContext, BoxFuture, Context, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result, params};
 
@@ -178,7 +178,9 @@ enum Stored {
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let provider = config::definition(&params.provider).map_or("unknown", |definition| definition.key);
     let code_missing = php_empty(&params.code) && php_empty(&params.provider_error);
-    let answer = sign_in(context, params).await;
+    // Boxed: the sign-in's own future is as deep as the compiler's recursion limit follows.
+    let signing_in: BoxFuture<'_, Result<Response>> = Box::pin(sign_in(context, params));
+    let answer = signing_in.await;
     if let Err(error) = &answer {
         let refusal = match error.kind {
             ErrorType::UserOauth2ProviderError if code_missing => "code_missing",
