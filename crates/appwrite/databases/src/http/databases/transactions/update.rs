@@ -227,8 +227,8 @@ fn status(status: &str) -> Document {
     update
 }
 
-/// Marks a claimed transaction that wrote nothing `failed`. When that cannot be stored, as while the
-/// connections that failed the commit are still taken, it is tried again after the answer.
+/// Marks a claimed transaction that wrote nothing `failed`. When that cannot be stored, it is tried
+/// again after the answer.
 async fn fail(context: &ActionContext<'_>, db: &Database, id: &str) {
     if db.authorization().skip(db.update_document("transactions", id, status("failed"))).await.is_ok()
         || context.is_shadow()
