@@ -10,7 +10,6 @@ use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Platform\Tasks\Encryption;
 use PHPUnit\Framework\TestCase;
-use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
@@ -44,6 +43,9 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private mixed $register = null;
 
+    /** The project's connection */
+    private LockingMemory $connection;
+
     private Database $dbForPlatform;
 
     private Database $dbForProject;
@@ -68,7 +70,8 @@ final class EncryptionProjectKeysTest extends TestCase
         // Databases built by the real factory, as the task gets them, with the registry the encrypt filter reads
         $pools = new Group();
         foreach (['console', self::HOST] as $name) {
-            $connection = new ConnectedMemory();
+            $connection = new LockingMemory();
+            $this->connection = $connection;
             $pools->add(new Pool(new Stack(), $name, 4, static fn (): Adapter => $connection, 1.0));
         }
         $cache = new Cache(new MemoryCache());
@@ -332,7 +335,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testFileKeysStayOnTheServerKey(): void
     {
-        // Storage cannot open a file key under a project key until cloud#9305, and moving never rotates
+        // Storage cannot open a file key under a project key yet, and moving never rotates
         $this->file('photo', Cipher::generate(), version: '3');
         $bucket = 'bucket_' . $this->bucket->getSequence();
         $before = $this->dbForProject->getDocument($bucket, 'photo')->getArrayCopy();
@@ -346,11 +349,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testTheProjectsOwnRowIsCountedWhenItsValuesMove(): void
     {
-        $this->dbForPlatform->getAdapter()->updateDocument($this->dbForPlatform->getCollection('projects'), 'project', new Document([
-            ...$this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('projects'), 'project')->getArrayCopy(),
-            'smtp' => $this->legacy('{"enabled":true}'),
-        ]), true);
-        $this->dbForPlatform->purgeCachedDocument('projects', 'project');
+        $this->setSmtp($this->legacy('{"enabled":true}'));
 
         $found = $this->move(commit: false);
         $moved = $this->move(commit: true);
@@ -399,31 +398,93 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertArrayNotHasKey('key', $this->envelope($this->dbForPlatform, 'schedules', 'deleted', 'data'));
     }
 
-    public function testAMovedValueDecryptsOnlyInItsOwnRow(): void
+    public function testAnInterruptedRunIsFinishedByTheNext(): void
     {
+        foreach (['a', 'b', 'c'] as $id) {
+            $this->raw($this->dbForProject, 'variables', ['$id' => $id, 'value' => $this->legacy($id)]);
+        }
+
+        try {
+            $this->move(commit: true, batch: 1, pause: 250, sleep: fn () => throw new \LogicException('interrupted'));
+            $this->fail('The run is interrupted after its first row');
+        } catch (\LogicException) {
+        }
+        $first = $this->envelope($this->dbForProject, 'variables', 'a', 'value');
+        $this->assertArrayHasKey('key', $first);
+        $this->assertArrayNotHasKey('key', $this->envelope($this->dbForProject, 'variables', 'b', 'value'));
+
+        $this->assertSame(2, $this->move(commit: true));
+
+        $this->assertSame($first, $this->envelope($this->dbForProject, 'variables', 'a', 'value'), 'A moved value is not written again');
+        foreach (['a', 'b', 'c'] as $id) {
+            $this->assertSame($id, $this->dbForProject->getDocument('variables', $id)->getAttribute('value'));
+        }
+    }
+
+    public function testARunResumesAfterTheProjectItNames(): void
+    {
+        $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'password' => $this->legacy('hash')]);
         $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => $this->legacy('two')]);
-        $this->move(commit: true);
+        $before = $this->stored();
 
-        // The row's $id is authenticated with the value, so a value copied onto another row does not read
-        $moved = $this->envelopeRaw($this->dbForProject, 'variables', 'first', 'value');
-        $collection = $this->dbForProject->getCollection('variables');
-        $adapter = $this->dbForProject->getAdapter();
-        $adapter->updateDocument($collection, 'second', new Document([...$adapter->getDocument($collection, 'second')->getArrayCopy(), 'value' => $moved]), true);
-        $this->dbForProject->purgeCachedDocument('variables', 'second');
+        // The console and `project` are done: neither is walked again
+        $this->assertSame(0, $this->move(commit: true, after: 'project'));
 
-        $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
-        $this->expectException(\RuntimeException::class);
-        $this->dbForProject->getDocument('variables', 'second');
+        $this->assertSame($before, $this->stored());
+    }
+
+    public function testAValueWrittenWhileTheTaskRunsIsKept(): void
+    {
+        foreach (['moved', 'updated'] as $id) {
+            $this->raw($this->dbForProject, 'variables', ['$id' => $id, 'value' => $this->legacy($id), '$updatedAt' => '2020-01-01T00:00:00.000+00:00']);
+        }
+        // Between the listing and the lock, a client's write stores the value under the project's key
+        $keyed = $this->keyed();
+        $this->connection->beforeLock['updated'] = fn (Document $row): Document => $row->setAttribute('value', $keyed);
+
+        $this->assertSame(1, $this->move(commit: true));
+
+        $this->assertSame($keyed, $this->envelopeRaw($this->dbForProject, 'variables', 'updated', 'value'));
+        $this->assertSame('moved', $this->dbForProject->getDocument('variables', 'moved')->getAttribute('value'));
+    }
+
+    public function testAValueThatReadsAsEmptyIsNeverOverwritten(): void
+    {
+        // Not JSON, so the attribute's `json` filter reads it as null
+        $this->setSmtp($broken = $this->legacy('not json'));
+
+        $this->assertSame(0, $this->move(commit: true));
+
+        $this->assertSame($broken, $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'));
+    }
+
+    public function testAValueThatDoesNotDecryptIsLeftAsItIs(): void
+    {
+        $broken = (string) \json_encode(['tag' => \str_repeat('0', 32)] + (array) \json_decode($this->legacy('one'), true), JSON_UNESCAPED_SLASHES);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'broken', 'value' => $broken]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+
+        $this->assertSame(1, $this->move(commit: true));
+
+        $this->assertSame($broken, $this->envelopeRaw($this->dbForProject, 'variables', 'broken', 'value'));
+    }
+
+    public function testAnEncryptedEmptyValueMovesAndStaysEmpty(): void
+    {
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'empty', 'value' => $this->legacy('')]);
+        $this->setSmtp($this->legacy('[]'));
+
+        $this->assertSame(2, $this->move(commit: true));
+
+        $this->assertArrayHasKey('key', $this->envelope($this->dbForProject, 'variables', 'empty', 'value'));
+        $this->assertSame('', $this->dbForProject->getDocument('variables', 'empty')->getAttribute('value'));
+        $this->assertSame([], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
     }
 
     public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
     {
         // Such as a new project's defaults: not an envelope, so it stays as it is until its row is next updated
-        $this->dbForPlatform->getAdapter()->updateDocument($this->dbForPlatform->getCollection('projects'), 'project', new Document([
-            ...$this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('projects'), 'project')->getArrayCopy(),
-            'smtp' => '[]',
-        ]), true);
+        $this->setSmtp('[]');
         $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'empty', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => '']);
         $this->raw($this->dbForProject, 'variables', ['$id' => 'empty', 'value' => '{}']);
 
@@ -435,13 +496,13 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('{}', $this->envelopeRaw($this->dbForProject, 'variables', 'empty', 'value'));
     }
 
-    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
+    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents', string $after = '', ?\Closure $sleep = null): int
     {
         $provisioner = $this->createStub(Provisioner::class);
 
         return new Encryption()->action(
             $commit ? 'true' : 'false',
-            '',
+            $after,
             $batch,
             $only,
             Encryption::TO_PROJECT_KEYS,
@@ -450,7 +511,7 @@ final class EncryptionProjectKeysTest extends TestCase
             fn () => $this->dbForProject,
             $provisioner,
             new Keys($this->dbForPlatform, new Env()),
-            sleep: function (int $milliseconds): void {
+            sleep: $sleep ?? function (int $milliseconds): void {
                 $this->pauses[] = $milliseconds;
             },
         );
@@ -517,18 +578,27 @@ final class EncryptionProjectKeysTest extends TestCase
     }
 
     /**
-     * A value that already names a project key. Its bytes are never decrypted by the move.
+     * A value that already names a project key, in the stored format. Its bytes are never decrypted by the move.
      */
     private function keyed(): string
     {
         return (string) \json_encode([
             'data' => \base64_encode(\random_bytes(16)),
-            'method' => 'aes-256-gcm',
             'iv' => \bin2hex(\random_bytes(12)),
             'tag' => \bin2hex(\random_bytes(16)),
-            'version' => '3',
             'key' => $this->project->getSequence() . ':1',
         ], JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * Store the project's own `smtp` as given.
+     */
+    private function setSmtp(string $value): void
+    {
+        $adapter = $this->dbForPlatform->getAdapter();
+        $collection = $this->dbForPlatform->getCollection('projects');
+        $adapter->updateDocument($collection, 'project', new Document([...$adapter->getDocument($collection, 'project')->getArrayCopy(), 'smtp' => $value]), true);
+        $this->dbForPlatform->purgeCachedDocument('projects', 'project');
     }
 
     /**

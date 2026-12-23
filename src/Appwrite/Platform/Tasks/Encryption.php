@@ -34,9 +34,11 @@ use Utopia\Validator\WhiteList;
  *
  * With `--to=project-keys` it instead moves every value without a project
  * `key` onto its project's key. Values that already name a key are left as
- * they are. A project needs its key first: `migrate` creates it (Cloud:
- * `task-patch-add-project-keys-schema --commit=true`). File
- * keys stay on the server key until cloud#9305, so only documents move.
+ * they are. A project needs its key first: `migrate` creates it. File keys
+ * stay on the server key, so only documents move.
+ *
+ * Run it only once every server in every region reads and writes values under
+ * project keys: an older one cannot open what it moves.
  */
 class Encryption extends Action
 {
@@ -51,7 +53,7 @@ class Encryption extends Action
     public const array EXPIRING = ['tokens', 'challenges', 'transfers'];
 
     /** What creates a missing project key */
-    private const string CREATE_KEYS = 'run `migrate` first (Cloud: `task-patch-add-project-keys-schema --commit=true`)';
+    private const string CREATE_KEYS = 'run `migrate` first';
 
     /** Cloud's backup schedules: they name their project by `projectId` only */
     public const string SCHEDULE_BACKUP = 'backup';
@@ -82,7 +84,7 @@ class Encryption extends Action
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
             ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
-            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key until cloud#9305). Projects without a key are skipped and fail the run: run migrate first (Cloud: task-patch-add-project-keys-schema --commit=true).', true)
+            ->param('to', self::TO_CURRENT_VERSION, new WhiteList([self::TO_CURRENT_VERSION, self::TO_PROJECT_KEYS], true), 'What to re-encrypt onto: the current _APP_OPENSSL_KEY version, or each project\'s own key for stored values that have none yet (documents only: file keys stay on the server key). Projects without a key are skipped and fail the run: run migrate first.', true)
             ->param('pause', 100, new Range(0, 60000), 'Milliseconds to wait after each batch of documents that wrote something, and after every --batch files rewritten, so one project never floods its database or storage.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
@@ -101,7 +103,7 @@ class Encryption extends Action
     {
         $moving = $to === self::TO_PROJECT_KEYS;
         $documents = \in_array($only, ['', 'documents'], true);
-        // File keys stay on the server key until storage opens a key under a project key (cloud#9305)
+        // File keys stay on the server key until every server's storage opens one under a project key
         $files = !$moving && \in_array($only, ['', 'files'], true);
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
@@ -115,7 +117,7 @@ class Encryption extends Action
         $unit = $moving ? ' values' : ' documents';
 
         if ($moving && $only === 'files') {
-            Console::error('File keys stay on the server key until cloud#9305: --to=project-keys moves documents only.');
+            Console::error('File keys stay on the server key: --to=project-keys moves documents only.');
             Console::exit(1);
             return 0;
         }
@@ -239,7 +241,7 @@ class Encryption extends Action
 
                 $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, metadata: ['scope' => 'cli.encryption'], preserveDates: true);
 
-                // A dedicated database keeps the server key (cloud#9223): it has no project key to move onto
+                // A dedicated database keeps the server key: it has no project key to move onto
                 if ($moving && Owner::isDedicated($dbForDatabase)) {
                     continue;
                 }
@@ -334,14 +336,10 @@ class Encryption extends Action
             $documents = $database->skipFilters(fn () => $database->find($collection, $queries));
 
             foreach ($documents as $raw) {
-                $stale = \array_values(\array_filter($keys, fn (string $key) => $moving
-                    ? $this->withoutProjectKey($raw->getAttribute($key)) > 0
-                    : $this->isStale($raw->getAttribute($key), $version)));
+                [$stale, $values] = $this->stale($raw, $keys, $version);
                 if ($stale === []) {
                     continue;
                 }
-                // Moving counts values, each item of an array apart; rotating counts documents
-                $values = $moving ? \array_sum(\array_map(fn (string $key) => $this->withoutProjectKey($raw->getAttribute($key)), $stale)) : 1;
 
                 if ($moving && \in_array($collection, self::EXPIRING, true) && $raw->getAttribute('expire') !== null) {
                     $skipped += $values;
@@ -365,32 +363,43 @@ class Encryption extends Action
 
                 // Locked from read to write, so a client update in between is not overwritten
                 // with the value read here. Writing through the encrypt filter stores the current version.
-                $write = fn (): bool => $database->withTransaction(function () use ($database, $collection, $raw, $stale): bool {
+                $write = fn (): int => $database->withTransaction(function () use ($database, $collection, $raw, $keys, $version): int {
                     $locked = $database->skipFilters(fn () => $database->getDocument($collection, $raw->getId(), forUpdate: true));
-                    if ($locked->isEmpty()) {
-                        return false;
+                    // A client may have written the row since it was listed: only what is still stale is written
+                    [$stale, $values] = $this->stale($locked, $keys, $version);
+                    if ($stale === []) {
+                        return 0;
                     }
 
                     // A value whose key is gone would decrypt to false and be re-encrypted as garbage
-                    foreach ($stale as $key) {
+                    foreach ($keys as $key) {
                         if (!$this->decrypts($locked->getAttribute($key))) {
                             Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' does not decrypt with its recorded key version, skipped');
-                            return false;
+                            return 0;
                         }
                     }
 
                     $document = $database->getDocument($collection, $raw->getId(), forUpdate: true);
 
+                    // The whole row is encoded again, so a value its other filters read as nothing would be stored as nothing
+                    foreach ($keys as $key) {
+                        if ($this->isLost($locked->getAttribute($key), $document->getAttribute($key))) {
+                            Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $key . ' holds a value that reads as empty, skipped');
+                            return 0;
+                        }
+                    }
+
                     $update = new Document(\array_combine($stale, \array_map(fn (string $key) => $document->getAttribute($key), $stale)));
                     $database->withPreserveDates(true, fn () => $database->updateDocument($collection, $raw->getId(), $update));
 
-                    return true;
+                    return $values;
                 });
 
                 // A legacy value cached in another region still decrypts with the global key, so moving it onto
                 // the project key purges only this region's copy: no purge per row is sent to other regions
-                if ($moving ? $database->silent($write) : $write()) {
-                    $count += $values;
+                $rewritten = $moving ? $database->silent($write) : $write();
+                if ($rewritten > 0) {
+                    $count += $rewritten;
                     $written++;
                 }
             }
@@ -538,6 +547,26 @@ class Encryption extends Action
     }
 
     /**
+     * The attributes of a raw row to re-encrypt, and how many that counts as: moving counts values, each item of
+     * an array apart, and rotating counts documents.
+     *
+     * @param list<string> $keys
+     * @return array{0: list<string>, 1: int}
+     */
+    private function stale(Document $raw, array $keys, string $version): array
+    {
+        if ($this->to !== self::TO_PROJECT_KEYS) {
+            $stale = \array_values(\array_filter($keys, fn (string $key) => $this->isStale($raw->getAttribute($key), $version)));
+
+            return [$stale, $stale === [] ? 0 : 1];
+        }
+
+        $values = \array_filter(\array_combine($keys, \array_map(fn (string $key) => $this->withoutProjectKey($raw->getAttribute($key)), $keys)));
+
+        return [\array_keys($values), \array_sum($values)];
+    }
+
+    /**
      * Whether a raw value, or any item of an array value, was encrypted with another global key version.
      */
     private function isStale(mixed $value, string $version): bool
@@ -548,7 +577,7 @@ class Encryption extends Action
 
         $envelope = $this->envelope($value);
 
-        // A value under a project key records the master key version that wraps that key, not a global key version
+        // A value under a project key is under no global key version
         return $envelope !== null && !\array_key_exists('key', $envelope) && (string) $envelope['version'] !== $version;
     }
 
@@ -575,14 +604,45 @@ class Encryption extends Action
             return \array_all($value, fn (mixed $item) => $this->decrypts($item));
         }
 
+        return !\is_string($value) || $this->decrypt($value) !== false;
+    }
+
+    /**
+     * Whether a raw value holds something while its decoded one is empty, such as text that is not JSON in a JSON attribute.
+     */
+    private function isLost(mixed $value, mixed $decoded): bool
+    {
+        if (\is_array($value)) {
+            return \array_any($value, fn (mixed $item, int|string $index) => $this->isLost($item, \is_array($decoded) ? $decoded[$index] ?? null : null));
+        }
+
+        if (!\is_string($value) || !\in_array($decoded, [null, false, '', []], true)) {
+            return false;
+        }
+
+        // The filter refuses a value its project key does not open, so what it read is what is stored
+        $fields = \json_decode($value, true);
+        if (\is_array($fields) && \array_key_exists('key', $fields)) {
+            return false;
+        }
+
+        return !\in_array($this->decrypt($value), ['', '[]', '{}', 'null', 'false'], true);
+    }
+
+    /**
+     * What a raw value holds: decrypted with the key of its recorded version, or itself when it is not ciphertext.
+     * False when it does not decrypt.
+     */
+    private function decrypt(string $value): string|false
+    {
         $envelope = $this->envelope($value);
         if ($envelope === null) {
-            return true; // Not ciphertext, nothing to lose
+            return $value;
         }
 
         $key = EncryptionKey::get((string) $envelope['version']);
 
-        return $key !== '' && OpenSSL::decrypt($envelope['data'], $envelope['method'], $key, 0, \hex2bin($envelope['iv']), \hex2bin($envelope['tag'])) !== false;
+        return $key === '' ? false : OpenSSL::decrypt($envelope['data'], $envelope['method'], $key, 0, \hex2bin($envelope['iv']), \hex2bin($envelope['tag']));
     }
 
     /**
