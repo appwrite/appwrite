@@ -17,6 +17,7 @@ use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Template\Template;
+use Appwrite\Usage\Context;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Code as ProofsCode;
@@ -82,6 +83,7 @@ class Create extends Action
             ->inject('platform')
             ->inject('locale')
             ->inject('publisherForMails')
+            ->inject('usage')
             ->inject('queueForEvents')
             ->inject('proofForCode')
             ->inject('authorization')
@@ -100,6 +102,7 @@ class Create extends Action
         array $platform,
         Locale $locale,
         MailPublisher $publisherForMails,
+        Context $usage,
         Event $queueForEvents,
         ProofsCode $proofForCode,
         Authorization $authorization,
@@ -311,7 +314,7 @@ class Create extends Action
                 ]);
             }
 
-            $publisherForMails->enqueue(new MailMessage(
+            $enqueued = $publisherForMails->enqueue(new MailMessage(
                 project: $project,
                 recipient: $profile->getAttribute('email', ''),
                 name: $profile->getAttribute('name', ''),
@@ -326,6 +329,10 @@ class Create extends Action
                 platform: $platform,
                 headers: OTPToken::from($secret, $request->getOrigin())?->toHeaders() ?? [],
             ));
+
+            if ($enqueued && empty($smtpConfig)) {
+                $usage->addMetric(METRIC_AUTH_METHOD_EMAIL, 1);
+            }
         }
 
         $recovery->setAttribute('secret', $secret);

@@ -91,5 +91,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         },
     )?;
     context.enqueue_mail(&mail).await;
+    if mail.smtp.is_empty() {
+        context.metric("auth.method.email", 1);
+    }
     Ok(respond(context, &token, Some(&secret), "", true))
 }

@@ -623,6 +623,29 @@ async fn server_confirmation_keeps_the_pending_invitation_id_and_roles_on_retry(
 }
 
 #[utopia_async::test]
+async fn an_invitation_is_mailed_and_counted_once() {
+    let pools = pools("invite-mail").await;
+    seed(&pools, "{}").await;
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let api = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let headers = [ADA, ("content-type", "application/json")];
+    let body = r#"{"email":"dee@example.com","roles":["guest"],"url":"http://localhost/accept"}"#;
+    let invited = support::send_body(&api, "POST", "/v1/teams/team1/memberships", &headers, body.into()).await;
+    assert_eq!(invited.status, 201, "{}", invited.body);
+    support::settle().await;
+
+    let mails = messages(&arguments, "LPUSH", "utopia-queue.queue.v1-mails");
+    assert_eq!(mails.len(), 1, "{mails:?}");
+    assert_eq!(mails[0]["payload"]["recipient"], "dee@example.com");
+    let usage = messages(&arguments, "LPUSH", "utopia-queue.queue.v1-stats-usage");
+    let metrics = usage.iter().flat_map(|message| message["payload"]["metrics"].as_array().unwrap());
+    let counted: Vec<_> = metrics.filter(|m| m["key"] == "auth.method.email").map(|m| &m["value"]).collect();
+    assert_eq!(counted, [1]);
+    remove_databases("invite-mail");
+}
+
+#[utopia_async::test]
 async fn disabled_invitations_refuse_the_request_before_creating_a_member() {
     let platform = serving("invites-off", r#"{"invites":false}"#).await;
     let target = "/v1/teams/team1/memberships";

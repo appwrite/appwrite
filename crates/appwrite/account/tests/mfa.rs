@@ -132,6 +132,7 @@ async fn a_challenge_is_completed_by_an_emailed_code_or_a_recovery_code() {
     let mails = stack.queued("v1-mails").await;
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!((&mails[0]["template"], &mails[0]["recipient"]), (&json!("mfa-challenge"), &json!("ada@example.com")));
+    assert_eq!(stack.counted_emails().await, 1);
     assert!(mails[0]["variables"].get("phrase").is_none() && mails[0]["variables"].get("team").is_none());
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
 

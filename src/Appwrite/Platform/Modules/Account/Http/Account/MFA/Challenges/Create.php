@@ -372,7 +372,7 @@ class Create extends Action
             $challenge = $dbForProject->createDocument('challenges', $challenge);
         } else {
             // Store and queue the code under the user lock an address update takes, so it never goes to an address that just changed
-            $challenge = $dbForProject->withTransaction(function () use ($dbForProject, $user, $challenge, $address, $factor, $delivery, $publisherForMessaging, $publisherForMails) {
+            $challenge = $dbForProject->withTransaction(function () use ($dbForProject, $user, $challenge, $address, $factor, $delivery, $publisherForMessaging, $publisherForMails, $usage) {
                 $current = $dbForProject->getDocument('users', $user->getId(), forUpdate: true);
                 if ($current->getAttribute($address) !== $user->getAttribute($address)) {
                     throw new Exception($factor === Type::PHONE ? Exception::USER_PHONE_NOT_FOUND : Exception::USER_EMAIL_NOT_FOUND);
@@ -383,7 +383,11 @@ class Create extends Action
                 if ($delivery instanceof MessagingMessage) {
                     $publisherForMessaging->enqueue($delivery);
                 } elseif ($delivery instanceof MailMessage) {
-                    $publisherForMails->enqueue($delivery);
+                    $enqueued = $publisherForMails->enqueue($delivery);
+
+                    if ($enqueued && empty($delivery->smtp)) {
+                        $usage->addMetric(METRIC_AUTH_METHOD_EMAIL, 1);
+                    }
                 }
 
                 return $challenge;

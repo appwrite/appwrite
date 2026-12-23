@@ -608,6 +608,7 @@ pub async fn platform_for_edition(
     config.statement_timeout = std::time::Duration::ZERO;
     config.signing_key = OPENSSL_KEY.to_owned();
     config.signing_keys = vec![OPENSSL_KEY.to_owned()];
+    config.smtp_host = "maildev".to_owned();
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {

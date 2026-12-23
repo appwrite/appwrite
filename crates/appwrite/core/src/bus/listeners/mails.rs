@@ -54,7 +54,6 @@ async fn session_alert(context: &mut Context, event: &SessionCreated) -> Result<
         return Ok(());
     }
     let db = context.db()?;
-    let context = &*context;
     let text = |key: &str, default: Option<&str>| context.state.translations.text(&event.locale, key, default);
     if db.count("sessions", vec![Query::equal("userId", [user.id.as_str()])], None).await? == 1 {
         return Ok(());
@@ -122,7 +121,11 @@ async fn session_alert(context: &mut Context, event: &SessionCreated) -> Result<
         headers: Map::new(),
     };
     let message = mail.message(&context.project, &platform);
-    super::publish(&context.state, &context.state.config.queue_mails, message).await
+    super::publish(&context.state, &context.state.config.queue_mails, message).await?;
+    if mail.smtp.is_empty() {
+        context.metric("auth.method.email", 1);
+    }
+    Ok(())
 }
 
 /// `format('F j')` of a `Y-m-d H:i:s.v` date: `December 6`.
