@@ -361,8 +361,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Failed to update DNSSEC': 'DNSSEC の更新に失敗しました',
   "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
     'このドメインの DNS レコードに署名し、偽造された DNS 応答を検出して拒否できるようにします。',
-  'Sign the DNS records of domains registered with Appwrite, from domain settings.':
-    'Appwrite で登録したドメインの DNS レコードに、ドメイン設定から署名できます。',
   'Enable DNSSEC': 'DNSSEC を有効化',
   'Available when this domain uses Appwrite nameservers.':
     'このドメインが Appwrite のネームサーバーを使用している場合に利用できます。',

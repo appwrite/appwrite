@@ -596,8 +596,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to update DNSSEC': 'עדכון DNSSEC נכשל',
   "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
     'חתימה על רשומות ה-DNS של הדומיין, כדי שניתן יהיה לזהות ולדחות תשובות DNS מזויפות.',
-  'Sign the DNS records of domains registered with Appwrite, from domain settings.':
-    'חתימה על רשומות ה-DNS של דומיינים שנרשמו ב-Appwrite, מתוך הגדרות הדומיין.',
   'Enable DNSSEC': 'הפעלת DNSSEC',
   'Available when this domain uses Appwrite nameservers.':
     'זמין כשהדומיין משתמש בשרתי השמות של Appwrite.',

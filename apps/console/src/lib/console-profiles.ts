@@ -65,7 +65,7 @@ export type ConsoleProfileFeatures = {
   nativeDbsMongo: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
-  /** DNSSEC card in domain settings. A preview: the API lets only accounts with the `quality` label turn it on. */
+  /** Internal only, switched on from the debug menu. DNSSEC card in domain settings; the API lets only Appwrite's own organization turn it on. */
   dnssec: boolean
   /**
    * Internal only, switched on from the debug menu. Sandboxes product (live
