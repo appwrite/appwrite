@@ -416,7 +416,7 @@ final class CipherTest extends TestCase
         }
 
         // Written through the adapter: encode filters run even when skipped, and the column must hold exactly the stored value
-        // A row read again under the same id is replaced: a value is bound to its row id
+        // A row read again under the same id is replaced
         $id = $row['$id'] ?? \uniqid();
         $now = DateTime::now();
         $database->getAdapter()->deleteDocument($database->getCollection($collection), $id);
