@@ -842,6 +842,17 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `proxyRule` model adds after CE's, each rendered as the rule
+    /// document holds it or as its default. None by default.
+    fn rule_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's rule list filters and orders on besides CE's. None by default.
+    fn rule_filters(&self) -> &'static [crate::database::collections::Field] {
+        &[]
+    }
+
     /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
     /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
     fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {
@@ -911,6 +922,15 @@ pub trait Hooks: Send + Sync + 'static {
         _profile: &'a User,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Runs once the action of an `api` request succeeded, before its response is sent, which it may
+    /// add headers and cookies to: `context.user` is the one the action set. The client waits for it,
+    /// so it does nothing unless the request needs it. It cannot fail the request, whose writes are
+    /// made. Not called for a failed request, a response a hook sent or in shadow mode. Nothing by
+    /// default.
+    fn responding<'a>(&'a self, _context: &'a Context, _response: &'a mut Response) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
     }
 
     /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while

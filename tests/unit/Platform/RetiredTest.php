@@ -31,7 +31,7 @@ final class RetiredTest extends TestCase
         $this->assertTrue(Retired::serves(new Request($storage)));
 
         $locale = new SwooleRequest();
-        foreach (['/v1/locale' => true, '/v1/locale/countries/eu' => true, '/v1/locales' => false] as $uri => $retired) {
+        foreach (['/v1/locale' => true, '/v1/locale/countries/eu' => true, '/v1//locale/countries' => true, '//v1/locale//countries/' => true, '/v1/locales' => false, '/v2/locale' => false, '/locale' => false] as $uri => $retired) {
             $locale->server = ['request_method' => 'GET', 'request_uri' => $uri];
             $this->assertSame($retired, Retired::serves(new Request($locale)), $uri);
         }
@@ -41,6 +41,8 @@ final class RetiredTest extends TestCase
             '/v1/s3' => true,
             '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256' => true,
             '/v1/s3/bucket/key.txt' => true,
+            '/v1//s3?X-Amz-Algorithm=AWS4-HMAC-SHA256' => true,
+            '/v1//s3/bucket/a//b.txt' => true,
             '/v1/s3x' => false,
         ] as $uri => $retired) {
             $s3->server = ['request_method' => 'PUT', 'request_uri' => $uri];
@@ -109,6 +111,9 @@ final class RetiredTest extends TestCase
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
+            $emptySegment = new SwooleRequest();
+            $emptySegment->server = ['request_uri' => '/v1//storage/buckets'];
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($emptySegment)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Root)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
