@@ -7,15 +7,17 @@ use Utopia\Config\Config;
 
 /**
  * Where each runtime version is in its lifecycle: supported, deprecated,
- * frozen, migrated or removed. The schedule comes from
- * `_APP_COMPUTE_RUNTIME_STAGES`, a JSON object keyed by runtime version:
+ * frozen, migrated or removed. The schedule is a JSON object keyed by runtime
+ * version:
  *
- *     {"node-16.0": {"deprecatedAt": "2026-12-22", "frozenAt": "2027-02-01",
- *                    "migratedAt": "2027-04-01", "replacement": "node-26"}}
+ *     {"node-16.0": {"deprecatedAt": "2026-12-22", "frozenAt": "2027-02-28",
+ *                    "migratedAt": "2027-04-30", "replacement": "node-26"}}
  *
- * A version without an entry, or before its first date, is supported. Stages
- * are evaluated at the time given, so a published date takes effect without a
- * deploy.
+ * It ships with the server as app/config/runtime-stages.json, generated with
+ * the docs from the dates they publish, and is enforced when
+ * `_APP_COMPUTE_RUNTIME_STAGES` is `enabled`. A version without an entry, or
+ * before its first date, is supported. Stages are evaluated at the time given,
+ * so a scheduled date takes effect without a deploy.
  */
 final readonly class RuntimeStages
 {
@@ -43,11 +45,37 @@ final readonly class RuntimeStages
     }
 
     /**
-     * Parses the schedule. An empty value schedules nothing; an invalid one
-     * throws, so a bad configuration stops the server from starting instead of
-     * silently enforcing nothing.
+     * The schedule to enforce: none unless `$mode` is `enabled`; then the
+     * schedule file, where each version in `$overrides` (same format, e.g. an
+     * early freeze for an exploited vulnerability) replaces the file's entry.
+     * A missing file or an invalid value throws, so a bad configuration stops
+     * the server from starting instead of silently enforcing nothing.
      */
-    public static function fromJson(string $json): self
+    public static function load(string $mode, string $file, string $overrides): self
+    {
+        if ($mode !== 'enabled') {
+            if (!\in_array($mode, ['', 'disabled'], true)) {
+                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES must be enabled or disabled, not \"{$mode}\".");
+            }
+
+            return new self([]);
+        }
+
+        $contents = \is_file($file) ? \file_get_contents($file) : false;
+        if ($contents === false) {
+            throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES is enabled, but the schedule {$file} can't be read.");
+        }
+
+        return new self(\array_replace(
+            self::fromJson($contents, \basename($file))->schedule,
+            self::fromJson($overrides, '_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES')->schedule,
+        ));
+    }
+
+    /**
+     * Parses a schedule; `$source` names it in errors. An empty value schedules nothing.
+     */
+    public static function fromJson(string $json, string $source = 'runtime stage schedule'): self
     {
         if (\trim($json) === '') {
             return new self([]);
@@ -56,22 +84,22 @@ final readonly class RuntimeStages
         try {
             $entries = \json_decode($json, true, 8, JSON_THROW_ON_ERROR);
         } catch (\JsonException $error) {
-            throw new \InvalidArgumentException('_APP_COMPUTE_RUNTIME_STAGES is not valid JSON: ' . $error->getMessage(), previous: $error);
+            throw new \InvalidArgumentException("{$source} is not valid JSON: " . $error->getMessage(), previous: $error);
         }
 
         if (!\is_array($entries) || \array_is_list($entries) && $entries !== []) {
-            throw new \InvalidArgumentException('_APP_COMPUTE_RUNTIME_STAGES must be an object keyed by runtime version.');
+            throw new \InvalidArgumentException("{$source} must be an object keyed by runtime version.");
         }
 
         $schedule = [];
         foreach ($entries as $runtime => $entry) {
             if (!\is_array($entry)) {
-                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}] must be an object.");
+                throw new \InvalidArgumentException("{$source}[{$runtime}] must be an object.");
             }
 
             $unknown = \array_diff(\array_keys($entry), [...\array_values(self::DATES), 'replacement']);
             if ($unknown !== []) {
-                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}] has unknown fields: " . \implode(', ', $unknown) . '.');
+                throw new \InvalidArgumentException("{$source}[{$runtime}] has unknown fields: " . \implode(', ', $unknown) . '.');
             }
 
             $dates = [];
@@ -83,10 +111,10 @@ final readonly class RuntimeStages
 
                 $date = \is_string($entry[$field]) ? \DateTimeImmutable::createFromFormat('!Y-m-d', $entry[$field], new \DateTimeZone('UTC')) : false;
                 if ($date === false || $date->format('Y-m-d') !== $entry[$field]) {
-                    throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}].{$field} must be a date such as 2027-02-01.");
+                    throw new \InvalidArgumentException("{$source}[{$runtime}].{$field} must be a date such as 2027-02-01.");
                 }
                 if ($previous !== null && $date < $previous) {
-                    throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}].{$field} is earlier than the stage before it.");
+                    throw new \InvalidArgumentException("{$source}[{$runtime}].{$field} is earlier than the stage before it.");
                 }
 
                 $dates[$stage] = $previous = $date;
@@ -94,7 +122,7 @@ final readonly class RuntimeStages
 
             $replacement = $entry['replacement'] ?? null;
             if ($replacement !== null && (!\is_string($replacement) || $replacement === '' || $replacement === $runtime)) {
-                throw new \InvalidArgumentException("_APP_COMPUTE_RUNTIME_STAGES[{$runtime}].replacement must name another runtime version.");
+                throw new \InvalidArgumentException("{$source}[{$runtime}].replacement must name another runtime version.");
             }
 
             $schedule[(string) $runtime] = ['dates' => $dates, 'replacement' => $replacement];
