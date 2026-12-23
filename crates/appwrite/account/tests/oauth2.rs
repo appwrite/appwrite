@@ -14,13 +14,13 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, CountingCache, get, platform_configured, pools, recording_redis, remove_databases,
-    seed, send, send_json, settle, stack, stack_with_mock,
+    Answer, Arguments, Commands, CountingCache, Stack, get, platform_configured, pools, recording_redis,
+    remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
 use utopia_client::{Client, Error, Request, Response};
-use utopia_database::Query;
+use utopia_database::{Document, PermissionType, Query, Value};
 
 /// Sends the provider's requests to [`PLATFORM`], as the Rust container's own port 80 serves them.
 #[derive(Clone)]
@@ -194,7 +194,67 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert_eq!(stack.results(REDIRECT, "success"), 2.0);
     assert_eq!(stack.counted(&[("http.route", REDIRECT), ("result", "success"), ("provider", "mock")]), 2.0);
     assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
+    the_session_limit_applies_to_a_sign_in().await;
     remove_databases("oauth2_sign_in");
+}
+
+/// The ids and providers of `user`'s sessions, once the requests' shutdown work is done.
+async fn sessions(stack: &Stack, user: &str) -> Vec<(String, Option<String>)> {
+    settle().await;
+    let sessions = stack.db.find("sessions", vec![Query::equal("userId", [user])], PermissionType::Read).await.unwrap();
+    sessions.iter().map(|session| (session.id().to_owned(), session.string("provider"))).collect()
+}
+
+/// PHP: the `session` group's shutdown hook. It reads the created session from the payload, whatever
+/// the response's status. The provider's requests still reach the test's first platform.
+async fn the_session_limit_applies_to_a_sign_in() {
+    const SESSION: &str = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
+    const TOKEN: &str = "/v1/account/tokens/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
+
+    let stack = stack_with_mock("oauth2_session_limit", r#"{"maxSessions":1}"#).await;
+    // The provider names Ada, who has two sessions.
+    let mut address = Document::default();
+    address.put("email", Value::from("useroauth@localhost.test"));
+    stack.db.update_document("users", "u1", address).await.unwrap();
+    assert_eq!(sessions(&stack, "u1").await.len(), 2);
+
+    // The token flow creates no session, so it ends none.
+    let answer = sign_in(&stack.platform, TOKEN, &[]).await;
+    assert_eq!(query(location(&answer))["userId"], json!("u1"), "{}", answer.body);
+    assert_eq!(sessions(&stack, "u1").await.len(), 2);
+
+    let mut last = String::new();
+    for _ in 0..2 {
+        let answer = sign_in(&stack.platform, SESSION, &[]).await;
+        assert_eq!(answer.status, 301, "{}", answer.body);
+        let left = sessions(&stack, "u1").await;
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(left[0].1.as_deref(), Some("mock"));
+        assert_ne!(left[0].0, last, "the newest session stays");
+        last = left[0].0.clone();
+    }
+
+    // A session the response's body names.
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "a-long-password"});
+    assert_eq!(stack.send("POST", "/v1/account", &[], account).await.status, 201);
+    for _ in 0..2 {
+        let password = json!({"email": "neo@example.com", "password": "a-long-password"});
+        let answer = stack.send("POST", "/v1/account/sessions/email", &[], password).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+        assert_eq!(
+            sessions(&stack, "neo").await,
+            [(answer.body["$id"].as_str().unwrap().to_owned(), Some("email".to_owned()))]
+        );
+    }
+    remove_databases("oauth2_session_limit");
+
+    let stack = stack_with_mock("oauth2_session_default", "{}").await;
+    for _ in 0..11 {
+        assert_eq!(sign_in(&stack.platform, SESSION, &[]).await.status, 301);
+    }
+    let user = stack.db.find_one("users", vec![Query::equal("email", ["useroauth@localhost.test"])]).await.unwrap();
+    assert_eq!(sessions(&stack, user.id()).await.len(), 10, "the default limit");
+    remove_databases("oauth2_session_default");
 }
 
 #[utopia_async::test]
