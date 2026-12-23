@@ -14,8 +14,8 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, CountingCache, Stack, bearer, get, platform_configured, pools, recording_redis,
-    remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
+    Answer, Arguments, Commands, CountingCache, Stack, bearer, document, get, platform_configured, pools,
+    recording_redis, remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
@@ -572,11 +572,32 @@ async fn a_sign_in_refused_for_an_existing_account_logs_which_check_refused_it()
     stack.db.update_document("users", "u1", address).await.unwrap();
     refused(&signed_in, "storing").await;
 
-    // The provider's identity is linked to the account a guest's sign-in creates.
+    // The provider's identity is Cy's, who has no address, and Bob's account has the one it names.
     stack.db.delete_document("targets", "taken").await.unwrap();
-    let answer = sign_in(&stack.platform, start, &[]).await;
-    assert!(location(&answer).starts_with("http://localhost/ok"), "{}", location(&answer));
+    for (user, email) in [("u3", Value::Null), ("u2", Value::from(ADDRESS))] {
+        let mut address = Document::default();
+        address.put("email", email);
+        stack.db.update_document("users", user, address).await.unwrap();
+    }
+    let fields = [
+        ("userId", Value::from("u3")),
+        ("userInternalId", cy.sequence().unwrap().clone()),
+        ("provider", Value::from("mock")),
+        ("providerUid", Value::from("1")),
+        ("providerEmail", Value::from("cy@example.com")),
+    ];
+    stack.db.create_document("identities", document("linked", &["any"], &fields)).await.unwrap();
+    refused(&[], "missing_address").await;
     refused(&signed_in, "caller_identity").await;
+
+    // Another identity of Cy's has the address, then only Bob's account.
+    let mut other = Document::default();
+    other.put("providerUid", Value::from("2"));
+    other.put("providerEmail", Value::from(ADDRESS));
+    stack.db.update_document("identities", "linked", other).await.unwrap();
+    refused(&signed_in, "caller_address").await;
+    stack.db.delete_document("identities", "linked").await.unwrap();
+    refused(&signed_in, "caller_address").await;
     remove_databases("oauth2_refusal_case");
 }
 
