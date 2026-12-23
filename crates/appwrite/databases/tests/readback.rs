@@ -203,6 +203,10 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // An insert has no request to compare with and no earlier value.
+                    assert!(line.contains("requested: None, stored_is_old: None"), "{line}");
+                    // The row is named by its sequence, as the write receipt names it.
+                    assert!(line.contains(" row_sequence=1 "), "{line}");
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));

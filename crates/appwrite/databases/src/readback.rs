@@ -263,17 +263,18 @@ struct MismatchLog {
 
 impl Drop for MismatchLog {
     fn drop(&mut self) {
-        let fields = self.detail.fields();
+        let (fields, labels) = (self.detail.fields(), self.detail.labels());
         let recheck = self.recheck;
         let route = self.route;
+        let row_sequence = self.detail.sequence();
         // Which engine wrote, and whether an update held its row until commit, so a mismatch
         // from two writers that did not serialize tells itself apart from a bad write.
         let adapter = self.detail.engine();
         let row_lock = lock_word(adapter, self.detail.row_locked());
         if self.update {
-            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
+            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, ?labels, row_sequence, recheck, adapter, row_lock, "database update readback");
         } else {
-            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, ?labels, row_sequence, recheck, adapter, row_lock, correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
         }
     }
 }
