@@ -9,6 +9,7 @@ import { useNavigate } from '@tanstack/react-router'
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -24,11 +25,18 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { getApiEndpoint, getBaseEndpoint } from '@/lib/appwrite/sdk'
+import {
+  environmentCodeMarkers,
+  useActiveEnvironmentId,
+} from '@/lib/active-environment'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MCPSection } from '@/components/pages/projects/$projectId/shared/MCPSection'
 import { CLISection } from '@/components/pages/projects/$projectId/shared/CLISection'
 import { S3ConnectSection } from '@/components/pages/projects/$projectId/shared/S3ConnectSection'
-import { AIConnectSection } from '@/components/pages/projects/$projectId/shared/AIConnectSection'
+import {
+  AIConnectSection,
+  type AIConnectPrefill,
+} from '@/components/pages/projects/$projectId/shared/AIConnectSection'
 import { useProjectSupportsAI } from '@/components/pages/projects/$projectId/shared/AIPlanGate'
 import { TerraformConnectSection } from '@/components/pages/projects/$projectId/shared/TerraformConnectSection'
 import {
@@ -99,6 +107,8 @@ interface ConnectProjectProps {
   initialSdk?: string
   /** Which top-level Connect tab to show when the dialog opens */
   initialConnectTab?: ConnectProjectTab
+  /** What the AI tab opens on, such as the model of the drawer it was opened from */
+  aiPrefill?: AIConnectPrefill | null
 }
 
 export function ConnectProject({
@@ -107,6 +117,7 @@ export function ConnectProject({
   projectId,
   initialSdk = 'web',
   initialConnectTab = DEFAULT_CONNECT_PROJECT_TAB,
+  aiPrefill,
 }: ConnectProjectProps) {
   const t = useT()
   const navigate = useNavigate()
@@ -132,6 +143,7 @@ export function ConnectProject({
   }, [open, initialSdk, setPlatformId])
 
   const { project } = useProject(projectId)
+  const environmentId = useActiveEnvironmentId(projectId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
   const noCreatePermission = !canCreateKey(access, features)
@@ -151,6 +163,7 @@ export function ConnectProject({
         endpoint ?? '',
         projectId ?? '',
         packageManagerId,
+        environmentId,
       ),
     [
       sdkId,
@@ -160,6 +173,7 @@ export function ConnectProject({
       endpoint,
       projectId,
       packageManagerId,
+      environmentId,
     ],
   )
   const [connectTab, setConnectTab] = useState<ConnectProjectTab>(
@@ -232,6 +246,7 @@ export function ConnectProject({
     () =>
       buildConnectSdkPrompt({
         projectId,
+        environmentId,
         projectName: project?.name,
         endpoint: endpoint ?? getBaseEndpoint(),
         sdkLabel,
@@ -250,6 +265,7 @@ export function ConnectProject({
       }),
     [
       projectId,
+      environmentId,
       project?.name,
       endpoint,
       sdkLabel,
@@ -313,7 +329,18 @@ export function ConnectProject({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-6xl h-[70dvh] max-h-[70dvh] p-0 gap-0 flex flex-col overflow-hidden">
           <DialogHeader className="shrink-0 px-6 pt-6 pb-4 text-start">
-            <DialogTitle>{t('Connect to your project')}</DialogTitle>
+            <DialogTitle>
+              {environmentId
+                ? t('Connect to this environment')
+                : t('Connect to your project')}
+            </DialogTitle>
+            {environmentId ? (
+              <DialogDescription>
+                {t(
+                  'Same endpoint and project ID as production. The environment ID is what tells them apart.',
+                )}
+              </DialogDescription>
+            ) : null}
           </DialogHeader>
           <Tabs
             value={connectTab}
@@ -477,6 +504,11 @@ export function ConnectProject({
                     <ConnectCodeExample
                       code={selectedFile.code}
                       language={selectedFile.language ?? 'plaintext'}
+                      highlight={
+                        environmentId
+                          ? environmentCodeMarkers(environmentId)
+                          : undefined
+                      }
                       tabs={codeFileTabs}
                       activeTabId={String(selectedFileIndex)}
                       onTabChange={(id) => setSelectedFileIndex(Number(id))}
@@ -495,6 +527,7 @@ export function ConnectProject({
               <CLISection
                 endpoint={endpoint ?? getBaseEndpoint()}
                 projectId={projectId ?? ''}
+                environmentId={environmentId}
                 onViewApiKeys={handleViewApiKeys}
                 onClose={() => onOpenChange(false)}
               />
@@ -507,6 +540,7 @@ export function ConnectProject({
                 compact
                 projectId={projectId}
                 projectName={project?.name ?? projectId}
+                environmentId={environmentId}
               />
             </TabsContent>
             <TabsContent
@@ -670,6 +704,7 @@ export function ConnectProject({
               <TerraformConnectSection
                 endpoint={endpoint ?? getBaseEndpoint()}
                 projectId={projectId ?? ''}
+                environmentId={environmentId}
                 onViewApiKeys={handleViewApiKeys}
               />
             </TabsContent>
@@ -679,6 +714,7 @@ export function ConnectProject({
             >
               <S3ConnectSection
                 projectId={projectId ?? ''}
+                environmentId={environmentId}
                 onViewApiKeys={handleViewApiKeys}
               />
             </TabsContent>
@@ -690,6 +726,7 @@ export function ConnectProject({
                 <AIConnectSection
                   projectId={projectId ?? ''}
                   onViewApiKeys={handleViewApiKeys}
+                  prefill={aiPrefill}
                 />
               </TabsContent>
             ) : null}

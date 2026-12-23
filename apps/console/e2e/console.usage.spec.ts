@@ -361,7 +361,9 @@ test.describe('project usage contract (mocked)', () => {
 
     // Switching interval only refetches when the value actually changes, and
     // which options are selectable depends on the date range chosen above.
-    const intervalGroup = page.getByRole('group', { name: 'Chart interval' })
+    const intervalGroup = page.getByRole('radiogroup', {
+      name: 'Chart interval',
+    })
     const switchable = intervalGroup.locator(
       '[role="radio"]:not([disabled]):not([aria-checked="true"])',
     )
@@ -475,7 +477,7 @@ test.describe('project usage contract (mocked)', () => {
       waitUntil: 'domcontentloaded',
     })
 
-    const interval = page.getByRole('group', { name: 'Chart interval' })
+    const interval = page.getByRole('radiogroup', { name: 'Chart interval' })
     await expect(interval).toBeVisible()
     const selectableInterval = interval
       .locator('[role="radio"]:not([disabled])')

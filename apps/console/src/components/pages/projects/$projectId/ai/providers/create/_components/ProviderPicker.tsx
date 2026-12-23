@@ -24,7 +24,7 @@ export function ProviderPicker({ onPick }: ProviderPickerProps) {
           'Add a provider to bring your own key (BYOK). Generations sent through it use your key and are billed by the provider, not by Appwrite.',
         )}
       </p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {AI_PROVIDER_CREATE_TYPES.map((type) => (
           <button
             key={type}

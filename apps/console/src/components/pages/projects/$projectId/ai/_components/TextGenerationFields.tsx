@@ -8,6 +8,8 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { formatParamError } from '@/lib/ai/param-validation'
 import {
   MESSAGE_IMAGE_ACCEPT,
   MESSAGE_IMAGE_MAX_BYTES,
@@ -16,21 +18,31 @@ import { fetchFile } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
+  areMessageDraftsEmpty,
+  getMessageDrafts,
   getStreamBlocker,
+  type CreateGenerationErrors,
   type CreateGenerationFormState,
 } from './create-generation-form'
 import { FormField, SwitchRow } from './GenerationFormFields'
+import { MessagesEditor } from './MessagesEditor'
 
-/** The fields of a text generation: the messages, an image, and how it runs. */
+/**
+ * The fields of a text generation: the messages, simple (a prompt and one
+ * message with an image) or advanced (every message the API takes), and how
+ * it runs.
+ */
 export function TextGenerationFields({
   projectId,
   state,
   onChange,
+  errors,
   disabled,
 }: {
   projectId: string
   state: CreateGenerationFormState
   onChange: (patch: Partial<CreateGenerationFormState>) => void
+  errors: CreateGenerationErrors
   disabled: boolean
 }) {
   const t = useT()
@@ -69,63 +81,110 @@ export function TextGenerationFields({
         ? t('An answer with JSON repairs is not streamed.')
         : null
 
+  const setMode = (mode: string) => {
+    if (mode === 'simple') onChange({ messageMode: 'simple' })
+    if (mode !== 'advanced') return
+    // Goes on from what the simple mode holds, unless messages were typed.
+    onChange({
+      messageMode: 'advanced',
+      ...(areMessageDraftsEmpty(state.messages)
+        ? { messages: getMessageDrafts(state) }
+        : {}),
+    })
+  }
+
   return (
     <>
-      <FormField id={`${id}-system`} label={t('System prompt')} optional>
-        <Textarea
-          id={`${id}-system`}
-          value={state.system}
-          disabled={disabled}
-          onChange={(event) => onChange({ system: event.target.value })}
-          placeholder={t('How the model should behave')}
-          className="min-h-[60px] resize-y text-[13px]"
-          rows={2}
-        />
-      </FormField>
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        value={state.messageMode}
+        onValueChange={setMode}
+        disabled={disabled}
+        className="h-8 gap-0"
+        aria-label={t('Messages')}
+      >
+        <ToggleGroupItem
+          value="simple"
+          className="h-8 !rounded-none !rounded-s-md px-3 text-[13px] shadow-none"
+        >
+          {t('Simple')}
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          value="advanced"
+          className="h-8 !rounded-none !rounded-e-md !border-s-0 px-3 text-[13px] shadow-none"
+        >
+          {t('Advanced')}
+        </ToggleGroupItem>
+      </ToggleGroup>
 
-      <FormField id={`${id}-message`} label={t('Message')}>
-        <Textarea
-          id={`${id}-message`}
-          value={state.message}
+      {state.messageMode === 'advanced' ? (
+        <MessagesEditor
+          projectId={projectId}
+          messages={state.messages}
+          onChange={(messages) => onChange({ messages })}
+          error={errors.messages ? formatParamError(errors.messages, t) : null}
           disabled={disabled}
-          onChange={(event) => onChange({ message: event.target.value })}
-          placeholder={t('What to ask the model')}
-          className="min-h-[100px] resize-y text-[13px]"
-          rows={4}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 text-[13px]"
-            disabled={disabled}
-            onClick={() => setExplorerOpen(true)}
-          >
-            <Paperclip className="me-1.5 h-3.5 w-3.5" />
-            {t('Attach image')}
-          </Button>
-          {state.image ? (
-            <Badge
-              variant="secondary"
-              className="h-6 max-w-full gap-1 px-2 py-0 text-[12px] font-normal"
-              title={state.image.name}
-            >
-              <Image className="shrink-0" />
-              <span className="min-w-0 truncate">{state.image.name}</span>
-              <button
+      ) : (
+        <>
+          <FormField id={`${id}-system`} label={t('System prompt')} optional>
+            <Textarea
+              id={`${id}-system`}
+              value={state.system}
+              disabled={disabled}
+              onChange={(event) => onChange({ system: event.target.value })}
+              placeholder={t('How the model should behave')}
+              className="min-h-[60px] resize-y text-[13px]"
+              rows={2}
+            />
+          </FormField>
+
+          <FormField id={`${id}-message`} label={t('Message')}>
+            <Textarea
+              id={`${id}-message`}
+              value={state.message}
+              disabled={disabled}
+              onChange={(event) => onChange({ message: event.target.value })}
+              placeholder={t('What to ask the model')}
+              className="min-h-[100px] resize-y text-[13px]"
+              rows={4}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
                 type="button"
-                onClick={() => onChange({ image: null })}
+                variant="outline"
+                size="sm"
+                className="h-8 text-[13px]"
                 disabled={disabled}
-                className="shrink-0 rounded-full text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground disabled:pointer-events-none"
-                aria-label={t('Remove image')}
+                onClick={() => setExplorerOpen(true)}
               >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ) : null}
-        </div>
-      </FormField>
+                <Paperclip className="me-1.5 h-3.5 w-3.5" />
+                {t('Attach image')}
+              </Button>
+              {state.image ? (
+                <Badge
+                  variant="secondary"
+                  className="h-6 max-w-full gap-1 px-2 py-0 text-[12px] font-normal"
+                  title={state.image.name}
+                >
+                  <Image className="shrink-0" />
+                  <span className="min-w-0 truncate">{state.image.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => onChange({ image: null })}
+                    disabled={disabled}
+                    className="shrink-0 rounded-full text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground disabled:pointer-events-none"
+                    aria-label={t('Remove image')}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ) : null}
+            </div>
+          </FormField>
+        </>
+      )}
 
       <div className="border-t border-border pt-4">
         <SwitchRow

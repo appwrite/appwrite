@@ -2713,10 +2713,17 @@ trait WebhooksBase
      */
     protected function webhookDeliveries(string $webhookId): array
     {
-        $response = @\file_get_contents('http://request-catcher-webhook:5000/__find_request__?' . \http_build_query([
+        $url = 'http://request-catcher-webhook:5000/__find_request__?' . \http_build_query([
             'header_X-Appwrite-Webhook-Id' => $webhookId,
-        ]));
-        $requests = \is_string($response) ? \json_decode($response, true) : [];
+        ]);
+
+        // The request catcher answers 500 when a request arrives while it searches.
+        $response = false;
+        $this->assertEventually(function () use ($url, &$response) {
+            $response = @\file_get_contents($url);
+            $this->assertIsString($response, 'The request catcher did not answer the lookup');
+        }, 5000, 100);
+        $requests = \json_decode($response, true);
 
         return \array_map($this->decodeRequestData(...), \is_array($requests) ? $requests : []);
     }

@@ -258,11 +258,11 @@ class Http extends Service
         $this->addAction(DeleteIntegrityDebugToken::getName(), DeleteIntegrityDebugToken::class);
 
         // Profiles
-        $this->addAction(CreateProfile::getName(), new CreateProfile());
-        $this->addAction(ListProfiles::getName(), new ListProfiles());
-        $this->addAction(GetProfile::getName(), new GetProfile());
-        $this->addAction(UpdateProfile::getName(), new UpdateProfile());
-        $this->addAction(DeleteProfile::getName(), new DeleteProfile());
+        $this->addAction('createVideoProfile', CreateProfile::class);
+        $this->addAction('listVideoProfiles', ListProfiles::class);
+        $this->addAction('getVideoProfile', GetProfile::class);
+        $this->addAction('updateVideoProfile', UpdateProfile::class);
+        $this->addAction('deleteVideoProfile', DeleteProfile::class);
 
         // Auth Methods
         $this->addAction('updateProjectAuthMethod', UpdateAuthMethod::class);

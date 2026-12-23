@@ -1,6 +1,14 @@
 //! Route parameters share their validation rules and SDK metadata.
 
 mod account;
+mod databases;
+pub use databases::{ObserveWrite, WriteObservation};
+mod executions;
+mod notifications;
+mod static_list;
+mod usage;
+
+pub use static_list::StaticList;
 
 use std::sync::Arc;
 
@@ -12,12 +20,21 @@ use super::{Context, Route};
 use crate::Result;
 use crate::database::{
     LIMIT_COUNT, Project,
-    collections::Schema,
+    collections::{Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
 };
+use crate::locale::phones::Phones;
+use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
+
+pub(crate) async fn check_cache_health(cache: &utopia_cache::Cache) -> Result<()> {
+    if matches!(cache.ping().await, Ok(true)) {
+        return Ok(());
+    }
+    Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Cache failure on: cache"))
+}
 
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
@@ -66,10 +83,77 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
+    /// inserted into `db`.
+    pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {
+        let hooks = self.0.state.hooks.clone();
+        hooks.user_created(&*self.0, db, user).await
+    }
+
+    /// [`Context::dispatch`]: runs the listeners of `event`.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        self.0.dispatch(event).await;
+    }
+
+    pub fn single_organization(&self) -> bool {
+        self.project().is_console() && self.0.state.hooks.single_organization()
+    }
+
+    /// Share the PHP lease across all callers. A failed acquisition must
+    /// never run the critical section unlocked. Dry runs use only the overlay.
+    pub async fn with_organization_lock<T: Send>(&self, section: impl Future<Output = Result<T>> + Send) -> Result<T> {
+        use utopia_lock::{Distributed, Lock, Wait};
+        if self.is_shadow() || !self.single_organization() {
+            return section.await;
+        }
+        let lock = Distributed::new(self.0.state.lock.redis().clone(), "console:organizations:create", 600);
+        match lock.with_lock(Wait::For(std::time::Duration::from_secs(3)), section).await {
+            Ok(result) => result,
+            Err(utopia_lock::Error::Contention(_)) => Err(crate::Error::new(crate::ErrorType::GeneralResourceLocked)),
+            Err(_) => Err(crate::Error::new(crate::ErrorType::GeneralServerError)),
+        }
+    }
+
+    pub async fn validate_membership_delete(&self, db: &Database, team: &Team, profile: &User) -> Result<()> {
+        self.0.state.hooks.validate_membership_delete(db, team, profile).await
+    }
+
+    /// The database a document write of `database` goes to (`$getDatabasesDB($database)`), `None`
+    /// for one on another server that the edition does not open.
+    pub async fn databases_db(&mut self, database: &Document) -> Result<Option<Database>> {
+        self.0.databases_db(database).await
+    }
+
+    /// Expose the operation count alongside the database usage metric.
+    pub fn debug_operations(&mut self, count: i64) {
+        self.0.response_headers.push(("x-debug-operations", count.to_string()));
+    }
+
+    /// A usage metric counted against a resource of the project.
+    pub fn resource_metric(&mut self, key: &str, value: i64, kind: &str, id: &str, internal_id: &str) {
+        self.0.resource_metric(key, value, kind, id, internal_id);
+    }
+
     /// The request's scoped platform database. It stays read-only in shadow mode
     /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
+    }
+
+    /// Ping the configured cache without exposing adapter errors.
+    pub async fn cache_health(&self) -> Result<()> {
+        check_cache_health(&self.0.state.cache).await
+    }
+
+    /// Check the publisher connection without publishing a message.
+    pub async fn pubsub_health(&self) -> Result<()> {
+        super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
+    }
+
+    /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
+    pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
+        let pools = crate::config::database_health_pools(&self.0.state.config.databases);
+        self.0.state.databases.health(pools).await
     }
 
     /// Mark the request immediately before its first side effect so PHP cannot
@@ -81,6 +165,16 @@ impl<'a> ActionContext<'a> {
     /// Check this and [`crate::shadow::dry_run`] before external delivery.
     pub fn is_shadow(&self) -> bool {
         self.0.state.is_shadow()
+    }
+
+    /// The plan limit for a single transaction, if one is configured.
+    pub fn transaction_size_limit(&self) -> Option<i64> {
+        self.0.transaction_size_limit()
+    }
+
+    /// Consume a value prepared by a request hook exactly once.
+    pub fn take_extension<T: Send + Sync + 'static>(&mut self) -> Option<T> {
+        self.0.extensions.remove::<T>()
     }
 
     /// Borrow a typed value supplied by an edition's request hooks.
@@ -148,6 +242,11 @@ impl<'a> ActionContext<'a> {
         self.0.is_key()
     }
 
+    /// Whether the GraphQL API made the request for its caller.
+    pub fn is_graphql(&self) -> bool {
+        self.0.request.header_or_empty("x-appwrite-source") == "graphql"
+    }
+
     pub fn is_privileged(&self) -> bool {
         self.0.is_privileged()
     }
@@ -162,6 +261,14 @@ impl<'a> ActionContext<'a> {
 
     pub fn team_attributes(&self) -> &'static [ModelAttribute] {
         self.0.state.hooks.team_attributes(self.0)
+    }
+
+    pub fn function_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.function_attributes(self.0)
+    }
+
+    pub fn site_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.site_attributes(self.0)
     }
 
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
@@ -253,6 +360,84 @@ impl<'a> ActionContext<'a> {
         self.0.no_content()
     }
 
+    pub async fn user_locale(&self) -> Option<crate::locale::user::UserLocale> {
+        crate::locale::user::UserLocale::lookup(self.0).await
+    }
+
+    pub fn phones(&self) -> Option<Phones> {
+        let state = &self.0.state;
+        Some(Phones::translated(state.phone_codes.as_deref()?, state.translations.for_code(&self.0.locale)))
+    }
+
+    pub fn places(&self, catalog: Catalog) -> Option<Places> {
+        let state = &self.0.state;
+        let codes = match catalog {
+            Catalog::Countries => state.country_codes.as_deref(),
+            Catalog::EuropeanUnion => state.eu_codes.as_deref(),
+            Catalog::Continents => state.continent_codes.as_deref(),
+        }?;
+        Some(Places::translated(catalog, codes, state.translations.for_code(&self.0.locale)))
+    }
+
+    pub fn locale_currencies(&self) -> Option<&[crate::locale::currencies::Currency]> {
+        self.0.state.locale_currencies.as_deref()
+    }
+
+    pub fn locale_languages(&self) -> Option<&[crate::locale::languages::Language]> {
+        self.0.state.locale_languages.as_deref()
+    }
+
+    pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
+        self.0.state.organization_scopes.as_deref()
+    }
+
+    pub async fn default_email_template(
+        &self,
+        template_id: String,
+        locale: String,
+    ) -> Option<crate::console::email::EmailTemplate> {
+        crate::console::email::render(&self.0.state, template_id, locale).await
+    }
+
+    pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
+        let state = &self.0.state;
+        state.config.rule_domains.validate(domain, &state.platform_hostnames())?;
+        let db = self.platform_db()?;
+        // A domain is unique across all projects. Only disclose whether it is taken.
+        let rule = db.authorization().skip(db.find_one("rules", vec![Query::equal("domain", [domain])])).await?;
+        if !rule.is_empty() {
+            return Err(crate::Error::new(crate::ErrorType::ResourceAlreadyExists));
+        }
+        Ok(())
+    }
+
+    pub fn avatar_font(&self) -> Option<Arc<[u8]>> {
+        self.0.state.avatars.font.clone()
+    }
+
+    pub fn generated_avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
+        self.0.response_headers.push(("cache-control", "private, max-age=3888000".to_owned()));
+        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+    }
+
+    pub fn avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
+        // PHP appends this after the cache hook's miss headers.
+        self.0.response_headers.push(("cache-control", "private, max-age=2592000".to_owned()));
+        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+    }
+
+    pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
+        self.0.state.console_variables.as_ref()
+    }
+
+    pub fn project_scopes(&self) -> Option<&[crate::console::Scope]> {
+        self.0.state.project_scopes.as_deref()
+    }
+
+    pub fn locale_codes(&self) -> Option<&[crate::locale::codes::Code]> {
+        self.0.state.locale_codes.as_deref()
+    }
+
     pub fn ok<T: Serialize>(&self, model: &T) -> super::Reply {
         self.0.ok(model)
     }
@@ -296,6 +481,19 @@ impl Input for CustomId {
 impl Parameter for CustomId {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "CustomId"})
+    }
+}
+
+pub struct OptionalEmail;
+impl Input for OptionalEmail {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &utopia_emails::EmailValidator::default())?.unwrap_or_default())
+    }
+}
+impl Parameter for OptionalEmail {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "Email", "optional": true})
     }
 }
 
@@ -421,6 +619,24 @@ impl Parameter for Text {
     }
 }
 
+/// Static list validators differ by the fields accepted by each endpoint.
+pub struct StaticQueries(pub &'static str);
+
+impl Parameter for StaticQueries {
+    fn metadata(&self) -> Value {
+        json!({"validator":self.0,"default":[],"optional":true})
+    }
+}
+
+/// Runtime counterpart of the PHP-only static query declaration.
+pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
+
+impl Parameter for StaticQueryList {
+    fn metadata(&self) -> Value {
+        StaticQueries(self.1).metadata()
+    }
+}
+
 pub struct QueryList(pub &'static Schema, pub &'static str);
 impl Input for QueryList {
     type Output = Queries;
@@ -434,6 +650,24 @@ impl Parameter for QueryList {
     }
 }
 
+/// Accept select queries only for fields exposed by this route.
+pub struct SelectableQueries(pub QueryList, pub &'static [&'static str]);
+
+impl Input for SelectableQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), fields) = self;
+        context.named_queries(name, &schema.validator_selecting(fields)).map(Queries)
+    }
+}
+
+impl Parameter for SelectableQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
+    }
+}
+
 pub struct Queries(Vec<Query>);
 
 impl Queries {
@@ -444,6 +678,14 @@ impl Queries {
     pub fn search(&mut self, term: &str) {
         if !term.is_empty() {
             self.push(Query::search("search", term));
+        }
+    }
+
+    /// Apply a chronological default only when the caller supplied no ordering.
+    pub fn default_order_asc(&mut self, attribute: &str) {
+        use utopia_query::Method;
+        if !self.0.iter().any(|q| matches!(q.method(), Method::OrderAsc | Method::OrderDesc | Method::OrderRandom)) {
+            self.push(Query::order_asc(attribute, None));
         }
     }
 
@@ -569,8 +811,73 @@ macro_rules! params {
 
 pub type Field = fn() -> Value;
 
+/// Ordered inputs for one SDK method on a shared HTTP route.
+#[derive(Clone, Copy, Debug)]
+pub enum SdkParameter {
+    Required(&'static str),
+    Optional(&'static str),
+}
+
+/// Consecutive models with the same status are alternatives for one response.
+fn sdk_responses(responses: &[(u16, &str)]) -> Value {
+    responses
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|variants| {
+            let (code, first) = variants[0];
+            let model = if variants.len() == 1 {
+                Value::from(first)
+            } else {
+                variants.iter().map(|(_, model)| Value::from(*model)).collect()
+            };
+            json!({"code": code, "model": model})
+        })
+        .collect()
+}
+
+fn sdk_parameters(parameters: &[SdkParameter]) -> Value {
+    parameters
+        .iter()
+        .map(|param| {
+            let (name, optional) = match param {
+                SdkParameter::Required(name) => (name, false),
+                SdkParameter::Optional(name) => (name, true),
+            };
+            json!({"name": name, "optional": optional})
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SdkMethod {
+    pub deprecated: Option<SdkDeprecation>,
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub description: &'static str,
+    pub auth: &'static [&'static str],
+    pub parameters: &'static [SdkParameter],
+    pub responses: &'static [(u16, &'static str)],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SdkDeprecation {
+    pub since: &'static str,
+    pub replacement: &'static str,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum SdkOptions {
+    /// The SDK packages the supplied directory before uploading the deployment.
+    PackageUpload,
+    /// Ordered security schemes for SDK location URLs.
+    LocationAuth(&'static [&'static str]),
+    /// The main method uses the route's metadata and a subset of its inputs.
+    Overloads {
+        /// Use the HTTP summary unless the SDK method has its own.
+        summary: Option<&'static str>,
+        parameters: &'static [SdkParameter],
+        deprecated: Option<SdkDeprecation>,
+        additional: &'static [SdkMethod],
+    },
     Default,
     /// The deprecated SDK spelling remains visible in generated documentation.
     PublicAlias,
@@ -595,13 +902,16 @@ pub struct Contract {
     pub sdk_current: Option<&'static str>,
     pub summary: &'static str,
     pub description: &'static str,
-    pub group: &'static str,
+    pub group: Option<&'static str>,
+    /// Hide the entire operation outside preview, including the canonical document.
+    pub preview_only: bool,
     /// SDK platforms that expose the operation only in preview builds.
     pub preview_only_platforms: &'static [&'static str],
     pub method_type: Option<&'static str>,
     pub content_type: Option<&'static str>,
     pub auth: &'static [&'static str],
     pub params: &'static [Field],
+    /// Consecutive models with the same status are alternatives for one response.
     pub responses: &'static [(u16, &'static str)],
 }
 
@@ -650,6 +960,30 @@ impl Route {
         spec["name"] = self.name.into();
         let current = contract.sdk_current.unwrap_or(self.sdk_method);
         spec["sdk"] = current.into();
+        if let SdkOptions::Overloads { summary, parameters, deprecated, additional } = contract.options {
+            let mut methods = vec![json!({
+                "sdk": current, "sdkSummary": summary.unwrap_or(contract.summary), "parameters": sdk_parameters(parameters),
+            })];
+            if let Some(deprecation) = deprecated {
+                methods[0]["deprecated"] = json!({"since": deprecation.since, "replaceWith": deprecation.replacement});
+            }
+            for method in additional {
+                let mut overload = json!({
+                    "sdk": method.name, "sdkSummary": method.summary, "description": method.description,
+                    "auth": method.auth, "parameters": sdk_parameters(method.parameters),
+                    "responses": sdk_responses(method.responses),
+                });
+                if let Some(deprecation) = method.deprecated {
+                    overload["deprecated"] =
+                        json!({"since": deprecation.since, "replaceWith": deprecation.replacement});
+                }
+                methods.push(overload);
+            }
+            spec["sdkMethods"] = Value::Array(methods);
+        }
+        if let SdkOptions::LocationAuth(schemes) = contract.options {
+            spec["locationAuth"] = json!(schemes);
+        }
         if let SdkOptions::Deprecated { since, replacement } = contract.options {
             spec["deprecated"] = json!({"since": since, "replaceWith": replacement});
         }
@@ -679,17 +1013,24 @@ impl Route {
         spec["group"] = contract.group.into();
         if let Some(method_type) = contract.method_type {
             spec["type"] = method_type.into();
+            if method_type == "upload" {
+                spec["requestType"] = "multipart/form-data".into();
+                if matches!(contract.options, SdkOptions::PackageUpload) {
+                    spec["packaging"] = true.into();
+                }
+            }
         }
         if let Some(content_type) = contract.content_type {
             spec["contentType"] = content_type.into();
         }
         spec["auth"] = json!(contract.auth);
-        if !contract.preview_only_platforms.is_empty() {
+        if contract.preview_only {
+            spec["previewOnly"] = true.into();
+        } else if !contract.preview_only_platforms.is_empty() {
             spec["previewOnlyPlatforms"] = json!(contract.preview_only_platforms);
         }
         spec["params"] = contract.params.iter().map(|field| field()).collect();
-        spec["responses"] =
-            contract.responses.iter().map(|(code, model)| json!({"code": code, "model": model})).collect();
+        spec["responses"] = sdk_responses(contract.responses);
         Some(spec)
     }
 }

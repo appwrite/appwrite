@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\VCS\Http\Installations\Repositories;
 
 use Appwrite\Deployment\Detection;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\Runtimes;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -19,6 +20,7 @@ use Utopia\Database\Query;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Query\Method as QueryMethod;
+use Utopia\System\System;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 use Utopia\Validator\WhiteList;
@@ -157,15 +159,9 @@ class XList extends Action
                     $runtime = $detection->runtime($files, $languages, $packager)?->getName();
 
                     if (!empty($runtime)) {
-                        $runtimes = Config::getParam('runtimes');
-                        $runtimeWithVersion = '';
-                        foreach ($runtimes as $runtimeKey => $runtimeConfig) {
-                            if ($runtimeConfig['key'] === $runtime) {
-                                $runtimeWithVersion = $runtimeKey;
-                            }
-                        }
-
-                        $repo['runtime'] = $runtimeWithVersion ?? '';
+                        // The newest enabled version, or the newest in the catalog when none is enabled.
+                        $catalog = Config::getParam('runtimes');
+                        $repo['runtime'] = Runtimes::latest($runtime, $catalog, Runtimes::allowList(System::getEnv('_APP_FUNCTIONS_RUNTIMES', ''))) ?? Runtimes::latest($runtime, $catalog, []) ?? '';
                     }
                 }
 

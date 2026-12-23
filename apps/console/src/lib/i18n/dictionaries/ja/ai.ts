@@ -10,6 +10,39 @@ export const jaAIDictionary: Record<string, string> = {
   'Upgrade your plan to generate with AI models and bring your own providers.':
     'AI モデルで生成したり、独自のプロバイダーを追加したりするには、プランをアップグレードしてください。',
 
+  // AI: overview
+  'Recent generations': '最近の生成',
+  '1 generation': '1 件の生成',
+  '{count} generations': '{count} 件の生成',
+  'No generations yet': '生成はまだありません',
+  'Failed to load generations': '生成を読み込めませんでした',
+  'Create one here to try a model, or from your app with an SDK.':
+    'ここで作成してモデルを試すか、アプリから SDK で作成します。',
+  'Models you can generate with': '生成に使えるモデル',
+  '1 guardrail': '1 件のガードレール',
+  '{count} guardrails': '{count} 件のガードレール',
+  'Flag, redact or block secrets, personal data and words in text generations.':
+    'テキスト生成に含まれるシークレット、個人データ、単語を検出、マスク、またはブロックします。',
+  'View guardrails': 'ガードレールを表示',
+  'Which models generations may use': '生成で使用できるモデルの条件',
+  'Not allowed': '許可しない',
+  'Any region': 'すべてのリージョン',
+  'View data policy': 'データポリシーを表示',
+  'One model name for many models': '複数のモデルを 1 つのモデル名で',
+  'View router': 'ルーターを表示',
+  'Generate from your app with an SDK': 'アプリから SDK で生成',
+  'No model': 'モデルなし',
+  'Top models': '上位のモデル',
+  'Requests in the last 24 hours': '過去 24 時間のリクエスト',
+
+  // AI: Connect dialog
+  'SDK / Tool': 'SDK / ツール',
+  'Non-streaming': '非ストリーミング',
+  'Install the Java SDK': 'Java SDK のインストール',
+  'Install the Rust SDK': 'Rust SDK のインストール',
+  'Node.js. Other languages and the setup are in Connect.':
+    'Node.js です。他の言語とセットアップは「接続」にあります。',
+
   // AI: generations list
   generations: '生成',
   '1 generation selected': '1 件の生成を選択中',
@@ -60,6 +93,11 @@ export const jaAIDictionary: Record<string, string> = {
   // AI: usage card
   'No output tokens yet': '出力トークンはまだありません',
   "Couldn't load output tokens": '出力トークンを読み込めませんでした',
+  'No input tokens yet': '入力トークンはまだありません',
+  "Couldn't load input tokens": '入力トークンを読み込めませんでした',
+  '{share} cached': '{share} がキャッシュ',
+  'Cached input': 'キャッシュ済み入力',
+  Cached: 'キャッシュ済み',
 
   // AI: generation types, modes and statuses
   Speech: '音声',
@@ -131,17 +169,23 @@ export const jaAIDictionary: Record<string, string> = {
     'ご利用のプランでは AI サービスを利用できません。',
 
   // AI: create generation, model
-  'The API lists text models only, so type the model by hand, as <providerId>/<model>.':
-    'API で一覧取得できるのはテキストモデルのみです。モデルは <providerId>/<model> の形式で直接入力してください。',
+  'The models could not be listed. You can still type one.':
+    'モデルを一覧表示できませんでした。モデル名は入力できます。',
+  'No provider of this project lists a text model.':
+    'このプロジェクトのプロバイダーにはテキストモデルがありません。',
+  'No provider of this project lists an image model.':
+    'このプロジェクトのプロバイダーには画像モデルがありません。',
+  'No provider of this project lists a speech model.':
+    'このプロジェクトのプロバイダーには音声モデルがありません。',
+  'No provider of this project lists a video model.':
+    'このプロジェクトのプロバイダーには動画モデルがありません。',
   'The provider "{providerId}" was not found in this project.':
     'プロバイダー「{providerId}」はこのプロジェクトに見つかりませんでした。',
   'This provider is disabled.': 'このプロバイダーは無効です。',
-  '{provider} providers cannot generate images.':
-    '{provider} のプロバイダーでは画像を生成できません。',
-  '{provider} providers cannot generate speech.':
-    '{provider} のプロバイダーでは音声を生成できません。',
-  '{provider} providers cannot generate videos.':
-    '{provider} のプロバイダーでは動画を生成できません。',
+  'This model does not generate text.': 'このモデルはテキストを生成しません。',
+  'This model does not generate images.': 'このモデルは画像を生成しません。',
+  'This model does not generate speech.': 'このモデルは音声を生成しません。',
+  'This model does not generate videos.': 'このモデルは動画を生成しません。',
   'This model is not in the allowed models of the provider.':
     'このモデルはプロバイダーの許可モデルに含まれていません。',
   'The AI data policy of this project blocks this model: it may keep the data it is sent.':
@@ -319,8 +363,8 @@ export const jaAIDictionary: Record<string, string> = {
   'Built in': '組み込み',
   'Blocked by data policy': 'データポリシーによりブロック',
   'Bring your own key (BYOK)': '独自のキーを利用 (BYOK)',
-  'Appwrite models work out of the box. Add an OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to call its models with your own key, contract and pricing.':
-    'Appwrite のモデルは設定なしですぐに使えます。OpenAI、Anthropic、Gemini、OpenRouter、またはその他の OpenAI 互換プロバイダーを追加すると、独自のキー、契約、料金でそのモデルを呼び出せます。',
+  'Appwrite models work out of the box.\nAdd OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to use your own key.':
+    'Appwrite のモデルは設定なしですぐに使えます。\nOpenAI、Anthropic、Gemini、OpenRouter、またはその他の OpenAI 互換プロバイダーを追加すると、独自のキーで利用できます。',
   'this provider': 'このプロバイダー',
   'Are you sure you want to delete {name}? Generations that use {models} models will start to fail. This action cannot be undone.':
     '{name} を削除してもよろしいですか? {models} のモデルを使用する生成は失敗するようになります。この操作は元に戻せません。',
@@ -377,15 +421,15 @@ export const jaAIDictionary: Record<string, string> = {
     'このプロバイダーはこのプロジェクトに存在しないか、削除されています。',
   'Open settings': '設定を開く',
   'This provider is disabled': 'このプロバイダーは無効です',
-  'A disabled provider refuses generations and does not list its models. Enable it to use its models again.':
-    '無効なプロバイダーは生成を拒否し、モデルの一覧も返しません。モデルを再び使用するには、有効にしてください。',
+  'A disabled provider refuses generations and does not list its models.\nEnable it to use its models again.':
+    '無効なプロバイダーは生成を拒否し、モデルの一覧も返しません。\nモデルを再び使用するには、有効にしてください。',
   'Enable provider': 'プロバイダーを有効化',
   'Failed to load models': 'モデルの読み込みに失敗しました',
   'Loading models...': 'モデルを読み込んでいます...',
   'No model matches the allowed models':
     '許可モデルに一致するモデルがありません',
-  'None of the models the provider lists matches its allowed models. A model that the allowed models name exactly can still be used.':
-    'プロバイダーが一覧で返すモデルの中に、許可モデルに一致するものがありません。許可モデルに正確な名前で登録されているモデルは、引き続き使用できます。',
+  'None of the models the provider lists matches its allowed models.\nA model that the allowed models name exactly can still be used.':
+    'プロバイダーが一覧で返すモデルの中に、許可モデルに一致するものがありません。\n許可モデルに正確な名前で登録されているモデルは、引き続き使用できます。',
   'This provider does not list its models':
     'このプロバイダーはモデルの一覧を提供していません',
   'Any model name can still be used in a generation, after the provider ID and a slash.':
@@ -398,8 +442,6 @@ export const jaAIDictionary: Record<string, string> = {
     '{count} 件の許可パターンのいずれかに一致するモデルのみ呼び出せます。',
   'Their data terms are the ones set for the provider.':
     'データ取り扱い条件には、プロバイダーに設定されたものが適用されます。',
-  'This list shows text models. Image, speech and video models are not listed by the API.':
-    'この一覧に表示されるのはテキストモデルです。画像、音声、動画のモデルは API の一覧には含まれません。',
   Context: 'コンテキスト',
   'Max output': '最大出力',
   '{count} parameters supported': '{count} 件のパラメーターに対応',
@@ -412,6 +454,7 @@ export const jaAIDictionary: Record<string, string> = {
   'Context window': 'コンテキストウィンドウ',
   '{count} tokens': '{count} トークン',
   'Supported parameters': '対応パラメーター',
+  'Supported parameter': '対応パラメーター',
   'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.':
     '独自のプロバイダーについて Appwrite が把握しているのは、すべてのモデルが受け付ける 2 つのパラメーターだけです。それ以外のパラメーターはそのまま渡され、受け付けるかどうかはプロバイダーが判断します。',
   Example: '例',
@@ -514,10 +557,8 @@ export const jaAIDictionary: Record<string, string> = {
     '生成で使用できるモデルを、チェックを入れたリージョンで稼働するモデルに制限します。すべてのリージョンにチェックが入っている場合は、どのモデルでも使用できます。',
   'At least one region must stay allowed':
     '少なくとも 1 つのリージョンを許可する必要があります',
-  'Models may run in any region, including models that do not declare one.':
-    'リージョンを明示していないモデルも含め、どのリージョンで稼働するモデルでも使用できます。',
-  'Only models that run in the checked regions are allowed. Models that do not declare a region are blocked.':
-    'チェックを入れたリージョンで稼働するモデルのみ使用できます。リージョンを明示していないモデルはブロックされます。',
+  'Models that do not declare a region are allowed only while every region is checked.':
+    'リージョンを明示していないモデルは、すべてのリージョンにチェックが入っている場合のみ使用できます。',
 
   // AI: regions
   'European Union': '欧州連合',
@@ -536,8 +577,8 @@ export const jaAIDictionary: Record<string, string> = {
   'Add guardrail': 'ガードレールを追加',
   'Guardrail ID': 'ガードレール ID',
   'No guardrails yet': 'ガードレールはまだありません',
-  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations. Create one, then add it to the API keys, functions and sites it should check.':
-    'ガードレールは、テキスト生成に含まれるシークレット、個人データ、パターン、語句を検出、マスク、ブロックします。作成したら、チェックしたい API キー、関数、サイトに追加してください。',
+  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations.\nCreate one, then add it to the API keys, functions and sites it should check.':
+    'ガードレールは、テキスト生成に含まれるシークレット、個人データ、パターン、語句を検出、マスク、ブロックします。\n作成したら、チェックしたい API キー、関数、サイトに追加してください。',
   'A guardrail checks text generations of the API keys, functions and sites you add it to.':
     'ガードレールは、追加先の API キー、関数、サイトのテキスト生成をチェックします。',
   'Guardrail created. Add it to an API key, function or site to use it.':

@@ -216,7 +216,7 @@ pub(crate) async fn reserve_email_target(
 ) -> DbResult<Option<Document>> {
     let existing = db.authorization().skip(db.find_one("targets", vec![Query::equal("identifier", [email])])).await?;
     if !existing.is_empty() {
-        if existing.string_or_empty("userInternalId") != user.sequence.to_string() {
+        if existing.string_or_empty("userInternalId") != user.sequence {
             return Err(utopia_database::Error::new(
                 Kind::Duplicate,
                 "The address is already a target of another user",
@@ -340,7 +340,7 @@ pub(crate) async fn write_identity(
     let mut identity = Document::default();
     identity.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
     identity.put("$permissions", appwrite_core::database::users::user_permissions(&user.id));
-    identity.put("userInternalId", documents::internal_id(user.sequence));
+    identity.put("userInternalId", documents::internal_id(&user.sequence));
     identity.put("userId", Value::from(user.id.as_str()));
     identity.put("provider", Value::from(provider));
     identity.put("providerUid", Value::from(provider_uid));

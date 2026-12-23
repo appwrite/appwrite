@@ -34,7 +34,7 @@ use tower::{Service, ServiceBuilder};
 use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
-pub use context::{Context, EventState, Mode, Store};
+pub use context::{Context, Emission, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
 pub use params::ActionContext;
 pub use read_ahead::remember;
@@ -81,6 +81,15 @@ impl ReadAhead<'_> {
     pub fn param(&self, key: &str) -> Option<&str> {
         self.params.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.as_str())
     }
+}
+
+/// A database failure an edition may answer with a type of its own ([`Hooks::database_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseFailure {
+    /// A database pool lent the request no connection in time.
+    PoolExhausted,
+    /// A commit was sent but its result could not be confirmed.
+    CommitUnconfirmed,
 }
 
 /// Audit labels (`audits.event`, `audits.resource`).
@@ -135,6 +144,7 @@ pub struct Route {
 pub enum Group {
     /// `api`: authentication, scopes, abuse and events.
     Api,
+    General,
     /// `auth`: the project's authentication methods apply.
     Auth,
     /// `session`: the route creates a session.
@@ -149,6 +159,8 @@ pub enum Group {
     Organization,
     /// `database`, a project service the console has none of.
     Database,
+    /// Database schema operations.
+    Schema,
     /// `functions`, a project service the console has none of.
     Functions,
     /// `sites`, a project service the console has none of.
@@ -156,14 +168,33 @@ pub enum Group {
     /// `messaging`, a project service the console has none of.
     Messaging,
     Account,
+    Advisor,
+    Alerts,
+    Avatars,
+    Escalations,
+    GraphQL,
     Health,
+    Locale,
+    Migrations,
+    Notifications,
     /// `mock`: the routes the e2e suites stand in for third parties with, served in development
     /// only.
     Mock,
     Presences,
+    Project,
     Projects,
+    Proxy,
+    Reviews,
+    /// `s3`: the S3 compatibility gateway (SigV4 auth, XML errors, no `api` hooks).
+    S3,
     Storage,
     Teams,
+    Token,
+    Tokens,
+    Usage,
+    Vcs,
+    Videos,
+    Webhooks,
     /// `transactions`: the databases' transactions.
     Transactions,
     Users,
@@ -505,8 +536,9 @@ macro_rules! route {
         labels: $labels:expr,
         $(summary: $summary:expr,
           description: $description:expr,
-          group: $group:expr,
+          $(group: $group:expr,)?
           auth: $auth:expr,
+          $(preview_only: $preview_only:expr,)?
           $(preview_only_platforms: $preview_only_platforms:expr,)?
           $(method_type: $method_type:expr,)?
           $(content_type: $content_type:expr,)?
@@ -534,7 +566,8 @@ macro_rules! route {
             $groups,
             $crate::platform::Labels {
                 $(contract: Some(&$crate::platform::params::Contract {
-                    summary: $summary, description: $description, group: $group, auth: $auth,
+                    summary: $summary, description: $description, group: $crate::route!(@or [None] $(Some($group))?), auth: $auth,
+                    preview_only: $crate::route!(@or [false] $($preview_only)?),
                     preview_only_platforms: $crate::route!(@or [&[]] $($preview_only_platforms)?),
                     method_type: $crate::route!(@or [None] $(Some($method_type))?),
                     content_type: $crate::route!(@or [None] $(Some($content_type))?),
@@ -751,6 +784,12 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// Whether `route` echoes any CORS origin with credentials disabled
+    /// (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+    fn permissive_origin(&self, _route: &Route) -> bool {
+        false
+    }
+
     /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
     /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
     /// configures its own: every project allows them as origins, and they get no certificate.
@@ -814,6 +853,59 @@ pub trait Hooks: Send + Sync + 'static {
         Ok(())
     }
 
+    /// Runs in `Users\Base::createUser` once the user is inserted, before its targets are made, for
+    /// every route that creates a user through it: an edition that bounds the users a project holds
+    /// (Cloud's environments hold 100, whatever their user-limit policy allows) counts them here
+    /// and refuses. The edition removes the user it refuses: an error fails the request and leaves
+    /// the document as it is. The count must be exact (read on the primary, after the insert's
+    /// commit, as PHP's `Decorator` on `users` creates does), so that concurrent creations cannot
+    /// pass the bound. Not called for sign-up and the other creations that have no `createUser`.
+    /// Nothing by default.
+    fn user_created<'a>(
+        &'a self,
+        _context: &'a Context,
+        _db: &'a Database,
+        _user: &'a utopia_database::Document,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// The listeners of the event bus, in the order they run, made once at boot
+    /// (`app/listeners.php`). An edition's list takes CE's from [`crate::bus::listeners`],
+    /// without the listeners it replaces, and adds its own after them.
+    fn listeners(&self) -> Vec<Box<dyn crate::bus::Listener>> {
+        crate::bus::listeners()
+    }
+
+    /// Sends a verified webhook this region has nothing to do for to the edition's other regions
+    /// (PHP: `preprocessEvent()`), without waiting for them. `false`, with nothing sent, has PHP
+    /// serve the webhook and send the copies. An edition with several regions must override this.
+    fn forward_webhook<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+
+    /// Self-hosted installations allow one console organization.
+    fn single_organization(&self) -> bool {
+        true
+    }
+
+    /// Editions may protect a membership that owns a billing resource.
+    fn validate_membership_delete<'a>(
+        &'a self,
+        _db: &'a Database,
+        _team: &'a Team,
+        _profile: &'a User,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
+    /// its context exists: `context.user` is the one the action set. Keep small owned values, not
+    /// the context. Not called for a failed request or in shadow mode, which run no such hook.
+    fn finishing(&self, _context: &Context) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        None
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.
@@ -825,6 +917,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// Edits the usage message of an execution that ran within the request `context` serves,
+    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
+    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
+    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 
     /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
     /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
@@ -847,6 +946,11 @@ pub trait Hooks: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Option<Database>>> {
         Box::pin(async { Ok(None) })
     }
+
+    /// Runs after a file upload completes (`createFile`), before the response is sent:
+    /// Cloud queues a threat scan (`v1-threats`) with the completed file document (including
+    /// `$sequence`, which the response model omits). Nothing by default.
+    fn file_created(&self, _context: &mut Context, _file: &utopia_database::Document) {}
 
     /// Runs after a list of a database's documents was read, before the response is sent
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
@@ -880,14 +984,14 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
-    /// The type a request is answered with when a database pool lent it no connection in time
-    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
-    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
-    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
-    /// write). `may_have_applied` is whether a write or transaction of the request got a
-    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
-    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
-    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    /// The type a request that ended in `failure` ([`crate::Error::database_failure`]) is
+    /// answered with, for an edition with types of its own (Cloud's `Pool` throws
+    /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
+    /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
+    /// whether an earlier write or transaction of the request may be stored
+    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
+    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
         None
     }
 
@@ -949,6 +1053,8 @@ pub struct Finished {
     pub params: Vec<(String, String)>,
     /// The request's authorization, shared by its databases.
     pub authorization: Arc<Authorization>,
+    /// What [`Hooks::finishing`] kept of the request.
+    pub kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl Finished {
@@ -991,8 +1097,8 @@ pub struct Platform {
 }
 
 /// The routing table, shared by the platform's clones (one per request).
-struct Routes {
-    router: Router<Arc<Route>>,
+pub(in crate::platform) struct Routes {
+    pub(in crate::platform) router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
@@ -1113,7 +1219,7 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state.clone()))
+            .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(layers::ShedLayer::new(state.is_shadow()))

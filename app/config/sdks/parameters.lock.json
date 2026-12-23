@@ -3159,6 +3159,10 @@
             "notificationId",
             "read"
         ],
+        "notifications.updateMany": [
+            "read",
+            "queries"
+        ],
         "organization.createEphemeralProjectKey": [
             "projectId",
             "scopes",

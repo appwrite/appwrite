@@ -3,8 +3,12 @@ import {
   AI_CONNECT_API_KEY_PLACEHOLDER,
   AI_CONNECT_API_KEY_SCOPES,
   AI_CONNECT_ENTRIES,
+  AI_CONNECT_FALLBACK_CONTEXT_TOKENS,
+  buildAIConnectPrompt,
+  getAIConnectDefaultPackageManager,
   getAIConnectEntries,
   getAIConnectEntry,
+  getAIConnectModels,
   getAIOpenAICompatibleBaseUrl,
   type AIConnectContext,
   type AIConnectEntry,
@@ -128,6 +132,33 @@ describe('AI connect catalog', () => {
     }
   })
 
+  test('coding agents are the entries that send tools', () => {
+    expect(
+      AI_CONNECT_ENTRIES.filter((entry) => entry.sendsTools).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(['opencode', 'continue', 'cline', 'zed', 'goose'])
+  })
+
+  test('an entry that sends tools is offered the models that take them', () => {
+    const models = [
+      { id: 'appwrite/a', supportedParameters: ['messages', 'temperature'] },
+      { id: 'appwrite/b', supportedParameters: ['messages', 'tools'] },
+      { id: 'appwrite/c', supportedParameters: ['tools', 'toolChoice'] },
+    ]
+    const tool = getAIConnectEntry('opencode')!
+    const sdk = getAIConnectEntry('openai')!
+    expect(getAIConnectModels(models, tool).map((model) => model.id)).toEqual([
+      'appwrite/b',
+      'appwrite/c',
+    ])
+    expect(getAIConnectModels(models, sdk)).toEqual(models)
+    // When no model says it takes tools, every model is offered.
+    const withoutTools = models.slice(0, 1)
+    expect(getAIConnectModels(withoutTools, tool)).toEqual(withoutTools)
+    expect(getAIConnectModels([], tool)).toEqual([])
+  })
+
   test('the key the dialog offers can create and read generations', () => {
     expect(AI_CONNECT_API_KEY_SCOPES).toEqual([
       'ai.generations.read',
@@ -231,16 +262,29 @@ describe('AI connect snippets', () => {
     }
   })
 
-  test('the OpenCode config names the provider, the base URL and the model', () => {
-    const config = JSON.parse(fileOf('opencode', 'opencode.json').code)
-    expect(config.provider.appwrite.npm).toBe('@ai-sdk/openai-compatible')
-    expect(config.provider.appwrite.options).toEqual({
-      baseURL: ctx.baseUrl,
-      apiKey: AI_CONNECT_API_KEY_PLACEHOLDER,
-    })
-    expect(config.provider.appwrite.models).toEqual({
-      [ctx.model]: { name: ctx.model },
-    })
+  test('the OpenCode config names the provider, the base URL and the model, and reads the key from the environment', () => {
+    const file = fileOf('opencode', 'opencode.json')
+    const config = JSON.parse(file.code)
+    // `providers`, `package` and `settings`: `provider`, `npm` and `options` are deprecated.
+    expect(config.provider).toBeUndefined()
+    const provider = config.providers.appwrite
+    expect(provider.package).toBe('@opencode/ai/providers/openai-compatible')
+    expect(provider.settings).toEqual({ baseURL: ctx.baseUrl })
+    // `env` names the variable; the key itself is never in the file.
+    expect(provider.env).toEqual(['APPWRITE_API_KEY'])
+    expect(file.code).not.toContain(AI_CONNECT_API_KEY_PLACEHOLDER)
+    expect(provider.models).toEqual({ [ctx.model]: { name: ctx.model } })
+    // The default model is the provider ID, a slash, and the model's key.
+    expect(config.model).toBe(`appwrite/${ctx.model}`)
+    expect(fileOf('opencode', 'Terminal').code).toContain(
+      `export APPWRITE_API_KEY=${AI_CONNECT_API_KEY_PLACEHOLDER}\nopencode`,
+    )
+  })
+
+  test('Continue can use the model in Agent mode', () => {
+    const config = fileOf('continue', 'config.yaml').code
+    expect(config).toContain('    useResponsesApi: false\n')
+    expect(config).toContain('    capabilities:\n      - tool_use')
   })
 
   test('the Zed settings keep the key out of settings.json', () => {
@@ -251,7 +295,11 @@ describe('AI connect snippets', () => {
       .appwrite
     expect(provider.api_url).toBe(ctx.baseUrl)
     expect(provider.available_models).toEqual([
-      { name: ctx.model, display_name: ctx.model, max_tokens: 128000 },
+      {
+        name: ctx.model,
+        display_name: ctx.model,
+        max_tokens: AI_CONNECT_FALLBACK_CONTEXT_TOKENS,
+      },
     ])
     expect(fileOf('zed', 'Terminal').code).toContain(
       `export APPWRITE_API_KEY=${AI_CONNECT_API_KEY_PLACEHOLDER}`,
@@ -263,18 +311,39 @@ describe('AI connect snippets', () => {
     expect(provider.base_url).toBe(`${ctx.baseUrl}/chat/completions`)
     expect(provider.api_key_env).toBe('APPWRITE_API_KEY')
     expect(provider.models).toEqual([
-      { name: ctx.model, context_limit: 128000 },
+      { name: ctx.model, context_limit: AI_CONNECT_FALLBACK_CONTEXT_TOKENS },
     ])
     expect(fileOf('goose', 'appwrite.json').code).not.toContain(
       AI_CONNECT_API_KEY_PLACEHOLDER,
     )
     expect(fileOf('goose', 'Terminal').code).toContain(
-      `export APPWRITE_API_KEY="${AI_CONNECT_API_KEY_PLACEHOLDER}"`,
+      `export APPWRITE_API_KEY="${AI_CONNECT_API_KEY_PLACEHOLDER}"\ngoose session --provider appwrite --model ${ctx.model}`,
     )
+  })
+
+  test("Zed and Goose are told the model's context window when it says", () => {
+    const withContext = { ...ctx, contextTokens: 262144 }
+    const zed = JSON.parse(
+      getAIConnectEntry('zed')
+        ?.files(withContext)
+        .find((file) => file.label === 'settings.json')?.code ?? '',
+    )
+    expect(
+      zed.language_models.openai_compatible.appwrite.available_models[0]
+        .max_tokens,
+    ).toBe(262144)
+    const goose = JSON.parse(
+      getAIConnectEntry('goose')
+        ?.files(withContext)
+        .find((file) => file.label === 'appwrite.json')?.code ?? '',
+    )
+    expect(goose.models[0].context_limit).toBe(262144)
   })
 
   test('LibreChat reads the key from its .env file', () => {
     const config = fileOf('librechat', 'librechat.yaml').code
+    // LibreChat ignores a config without its version.
+    expect(config).toStartWith('version: 1.3.19\nendpoints:\n')
     expect(config).toContain("apiKey: '${APPWRITE_API_KEY}'")
     expect(config).toContain(`baseURL: '${ctx.baseUrl}'`)
     expect(config).not.toContain(AI_CONNECT_API_KEY_PLACEHOLDER)
@@ -284,8 +353,13 @@ describe('AI connect snippets', () => {
   })
 
   test('the Appwrite SDK samples call the AI service, and one streams', () => {
+    expect(
+      getAIConnectEntry('appwrite')
+        ?.files(ctx)
+        .map((file) => file.label),
+    ).toEqual(['Streaming', 'Non-streaming'])
     for (const [label, method] of [
-      ['Node.js', 'await ai.createTextGeneration({'],
+      ['Non-streaming', 'await ai.createTextGeneration({'],
       ['Streaming', 'ai.createTextGenerationStream({'],
     ]) {
       const { code } = fileOf('appwrite', label)
@@ -313,6 +387,21 @@ describe('AI connect snippets', () => {
     )
   })
 
+  test('the SDK samples print an answer', () => {
+    expect(fileOf('vercel-ai-sdk', 'index.ts').code).toEndWith(
+      'console.log(text);',
+    )
+    expect(fileOf('langchain', 'JavaScript').code).toEndWith(
+      "const response = await model.invoke('Hello!');\nconsole.log(response.content);",
+    )
+    expect(fileOf('langchain', 'Python').code).toEndWith(
+      'response = model.invoke("Hello!")\nprint(response.content)',
+    )
+    expect(fileOf('llamaindex', 'Python').code).toEndWith(
+      'print(llm.complete("Hello!"))',
+    )
+  })
+
   test('tools set up in their own settings get numbered steps as plain text', () => {
     for (const id of ['cline', 'open-webui', 'n8n', 'jan']) {
       const files = getAIConnectEntry(id)?.files(ctx) ?? []
@@ -327,5 +416,75 @@ describe('AI connect snippets', () => {
     for (const entry of AI_CONNECT_ENTRIES) {
       expect(codeOf(entry)).not.toContain('—')
     }
+  })
+})
+
+describe('the AI connect prompt', () => {
+  const input = {
+    projectId,
+    projectName: 'My project',
+    endpoint,
+    model: ctx.model,
+  }
+
+  test("a model's drawer copies the same text as the Connect dialog's AI tab", () => {
+    // The drawer names only the language; the AI tab also sends the package
+    // manager it starts on.
+    const drawer = buildAIConnectPrompt({
+      ...input,
+      entryId: 'appwrite',
+      languageId: 'node',
+    })
+    const connect = buildAIConnectPrompt({
+      ...input,
+      entryId: 'appwrite',
+      languageId: 'node',
+      packageManagerId: getAIConnectDefaultPackageManager('node'),
+    })
+    expect(drawer).toBe(connect)
+  })
+
+  test('the Appwrite SDK prompt has the install step, both samples and the key', () => {
+    const prompt = buildAIConnectPrompt({
+      ...input,
+      entryId: 'appwrite',
+      languageId: 'python',
+    })
+    expect(prompt).toStartWith(
+      'Call AI models from this app through Appwrite, using the setup below.\n',
+    )
+    expect(prompt).toContain('- Project ID: `project-1`')
+    expect(prompt).toContain('- Project name: My project')
+    expect(prompt).toContain(`- Endpoint: \`${endpoint}\``)
+    expect(prompt).toContain('- SDK / Platform: Appwrite SDK, Python\n')
+    expect(prompt).toContain(`- Model: \`${ctx.model}\``)
+    expect(prompt).toContain('## Install the Python SDK')
+    expect(prompt).toContain('pip install appwrite')
+    expect(prompt).toContain('## Code')
+    expect(prompt.indexOf('### `Streaming`')).toBeLessThan(
+      prompt.indexOf('### `Non-streaming`'),
+    )
+    expect(prompt).toContain('ai.create_text_generation_stream(')
+    expect(prompt).toContain('ai.create_text_generation(')
+    expect(prompt).toContain(
+      `- Replace \`${AI_CONNECT_API_KEY_PLACEHOLDER}\` with an Appwrite API key that has the \`ai.generations.write\` scope.`,
+    )
+    expect(prompt).toContain('`<providerId>/<model>`')
+    expect(prompt).toContain('- Prefer the latest Appwrite SDK release')
+    expect(prompt).not.toContain('Base URL')
+  })
+
+  test('a tool prompt has its steps and the base URL, and no install step', () => {
+    const tool = getAIConnectEntries('tool')[0]
+    const prompt = buildAIConnectPrompt({ ...input, entryId: tool.id })
+    expect(prompt).toStartWith(
+      `Set up ${tool.name} to call AI models through Appwrite, using the steps below.\n`,
+    )
+    expect(prompt).toContain(`- SDK / Platform: ${tool.name}\n`)
+    expect(prompt).toContain(`- Base URL: \`${ctx.baseUrl}\``)
+    expect(prompt).toContain('## Setup')
+    expect(prompt).toContain('`Authorization: Bearer`')
+    expect(prompt).not.toContain('## Install')
+    expect(prompt).not.toContain('Prefer the latest Appwrite SDK release')
   })
 })

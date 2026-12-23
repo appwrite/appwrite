@@ -464,8 +464,178 @@ test.describe('ai provider page', () => {
       'anthropic/claude-haiku-5-5',
     )
     await expect(page).toHaveURL(
-      (url) => url.pathname === AI && url.search === '',
+      (url) => url.pathname === `${AI}/generations` && url.search === '',
     )
+    expect(unansweredProductCalls(state)).toEqual([])
+  })
+
+  test("a model's example is Node.js, and Connect has the rest with the same prompt", async ({
+    page,
+  }) => {
+    const copied = await captureClipboard(page)
+    await open(page, `${PROVIDERS}/anthropic`)
+    const haiku = row(page, 'anthropic/claude-haiku-5-5')
+    await haiku.getByText('200K').click({ timeout: 30_000 })
+    const drawer = page.getByRole('dialog', { name: 'Model' })
+
+    // Streaming first, then non-streaming.
+    await expect(
+      drawer.getByRole('tab', { name: 'Streaming', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(drawer).toContainText('ai.createTextGenerationStream({')
+    await drawer.getByRole('tab', { name: 'Non-streaming' }).click()
+    await expect(drawer).toContainText('ai.createTextGeneration({')
+    await expect(drawer).toContainText("model: 'anthropic/claude-haiku-5-5'")
+
+    await drawer.getByRole('button', { name: 'Copy prompt' }).click()
+    await expect.poll(async () => (await copied()).length).toBe(1)
+
+    // Connect opens in place of the drawer, on the AI tab with this model.
+    await drawer.getByRole('button', { name: 'Connect', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect to your project' })
+    await expect(dialog).toBeVisible({ timeout: 30_000 })
+    await expect(drawer).toHaveCount(0)
+    await expect(
+      dialog.getByRole('tab', { name: 'AI', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByLabel('SDK / Tool', { exact: true })).toHaveText(
+      'Appwrite SDK',
+    )
+    await expect(dialog.getByLabel('Model', { exact: true })).toHaveValue(
+      'anthropic/claude-haiku-5-5',
+    )
+
+    await dialog.getByRole('button', { name: 'Copy prompt' }).click()
+    await expect.poll(async () => (await copied()).length).toBe(2)
+    const [fromDrawer, fromConnect] = await copied()
+    expect(fromDrawer).toContain('anthropic/claude-haiku-5-5')
+    expect(fromConnect).toBe(fromDrawer)
+
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+
+    // Opened from the header, Connect starts on its own default model again.
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: /Connect/ })
+      .click()
+    await expect(
+      dialog.getByRole('tab', { name: 'AI', exact: true }),
+    ).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByLabel('Model', { exact: true })).not.toHaveValue(
+      'anthropic/claude-haiku-5-5',
+    )
+  })
+
+  test('lists models of every type, filters them by type, and opens a media model', async ({
+    page,
+  }) => {
+    const state = await open(page, `${PROVIDERS}/appwrite`)
+    const text = row(page, 'appwrite/gpt-5.2')
+    const image = row(page, 'appwrite/gpt-image-2')
+    await expect(text).toBeVisible({ timeout: 30_000 })
+    await expect(text).toContainText('Text')
+    await expect(text).toContainText('parameters supported')
+    await expect(image).toContainText('Image')
+    await expect(image).not.toContainText('parameters supported')
+    await expect(row(page, 'appwrite/gpt-4o-mini-tts')).toContainText('Speech')
+    await expect(row(page, 'appwrite/sora-2')).toContainText('Video')
+
+    // The type is filtered with `contains`: a model can have more than one.
+    await page.getByRole('button', { name: 'Filters' }).click()
+    const filters = page.getByRole('tabpanel', { name: 'Filters' })
+    await filters.getByRole('combobox').first().click()
+    await page.getByRole('option', { name: 'Type', exact: true }).click()
+    await filters.getByRole('combobox').filter({ hasText: 'Select' }).click()
+    await page.getByRole('option', { name: 'Image', exact: true }).click()
+    await filters.getByRole('button', { name: 'Add filter' }).click()
+    await expect(text).toHaveCount(0)
+    await expect(image).toBeVisible()
+    expect(
+      queriesOf(
+        sent(state, 'GET', '/ai/providers/appwrite/models').at(-1)!.url,
+      ),
+    ).toContainEqual({
+      method: 'contains',
+      attribute: 'types',
+      values: ['image'],
+    })
+    await page.keyboard.press('Escape')
+
+    // A media model has no parameters and no text sample.
+    await image.getByText('Image', { exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: 'Model' })
+    await expect(drawer).toContainText('appwrite/gpt-image-2')
+    await expect(drawer).toContainText('Image')
+    await expect(
+      drawer.getByRole('heading', { name: 'Supported parameters' }),
+    ).toHaveCount(0)
+    await expect(drawer.getByRole('heading', { name: 'Example' })).toHaveCount(
+      0,
+    )
+
+    // Its generation starts on its type.
+    await drawer.getByRole('link', { name: 'Create generation' }).click()
+    const create = page.getByRole('dialog', { name: 'Create generation' })
+    await expect(create).toBeVisible({ timeout: 30_000 })
+    await expect(create.getByRole('tab', { name: 'Image' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(create.getByLabel('Model')).toHaveValue('appwrite/gpt-image-2')
+    expect(unansweredProductCalls(state)).toEqual([])
+  })
+
+  test('filters and sorts models, and keeps both in the URL', async ({
+    page,
+  }) => {
+    const state = await open(page, `${PROVIDERS}/anthropic`)
+    const sonnet = row(page, 'anthropic/claude-sonnet-5-5')
+    const haiku = row(page, 'anthropic/claude-haiku-5-5')
+    await expect(sonnet).toBeVisible({ timeout: 30_000 })
+    const models = () =>
+      sent(state, 'GET', '/ai/providers/anthropic/models').map((request) =>
+        queriesOf(request.url),
+      )
+    // Models are listed by ID unless another order is picked.
+    expect(models()[0]).toContainEqual({ method: 'orderAsc', attribute: '$id' })
+
+    // A model is filtered by the name shown; the API gets the model ID.
+    await page.getByRole('button', { name: 'Filters' }).click()
+    const filters = page.getByRole('tabpanel', { name: 'Filters' })
+    await filters.getByRole('combobox').first().click()
+    await page.getByRole('option', { name: 'Model', exact: true }).click()
+    await filters.getByRole('textbox').fill('anthropic/claude-haiku-5-5')
+    await filters.getByRole('button', { name: 'Add filter' }).click()
+    await expect(sonnet).toHaveCount(0)
+    await expect(haiku).toBeVisible()
+    await expect(page).toHaveURL(/[?&]query=/)
+    await expect
+      .poll(() => models().at(-1))
+      .toContainEqual(
+        expect.objectContaining({
+          attribute: '$id',
+          values: ['claude-haiku-5-5'],
+        }),
+      )
+    await page.keyboard.press('Escape')
+
+    // The order comes from the URL and goes to the API.
+    await page.goto(`${PROVIDERS}/anthropic?sort=contextTokens_desc`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(sonnet).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('tbody tr').first()).toContainText('sonnet')
+    expect(models().at(-1)).toContainEqual({
+      method: 'orderDesc',
+      attribute: 'contextTokens',
+    })
+    await page.goto(`${PROVIDERS}/anthropic?sort=contextTokens_asc`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.locator('tbody tr').first()).toContainText('haiku', {
+      timeout: 30_000,
+    })
     expect(unansweredProductCalls(state)).toEqual([])
   })
 
@@ -601,9 +771,10 @@ test.describe('ai data policy', () => {
     ).toBeChecked()
     await expect(main.getByRole('checkbox')).toHaveCount(8)
     await expect(main.getByRole('checkbox', { checked: true })).toHaveCount(8)
-    await expect(
-      page.getByText('Models may run in any region', { exact: false }),
-    ).toBeVisible()
+    const regionsNote = page.getByText(
+      'Models that do not declare a region are allowed only while every region is checked.',
+    )
+    await expect(regionsNote).toBeVisible()
     await expect(update('Regions')).toBeDisabled()
 
     // Without one region, the seven others are named.
@@ -612,14 +783,8 @@ test.describe('ai data policy', () => {
     await save('Regions', {
       regions: ['eu', 'us', 'uk', 'ca', 'au', 'sg', 'in'],
     })
-    await expect(
-      page.getByText(
-        'Only models that run in the checked regions are allowed.',
-        {
-          exact: false,
-        },
-      ),
-    ).toBeVisible()
+    // The note stays the same whatever is checked.
+    await expect(regionsNote).toBeVisible()
 
     // Every region again is the API's "any region".
     await region('Japan').click()
@@ -732,3 +897,22 @@ test.describe('ai providers availability', () => {
     expect(asked()).toEqual([])
   })
 })
+
+/** What the page wrote to the clipboard, without asking the browser for permission. */
+async function captureClipboard(page: Page) {
+  await page.addInitScript(() => {
+    const copied: string[] = []
+    ;(window as unknown as { __copied: string[] }).__copied = copied
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+        readText: async () => copied.at(-1) ?? '',
+      },
+    })
+  })
+  return () =>
+    page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)
+}

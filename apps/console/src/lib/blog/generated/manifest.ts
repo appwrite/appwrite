@@ -3,6 +3,62 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-java-runtime",
+    "href": "/blog/post/announcing-java-runtime",
+    "title": "Announcing Java runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs Java functions. Write serverless functions on Java 25 or Java 27, add Maven dependencies with Gradle, and call Appwrite from your code.",
+    "date": "2026-12-21",
+    "lastUpdated": "2026-12-21",
+    "timeToRead": 6,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-java-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "announcing-runtime-logs",
+    "href": "/blog/post/announcing-runtime-logs",
+    "title": "Announcing runtime logs for Functions, Sites, and databases",
+    "description": "Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.",
+    "date": "2026-12-21",
+    "lastUpdated": "2026-12-21",
+    "timeToRead": 7,
+    "author": "torsten-dittmann",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-runtime-logs/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "announcing-kotlin-runtime",
+    "href": "/blog/post/announcing-kotlin-runtime",
+    "title": "Announcing Kotlin runtimes for Appwrite Functions on Cloud",
+    "description": "Appwrite Cloud now runs Kotlin functions. Write serverless functions in Kotlin 2.3 or 2.5, add Gradle dependencies, and call Appwrite with the Kotlin SDK.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "jayesh-somani",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-kotlin-runtime/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "nodejs-json-parse-vulnerability-patched",
+    "href": "/blog/post/nodejs-json-parse-vulnerability-patched",
+    "title": "Node.js JSON.parse flaw: Appwrite function and site runtimes patched",
+    "description": "CVE-2026-143945 lets malformed JSON corrupt memory in Node.js 26. Appwrite Functions and Sites now run Node.js 26.15.1. Here's what changed and who must act.",
+    "date": "2026-12-18",
+    "lastUpdated": "2026-12-18",
+    "timeToRead": 5,
+    "author": "matej-baco",
+    "category": "security",
+    "featured": false,
+    "cover": "/images/blog/nodejs-json-parse-vulnerability-patched/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-dotnet-runtime",
     "href": "/blog/post/announcing-dotnet-runtime",
     "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",
@@ -5125,10 +5181,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "slug": "comparing-vibe-coding-tools",
     "href": "/blog/post/comparing-vibe-coding-tools",
     "title": "Best vibe coding tools in 2026: comparison and tradeoffs",
-    "description": "Compare the best vibe coding tools for developers, including Cursor, Windsurf, Claude Code, GitHub Copilot, Google Antigravity, OpenAI Codex, OpenCode, Bolt, Lovable, and more. See strengths, tradeoffs, pricing, and ideal use cases.",
+    "description": "Compare the best vibe coding tools for developers, including Cursor, Windsurf, Claude Code, GitHub Copilot, Google Antigravity, Google AI Studio, OpenAI Codex, OpenCode, Bolt, Lovable, and more. See strengths, tradeoffs, pricing, and ideal use cases.",
     "date": "2025-09-18",
-    "lastUpdated": "2026-05-04",
-    "timeToRead": 13,
+    "lastUpdated": "2026-12-22",
+    "timeToRead": 14,
     "author": [
       "eldad-fux",
       "ebenezer-don"

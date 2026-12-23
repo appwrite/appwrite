@@ -146,7 +146,7 @@ function GuardrailsFound({
 /**
  * The provider, by name, and the model, each linked to the provider's page.
  * Only what is there to open is linked: a provider can be deleted or disabled
- * since, and its page lists text models alone.
+ * since, and a model can be gone from its list.
  */
 function ProviderAndModel({
   projectId,
@@ -161,7 +161,7 @@ function ProviderAndModel({
   const { providerId, modelId } = splitModel(generation.model)
   const provider = providers.find((item) => item.$id === providerId)
   const { data: model } = useAIModel(
-    generation.type === 'text' && provider?.enabled ? projectId : null,
+    provider?.enabled ? projectId : null,
     providerId,
     modelId,
   )
@@ -300,7 +300,9 @@ export function GenerationDetailsDrawer({
       failedGenerationId.current = null
       return
     }
-    if (!query.isError || listedGeneration) return
+    // One the Console has, from the list or from creating it, stays open: the
+    // API logs a generation a moment after it answers.
+    if (!query.isError || generation) return
     if (failedGenerationId.current === generationId) return
     failedGenerationId.current = generationId
     toast.error(getErrorMessage(query.error, t('Failed to load generation')))
@@ -310,7 +312,7 @@ export function GenerationDetailsDrawer({
     generationId,
     query.isError,
     query.error,
-    listedGeneration,
+    generation,
     onOpenChange,
     t,
   ])

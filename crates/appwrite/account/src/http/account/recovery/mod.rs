@@ -8,6 +8,7 @@ use utopia_database::{Document, Query, Value};
 use utopia_http::Response;
 
 use appwrite_core::Result;
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Token, User};
 use appwrite_core::database::unique_id;
 use appwrite_core::platform::ActionContext;
@@ -41,7 +42,7 @@ pub(crate) async fn issue(
     let found = db.find_one("users", vec![Query::equal("email", [email])]).await?;
     let deliverable = !found.is_empty() && found.boolean("status") != Some(false);
     let (user_id, internal) = match deliverable {
-        true => (found.id().to_owned(), documents::internal_id(found.sequence_i64())),
+        true => (found.id().to_owned(), documents::internal_id(&found.sequence_text())),
         false => (unique_id(), Value::from(unique_id().as_str())),
     };
     let token = token_document(context, &user_id, internal, kind, hash, expire);
@@ -199,7 +200,7 @@ pub(crate) async fn reset(
                     .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
                 claimed = true;
             }
-            crate::changes::delete_recovery_tokens(&db, user.sequence).await?;
+            crate::changes::delete_recovery_tokens(&db, &user.sequence).await?;
             if !guarded {
                 updates.put("emailVerification", Value::Bool(true));
             }
@@ -219,6 +220,10 @@ pub(crate) async fn reset(
         crate::changes::invalidate_authentication(&db, &fresh, None).await?;
     }
     db.purge_cached_document("users", &fresh.id).await?;
+    if claimed {
+        // The recovery verified the address it claimed the account with.
+        context.dispatch(&EmailVerified { user: fresh.clone() }).await;
+    }
     context.mqtt_revoke(&fresh.id).await;
     if claimed {
         // Before the request's own event, which would reach the registrant with the claimant's data.

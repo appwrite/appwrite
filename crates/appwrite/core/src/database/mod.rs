@@ -15,11 +15,12 @@ pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
+pub mod project_keys;
 pub mod targets;
 pub mod users;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
@@ -29,7 +30,8 @@ use utopia_database::database::Hook;
 use utopia_database::event::Event;
 use utopia_database::hook::relationships::Relationships;
 use utopia_database::hook::{Permissions, Tenancy};
-use utopia_database::{Adapter, Authorization, Database, Value};
+use utopia_database::value::to_text;
+use utopia_database::{Adapter, Authorization, Database, Document, Value};
 
 use crate::shadow::{Shadow, WriteGuard};
 use crate::{Error, ErrorType, Result};
@@ -41,6 +43,9 @@ pub const SCHEMA: &str = "appwrite";
 
 /// `APP_DATABASE_QUERY_MAX_VALUES`.
 pub const QUERY_MAX_VALUES: i64 = 500;
+
+/// `Factory::CONSOLE_PROJECT`: the console project's internal id.
+const CONSOLE_PROJECT: &str = "console";
 
 /// `APP_LIMIT_COUNT`.
 pub const LIMIT_COUNT: i64 = 5000;
@@ -99,8 +104,9 @@ type ProjectHandle = Box<dyn Fn(&Project, &Database) -> Result<()> + Send + Sync
 pub struct Databases {
     pools: HashMap<String, Connections>,
     cache: Arc<Cache>,
-    /// Same backend and namespace, with a refill grace window for dedicated compute only.
-    pub(crate) dedicated_cache: Option<Arc<Cache>>,
+    /// Same backend and namespace, with a refill grace window for dedicated compute only. Set once at
+    /// startup, after the state shares its databases with the `encrypt` filter.
+    pub(crate) dedicated_cache: OnceLock<Arc<Cache>>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
     /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
@@ -150,7 +156,7 @@ impl Databases {
         Self {
             pools,
             cache,
-            dedicated_cache: None,
+            dedicated_cache: OnceLock::new(),
             platform_namespace: platform_namespace.to_owned(),
             filters_path: filters_path.to_owned(),
             shared_tables,
@@ -407,7 +413,7 @@ impl Databases {
             database
                 .set_shared_tables(true)
                 .set_global_collections(&collections::project_global_collections())
-                .set_tenant(Value::Int(project.sequence_i64()));
+                .set_tenant(project.tenant());
             database.set_namespace(&namespace);
         } else {
             database.set_shared_tables(false).set_tenant(Value::Null);
@@ -489,7 +495,7 @@ impl Databases {
         database.set_namespace("");
         database.set_cache_name(cache_name);
         if self.guard.is_none()
-            && let Some(cache) = &self.dedicated_cache
+            && let Some(cache) = self.dedicated_cache.get()
         {
             database.set_cache(cache.clone());
         }
@@ -511,6 +517,35 @@ impl Databases {
         &self.cache
     }
 
+    /// Ping every configured alias, reporting failed pools together without driver details.
+    pub(crate) async fn health(&self, names: Vec<String>) -> Result<Vec<(String, u64)>> {
+        use utopia_database::adapter::Connection;
+
+        let mut statuses = Vec::with_capacity(names.len());
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(connections) = self.pools.get(&name) else {
+                failures.push(name);
+                continue;
+            };
+            let pool = Pool::new(connections.pool.clone());
+            let start = std::time::Instant::now();
+            if matches!(pool.ping().await, Ok(true)) {
+                let ping = (start.elapsed().as_secs_f64() * 1000.0).round() as u64;
+                statuses.push((name, ping));
+            } else {
+                failures.push(name);
+            }
+        }
+        if !failures.is_empty() {
+            return Err(Error::with_message(
+                ErrorType::GeneralServerError,
+                format!("DB failure on: {}", failures.join(", ")),
+            ));
+        }
+        Ok(statuses)
+    }
+
     pub fn pools(&self) -> impl Iterator<Item = (&String, &Connections)> {
         self.pools.iter()
     }
@@ -523,9 +558,201 @@ fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
     if configured > 0 { configured.min(cap) } else { 0 }
 }
 
+/// `Owner::getProject()`: the internal id of the project owning a row of `collection` read through
+/// `database`, told only by where the row lives; empty where PHP throws because it cannot be told.
+/// `platform` is whether `database` is the platform database ([`is_platform`]). Fails only when a
+/// schedule's project, named by its ID, cannot be read.
+pub(crate) async fn get_project(
+    database: &Database,
+    platform: bool,
+    collection: &str,
+    document: &Document,
+) -> std::result::Result<String, String> {
+    if database.shared_tables() {
+        let tenant = if database.tenant_per_document() { document.tenant() } else { Some(database.tenant()) };
+        return Ok(tenant.map(|tenant| to_text(&tenant)).unwrap_or_default());
+    }
+    let namespace = database.namespace();
+    if platform {
+        let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
+        let project = get_platform_project(collection, document);
+        // Backup schedules, and older schedules, name their project only by its ID
+        if collection == "schedules"
+            && project.is_empty()
+            && matches!(text("resourceType").as_str(), "backup" | "function" | "execution" | "message")
+        {
+            return get_project_sequence(database, &text("projectId")).await;
+        }
+        return Ok(project);
+    }
+    // A project with tables of its own is in namespace `_<project internal id>`.
+    Ok(namespace.strip_prefix('_').map(str::to_owned).unwrap_or_default())
+}
+
+/// `Owner::getProjectSequence()`: the internal id of the project `project_id`, read on the platform
+/// handle `platform` as PHP reads it (authorization skipped, through the document cache); empty
+/// when it names none or the project does not exist.
+async fn get_project_sequence(platform: &Database, project_id: &str) -> std::result::Result<String, String> {
+    if project_id.is_empty() {
+        return Ok(String::new());
+    }
+    let project = platform
+        .authorization()
+        .skip(platform.get_document("projects", project_id, Vec::new(), false))
+        .await
+        .map_err(|e| format!("Project {project_id} is not readable: {e}"))?;
+    Ok(project.sequence().map(to_text).unwrap_or_default())
+}
+
+/// `Owner::isPlatform()`: whether `database` is the platform database `platform`. No shared
+/// tables, the platform's namespace, and the same adapter or pool; only adapters of their own,
+/// which hold their connection, are told apart by hostname.
+pub(crate) async fn is_platform(database: &Database, platform: &Database) -> bool {
+    if database.shared_tables() || database.namespace() != platform.namespace() {
+        return false;
+    }
+    if Arc::ptr_eq(database.adapter(), platform.adapter()) {
+        return true;
+    }
+    if let (Some(pool), Some(platform)) = (database.adapter().pool_name(), platform.adapter().pool_name()) {
+        return pool == platform;
+    }
+    matches!((database.hostname().await, platform.hostname().await), (Ok(a), Ok(b)) if a == b)
+}
+
+/// `Owner::getPlatformProject()`: the project a row of a platform collection belongs to.
+fn get_platform_project(collection: &str, document: &Document) -> String {
+    let text = |key: &str| document.get(key).map(to_text).unwrap_or_default();
+    match collection {
+        // The console's own users, and what signs them in.
+        "users" | "tokens" | "authenticators" | "challenges" | "sessions" | "devices" | "identities"
+        | "memberships" | "providers" => CONSOLE_PROJECT.to_owned(),
+        // Cloud's console collections, which CE's schema does not have
+        "ssoProviders" | "appKeys" | "paymentMethods" | "billingInvoices_v2" => CONSOLE_PROJECT.to_owned(),
+        "projects" => document.sequence().map(to_text).unwrap_or_default(),
+        "schedules" => match text("resourceType").as_str() {
+            "function" | "execution" | "message" => text("projectInternalId"),
+            // An organization's monitor may have no project: its schedules are the console's
+            "monitor" | "escalation" => Some(text("projectInternalId"))
+                .filter(|project| !project.is_empty())
+                .unwrap_or_else(|| CONSOLE_PROJECT.to_owned()),
+            // [`get_project`] looks up a backup schedule's; unknown types have none
+            _ => String::new(),
+        },
+        "webhooks" | "installations" => text("projectInternalId"),
+        // A project's key belongs to it; organization and account keys to the console.
+        "keys" => match text("resourceType").as_str() {
+            "projects" => text("resourceInternalId"),
+            "teams" | "users" => CONSOLE_PROJECT.to_owned(),
+            _ => String::new(),
+        },
+        // Only a project's transfers are stored here.
+        "transfers" if text("resourceType") == "projects" => text("resourceInternalId"),
+        _ => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn organization_and_account_keys_belong_to_the_console() {
+        let key = |kind: &str| {
+            let mut document = Document::default();
+            document.put("resourceType", Value::from(kind));
+            document.put("resourceInternalId", Value::from("42"));
+            document
+        };
+        assert_eq!(get_platform_project("keys", &key("projects")), "42");
+        assert_eq!(get_platform_project("keys", &key("teams")), CONSOLE_PROJECT);
+        assert_eq!(get_platform_project("keys", &key("users")), CONSOLE_PROJECT);
+        assert_eq!(get_platform_project("keys", &key("other")), "");
+        // Only a project's transfers are stored on the platform.
+        assert_eq!(get_platform_project("transfers", &key("projects")), "42");
+        assert_eq!(get_platform_project("transfers", &key("teams")), "");
+    }
+
+    /// The platform rows PHP's `OwnerTest` runs too (`tests/resources/encryption/platform-owners.json`):
+    /// the same owner, or none, which [`project_keys::decrypt`] refuses as PHP does.
+    #[test]
+    fn platform_rows_belong_to_the_project_php_names() {
+        filters::tests::serial(async {
+            let fixture: serde_json::Value =
+                serde_json::from_str(include_str!("../../../../../tests/resources/encryption/platform-owners.json"))
+                    .unwrap();
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let platform = databases.platform(Databases::unchecked()).unwrap();
+            platform.create(None).await.unwrap();
+            let projects = utopia_database::Collection::create(
+                "projects",
+                "projects",
+                Vec::new(),
+                Vec::new(),
+                None,
+                false,
+                utopia_database::Array::new(),
+            )
+            .unwrap();
+            platform.create_collection(projects).await.unwrap();
+            let document = |json: &serde_json::Value| {
+                let mut document = Document::default();
+                for (key, value) in json.as_object().unwrap() {
+                    document.put(key.as_str(), value.as_str().map_or(Value::Null, Value::from));
+                }
+                document
+            };
+            for project in fixture["projects"].as_array().unwrap() {
+                platform.authorization().skip(platform.create_document("projects", document(project))).await.unwrap();
+            }
+
+            for case in fixture["cases"].as_array().unwrap() {
+                let name = case["name"].as_str().unwrap();
+                let collection = case["collection"].as_str().unwrap();
+                let owner = get_project(&platform, true, collection, &document(&case["document"])).await;
+                assert_eq!(owner, Ok(case["owner"].as_str().unwrap_or_default().to_owned()), "{name}");
+            }
+        });
+    }
+
+    /// `Owner::isPlatform()`: a handle is the platform's when it is the same adapter, or both draw
+    /// from the same pool. Pools are told apart by name, not by the host their connections name,
+    /// which two pools on one database server share.
+    #[test]
+    fn the_platform_handle_is_told_by_its_pool_not_its_host() {
+        filters::tests::serial(async {
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let handle = |adapter: Arc<dyn Adapter>| {
+                let database = Database::new(adapter, cache.clone());
+                database.set_database("appwrite");
+                database.set_namespace("_console");
+                database
+            };
+            let (console, main) = (sqlite_pool("console").await, sqlite_pool("database_db_main").await);
+            let platform = handle(console.adapter("db.internal", None));
+
+            // The same adapter, or another over the same pool, possibly behind a dry run's overlay.
+            assert!(is_platform(&platform, &platform).await);
+            assert!(is_platform(&handle(console.adapter("db.internal", None)), &platform).await);
+            let overlay = Arc::new(Overlay::new(console.adapter("db.internal", None), Buffer::new()));
+            assert!(is_platform(&handle(overlay), &platform).await);
+
+            // Another pool on the same server, in the platform's namespace, is not the platform.
+            assert!(!is_platform(&handle(main.adapter("db.internal", None)), &platform).await);
+            let overlay = Arc::new(Overlay::new(main.adapter("db.internal", None), Buffer::new()));
+            assert!(!is_platform(&handle(overlay), &platform).await);
+
+            // Shared tables, or another namespace, never are.
+            let shared = handle(console.adapter("db.internal", None));
+            shared.set_shared_tables(true);
+            assert!(!is_platform(&shared, &platform).await);
+            let other = handle(console.adapter("db.internal", None));
+            other.set_namespace("_42");
+            assert!(!is_platform(&other, &platform).await);
+        });
+    }
 
     #[test]
     fn project_handle_runs_once_per_open_on_the_projects_server() {
@@ -1081,6 +1308,32 @@ mod tests {
         });
     }
 
+    #[test]
+    fn database_health_collects_failures_alongside_a_working_sqlite_pool() {
+        filters::tests::serial(async {
+            let mut databases = databases().await;
+            let healthy = databases.health(vec!["console".into()]).await.unwrap();
+            assert_eq!(healthy[0].0, "console");
+
+            // A successful Console ping cannot mask a failed connection or a missing pool.
+            let pool = utopia_pools::Pool::new(
+                utopia_pools::Channel::new(),
+                "database_down",
+                1,
+                || async { Err::<Pooled, _>(std::io::Error::other("private driver detail")) },
+                1.0,
+            )
+            .unwrap();
+            databases.pools.insert("database_down".into(), Connections { pool });
+            let names = ["database_down", "console", "database_missing"].map(String::from);
+            let error = databases.health(names.into()).await.unwrap_err();
+            assert_eq!(error.kind, ErrorType::GeneralServerError);
+            assert_eq!(error.status(), 500);
+            assert_eq!(error.message, "DB failure on: database_down, database_missing");
+            assert_eq!(error.public_message(), "Server Error");
+        });
+    }
+
     /// Cloud's dedicated database (`Factory::tenant()` on a DSN with a user): its tables carry
     /// no namespace and its rows no tenant, its cache name carries the host and catalog, and
     /// the adapter reports the DSN's host, so PHP caches a document under
@@ -1093,7 +1346,7 @@ mod tests {
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
             let mut databases = databases_with(cache.clone(), "_console", std::time::Duration::ZERO).await;
             let dedicated = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-            databases.dedicated_cache = Some(dedicated.clone());
+            let _ = databases.dedicated_cache.set(dedicated.clone());
             let host = "db-0123456789ab.fra.example.net";
             let config = utopia_database::adapter::sql::driver::Config::memory().hostname(host);
             let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, config).await.unwrap());
@@ -1148,7 +1401,7 @@ mod tests {
                 [
                     "default-cache-console:appwrite:_console::collection:projects",
                     "default-cache-console:appwrite:_console::collection:projects:p1",
-                    "default-cache-console:appwrite:_console::collection:projects:p1:000aaf84bc062bb89c0a1953473e1042",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:1708ab6a57a57f4e06baca769a62c206",
                 ]
             );
             assert_eq!(
@@ -1156,13 +1409,13 @@ mod tests {
                 [
                     "default-cache-database_db_main:appwrite:_7::collection:users",
                     "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:1708ab6a57a57f4e06baca769a62c206",
                 ]
             );
             let selects = ["name".to_owned(), "$id".to_owned()];
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5bcbf6c181ce9687a5db5e05dfbf0f63"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:e272227c7fde37fe4d9d5ceeda231b72"
             );
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
@@ -1175,7 +1428,7 @@ mod tests {
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:000aaf84bc062bb89c0a1953473e1042"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:1708ab6a57a57f4e06baca769a62c206"
             );
         });
     }

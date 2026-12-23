@@ -5,7 +5,9 @@ namespace Tests\E2E\Services\Notifications;
 use Ahc\Jwt\JWT;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
 use Utopia\System\System;
+use WebSocket\Client as WebSocketClient;
 
 /**
  * End-to-end coverage for the notifications failed-jobs health surface and the
@@ -22,6 +24,7 @@ use Utopia\System\System;
  *
  *   - GET /v1/notifications (empty + populated)
  *   - PATCH /v1/notifications/:notificationId (happy + unauthorized)
+ *   - PATCH /v1/notifications (by query, own inbox only)
  *   - GET /v1/notifications/logos/appwrite (valid JWT + invalid JWT)
  *
  * The same webhook-paused fanout drives both channels of a single
@@ -51,7 +54,7 @@ trait NotificationsBase
         // Always read notifications as the console-authenticated owner of the team.
         // The /v1/notifications endpoint is platform-scoped (dbForPlatform) and
         // requires a session; server-mode API keys do not satisfy it.
-        $response = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
+        $response = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('notifications', $response['body']);
@@ -71,7 +74,7 @@ trait NotificationsBase
 
         $this->assertNotEmpty($alertId);
 
-        $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
+        $list = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
 
         $found = null;
@@ -100,14 +103,14 @@ trait NotificationsBase
     {
         self::$seededAlertId ??= $this->seedWebhookFailureAlert();
 
-        $response = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders(), [
+        $response = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders(), [
             'total' => true,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertGreaterThanOrEqual(1, $response['body']['total']);
         $this->assertNotEmpty($response['body']['notifications']);
 
-        $response = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders(), [
+        $response = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders(), [
             'total' => false,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
@@ -148,7 +151,13 @@ trait NotificationsBase
         $this->assertNotEmpty($alertId);
         $before = $this->findConsoleAlert($alertId);
 
-        $patch = $this->client->call(
+        $realtime = new WebSocketClient('ws://appwrite.test/v1/realtime?' . \http_build_query(['project' => 'console', 'channels' => ['account']]), [
+            'headers' => ['origin' => 'http://localhost', 'cookie' => 'a_session_console=' . $this->getRoot()['session']],
+            'timeout' => 10,
+        ]);
+        $this->assertSame('connected', \json_decode($realtime->receive(), true)['type'] ?? null);
+
+        $patch = $this->callNotifications(
             Client::METHOD_PATCH,
             '/notifications/' . $alertId,
             $this->getConsoleAlertHeaders(),
@@ -161,7 +170,18 @@ trait NotificationsBase
         // Reading keeps the notification's place in an inbox ordered by $updatedAt.
         $this->assertSame($before['$updatedAt'], $patch['body']['$updatedAt']);
 
-        $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
+        // The owner's open Console hears of the change on their account channel.
+        $event = 'users.' . $this->getRoot()['$id'] . '.notifications.' . $alertId . '.update';
+        $frame = [];
+        for ($i = 0; $i < 5 && !\in_array($event, $frame['data']['events'] ?? [], true); $i++) {
+            $frame = \json_decode($realtime->receive(), true);
+        }
+        $realtime->close();
+        $this->assertContains($event, $frame['data']['events'] ?? []);
+        $this->assertSame($alertId, $frame['data']['payload']['$id']);
+        $this->assertTrue($frame['data']['payload']['read']);
+
+        $list = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
 
         $found = null;
@@ -186,7 +206,7 @@ trait NotificationsBase
         // Create a stranger console user with their own session.
         $stranger = $this->createConsoleUser();
 
-        $unauthorized = $this->client->call(
+        $unauthorized = $this->callNotifications(
             Client::METHOD_PATCH,
             '/notifications/' . $alertId,
             [
@@ -202,7 +222,7 @@ trait NotificationsBase
         $this->assertSame('user_unauthorized', $unauthorized['body']['type'] ?? '');
 
         // Owner re-fetches — alert must still be unread.
-        $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
+        $list = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
 
         $found = null;
@@ -216,7 +236,57 @@ trait NotificationsBase
         $this->assertNotNull($found);
         $this->assertFalse($found['read']);
 
+        $missing = $this->callNotifications(Client::METHOD_PATCH, '/notifications/unknown', $this->getConsoleAlertHeaders(), ['read' => true]);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('document_not_found', $missing['body']['type']);
+
         self::$seededAlertId = $alertId;
+    }
+
+    public function testMarkNotificationsReadByQuery(): void
+    {
+        $alertId = $this->seedWebhookFailureAlert();
+        $before = $this->findConsoleAlert($alertId);
+        $this->assertFalse($before['read']);
+        $matching = [Query::equal('messageId', [$before['messageId']])->toString()];
+
+        // Another console user's request finds nothing of the owner's.
+        $stranger = $this->createConsoleUser();
+        $foreign = $this->callNotifications(Client::METHOD_PATCH, '/notifications', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $stranger['session'],
+            'x-appwrite-project' => 'console',
+        ], ['read' => true, 'queries' => $matching]);
+        $this->assertSame(200, $foreign['headers']['status-code']);
+        $this->assertSame(0, $foreign['body']['total']);
+        $this->assertFalse($this->findConsoleAlert($alertId)['read']);
+
+        $read = $this->callNotifications(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), ['read' => true, 'queries' => $matching]);
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame(1, $read['body']['total']);
+        $this->assertSame($alertId, $read['body']['notifications'][0]['$id']);
+        $this->assertTrue($read['body']['notifications'][0]['read']);
+        // Reading keeps the notification's place in an inbox ordered by $updatedAt.
+        $this->assertSame($before['$updatedAt'], $read['body']['notifications'][0]['$updatedAt']);
+        $this->assertTrue($this->findConsoleAlert($alertId)['read']);
+
+        // Only notifications that change come back, so a repeat changes nothing.
+        $again = $this->callNotifications(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), ['read' => true, 'queries' => $matching]);
+        $this->assertSame(200, $again['headers']['status-code']);
+        $this->assertSame(0, $again['body']['total']);
+
+        $unread = $this->callNotifications(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), ['read' => false, 'queries' => $matching]);
+        $this->assertSame(200, $unread['headers']['status-code']);
+        $this->assertSame(1, $unread['body']['total']);
+        $this->assertFalse($this->findConsoleAlert($alertId)['read']);
+
+        $invalid = $this->callNotifications(Client::METHOD_PATCH, '/notifications', $this->getConsoleAlertHeaders(), [
+            'read' => true,
+            'queries' => [Query::equal('title', ['anything'])->toString()],
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertFalse($this->findConsoleAlert($alertId)['read']);
     }
 
     public function testProjectAccountCannotListPlatformNotificationsWithCollidingUserId(): void
@@ -254,7 +324,7 @@ trait NotificationsBase
         $this->assertSame(201, $session['headers']['status-code']);
         $this->assertNotEmpty($session['cookies']['a_session_' . $projectId] ?? '');
 
-        $response = $this->client->call(Client::METHOD_GET, '/notifications', [
+        $response = $this->callNotifications(Client::METHOD_GET, '/notifications', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'cookie' => 'a_session_' . $projectId . '=' . $session['cookies']['a_session_' . $projectId],
@@ -290,7 +360,7 @@ trait NotificationsBase
             'purpose' => 'notification_track',
         ]);
 
-        $response = $this->client->call(
+        $response = $this->callNotifications(
             Client::METHOD_GET,
             '/notifications/logos/appwrite',
             ['x-appwrite-project' => 'console'],
@@ -302,6 +372,7 @@ trait NotificationsBase
 
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertStringContainsString('image/svg+xml', $response['headers']['content-type']);
+        $this->assertSame('no-store', $response['headers']['cache-control']);
         $this->assertNotEmpty($response['body']);
         $this->assertStringStartsWith('<svg', $response['body']);
         $this->assertStringContainsString('Appwrite', $response['body']);
@@ -313,7 +384,7 @@ trait NotificationsBase
 
         \sleep(1);
 
-        $secondResponse = $this->client->call(
+        $secondResponse = $this->callNotifications(
             Client::METHOD_GET,
             '/notifications/logos/appwrite',
             ['x-appwrite-project' => 'console'],
@@ -356,7 +427,7 @@ trait NotificationsBase
             'projectId' => $alert['projectId'],
         ]);
 
-        $response = $this->client->call(
+        $response = $this->callNotifications(
             Client::METHOD_GET,
             '/notifications/logos/appwrite',
             ['x-appwrite-project' => 'console'],
@@ -380,7 +451,7 @@ trait NotificationsBase
             'purpose' => 'something_else',
         ]);
 
-        $response = $this->client->call(
+        $response = $this->callNotifications(
             Client::METHOD_GET,
             '/notifications/logos/appwrite',
             ['x-appwrite-project' => 'console'],
@@ -403,7 +474,7 @@ trait NotificationsBase
         $alertId = $this->seedWebhookFailureAlert();
         $this->assertNotEmpty($alertId);
 
-        $response = $this->client->call(
+        $response = $this->callNotifications(
             Client::METHOD_GET,
             '/notifications/logos/appwrite',
             ['x-appwrite-project' => 'console'],
@@ -429,6 +500,31 @@ trait NotificationsBase
      *                  without paying the cost of another 10-failure webhook drive.
      */
     protected static ?string $seededAlertId = null;
+
+    /**
+     * Notification requests go straight to Rust when the Rust endpoint is set.
+     *
+     * @param array<string, mixed> $headers
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    private function callNotifications(string $method, string $path, array $headers, array $params = []): array
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return $this->client->call($method, $path, $headers, $params);
+        }
+
+        $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $headers['x-appwrite-fallback'] = '1';
+        $this->client->setEndpoint($rust);
+        try {
+            return $this->client->call($method, $path, $headers, $params);
+        } finally {
+            $this->client->setEndpoint($this->endpoint);
+        }
+    }
 
     /**
      * Build the auth header set used to talk to the platform-scoped
@@ -482,7 +578,7 @@ trait NotificationsBase
      */
     protected function findConsoleAlert(string $alertId): array
     {
-        $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
+        $list = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
         $this->assertSame(200, $list['headers']['status-code']);
 
         foreach ($list['body']['notifications'] as $alert) {
@@ -558,7 +654,7 @@ trait NotificationsBase
         // and webhook deliveries also queue up — give them generous time.
         $alertId = null;
         $this->assertEventually(function () use (&$alertId, $projectId, $webhookId, $webhookName) {
-            $list = $this->client->call(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
+            $list = $this->callNotifications(Client::METHOD_GET, '/notifications', $this->getConsoleAlertHeaders());
             $this->assertSame(200, $list['headers']['status-code']);
 
             foreach ($list['body']['notifications'] as $alert) {

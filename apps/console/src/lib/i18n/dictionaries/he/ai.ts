@@ -10,6 +10,39 @@ export const heAIDictionary: Record<string, string> = {
   'Upgrade your plan to generate with AI models and bring your own providers.':
     'שדרגו את התוכנית כדי ליצור עם מודלי AI ולחבר ספקים משלכם.',
 
+  // AI: overview
+  'Recent generations': 'יצירות אחרונות',
+  '1 generation': 'יצירה אחת',
+  '{count} generations': '{count} יצירות',
+  'No generations yet': 'עדיין אין יצירות',
+  'Failed to load generations': 'טעינת היצירות נכשלה',
+  'Create one here to try a model, or from your app with an SDK.':
+    'צרו יצירה כאן כדי לנסות מודל, או מהאפליקציה שלכם עם SDK.',
+  'Models you can generate with': 'מודלים שאפשר ליצור איתם',
+  '1 guardrail': 'Guardrail אחד',
+  '{count} guardrails': '{count} Guardrails',
+  'Flag, redact or block secrets, personal data and words in text generations.':
+    'סימון, השחרה או חסימה של סודות, מידע אישי ומילים ביצירות טקסט.',
+  'View guardrails': 'צפייה ב-Guardrails',
+  'Which models generations may use': 'באילו מודלים יצירות יכולות להשתמש',
+  'Not allowed': 'לא מותר',
+  'Any region': 'כל אזור',
+  'View data policy': 'צפייה במדיניות הנתונים',
+  'One model name for many models': 'שם מודל אחד לכמה מודלים',
+  'View router': 'צפייה ב-Router',
+  'Generate from your app with an SDK': 'יצירה מהאפליקציה שלכם עם SDK',
+  'No model': 'ללא מודל',
+  'Top models': 'המודלים המובילים',
+  'Requests in the last 24 hours': 'בקשות ב-24 השעות האחרונות',
+
+  // AI: Connect dialog
+  'SDK / Tool': 'SDK / כלי',
+  'Non-streaming': 'ללא סטרימינג',
+  'Install the Java SDK': 'התקנת ה-SDK ל-Java',
+  'Install the Rust SDK': 'התקנת ה-SDK ל-Rust',
+  'Node.js. Other languages and the setup are in Connect.':
+    'Node.js. שפות נוספות וההגדרה נמצאות בחלון החיבור.',
+
   // AI: generations list
   generations: 'יצירות',
   '1 generation selected': 'יצירה אחת נבחרה',
@@ -60,6 +93,11 @@ export const heAIDictionary: Record<string, string> = {
   // AI: usage card
   'No output tokens yet': 'עדיין אין טוקני פלט',
   "Couldn't load output tokens": 'לא ניתן היה לטעון טוקני פלט',
+  'No input tokens yet': 'עדיין אין טוקני קלט',
+  "Couldn't load input tokens": 'לא ניתן היה לטעון טוקני קלט',
+  '{share} cached': '{share} מהמטמון',
+  'Cached input': 'קלט מהמטמון',
+  Cached: 'מהמטמון',
 
   // AI: generation types, modes and statuses
   Speech: 'דיבור',
@@ -130,17 +168,23 @@ export const heAIDictionary: Record<string, string> = {
     'שירות ה-AI אינו זמין בתוכנית שלכם.',
 
   // AI: create generation, model
-  'The API lists text models only, so type the model by hand, as <providerId>/<model>.':
-    'ה-API מציג רק מודלי טקסט, לכן הקלידו את המודל ידנית, בתבנית <providerId>/<model>.',
+  'The models could not be listed. You can still type one.':
+    'לא ניתן היה להציג את המודלים. עדיין אפשר להקליד מודל.',
+  'No provider of this project lists a text model.':
+    'אף ספק בפרויקט הזה לא מציג מודל טקסט.',
+  'No provider of this project lists an image model.':
+    'אף ספק בפרויקט הזה לא מציג מודל תמונות.',
+  'No provider of this project lists a speech model.':
+    'אף ספק בפרויקט הזה לא מציג מודל דיבור.',
+  'No provider of this project lists a video model.':
+    'אף ספק בפרויקט הזה לא מציג מודל וידאו.',
   'The provider "{providerId}" was not found in this project.':
     'הספק "{providerId}" לא נמצא בפרויקט הזה.',
   'This provider is disabled.': 'הספק הזה מושבת.',
-  '{provider} providers cannot generate images.':
-    'ספקים מסוג {provider} לא יכולים ליצור תמונות.',
-  '{provider} providers cannot generate speech.':
-    'ספקים מסוג {provider} לא יכולים ליצור דיבור.',
-  '{provider} providers cannot generate videos.':
-    'ספקים מסוג {provider} לא יכולים ליצור סרטונים.',
+  'This model does not generate text.': 'המודל הזה לא יוצר טקסט.',
+  'This model does not generate images.': 'המודל הזה לא יוצר תמונות.',
+  'This model does not generate speech.': 'המודל הזה לא יוצר דיבור.',
+  'This model does not generate videos.': 'המודל הזה לא יוצר סרטונים.',
   'This model is not in the allowed models of the provider.':
     'המודל הזה לא נמצא במודלים המותרים של הספק.',
   'The AI data policy of this project blocks this model: it may keep the data it is sent.':
@@ -317,8 +361,8 @@ export const heAIDictionary: Record<string, string> = {
   'Built in': 'מובנה',
   'Blocked by data policy': 'חסום לפי מדיניות הנתונים',
   'Bring your own key (BYOK)': 'שימוש במפתח משלכם (BYOK)',
-  'Appwrite models work out of the box. Add an OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to call its models with your own key, contract and pricing.':
-    'המודלים של Appwrite עובדים מיד, בלי הגדרות. הוסיפו ספק של OpenAI, Anthropic, Gemini, OpenRouter או כל ספק תואם OpenAI כדי לקרוא למודלים שלו עם המפתח, החוזה והתמחור שלכם.',
+  'Appwrite models work out of the box.\nAdd OpenAI, Anthropic, Gemini, OpenRouter or any OpenAI-compatible provider to use your own key.':
+    'המודלים של Appwrite עובדים מיד, בלי הגדרות.\nהוסיפו ספק של OpenAI, Anthropic, Gemini, OpenRouter או כל ספק תואם OpenAI כדי להשתמש במפתח שלכם.',
   'this provider': 'הספק הזה',
   'Are you sure you want to delete {name}? Generations that use {models} models will start to fail. This action cannot be undone.':
     'האם אתם בטוחים שברצונכם למחוק את {name}? יצירות שמשתמשות במודלים של {models} יתחילו להיכשל. פעולה זו אינה ניתנת לביטול.',
@@ -373,14 +417,14 @@ export const heAIDictionary: Record<string, string> = {
     'הספק הזה לא קיים בפרויקט הזה, או שהוא נמחק.',
   'Open settings': 'פתיחת ההגדרות',
   'This provider is disabled': 'הספק הזה מושבת',
-  'A disabled provider refuses generations and does not list its models. Enable it to use its models again.':
-    'ספק מושבת דוחה יצירות ואינו מציג את המודלים שלו. הפעילו אותו כדי לחזור ולהשתמש במודלים שלו.',
+  'A disabled provider refuses generations and does not list its models.\nEnable it to use its models again.':
+    'ספק מושבת דוחה יצירות ואינו מציג את המודלים שלו.\nהפעילו אותו כדי לחזור ולהשתמש במודלים שלו.',
   'Enable provider': 'הפעלת הספק',
   'Failed to load models': 'טעינת המודלים נכשלה',
   'Loading models...': 'טוען מודלים...',
   'No model matches the allowed models': 'אף מודל לא תואם למודלים המותרים',
-  'None of the models the provider lists matches its allowed models. A model that the allowed models name exactly can still be used.':
-    'אף אחד מהמודלים שהספק מציג לא תואם למודלים המותרים שלו. עדיין אפשר להשתמש במודל שרשימת המודלים המותרים מציינת בשמו המדויק.',
+  'None of the models the provider lists matches its allowed models.\nA model that the allowed models name exactly can still be used.':
+    'אף אחד מהמודלים שהספק מציג לא תואם למודלים המותרים שלו.\nעדיין אפשר להשתמש במודל שרשימת המודלים המותרים מציינת בשמו המדויק.',
   'This provider does not list its models': 'הספק הזה לא מציג את המודלים שלו',
   'Any model name can still be used in a generation, after the provider ID and a slash.':
     'עדיין אפשר להשתמש בכל שם מודל ביצירה, אחרי מזהה הספק ולוכסן.',
@@ -392,8 +436,6 @@ export const heAIDictionary: Record<string, string> = {
     'אפשר לקרוא רק למודלים שתואמים ל-{count} התבניות המותרות.',
   'Their data terms are the ones set for the provider.':
     'תנאי הנתונים שלהם הם אלה שהוגדרו לספק.',
-  'This list shows text models. Image, speech and video models are not listed by the API.':
-    'הרשימה מציגה מודלי טקסט. ה-API לא מציג מודלים של תמונות, דיבור ווידאו.',
   Context: 'הקשר',
   'Max output': 'פלט מרבי',
   '{count} parameters supported': '{count} פרמטרים נתמכים',
@@ -406,6 +448,7 @@ export const heAIDictionary: Record<string, string> = {
   'Context window': 'חלון הקשר',
   '{count} tokens': '{count} טוקנים',
   'Supported parameters': 'פרמטרים נתמכים',
+  'Supported parameter': 'פרמטר נתמך',
   'For your own providers Appwrite only knows the two parameters every model takes. Others are passed on, and the provider decides.':
     'עבור ספקים משלכם, Appwrite מכיר רק את שני הפרמטרים שכל מודל מקבל. שאר הפרמטרים מועברים הלאה, והספק מחליט.',
   Example: 'דוגמה',
@@ -503,10 +546,8 @@ export const heAIDictionary: Record<string, string> = {
   'Limit generations to models that run in the regions you check. With every region checked, any model may be used.':
     'הגבילו את היצירות למודלים שרצים באזורים שתסמנו. כשכל האזורים מסומנים, אפשר להשתמש בכל מודל.',
   'At least one region must stay allowed': 'לפחות אזור אחד חייב להישאר מותר',
-  'Models may run in any region, including models that do not declare one.':
-    'מודלים רשאים לרוץ בכל אזור, כולל מודלים שלא מצהירים על אזור.',
-  'Only models that run in the checked regions are allowed. Models that do not declare a region are blocked.':
-    'רק מודלים שרצים באזורים המסומנים מותרים. מודלים שלא מצהירים על אזור נחסמים.',
+  'Models that do not declare a region are allowed only while every region is checked.':
+    'מודלים שלא מצהירים על אזור מותרים רק כשכל האזורים מסומנים.',
 
   // AI: regions
   'European Union': 'האיחוד האירופי',
@@ -525,8 +566,8 @@ export const heAIDictionary: Record<string, string> = {
   'Add guardrail': 'הוספת Guardrail',
   'Guardrail ID': 'מזהה Guardrail',
   'No guardrails yet': 'עדיין אין Guardrails',
-  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations. Create one, then add it to the API keys, functions and sites it should check.':
-    'Guardrails מסמנים, מסתירים או חוסמים סודות, מידע אישי, תבניות ומילים ביצירות טקסט. צרו אחד והוסיפו אותו למפתחות ה-API, לפונקציות ולאתרים שהוא צריך לבדוק.',
+  'Guardrails flag, redact or block secrets, personal data, patterns and words in text generations.\nCreate one, then add it to the API keys, functions and sites it should check.':
+    'Guardrails מסמנים, מסתירים או חוסמים סודות, מידע אישי, תבניות ומילים ביצירות טקסט.\nצרו אחד והוסיפו אותו למפתחות ה-API, לפונקציות ולאתרים שהוא צריך לבדוק.',
   'A guardrail checks text generations of the API keys, functions and sites you add it to.':
     'Guardrail בודק יצירות טקסט של מפתחות ה-API, הפונקציות והאתרים שאליהם הוספתם אותו.',
   'Guardrail created. Add it to an API key, function or site to use it.':

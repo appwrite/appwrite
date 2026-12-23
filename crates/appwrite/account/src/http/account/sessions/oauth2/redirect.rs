@@ -8,6 +8,7 @@ use utopia_http::{Cookie, Response};
 use utopia_validators::object::Validator;
 
 use appwrite_core::auth::{self, jwt, proofs};
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Session, User};
 use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::platform::{ActionContext, Context, Labels, Route};
@@ -116,14 +117,17 @@ impl Failing {
     }
 }
 
+/// The state comes from the client, so one that cannot be used is not a server fault.
+fn unreadable_state() -> Error {
+    Error::invalid_param("state", "The sign-in state cannot be read. Please start the sign-in again.")
+}
+
 /// `$state[$key]` as the string PHP reads it as: `null` and a missing key are empty, an array
-/// is PHP's `TypeError`.
+/// cannot be read.
 fn state_text(state: &Map<String, Json>, key: &str) -> Result<String> {
     match state.get(key) {
         None | Some(Json::Null) => Ok(String::new()),
-        Some(Json::Object(_) | Json::Array(_)) => {
-            Err(Error::internal(format!("The OAuth2 state's {key} is not a string.")))
-        }
+        Some(Json::Object(_) | Json::Array(_)) => Err(unreadable_state()),
         Some(value) => Ok(oauth2::text(value)),
     }
 }
@@ -176,13 +180,15 @@ enum Stored {
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params { provider, code, state_param, provider_error, error_description, device_id, profile } = params;
 
+    if let Some(definition) = config::definition(&provider) {
+        context.count_sign_in(definition.key);
+    }
     let protocol = protocol(context);
     let callback = super::callback_url(context, &provider);
     let mut default_state = Map::new();
     default_state.insert("success".into(), Json::String(context.project().url.clone()));
     default_state.insert("failure".into(), Json::String(String::new()));
-    let app_id = super::app_id(context.project(), &provider);
-    let app_secret = super::app_secret(context.project(), &provider);
+    let (app_id, app_secret) = super::browser_credentials(context, &provider)?;
     let provider_enabled = super::enabled(context, &provider);
 
     let Some(definition) = config::definition(&provider) else {
@@ -192,17 +198,16 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(context.refuse(Unported::OAuth2Provider));
     }
     let provider_name = definition.name;
-    let secret = super::secret_text(&super::decrypt_secret(&app_secret))?;
-    let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, Map::new(), &[]) else {
+    let secret = super::decrypt_secret(&app_secret).map(|secret| super::secret_text(&secret)).transpose()?;
+    let Some(mut adapter) =
+        oauth2::adapter(&provider, &app_id, secret.as_deref().unwrap_or_default(), &callback, Map::new(), &[])
+    else {
         return Err(context.refuse(Unported::OAuth2Provider));
     };
 
     let state = if !php_empty(&state_param) {
         let Some(parsed) = adapter.parse_state(&state_param) else {
-            return Err(Error::with_message(
-                ErrorType::GeneralServerError,
-                "Failed to parse login state params as passed from OAuth2 provider",
-            ));
+            return Err(unreadable_state());
         };
         let mut merged = default_state;
         merged.extend(parsed);
@@ -308,6 +313,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             ),
         ));
     }
+    if secret.is_none() {
+        return Err(failing.fail(context, super::unreadable_secret()));
+    }
 
     adapter.set_device_id(&device_id);
     let exchanged: oauth2::Outcome<(String, String, i64, String)> = async {
@@ -321,6 +329,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let (access_token, refresh_token, access_token_expiry, oauth2_id) = match exchanged {
         Ok(exchanged) => exchanged,
         Err(Failure::Provider(exception)) => {
+            tracing::warn!(provider = definition.key, status = exception.code, "OAuth2 provider refused the sign-in");
             let detail = if php_empty(&exception.error) { exception.message.clone() } else { exception.error.clone() };
             return Err(failing
                 .fail(context, Error::with_params(ErrorType::UserOauth2ProviderFailure, &[provider_name, &detail])));
@@ -468,6 +477,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                     }
                     if claimed {
                         db.purge_cached_document("users", &adopted.id).await?;
+                        // The claim is what verified the address.
+                        context.dispatch(&EmailVerified { user: adopted.clone() }).await;
                         context.mqtt_revoke(&adopted.id).await;
                         // Before the request's own event, which would reach the registrant with
                         // the claimant's data.
@@ -569,6 +580,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     // The account as the request read it, before this sign-in changes anything on it.
     let snapshot = user.clone();
     let snapshot_doc = snapshot_document(&user);
+    // Only an account this sign-in created and an address it fills in turn verified from here: a
+    // claim has already dispatched its event.
+    let was_verified = new_user_document.is_none() && user.email_verification == Some(true);
 
     let backfilled = php_empty(user.email.as_deref().unwrap_or("")) && !php_empty(&provider_email);
     let mut backfill_email: Option<String> = None;
@@ -635,7 +649,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         base::token_document(
             context,
             &user.id,
-            documents::internal_id(user.sequence),
+            documents::internal_id(&user.sequence),
             proofs::TOKEN_TYPE_OAUTH2,
             &hash,
             expire.into(),
@@ -778,6 +792,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         db.purge_cached_document("users", &user.id).await?;
         context.mqtt_revoke(&user.id).await;
     }
+    if !was_verified && user.email_verification == Some(true) {
+        context.dispatch(&EmailVerified { user: user.clone() }).await;
+    }
 
     let mut response;
     let mut session_created: Option<Document> = None;
@@ -822,6 +839,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         };
         context.event_param("userId", user.id.clone());
         context.event_param("sessionId", typed.id.clone());
+        context.events().session_user = Some(user.id.clone());
         context.event_payload_sensitive(&model, SESSION_SENSITIVE);
 
         response = redirect("");
@@ -857,7 +875,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     }
 
     if session_upgrade && let Some(session) = &session_created {
-        let sequence = documents::internal_id(session.sequence_i64());
+        let sequence = documents::internal_id(&session.sequence_text());
         for target in user.targets.iter().filter(|target| target.provider_type == "push") {
             let mut updates = Document::default();
             updates.put("sessionId", Value::from(session.id()));
