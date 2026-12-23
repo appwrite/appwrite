@@ -73,6 +73,7 @@ pub(super) enum Field {
     UserLimit,
     IntegrityMode,
     IntegrityDuration,
+    DebugTokenName,
     Disabled,
     ProfileId,
     ProfileName,
@@ -239,6 +240,7 @@ impl Parameter for Field {
             Self::IntegrityDuration => {
                 json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":1800,"max":604800})
             }
+            Self::DebugTokenName => json!({"validator":"Text","default":"","max":128,"requireNonBlank":true}),
             Self::Disabled => json!({"validator":"Boolean","default":false,"loose":false}),
             Self::ProfileId => json!({"validator":"CustomId","default":""}),
             Self::ProfileName => json!({"validator":"Text","default":"","max":128}),
