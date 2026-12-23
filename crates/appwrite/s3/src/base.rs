@@ -604,11 +604,12 @@ where
     }
     let mut guard = LockReleaseGuard { lock: Some(lock), key: key.to_owned() };
     let result = f().await;
-    if let Some(lock) = guard.lock.take()
+    if let Some(lock) = guard.lock.as_ref()
         && let Err(e) = lock.release().await
     {
         tracing::warn!(key, error = %e, "s3 lock release failed");
     }
+    guard.lock = None;
     result
 }
 
