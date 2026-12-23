@@ -199,6 +199,39 @@ final readonly class RuntimeStages
     }
 
     /**
+     * The versions in `$runtimes` that can still be picked at a point in time, in their order.
+     *
+     * @param array<string> $runtimes
+     * @return list<string>
+     */
+    public function selectable(array $runtimes, \DateTimeInterface $at): array
+    {
+        // Announced stages refuse nothing, so every version can still be picked.
+        if (!$this->enforced) {
+            return \array_values($runtimes);
+        }
+
+        return \array_values(\array_filter($runtimes, fn (string $runtime): bool => !$this->reached($runtime, self::DEPRECATED, $at)));
+    }
+
+    /**
+     * A default version for a new function or site: `$default` when it can be
+     * picked, otherwise the newest version of the same runtime that can.
+     *
+     * @param array<string, array{key: string}> $catalog runtimes by version key, oldest version first
+     * @param array<string> $enabled empty enables every runtime in the catalog
+     */
+    public function pick(string $default, array $catalog, array $enabled, \DateTimeInterface $at): string
+    {
+        $selectable = $this->selectable(empty($enabled) ? \array_keys($catalog) : $enabled, $at);
+        if ($selectable === []) {
+            return $default;
+        }
+
+        return Runtimes::resolve($default, $catalog, $selectable) ?? $default;
+    }
+
+    /**
      * Refuses picking a deprecated version for a new function or site, or
      * switching one to it. Refuses nothing when stages are only announced.
      *
