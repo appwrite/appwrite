@@ -1,0 +1,454 @@
+---
+layout: post
+title: "Announcing runtime logs for Functions, Sites, and databases"
+description: Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.
+date: 2026-12-21
+cover: /images/blog/announcing-runtime-logs/cover.avif
+timeToRead: 7
+author: torsten-dittmann
+category: announcements
+featured: false
+faqs:
+  - question: "What are runtime logs in Appwrite?"
+    answer: "Runtime logs are the lines your Appwrite Functions, Sites, and dedicated databases write to stdout and stderr. Appwrite keeps them for each deployment of a function or site, and for each database. You can read them in the **Logs** tab of a function or site, on the project **Logs** page under **Observe**, or with the API. See [runtime logs](/docs/products/functions/logs)."
+  - question: "How are runtime logs different from execution logs?"
+    answer: "Execution logs belong to one execution and hold the `context.log()` and `context.error()` output of that run. Runtime logs belong to a deployment and hold everything it writes to stdout and stderr across all executions, including output from logging libraries that write straight to stdout. On December 28, 2026, executions stop storing output, so runtime logs become the place to read it. See [runtime logs and execution logs](/docs/products/functions/logs#execution-logs)."
+  - question: "What happens to execution logs and site request logs?"
+    answer: "On December 28, 2026, function executions stop storing their `context.log()` and `context.error()` output, and site requests stop storing their `console` output. Executions and requests keep their other details, such as status and duration. Read your code's output in runtime logs from then on, and switch any code that reads the `logs` or `errors` field of an execution to the [Logs API](/docs/products/functions/logs#api)."
+  - question: "How long does Appwrite keep runtime logs?"
+    answer: "It depends on your organization's plan. Runtime logs are kept for 1 day on Free, 7 days on Start and Pro, and 7 days by default on Enterprise. To keep logs longer, download them as a `.log` file, or read them with the API and store them yourself. See [retention](/docs/products/functions/logs#retention)."
+  - question: "Do I need to change my code to get log levels in Appwrite runtime logs?"
+    answer: "No. Appwrite reads the level from each line. JSON lines from common loggers, such as pino, winston, structlog, and zap, get a level badge and their fields inline. Plain text lines that start with a word like `ERROR` or `[warn]` get that level, and uncaught exceptions get the error level. See [levels and structured logs](/docs/products/functions/logs#levels)."
+  - question: "How do I read Appwrite runtime logs with the API?"
+    answer: "Create an API key with the `log.read` scope, then call `list` on the Logs service with a resource type and a resource ID. The resource type is `functions`, `sites`, or `databases`. Functions and sites also need a `deploymentId` query, because their logs are kept per deployment. To list every resource in the project, leave out the resource type and ID. See [read logs with the API](/docs/products/functions/logs#api)."
+  - question: "Which Appwrite databases have runtime logs?"
+    answer: "Dedicated databases do. That covers native PostgreSQL and MySQL databases, and TablesDB, DocumentsDB, and VectorsDB databases on dedicated compute. Databases on the shared pool don't write logs of their own. A database's logs hold what its engine writes, such as errors, warnings, and startup and crash recovery messages, and you read them on the project **Logs** page. See [PostgreSQL engine logs](/docs/products/databases/postgresql/monitoring#logs)."
+---
+
+When a function fails in production, the first thing you want to see is what it printed. Until now, Appwrite Cloud showed you that output one execution at a time. You opened the **Executions** tab, picked an execution, and read its logs.
+
+That made simple questions slow to answer. Finding the first error after a deploy meant opening executions one by one. Output from logging libraries that write straight to stdout never showed up at all.
+
+Sites and databases had the same gap. Request logs recorded each request a site served, but there was no single list of what your SSR code printed over time. For dedicated databases, the Console didn't show what the engine wrote, so you learned about a crash or a failed login attempt only from its effect on your app.
+
+Today, we are announcing **runtime logs** on Appwrite Cloud.
+
+Appwrite now keeps everything your functions, sites, and dedicated databases write to stdout and stderr. You can read it in the Console, filter it by level, stream, and time, follow it live, and fetch it with the API. There is nothing to install and no code to change.
+
+{% only_dark %}
+![A function's Logs tab with the deployment picker, filters, a log volume chart, and log lines with level badges](/images/docs/functions/logs/dark/function-logs.avif)
+{% /only_dark %}
+{% only_light %}
+![A function's Logs tab with the deployment picker, filters, a log volume chart, and log lines with level badges](/images/docs/functions/logs/function-logs.avif)
+{% /only_light %}
+
+# What runtime logs give you
+
+- **A Logs tab on every function and site.** It shows the active deployment's output, newest first. To read another deployment, search for it by commit message, branch, commit hash, or deployment ID.
+- **Build and runtime output on one page.** A deployment's page has a **Build** and **Runtime** switch, so you can read what the build printed and what the running deployment printed in one place.
+- **One feed for the whole project.** The new **Logs** page, under **Observe** in the project sidebar, lists lines from every function, site, and dedicated database. Narrow it to one resource or one kind of resource.
+- **Database engine logs.** Dedicated databases log what their engine writes, such as errors, warnings, and the messages it writes when it starts, stops, or recovers from a crash.
+- **Levels without configuration.** Lines from common loggers get a level badge, with the message first and key fields inline. Plain text lines and uncaught exceptions get a level too.
+- **Filters, search, live tail, and download.** Filter by level and stream, pick a time range, search the loaded lines, follow new lines with **Live**, and download what you're viewing as a `.log` file.
+- **A log volume chart.** Stacked stdout and stderr bars show how many lines were written over time. Drag across a spike to zoom the list to that window.
+- **An API.** The Logs service lists log lines and gets single lines, with an API key that has the `log.read` scope.
+
+On sites, request logs move to a new **Requests** tab, and the **Logs** tab now shows runtime logs.
+
+# Runtime logs replace execution and request output
+
+Until now, your code's output was stored with each request when logging was turned on. A function execution kept the `context.log()` and `context.error()` lines of that run, and a site request kept the `console.log()` and `console.error()` lines written while it rendered. Runtime logs collect that output per deployment instead:
+
+| | Execution and request output | Runtime logs |
+| --- | --- | --- |
+| Scope | One execution or request | One deployment, across every request |
+| Content | `context.log()`, `context.error()`, and `console` output | Everything written to stdout and stderr |
+| Logging libraries that write to stdout | Not captured | Captured |
+
+Runtime logs also capture output that execution logs never showed. Loggers such as pino write straight to stdout instead of going through `context.log()`, so their lines didn't appear in an execution's logs. They appear in runtime logs.
+
+{% info title="Executions and site requests stop storing output on December 28, 2026" %}
+[Executions](/docs/products/functions/executions) keep their status, trigger, and duration, and site requests keep their status code, path, duration, and headers. From then on, read your code's output in runtime logs. If your code reads the `logs` or `errors` field of an execution, switch it to the [Logs API](/docs/products/functions/logs#api).
+{% /info %}
+
+# Structured logs get levels and fields automatically
+
+{% only_dark %}
+![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/dark/log-details.avif)
+{% /only_dark %}
+{% only_light %}
+![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/log-details.avif)
+{% /only_light %}
+
+Most production code logs through a library, and most of those libraries can write one JSON object per line. Runtime logs read those lines and show the level, the message, and the fields, with no Appwrite SDK and no configuration. This function logs with [pino](https://getpino.io):
+
+```js
+import pino from 'pino';
+
+const logger = pino();
+
+export default async ({ req, res }) => {
+    const order = req.bodyJson;
+
+    logger.info({ orderId: order.id, total: order.total }, 'Order created');
+
+    if (!order.customerId) {
+        logger.warn({ orderId: order.id }, 'Order has no customer');
+    }
+
+    return res.json({ ok: true });
+};
+```
+
+pino writes each call as one JSON line, with the level as a number and the message under `msg`. Runtime logs translate the number, so pino's 30 becomes **info** and 40 becomes **warn**. In the **Logs** tab, the first call shows up as an info line that reads `Order created`, with `orderId` and `total` next to it.
+
+pino isn't special. Runtime logs read the level from these kinds of lines:
+
+- **JSON lines** from pino, bunyan, winston, structlog, slog, zap, Serilog's compact JSON, and OpenTelemetry.
+- **logfmt lines**, such as `level=warn msg="Retrying payment" attempt=2`.
+- **Plain text lines** that start with a level, such as `ERROR`, `WARN`, or `[info]`, including the timestamped format PostgreSQL and MySQL write.
+- **Uncaught exceptions**, such as `TypeError: Cannot read properties of undefined` or a Python traceback, which get the error level.
+
+A line with no level gets one from its stream: error on stderr, and info on stdout.
+
+Select any line to open its details. They show the message, every field including nested ones like `err.stack`, and the raw line with JSON pretty-printed.
+
+# Find an error spike in your logs
+
+{% only_dark %}
+![A function's Logs tab filtered to the error level, with the log volume chart zoomed to a spike](/images/docs/functions/logs/dark/error-spike.avif)
+{% /only_dark %}
+{% only_light %}
+![A function's Logs tab filtered to the error level, with the log volume chart zoomed to a spike](/images/docs/functions/logs/error-spike.avif)
+{% /only_light %}
+
+Here is how to go from "something broke" to the line that explains it:
+
+1. Open your function or site and select the **Logs** tab. The active deployment and the last hour are selected.
+2. Look at the log volume chart. A spike in the bars marks the window to look at.
+3. Drag across that spike. The list zooms to the lines written in that window.
+4. Open **Filters** and clear every level except **Error**, or right-click an error line and filter to its level.
+5. Select a line to read its fields and the raw line. Press the up and down arrow keys to step through the lines around it.
+
+The page URL keeps your filters, so you can send a teammate a link to the exact view you're looking at. If the problem is still happening, turn on **Live** to follow new lines as they arrive. Once you have the lines you need, download them as a `.log` file to attach to an issue or an incident report.
+
+# One Logs page for the whole project
+
+{% only_dark %}
+![The project Logs page with lines from functions and a database, and the resource picker open](/images/docs/functions/logs/dark/project-logs.avif)
+{% /only_dark %}
+{% only_light %}
+![The project Logs page with lines from functions and a database, and the resource picker open](/images/docs/functions/logs/project-logs.avif)
+{% /only_light %}
+
+When you don't know which resource is failing, start from the project. The **Logs** page under **Observe** lists runtime logs from every function, site, and dedicated database in the project, newest first, with a column naming the resource that wrote each line.
+
+The resource picker narrows the list to one kind of resource, such as all functions, or to a single function, site, or database.
+
+Database logs appear only on this page. This is where you read what your [PostgreSQL](/docs/products/databases/postgresql) or [MySQL](/docs/products/databases/mysql) engine reported before a restart, or match an engine error to a failed request in your API.
+
+# Read runtime logs with the API
+
+Your own code can read the same logs through the Logs service. Use it for scripts, dashboards, or a job that copies logs to your own storage.
+
+Create an [API key](/docs/partners/project/api-keys) with the `log.read` scope. This example lists the latest 100 stderr lines from one deployment of a function:
+
+{% multicode %}
+```server-nodejs
+import { Client, Logs, Query } from 'node-appwrite';
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const logs = new Logs(client);
+
+const result = await logs.list({
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.limit(100),
+    ],
+});
+
+for (const line of result.logs) {
+    console.log(line.timestamp, line.message);
+}
+```
+```server-python
+from appwrite.client import Client
+from appwrite.query import Query
+from appwrite.services.logs import Logs
+
+client = Client()
+client.set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+client.set_project('<PROJECT_ID>')
+client.set_key('<API_KEY>')
+
+logs = Logs(client)
+
+result = logs.list(
+    resource_type='functions',
+    resource_id='<FUNCTION_ID>',
+    queries=[
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.limit(100),
+    ],
+)
+```
+```server-php
+<?php
+
+use Appwrite\Client;
+use Appwrite\Query;
+use Appwrite\Services\Logs;
+
+$client = (new Client())
+    ->setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    ->setProject('<PROJECT_ID>')
+    ->setKey('<API_KEY>');
+
+$logs = new Logs($client);
+
+$result = $logs->list(
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query::equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query::equal('stream', ['stderr']),
+        Query::limit(100),
+    ],
+);
+```
+```server-go
+package main
+
+import (
+    "fmt"
+
+    "github.com/appwrite/sdk-for-go/v7/appwrite"
+    "github.com/appwrite/sdk-for-go/v7/query"
+)
+
+func main() {
+    client := appwrite.NewClient(
+        appwrite.WithEndpoint("https://<REGION>.cloud.appwrite.io/v1"),
+        appwrite.WithProject("<PROJECT_ID>"),
+        appwrite.WithKey("<API_KEY>"),
+    )
+
+    logs := appwrite.NewLogs(client)
+
+    result, err := logs.List(
+        logs.WithListResourceType("functions"),
+        logs.WithListResourceId("<FUNCTION_ID>"),
+        logs.WithListQueries([]string{
+            query.Equal("deploymentId", []string{"<DEPLOYMENT_ID>"}),
+            query.Equal("stream", []string{"stderr"}),
+            query.Limit(100),
+        }),
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    for _, line := range result.Logs {
+        fmt.Println(line.Timestamp, line.Message)
+    }
+}
+```
+```server-ruby
+require 'appwrite'
+
+include Appwrite
+
+client = Client.new
+    .set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .set_project('<PROJECT_ID>')
+    .set_key('<API_KEY>')
+
+logs = Logs.new(client)
+
+result = logs.list(
+    resource_type: 'functions',
+    resource_id: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.limit(100),
+    ]
+)
+```
+```server-dotnet
+using Appwrite;
+using Appwrite.Services;
+
+Client client = new Client()
+    .SetEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .SetProject("<PROJECT_ID>")
+    .SetKey("<API_KEY>");
+
+Logs logs = new Logs(client);
+
+var result = await logs.List(
+    resourceType: "functions",
+    resourceId: "<FUNCTION_ID>",
+    queries: new List<string> {
+        Query.Equal("deploymentId", new List<string> { "<DEPLOYMENT_ID>" }),
+        Query.Equal("stream", new List<string> { "stderr" }),
+        Query.Limit(100),
+    }
+);
+```
+```server-deno
+import { Client, Logs, Query } from "npm:node-appwrite";
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const logs = new Logs(client);
+
+const result = await logs.list({
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.limit(100),
+    ],
+});
+```
+```server-dart
+import 'package:dart_appwrite/dart_appwrite.dart';
+
+Client client = Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+Logs logs = Logs(client);
+
+final result = await logs.list(
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.limit(100),
+    ],
+);
+```
+```server-kotlin
+import io.appwrite.Client
+import io.appwrite.Query
+import io.appwrite.services.Logs
+
+val client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .setProject("<PROJECT_ID>")
+    .setKey("<API_KEY>")
+
+val logs = Logs(client)
+
+val result = logs.list(
+    resourceType = "functions",
+    resourceId = "<FUNCTION_ID>",
+    queries = listOf(
+        Query.equal("deploymentId", listOf("<DEPLOYMENT_ID>")),
+        Query.equal("stream", listOf("stderr")),
+        Query.limit(100),
+    ),
+)
+```
+```server-swift
+import Appwrite
+
+let client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .setProject("<PROJECT_ID>")
+    .setKey("<API_KEY>")
+
+let logs = Logs(client)
+
+let result = try await logs.list(
+    resourceType: "functions",
+    resourceId: "<FUNCTION_ID>",
+    queries: [
+        Query.equal("deploymentId", value: ["<DEPLOYMENT_ID>"]),
+        Query.equal("stream", value: ["stderr"]),
+        Query.limit(100),
+    ]
+)
+```
+```server-rust
+use appwrite::Client;
+use appwrite::query::Query;
+use appwrite::services::logs::Logs;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Client::new()
+        .set_endpoint("https://<REGION>.cloud.appwrite.io/v1")
+        .set_project("<PROJECT_ID>")
+        .set_key("<API_KEY>");
+
+    let logs = Logs::new(&client);
+
+    let result = logs.list(
+        Some("functions"),
+        Some("<FUNCTION_ID>"),
+        Some(vec![
+            Query::equal("deploymentId", "<DEPLOYMENT_ID>").to_string(),
+            Query::equal("stream", "stderr").to_string(),
+            Query::limit(100).to_string(),
+        ]),
+        None,
+    ).await?;
+
+    Ok(())
+}
+```
+```bash
+curl -G https://<REGION>.cloud.appwrite.io/v1/logs \
+  -H "X-Appwrite-Project: <PROJECT_ID>" \
+  -H "X-Appwrite-Key: <API_KEY>" \
+  --data-urlencode "resourceType=functions" \
+  --data-urlencode "resourceId=<FUNCTION_ID>" \
+  --data-urlencode 'queries[]={"method":"equal","attribute":"deploymentId","values":["<DEPLOYMENT_ID>"]}' \
+  --data-urlencode 'queries[]={"method":"equal","attribute":"stream","values":["stderr"]}' \
+  --data-urlencode 'queries[]={"method":"limit","values":[100]}'
+```
+{% /multicode %}
+
+A few rules apply to these requests:
+
+- **Functions and sites** need a `deploymentId` query, because their logs are kept per deployment. Databases don't.
+- **To list the whole project**, leave out `resourceType` and `resourceId`. You get the same feed as the project **Logs** page.
+- **Each line** comes back with its message, stream, region, timestamp, and deployment ID.
+
+The [runtime logs docs](/docs/products/functions/logs#api) cover time filters, paging, and the fields of each line.
+
+# What to know before you rely on runtime logs
+
+Plan around these limits:
+
+- **Retention follows your plan.** Runtime logs are kept for 1 day on Free, 7 days on Start and Pro, and 7 days by default on Enterprise. To keep logs longer, download them or copy them out with the API.
+- **Search covers loaded lines.** The time range and stream filter run on the server. Search and the level filter only check the lines already loaded in the viewer, so select **Load older** or widen the time range to search further back.
+- **Live tail checks every 5 seconds.** It keeps up to 1,000 new lines and pauses while the browser tab is hidden.
+- **Only stdout and stderr are collected.** Files your code writes inside the container aren't, so log to stdout or stderr.
+- **Database logs are engine output.** They hold what the engine writes to its own log, not slow query logs or audit logs.
+
+# Get started with runtime logs
+
+Runtime logs are on for every project on Appwrite Cloud. Open any function or site and select the **Logs** tab to read the active deployment's output. To see every resource at once, open **Logs** under **Observe** in your project.
+
+- [Runtime logs for Functions](/docs/products/functions/logs)
+- [Runtime and request logs for Sites](/docs/products/sites/logs)
+- [Engine logs for PostgreSQL databases](/docs/products/databases/postgresql/monitoring#logs)
+- [Sign up for Appwrite Cloud](/sign-up)

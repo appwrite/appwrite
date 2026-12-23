@@ -350,43 +350,23 @@
         "aliases": []
     },
     {
-        "method": "POST",
-        "path": "/v1/teams",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/teams/:teamId",
-        "aliases": []
-    },
-    {
         "method": "PUT",
-        "path": "/v1/teams/:teamId",
-        "aliases": []
-    },
-    {
-        "method": "POST",
-        "path": "/v1/teams/:teamId/memberships",
-        "aliases": []
-    },
-    {
-        "method": "DELETE",
-        "path": "/v1/teams/:teamId/memberships/:membershipId",
+        "path": "/v1/presences/:presenceId",
         "aliases": []
     },
     {
         "method": "PATCH",
-        "path": "/v1/teams/:teamId/memberships/:membershipId",
+        "path": "/v1/presences/:presenceId",
         "aliases": []
     },
     {
-        "method": "PATCH",
-        "path": "/v1/teams/:teamId/memberships/:membershipId/status",
+        "method": "DELETE",
+        "path": "/v1/presences/:presenceId",
         "aliases": []
     },
     {
-        "method": "PUT",
-        "path": "/v1/teams/:teamId/prefs",
+        "method": "POST",
+        "path": "/v1/vcs/github/events",
         "aliases": []
     }
 ]

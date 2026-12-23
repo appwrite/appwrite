@@ -19,6 +19,7 @@ Identity:
   - 'src/Appwrite/Platform/Modules/Locale/**'
   - 'tests/e2e/Services/Locale/**'
   - 'src/Appwrite/Platform/Modules/Health/**'
+  - 'crates/appwrite/health/**'
   - 'tests/e2e/Services/Health/**'
   - 'src/Appwrite/Platform/Modules/Console/**'
   - 'tests/e2e/Services/Console/**'
@@ -29,6 +30,9 @@ Databases:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'packages/agents/**'
   - 'tests/e2e/Services/Databases/**'
+  - 'tests/e2e/Services/DocumentsDB/**'
+  - 'tests/e2e/Services/VectorsDB/**'
+  - 'tests/e2e/Support/Databases/**'
 
 TablesDB:
   - 'src/Appwrite/Platform/Modules/Databases/**'
@@ -36,6 +40,8 @@ TablesDB:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'packages/agents/**'
   - 'tests/e2e/Services/TablesDB/**'
+  - 'tests/e2e/Services/Databases/DatabasesBase.php'
+  - 'tests/e2e/Support/Databases/**'
 
 Functions:
   - 'src/Executor/**'
@@ -51,6 +57,7 @@ Functions:
   - 'src/Appwrite/Certificates/**'
   - 'packages/detector/**'
   - 'tests/e2e/Services/Functions/**'
+  - 'tests/e2e/Support/Functions/**'
 
 Schedules:
   - 'src/Appwrite/Schedule/Source/{Database,Executions,Functions}.php'
@@ -89,7 +96,7 @@ Events:
   - 'src/Appwrite/Platform/Modules/Functions/**'
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Modules/Teams/**'
+  - 'crates/appwrite/teams/**'
   - 'apps/worker-webhooks/**'
   - 'src/Appwrite/Platform/Tasks/QueueRetry.php'
   - 'src/Appwrite/Databases/**'
@@ -99,6 +106,7 @@ Events:
   - 'src/Appwrite/Platform/Modules/S3/**'
   - 'src/Appwrite/Platform/Modules/Tokens/**'
   - 'tests/e2e/Services/Storage/**'
+  - 'tests/e2e/Support/Storage/**'
   - 'src/Appwrite/Platform/Modules/GraphQL/**'
   - 'src/Appwrite/Platform/Modules/Avatars/**'
   - 'src/Appwrite/Platform/Modules/Locale/**'
@@ -106,6 +114,7 @@ Events:
   - 'app/config/locale/**'
   - 'src/Appwrite/GraphQL/**'
   - 'tests/e2e/Services/GraphQL/**'
+  - 'tests/e2e/Support/Databases/**'
 
 Platform:
   - 'src/Appwrite/Usage/**'
@@ -115,7 +124,7 @@ Platform:
   - 'packages/smtp/**'
   - 'tests/e2e/Services/Project/**'
   - 'src/Appwrite/Platform/Modules/Organization/**'
-  - 'src/Appwrite/Platform/Modules/Teams/**'
+  - 'crates/appwrite/teams/**'
   - 'tests/e2e/Services/Organization/**'
   - 'src/Appwrite/Platform/Modules/Presences/**'
   - 'src/Appwrite/Presences/**'
@@ -183,6 +192,7 @@ Projects:
   - 'app/init/resources.php'
   - 'packages/schedule/**'
   - 'tests/e2e/Services/Projects/**'
+  - 'tests/e2e/Support/Projects/**'
 
 Realtime:
   - 'app/realtime.php'
@@ -193,7 +203,7 @@ Realtime:
   - 'src/Appwrite/Platform/Modules/Compute/**'
   - 'src/Appwrite/Platform/Modules/Messaging/**'
   - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Modules/Teams/**'
+  - 'crates/appwrite/teams/**'
   - 'apps/worker-functions/**'
   - 'src/Appwrite/Messaging/Adapter/Realtime.php'
   - 'src/Appwrite/Databases/**'
@@ -216,9 +226,10 @@ Proxy:
   - 'src/Appwrite/Platform/Workers/Certificates.php'
   - 'src/Appwrite/Certificates/**'
   - 'tests/e2e/Services/Proxy/**'
+  - 'tests/e2e/Support/Proxy/**'
 
 Teams:
-  - 'src/Appwrite/Platform/Modules/Teams/**'
+  - 'crates/appwrite/teams/**'
   - 'src/Appwrite/Platform/Modules/Organization/**'
   - 'apps/worker-mails/**'
   - 'app/config/locale/**'
@@ -242,6 +253,7 @@ Videos:
   - 'app/views/videos/**'
   - 'app/config/videos-*'
   - 'tests/e2e/Services/Videos/**'
+  - 'tests/e2e/Support/Videos/**'
 
 VCSGitea:
   - 'src/Appwrite/Platform/Modules/VCS/**'
@@ -258,6 +270,7 @@ Mqtt:
   - 'src/Appwrite/Messaging/Adapter/Push/**'
   - 'src/Appwrite/Platform/Workers/Messaging.php'
   - 'tests/e2e/Services/Mqtt/**'
+  - 'tests/e2e/Support/Mqtt/**'
 
 shared:
   - 'composer.json'
@@ -288,10 +301,10 @@ rust:
   - 'app/controllers/general.php'
   - 'src/Appwrite/Databases/TransactionState.php'
   - 'tests/e2e/dry-run/**'
-  - 'tests/e2e/Services/Databases/test_atomic_counters.py'
-  - 'tests/e2e/Services/Databases/ConcurrentRowWrites.php'
-  - 'tests/e2e/Services/Databases/**/*RustCustomServerTest.php'
-  - 'tests/e2e/Services/SerializerRustCustomServerTest.php'
+  - 'tests/e2e/Support/Databases/test_atomic_counters.py'
+  - 'tests/e2e/Support/Databases/ConcurrentRowWrites.php'
+  - 'tests/e2e/Services/Databases/DatabasesCustomServerTest.php'
+  - 'tests/e2e/Services/Users/UsersCustomServerTest.php'
   - 'crates/**'
   - 'Cargo.toml'
   - 'Cargo.lock'
@@ -344,7 +357,7 @@ extension:
   - 'src/Appwrite/Platform/Modules/Mock/**'
   - 'src/Appwrite/Platform/Modules/Sites/**'
   - 'src/Appwrite/Platform/Modules/Storage/**'
-  - 'src/Appwrite/Platform/Modules/Teams/**'
+  - 'crates/appwrite/teams/**'
   - 'src/Appwrite/Presences/**'
   - 'src/Appwrite/Utopia/Database/Validator/Queries/**'
   - 'src/Appwrite/Utopia/Response/Model/**'

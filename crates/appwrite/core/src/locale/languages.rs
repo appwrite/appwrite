@@ -37,11 +37,11 @@ impl Language {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LanguageList<'a> {
-    languages: Cow<'a, [Language]>,
     total: i64,
+    languages: Cow<'a, [Language]>,
 }
 
 pub async fn list(languages: &[Language], queries: StaticList, total: bool) -> Result<LanguageList<'_>> {
     let (languages, total) = super::catalog::page(languages, queries, total, Language::document).await?;
-    Ok(LanguageList { languages, total })
+    Ok(LanguageList { total, languages })
 }

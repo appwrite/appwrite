@@ -2,10 +2,12 @@
 //! authority and additional records, in wire format.
 
 pub mod domain;
+mod edns;
 mod header;
 mod question;
 mod record;
 
+pub use edns::Edns;
 pub use header::Header;
 pub use question::Question;
 pub use record::Record;
@@ -16,6 +18,9 @@ use crate::Error;
 pub const MAX_SIZE: usize = 65535;
 /// The largest UDP payload without EDNS0 (RFC 1035 §4.2.1).
 pub const MAX_UDP_SIZE: usize = 512;
+/// The largest UDP message to send or ask for with EDNS: it fits the smallest
+/// IPv6 packet, so it is never fragmented (RFC 9715).
+pub const MAX_EDNS_SIZE: usize = 1232;
 
 /// `NOERROR`
 pub const RCODE_NOERROR: u8 = 0;
@@ -39,6 +44,9 @@ pub const RCODE_NXRRSET: u8 = 8;
 pub const RCODE_NOTAUTH: u8 = 9;
 /// `NOTZONE`
 pub const RCODE_NOTZONE: u8 = 10;
+/// `BADVERS`: the EDNS version is not supported. Needs EDNS: its high bits
+/// travel in the `OPT` record.
+pub const RCODE_BADVERS: u8 = 16;
 
 /// A DNS message: a header and four sections whose sizes the header counts.
 ///
@@ -156,6 +164,15 @@ impl Message {
         }
     }
 
+    /// The query with EDNS options.
+    ///
+    /// PHP: the `edns` argument of `Message::query()`.
+    pub fn with_edns(mut self, edns: Edns) -> Message {
+        self.additional.push(edns.to_record());
+        self.header.additional_count = self.additional.len() as u16;
+        self
+    }
+
     /// A response to the query with `header`: its id, opcode and `RD`
     /// flag, and `response_code`. Add the sections and flags, then
     /// [`ResponseBuilder::build`].
@@ -252,8 +269,8 @@ impl Message {
     /// Truncation follows RFC 1035 §6.2 and RFC 2181 §9: questions are
     /// always kept; answers are kept while they fit; authority and then
     /// additional records are kept whole or dropped, and only once every
-    /// answer fit. `TC` is set when answers were dropped (and kept when the
-    /// message had it). Dropping the authority of an `NXDOMAIN` or empty
+    /// answer fit. `TC` is set when answers, or a signed proof in authority,
+    /// were dropped (and kept when the message had it). Dropping the authority of an `NXDOMAIN` or empty
     /// answer clears `AA`, which would otherwise need the missing `SOA`.
     ///
     /// Fails with [`Error::InvalidArgument`] when a name or record data
@@ -307,11 +324,12 @@ impl Message {
             return Ok(packet);
         }
         let authority_dropped = authority_count < self.authority.len();
+        let proof_dropped = authority_dropped && self.authority.iter().any(|r| r.ty() == Record::TYPE_RRSIG);
         let negative = (self.header.response_code == RCODE_NOERROR && self.answers.is_empty())
             || self.header.response_code == RCODE_NXDOMAIN;
         let header = Header {
             authoritative: if authority_dropped && negative { false } else { self.header.authoritative },
-            truncated: answers_truncated || self.header.truncated,
+            truncated: answers_truncated || proof_dropped || self.header.truncated,
             question_count: self.questions.len() as u16,
             answer_count: answer_count as u16,
             authority_count: authority_count as u16,
@@ -319,6 +337,19 @@ impl Message {
             ..self.header
         };
         packet[..Header::LENGTH].copy_from_slice(&header.encode());
+        Ok(packet)
+    }
+
+    /// [`Message::encode`] with EDNS options, which always fit: room is kept
+    /// for their `OPT` record.
+    ///
+    /// PHP: the `edns` argument of `encode()`.
+    pub fn encode_with_edns(&self, max_size: Option<usize>, edns: &Edns) -> Result<Vec<u8>, Error> {
+        let options = edns.to_record().encode()?;
+        let mut packet = self.encode(max_size.map(|max| max.saturating_sub(options.len())))?;
+        let count = Header::decode(&packet, 0)?.additional_count + 1;
+        packet[Header::LENGTH - 2..Header::LENGTH].copy_from_slice(&count.to_be_bytes());
+        packet.extend_from_slice(&options);
         Ok(packet)
     }
 
@@ -406,6 +437,7 @@ impl ResponseBuilder {
             answer_count: self.answers.len() as u16,
             authority_count: self.authority.len() as u16,
             additional_count: self.additional.len() as u16,
+            authenticated: false,
         };
         Message::new(header, self.questions, self.answers, self.authority, self.additional)
     }

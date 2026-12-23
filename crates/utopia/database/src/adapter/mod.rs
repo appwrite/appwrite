@@ -56,10 +56,13 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+pub(crate) mod dsn;
 #[cfg(feature = "mongo")]
 pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
+
+pub use dsn::connect;
 
 use std::any::Any;
 use std::future::Future;
@@ -385,7 +388,8 @@ pub struct Find {
     pub cursor_direction: CursorDirection,
     /// The permission the rows are read under (`$forPermission`).
     pub for_permission: PermissionType,
-    /// Lock the matching rows for a mutation inside the current transaction.
+    /// Whether to lock the rows found until the transaction ends
+    /// (`$forUpdate`).
     pub for_update: bool,
 }
 
@@ -398,8 +402,8 @@ impl Default for Find {
             order_types: Vec::new(),
             cursor: Array::new(),
             cursor_direction: CursorDirection::After,
-            for_update: false,
             for_permission: PermissionType::Read,
+            for_update: false,
         }
     }
 }
@@ -639,6 +643,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
+
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
     fn capabilities(&self) -> Capabilities {
@@ -648,6 +658,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// Whether the adapter supports `capability` (`supports()`).
     fn supports(&self, capability: Capability) -> bool {
         self.capabilities().contains(capability)
+    }
+
+    /// Whether every handle over one cache reads the same rows, so reads of a row at the same
+    /// time may answer each other. False for an adapter that answers from writes of its own.
+    fn shares_reads(&self) -> bool {
+        true
     }
 
     /// The adapter's limits (`limits()`), built once per shared-tables mode.
@@ -1297,8 +1313,19 @@ pub enum TransactionStrategy {
 
 /// The body of a transaction an [`Adapter::transaction_scope`] runs: given
 /// the adapter the transaction runs on, it runs [`with_transaction`]'s
-/// attempts there and says whether they succeeded.
-pub type TransactionBody<'a> = Box<dyn FnOnce(Arc<dyn Adapter>) -> BoxFuture<'a, bool> + Send + 'a>;
+/// attempts there and says how they ended.
+pub type TransactionBody<'a> = Box<dyn FnOnce(Arc<dyn Adapter>) -> BoxFuture<'a, TransactionEnd> + Send + 'a>;
+
+/// How the attempts of a [`TransactionBody`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransactionEnd {
+    /// The callback's result was returned.
+    pub succeeded: bool,
+    /// Writes of the transaction are or may be stored: it committed, its
+    /// commit could not be confirmed ([`Kind::Unconfirmed`]), or it ran
+    /// without a transaction ([`TransactionStrategy::Direct`]).
+    pub applied: bool,
+}
 
 /// Runs `callback` in a transaction (`withTransaction()`): commits when it
 /// succeeds, rolls back when it fails, and runs it again after a failure
@@ -1340,11 +1367,21 @@ where
         let (slot, callback) = (&mut slot, &mut callback);
         let body: TransactionBody<'_> = Box::new(move |inner: Arc<dyn Adapter>| {
             Box::pin(async move {
-                let Some(callback) = callback.take() else { return false };
+                let Some(callback) = callback.take() else {
+                    return TransactionEnd { succeeded: false, applied: false };
+                };
                 let result = attempts(&*inner, observer, callback).await;
                 let succeeded = result.is_ok();
+                let applied = match &result {
+                    Ok(_) => true,
+                    Err(error) if error.kind() == Kind::Unconfirmed => true,
+                    Err(_) => !matches!(
+                        inner.transaction_strategy().await,
+                        Ok(TransactionStrategy::Savepoints | TransactionStrategy::Sessions { .. })
+                    ),
+                };
                 *slot = Some(result);
-                succeeded
+                TransactionEnd { succeeded, applied }
             })
         });
         match adapter.transaction_scope(body) {
@@ -1380,20 +1417,12 @@ async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
     if let Some(observer) = observer {
         match &committed {
-            Err(error) if commit_rolled_back(error) => {}
+            Err(error) if sql::transaction::rolled_back(error) => {}
             Ok(true) => observer(true),
             Ok(false) | Err(_) => observer(false),
         }
     }
     committed
-}
-
-/// A MySQL or MariaDB deadlock rolls back the transaction. Contention
-/// alone is insufficient: it also covers statement lock wait timeouts.
-fn commit_rolled_back(error: &Error) -> bool {
-    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
-        cause.kind() == Kind::Driver && cause.state() == Some("40001") && cause.driver_code() == Some(1213)
-    })
 }
 
 /// The attempts of [`with_transaction`] on `adapter`.

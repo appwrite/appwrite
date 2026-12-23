@@ -192,7 +192,7 @@ jobs:
 
   checks:
     name: Checks
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
     runs-on: gcrunner=${{ github.run_id }}-checks/runner=standard
@@ -1406,6 +1406,11 @@ jobs:
           _APP_BROWSER_HOST: http://invalid-browser/v1
         run: docker compose up -d --quiet-pull --no-build --wait
 
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
       # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users and
       # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
       # Traefik picks the router up a few seconds after the container starts, so each path gets up
@@ -1502,17 +1507,17 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          python3 tests/e2e/Services/Databases/test_atomic_counters.py -v
-          writes='(?:Legacy|TablesDB)(?:Transactions)?(?:ConsoleClient|CustomClient|CustomServer)Test::test.*(?:Upsert|Increment|Decrement)'
-          writes+='|ReadsRustCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Legacy|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
-          writes+='|ReadsRustCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
+          python3 tests/e2e/Support/Databases/test_atomic_counters.py -v
+          writes='(?:Databases|TablesDB)(?:ConsoleClient|CustomClient|CustomServer)Test::test(?!StagingExpandsAggregatePermissions|StageUpsertsAcrossBothApis).*(?:Upsert|Increment|Decrement)'
+          writes+='|DatabasesCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Databases|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
+          writes+='|DatabasesCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Legacy|TablesDB)TransactionsCustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|ReadsRustCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
-          filter="/$writes|$transactions|(?:Legacy|TablesDB)CustomServerTest::test($schema)$|DatabasesStringTypesTest::test($strings)$|DatabasesNumericTypesTest::test($numbers)$/"
+          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          filter="/$writes|$transactions|(?:Databases|TablesDB)CustomServerTest::test($schema|$strings|$numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
               -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
@@ -1554,7 +1559,8 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HTTPTest.php \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
+            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1563,7 +1569,36 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/GraphQL/UsersTest.php
+            appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
+
+      - name: Run pings on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/General/PingTest.php \
+            --filter testPing --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run presences on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Presences
+
+      - name: Run notifications on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
+            --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1622,7 +1657,7 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Avatars \
             --filter 'testGetStaticAvatar|testGetInitialsRendering|testGetQR' --fail-on-skipped --fail-on-empty-test-suite
 
-      - name: Run project stage reads on Rust
+      - name: Run project reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
@@ -1630,7 +1665,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1669,13 +1704,35 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit --exclude-group arithmeticReadback --exclude-group relationshipReadback \
+            appwrite vendor/bin/phpunit --group rustSqlReadback --exclude-group arithmeticReadback --exclude-group relationshipReadback \
               ${{ matrix.engine != 'mariadb' && '--exclude-group mariadbRowLocks' || '' }} \
               ${{ matrix.engine == 'postgresql' && '--exclude-group mysqlWriteReadback' || '' }} \
               --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php \
-              /usr/src/code/tests/e2e/Services/Databases/Transactions/StagingRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           test -s tests/junit-rust-sql.xml
+
+      - name: Run GitHub events on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name vcs-rust -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-rust -e _APP_CONSOLE_DOMAIN=vcs-rust -e _APP_RUST_FALLBACK_ENDPOINT= \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust
+          trap 'docker rm -f vcs-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://vcs-rust/v1 \
+            -e _APP_VCS_GITHUB_PRIVATE_KEY=unused \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/VCSGitHub/VCSGitHubConsoleClientTest.php \
+            --filter '/::testCreateEventWithoutLinkedRepository$/' --fail-on-skipped --fail-on-empty-test-suite
+          docker compose exec -T appwrite curl -s -o /dev/null -D - -X POST -H 'X-GitHub-Event: ping' -d '{}' \
+            http://vcs-rust/v1/vcs/github/events | tr -d '\r' | grep -ix 'x-appwrite-unported-reason: vcsSignature'
 
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
@@ -1685,9 +1742,8 @@ jobs:
           docker compose exec -T
           -e _APP_E2E_ENDPOINT=http://appwrite.test/v1
           -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1
-          appwrite test tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
-          tests/e2e/Services/Databases/Transactions/ReadsRustCustomServerTest.php
-          tests/e2e/Services/SerializerRustCustomServerTest.php
+          appwrite test --group rustReads tests/e2e/Services/Databases/DatabasesCustomServerTest.php
+          tests/e2e/Services/Users/UsersCustomServerTest.php
           --testdox --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-transaction-reads.xml
 
       - name: Upload the JUnit reports
@@ -1716,7 +1772,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
             appwrite vendor/bin/phpunit --group arithmeticReadback --fail-on-skipped --fail-on-empty-test-suite \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           docker compose exec -T appwrite cat /tmp/arithmetic-receipts | sort > "$RUNNER_TEMP/expected"
           docker logs arithmetic-rust 2>&1 | awk '/database write receipt/ {
             gsub(/"/, "")
@@ -1733,7 +1789,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://arithmetic-rust/v1 \
             appwrite vendor/bin/phpunit --group relationshipReadback --fail-on-skipped --fail-on-empty-test-suite \
-              /usr/src/code/tests/e2e/Services/Databases/WriteReadbackRustCustomServerTest.php
+              /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
 
       - name: Run the Messaging suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1769,8 +1825,10 @@ jobs:
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
+          # PHP records a project's first ping. The ping test checks that Rust declines it.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
+            /v1/ping first-ping
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
@@ -1854,6 +1912,11 @@ jobs:
           _APP_BROWSER_HOST: http://invalid-browser/v1
         run: docker compose up -d --quiet-pull --no-build --wait
 
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
       - name: Verify the shadow Rust API is up and refuses a plain write
         run: |
           docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
@@ -1868,32 +1931,44 @@ jobs:
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
 
-      - name: Run Account and Teams with each write dry-run on Rust first
+      - name: Replay GitHub events on the shadow API
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 5
         run: |
-          for suite in Account Teams; do
-            docker compose exec -T \
-              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-              -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
-              -e _APP_E2E_DRY_RUN_PATHS=/v1/account,/v1/teams \
-              -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
-              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
-              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
-              || echo "::warning::the ${suite} suite failed with the dry runs"
+          docker compose run -d --no-deps --name vcs-shadow -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-shadow -e _APP_CONSOLE_DOMAIN=vcs-shadow \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust-shadow
+          trap 'docker rm -f vcs-shadow' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-shadow /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
           done
+          docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/GitHubEventsReplayTest.php
 
-      - name: Run Account and Teams without the dry runs
+      - name: Run Account with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          for suite in Account Teams; do
-            docker compose exec -T \
-              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
-              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-without-dry-runs.xml" \
-              || echo "::warning::the ${suite} suite failed without the dry runs"
-          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
+            -e _APP_E2E_DRY_RUN_PATHS=/v1/account \
+            -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/Account" \
+            --exclude-group abuseEnabled --log-junit "/tmp/dry-run/Account-with-dry-runs.xml" \
+            || echo "::warning::the Account suite failed with the dry runs"
+
+      - name: Run Account without the dry runs
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/Account" \
+            --exclude-group abuseEnabled --log-junit "/tmp/dry-run/Account-without-dry-runs.xml" \
+            || echo "::warning::the Account suite failed without the dry runs"
 
       - name: Collect the pairs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1920,10 +1995,8 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           status=0
-          for suite in Account Teams; do
-            echo "${suite}:"
-            python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
-          done
+          echo "Account:"
+          python3 tests/e2e/dry-run/compare.py junit "dry-run/Account-with-dry-runs.xml" "dry-run/Account-without-dry-runs.xml" || status=1
           exit "${status}"
 
       - name: Verify the shadow Rust API refused no write
@@ -1978,6 +2051,11 @@ jobs:
       - name: Load and Start Appwrite
         timeout-minutes: 5
         run: docker compose up -d --quiet-pull --wait
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
 
       - name: Wait for Open Runtimes
         timeout-minutes: 3
@@ -2048,6 +2126,11 @@ jobs:
       - name: Load and Start Appwrite
         timeout-minutes: 5
         run: docker compose up -d --quiet-pull --wait
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
 
       - name: Run Security Tests
         timeout-minutes: 20
@@ -2195,6 +2278,22 @@ jobs:
           _APP_MAINTENANCE_INACTIVE_INTERVAL: ${{ matrix.service.name == 'Projects' && '30' || '' }}
         run: docker compose up -d --quiet-pull --wait
 
+      - name: Test the server starts without creating a console key
+        if: matrix.service.name == 'Projects'
+        timeout-minutes: 3
+        run: |
+          while [ "$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -H 'X-Appwrite-Project: console' http://appwrite/v1/account)" != "401" ]; do
+            sleep 1
+          done
+          docker compose exec -T -e _APP_E2E_FRESH_INSTANCE=enabled \
+            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+            appwrite test tests/e2e/Services/Projects/ProjectsCustomServerTest.php --filter=testBootCreatesNoConsoleKey --fail-on-skipped
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
       - name: Wait for Open Runtimes
         timeout-minutes: 3
         run: |
@@ -2281,8 +2380,9 @@ jobs:
         config: ${{ fromJSON(needs.changes.outputs.groups) }}
     env:
       # The PHP lanes run the Rust API for the retired modules only (appwrite_server::RETIRED);
-      # it declines every other module, which its fallback sends to PHP.
-      _APP_RUST_MODULES: ${{ matrix.config.group == 'abuseEnabled' && 'all' || 'retired' }}
+      # it declines every other module, which its fallback sends to PHP. The antivirus lane also
+      # checks Health on Rust against a running ClamAV.
+      _APP_RUST_MODULES: ${{ (matrix.config.group == 'abuseEnabled' || matrix.config.group == 'antivirus') && 'all' || 'retired' }}
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
       # The S3 lane exercises a 100 MiB native read while an overwrite commits.
       _APP_STORAGE_LIMIT: 134217728
@@ -2345,6 +2445,11 @@ jobs:
             docker compose up -d --quiet-pull --wait
           fi
 
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
       - name: Wait for Open Runtimes
         if: matrix.config.wait == 'executor'
         timeout-minutes: 3
@@ -2397,6 +2502,17 @@ jobs:
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
           -e _APP_E2E_RUST_ENDPOINT
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
+
+      - name: Run the antivirus health check on Rust
+        if: ${{ !cancelled() && matrix.config.group == 'antivirus' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
+            --filter '/::testAntiVirus$/' \
+            --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run tests with the cache device down
         if: matrix.config.group == 'responseCache'

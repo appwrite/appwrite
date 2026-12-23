@@ -33,6 +33,7 @@ use Utopia\Database\Exception\Relationship as RelationshipException;
 use Utopia\Database\Exception\Structure as StructureException;
 use Utopia\Database\Exception\Transaction as TransactionException;
 use Utopia\Database\Exception\Type as TypeException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -194,7 +195,7 @@ class Update extends Action
                 throw new Exception(Exception::TRANSACTION_NOT_READY);
             }
 
-            // The transaction is claimed, so any failure from here on must mark it failed rather than leave it committing
+            // The transaction is claimed, so any failure from here on, except an unknown commit result, must mark it failed
             try {
                 $firstOperation = $authorization->skip(fn () => $dbForProject->findOne('transactionLogs', [
                     Query::equal('transactionInternalId', [$transaction->getSequence()]),
@@ -359,6 +360,9 @@ class Update extends Action
                     $this->getPermissionListCaches($dbForProject, $authorization, $operations),
                     fn () => $dbForDatabases->getCache()->recordPurges(fn () => $dbForDatabases->withTransaction($commit)),
                 );
+            } catch (UnconfirmedException $e) {
+                // A transaction whose commit result is unknown keeps the status `committing`.
+                throw $e;
             } catch (NotFoundException $e) {
                 $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
                     'status' => 'failed',
@@ -415,9 +419,13 @@ class Update extends Action
                 ])));
                 throw new Exception(Exception::USER_UNAUTHORIZED, previous: $e);
             } catch (\Throwable $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                // An adapter may report an unknown commit result as the cause of its own error
+                if (!$e->getPrevious() instanceof UnconfirmedException) {
+                    $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
+                        'status' => 'failed',
+                    ])));
+                }
+
                 throw $e;
             }
 

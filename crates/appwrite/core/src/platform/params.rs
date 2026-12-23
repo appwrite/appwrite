@@ -4,7 +4,9 @@ mod account;
 mod databases;
 pub use databases::{ObserveWrite, WriteObservation};
 mod executions;
+mod notifications;
 mod static_list;
+mod usage;
 
 pub use static_list::StaticList;
 
@@ -26,6 +28,13 @@ use crate::locale::phones::Phones;
 use crate::locale::places::{Catalog, Places};
 use crate::response::{Extension, ModelAttribute, Render};
 use crate::share::Share;
+
+pub(crate) async fn check_cache_health(cache: &utopia_cache::Cache) -> Result<()> {
+    if matches!(cache.ping().await, Ok(true)) {
+        return Ok(());
+    }
+    Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Cache failure on: cache"))
+}
 
 /// Services available to a typed action. Only the dispatcher validates request
 /// input. Deliberately no Deref or accessor to the underlying Context.
@@ -81,12 +90,9 @@ impl<'a> ActionContext<'a> {
         hooks.user_created(&*self.0, db, user).await
     }
 
-    /// Dry-run invites must not notify external listeners.
-    pub async fn email_verified(&self, user: &User) -> Result<()> {
-        if self.is_shadow() {
-            return Ok(());
-        }
-        self.0.state.hooks.email_verified(self.project(), user).await
+    /// [`Context::dispatch`]: runs the listeners of `event`.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        self.0.dispatch(event).await;
     }
 
     pub fn single_organization(&self) -> bool {
@@ -132,6 +138,22 @@ impl<'a> ActionContext<'a> {
     /// and never uses the project database's dry-run overlay.
     pub fn platform_db(&self) -> Result<Database> {
         self.0.platform_db()
+    }
+
+    /// Ping the configured cache without exposing adapter errors.
+    pub async fn cache_health(&self) -> Result<()> {
+        check_cache_health(&self.0.state.cache).await
+    }
+
+    /// Check the publisher connection without publishing a message.
+    pub async fn pubsub_health(&self) -> Result<()> {
+        super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
+    }
+
+    /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
+    pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
+        let pools = crate::config::database_health_pools(&self.0.state.config.databases);
+        self.0.state.databases.health(pools).await
     }
 
     /// Mark the request immediately before its first side effect so PHP cannot
@@ -218,6 +240,11 @@ impl<'a> ActionContext<'a> {
 
     pub fn is_key(&self) -> bool {
         self.0.is_key()
+    }
+
+    /// Whether the GraphQL API made the request for its caller.
+    pub fn is_graphql(&self) -> bool {
+        self.0.request.header_or_empty("x-appwrite-source") == "graphql"
     }
 
     pub fn is_privileged(&self) -> bool {

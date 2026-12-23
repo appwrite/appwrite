@@ -324,6 +324,8 @@ pub struct Config {
     /// [`filters::FILTERS_PHP`]: crate::database::filters::FILTERS_PHP
     pub filters_path: String,
     pub usage_stats: bool,
+    /// ClamAV host and port for Health. Keep invalid ports local to the probe.
+    pub antivirus_endpoint: Option<(String, String)>,
     pub abuse: bool,
     pub pwned_dsn: String,
     /// A geo service to ask where IPs are in place of the embedded database. No environment
@@ -379,6 +381,8 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
+    pub github_webhook_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -387,6 +391,9 @@ pub struct Config {
     pub queue_audits: String,
     pub queue_mails: String,
     pub queue_messaging: String,
+    pub queue_notifications: String,
+    /// `_APP_NOTIFICATIONS_TRACKING_SECRET`: signs the tokens of the logo in notification emails.
+    pub notifications_tracking_secret: utopia_config::Secret<String>,
     /// `_APP_SMTP_HOST`: empty when the instance sends no email.
     pub smtp_host: String,
     /// `_APP_SMS_PROVIDER`: empty when the instance sends no SMS.
@@ -442,18 +449,22 @@ fn domain_list(value: &str) -> Vec<String> {
     value.split(',').filter(|d| !d.is_empty() && *d != "0").map(str::to_owned).collect()
 }
 
-/// `executionStore`'s DSN, from the variables PHP reads for it.
-fn executions_dsn() -> String {
+/// Usage always uses its own connection, even when execution storage is overridden.
+pub(crate) fn usage_dsn() -> String {
+    if let Some(dsn) = env("_APP_CONNECTIONS_DB_USAGE") {
+        return dsn;
+    }
     let password = env_or("_APP_USAGE_PASS", "");
-    let default = if password.is_empty() {
+    if password.is_empty() {
         String::new()
     } else {
         format!("http://appwrite:{}@clickhouse:8123/appwrite", php_std::encoding::rawurlencode(password.as_bytes()))
-    };
-    env("_APP_CONNECTIONS_DB_EXECUTIONS")
-        .or_else(|| env("_APP_CONNECTIONS_DB_USAGE"))
-        .filter(|dsn| !dsn.is_empty())
-        .unwrap_or(default)
+    }
+}
+
+/// `executionStore`'s DSN, from the variables PHP reads for it.
+fn executions_dsn() -> String {
+    env("_APP_CONNECTIONS_DB_EXECUTIONS").unwrap_or_else(usage_dsn)
 }
 
 /// The port a database server of `scheme` listens on unless told otherwise.
@@ -492,6 +503,24 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     let mut databases = vec![main];
     databases.extend(named_databases(connections.unwrap_or("")));
     databases
+}
+
+/// The first DSN supplies Console. It doubles as the project pool only on
+/// single-database installs. Explicit project aliases keep their own order.
+pub(crate) fn database_health_pools(databases: &[DatabaseDsn]) -> Vec<String> {
+    let projects = match databases {
+        [_, projects @ ..] if !projects.is_empty() => projects,
+        _ => databases,
+    };
+    // Pool registration is keyed by alias. Report each alias at its first project position.
+    let mut seen = std::collections::HashSet::new();
+    let mut names = vec![String::from("console")];
+    for db in projects {
+        if seen.insert(db.name.as_str()) {
+            names.push(format!("database_{}", db.name));
+        }
+    }
+    names
 }
 
 /// The console database: the last entry of `console` (Cloud's
@@ -585,6 +614,12 @@ impl Config {
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
+            antivirus_endpoint: (env("_APP_STORAGE_ANTIVIRUS").as_deref() != Some("disabled")).then(|| {
+                (
+                    env_or("_APP_STORAGE_ANTIVIRUS_HOST", "clamav").into_owned(),
+                    env_or("_APP_STORAGE_ANTIVIRUS_PORT", "3310").into_owned(),
+                )
+            }),
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
             geo_endpoint: None,
@@ -615,6 +650,7 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
@@ -627,6 +663,8 @@ impl Config {
             queue_audits: env_or("_APP_AUDITS_QUEUE_NAME", "v1-audits").into_owned(),
             queue_mails: env_or("_APP_MAILS_QUEUE_NAME", "v1-mails").into_owned(),
             queue_messaging: env_or("_APP_MESSAGING_QUEUE_NAME", "v1-messaging").into_owned(),
+            queue_notifications: env_or("_APP_NOTIFICATIONS_QUEUE_NAME", "v1-notifications").into_owned(),
+            notifications_tracking_secret: env_or("_APP_NOTIFICATIONS_TRACKING_SECRET", "").into_owned().into(),
             smtp_host: env_or("_APP_SMTP_HOST", "").into_owned(),
             sms_provider: env_or("_APP_SMS_PROVIDER", "").into_owned(),
             system_email_address: env_or("_APP_SYSTEM_EMAIL_ADDRESS", "team@localhost.test").into_owned(),
@@ -954,6 +992,7 @@ mod tests {
         );
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02"]);
+        assert_eq!(database_health_pools(&all), ["console", "database_db_fra1_01", "database_db_fra1_02"]);
         assert_eq!(all[0].host, "primary");
         assert_eq!((all[1].host.as_str(), all[1].port, all[1].scheme.as_str()), ("shard-1", 3307, "mysql"));
         assert_eq!(all[2].port, 3306, "the scheme's default port");
@@ -961,16 +1000,23 @@ mod tests {
 
     #[test]
     fn without_connections_only_the_primary_database() {
-        assert_eq!(databases(main_dsn(), None).len(), 1);
+        let single = databases(main_dsn(), None);
+        assert_eq!(single.len(), 1);
+        assert_eq!(database_health_pools(&single), ["console", "database_db_main"]);
         assert_eq!(databases(main_dsn(), Some("")).len(), 1);
         assert_eq!(databases(main_dsn(), Some("no-equals-sign")).len(), 1);
     }
 
     #[test]
     fn an_entry_named_like_the_primary_is_an_extra_project_database() {
-        let all = databases(main_dsn(), Some("db_main=mysql://u:p@elsewhere/appwrite"));
+        let all = databases(main_dsn(), Some("alpha=mysql://shard/appwrite,db_main=mysql://u:p@elsewhere/appwrite"));
+        assert_eq!(database_health_pools(&all), ["console", "database_alpha", "database_db_main"]);
         assert_eq!(all[0].host, "primary", "the console keeps the primary database");
-        assert_eq!((all[1].name.as_str(), all[1].host.as_str()), ("db_main", "elsewhere"));
+        assert_eq!((all[2].name.as_str(), all[2].host.as_str()), ("db_main", "elsewhere"));
+
+        let repeated = databases(main_dsn(), Some("alpha=mysql://a/db,db_main=mysql://b/db,alpha=mysql://c/db"));
+        assert_eq!(repeated.len(), 4);
+        assert_eq!(database_health_pools(&repeated), ["console", "database_alpha", "database_db_main"]);
     }
 
     fn fallback() -> RedisDsn {
@@ -1087,6 +1133,7 @@ mod tests {
         let all = databases(console, Some("selfhosted_fra1_1=mysql://u:p@mysql-console:3306/appwrite"));
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["db_fra1_v14x_01", "selfhosted_fra1_1"]);
+        assert_eq!(database_health_pools(&all), ["console", "database_selfhosted_fra1_1"]);
     }
 
     /// Every entry registers PHP's `console` pool under the same name, so the

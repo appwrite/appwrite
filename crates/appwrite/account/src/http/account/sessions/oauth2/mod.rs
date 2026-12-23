@@ -143,24 +143,40 @@ pub(crate) fn app_secret(project: &Project, provider: &str) -> Json {
     setting(project, &format!("{provider}Secret")).cloned().unwrap_or_else(|| Json::String("{}".to_owned()))
 }
 
+/// A split deployment can share the Console app IDs but mount provider secrets only on PHP.
+/// Defer before starting a flow or exchanging a code. Project settings still come from the database.
+fn browser_credentials(context: &mut ActionContext<'_>, provider: &str) -> Result<(String, Json)> {
+    let id = app_id(context.project(), provider);
+    let secret = app_secret(context.project(), provider);
+    if context.project().is_console() && !id.is_empty() && secret == "" && context.fallback_serves() {
+        return Err(context.refuse(Unported::OAuth2ConsoleConfig));
+    }
+    Ok((id, secret))
+}
+
 /// `[$provider . 'Enabled'] ?? false`, as a condition.
 pub(crate) fn enabled(context: &ActionContext<'_>, provider: &str) -> bool {
     context.project().oauth_flag(&format!("{provider}Enabled"))
 }
 
 /// `if (!empty($appSecret) && isset($appSecret['version']))`: a secret stored as an encrypted
-/// envelope is decrypted with the key of its version (`false`, an empty secret, when that
-/// fails). A string has no `version` offset, so it is kept.
-pub(crate) fn decrypt_secret(secret: &Json) -> Json {
+/// envelope is decrypted with the key of its version (`None` when that fails). A string has no
+/// `version` offset, so it is kept.
+pub(crate) fn decrypt_secret(secret: &Json) -> Option<Json> {
     match secret {
         Json::Object(envelope) if envelope.get("version").is_some_and(|v| !v.is_null()) => {
             let stored = serde_json::to_string(secret).unwrap_or_default();
             appwrite_core::crypto::decrypt_env(&stored)
                 .and_then(|secret| String::from_utf8(secret).ok())
-                .map_or(Json::Bool(false), Json::String)
+                .map(Json::String)
         }
-        other => other.clone(),
+        other => Some(other.clone()),
     }
+}
+
+/// The error of a flow whose stored secret [`decrypt_secret`] cannot read.
+pub(crate) fn unreadable_secret() -> Error {
+    Error::with_message(ErrorType::GeneralServerError, "Failed to decrypt the OAuth2 provider secret.")
 }
 
 /// A secret as the provider's `string $appSecret` takes it: an array is PHP's `TypeError`.
@@ -217,8 +233,9 @@ pub(crate) async fn start(context: &mut ActionContext<'_>, params: Params, token
             "This provider is disabled. Please enable the provider from your Appwrite console to continue.",
         ));
     }
-    let app_id = app_id(context.project(), &provider);
-    let app_secret = decrypt_secret(&app_secret(context.project(), &provider));
+    let (app_id, app_secret) = browser_credentials(context, &provider)?;
+    // A flow does not start with a secret that cannot be read: it counts as not configured.
+    let app_secret = decrypt_secret(&app_secret).unwrap_or_default();
     if php_std::value::empty(&Json::String(app_id.clone())) || oauth2::empty(Some(&app_secret)) {
         return Err(Error::with_message(
             ErrorType::ProjectProviderDisabled,
