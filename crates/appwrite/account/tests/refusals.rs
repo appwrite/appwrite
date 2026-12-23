@@ -3,28 +3,13 @@
 
 mod support;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks, Platform};
 use serde_json::json;
-use support::{Commands, exhausted_redis, fake_redis, platform_with, pools, remove_databases, seed, send_json};
+use support::{Commands, Log, exhausted_redis, fake_redis, platform_with, pools, remove_databases, seed, send_json};
 use utopia_cache::Memory;
 use utopia_http::Response;
-
-/// What the test's thread logs.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(data);
-        Ok(data.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
 
 /// An edition whose hook answers in the action's place, with no error type.
 struct Blocking;
@@ -40,10 +25,7 @@ impl Hooks for Blocking {
 
 #[utopia_async::test]
 async fn a_labelled_route_logs_what_it_refuses() {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-    let _guard = tracing_subscriber::util::SubscriberInitExt::set_default(subscriber);
+    let (log, _guard) = Log::capture();
 
     let pools = pools("refusals").await;
     seed(&pools, "{}").await;
@@ -65,11 +47,11 @@ async fn a_labelled_route_logs_what_it_refuses() {
         (&blocked, "POST", "/v1/account", &account, 403, Some("unknown")),
         (&live, "PATCH", "/v1/account/name", &name, 401, None),
     ] {
-        log.0.lock().unwrap().clear();
+        log.take();
         let answer = send_json(platform, method, target, &[], Some(body)).await;
         assert_eq!(answer.status, status, "{}", answer.body);
 
-        let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let logged = log.take();
         let lines: Vec<&str> =
             logged.lines().filter_map(|line| line.split_once("request refused ")).map(|(_, fields)| fields).collect();
         let expected = error.map(|error| {
