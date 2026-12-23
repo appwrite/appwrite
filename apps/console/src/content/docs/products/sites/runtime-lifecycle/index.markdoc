@@ -46,7 +46,11 @@ A migration works the same way. Appwrite doesn't switch back if the rebuild fail
 
 # Self-hosted {% #self-hosted %}
 
-Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date. You choose which runtimes are enabled with the `_APP_SITES_RUNTIMES` [environment variable](/docs/advanced/self-hosting/configuration/environment-variables).
+Appwrite never deprecates, freezes, or migrates runtimes on self-hosted Appwrite. The dates on this page apply to Appwrite Cloud.
+
+You choose which runtimes are enabled with the `_APP_SITES_RUNTIMES` [environment variable](/docs/advanced/self-hosting/configuration/environment-variables). Sites on older versions keep building and running for as long as you enable them.
+
+To enforce the same schedule on your own instance, set `_APP_COMPUTE_RUNTIME_STAGES` to `enabled`.
 
 {% arrow_link href="/docs/products/sites/frameworks" %}
 See the supported frameworks
