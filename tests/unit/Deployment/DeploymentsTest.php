@@ -257,7 +257,7 @@ final class DeploymentsTest extends TestCase
     public function testPayloadWarnsBeforeBuildingOnADeprecatedRuntime(): void
     {
         $command = $this->buildPayload([])['command'];
-        $this->assertStringNotContainsString('Warning', $command);
+        $this->assertStringNotContainsString('Warning', (string) $command);
         $this->assertStringStartsWith("'/usr/local/server/helpers/build.sh'", $command);
 
         $previous = Config::getParam('runtime-stages');
