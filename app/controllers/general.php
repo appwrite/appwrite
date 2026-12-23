@@ -814,7 +814,6 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 }
             }
 
-            // Before the event is sent: its log entry can't be queued with invalid characters.
             $logs = Logs::truncate('Logs', $executionResponse['logs'] ?? null, APP_FUNCTION_LOG_LENGTH_LIMIT);
             $errors = Logs::truncate('Errors', $executionResponse['errors'] ?? null, APP_FUNCTION_ERROR_LENGTH_LIMIT);
 
@@ -845,7 +844,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             }
         } finally {
             $bus->dispatch(new ExecutionCompleted(
-                execution: $execution->getArrayCopy(),
+                execution: Logs::entry($execution),
                 project: $project->getArrayCopy(),
                 spec: $spec,
                 resource: $resource->getArrayCopy(),

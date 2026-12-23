@@ -519,7 +519,7 @@ class Create extends Base
             }
         } finally {
             $bus->dispatch(new ExecutionCompleted(
-                execution: $execution->getArrayCopy(),
+                execution: Logs::entry($execution),
                 project: $project->getArrayCopy(),
                 spec: $spec,
                 resource: $function->getArrayCopy(),
