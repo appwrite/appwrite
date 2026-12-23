@@ -119,7 +119,8 @@ pub(in crate::platform) fn force_https(context: &mut Context) -> Result<()> {
                 ));
             }
             let url = format!("https://{}{}", context.request.hostname(), context.request.uri());
-            let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "text/html", Bytes::new());
+            let mut response =
+                Response::with_body(StatusCode::MOVED_PERMANENTLY, "", Bytes::new()).with_default_content_type();
             response.add("location", &url);
             context.send(response);
         }
