@@ -256,7 +256,7 @@ class Update extends Action
                     }
                 }
 
-                $commit = function () use ($dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
+                $commit = function () use ($authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
                     $state = [];
 
                     foreach ($operations as $operation) {
@@ -288,6 +288,13 @@ class Update extends Action
 
                         if ($action === 'delete' && $documentId) {
                             $doc = $dbForDatabases->getDocument($collectionId, $documentId);
+                            if ($doc->isEmpty()) {
+                                // A caller who may delete need not be a reader. Load only the event document
+                                // without caller authorization, never its related documents.
+                                $doc = $authorization->skip(fn () => $dbForDatabases->skipRelationships(
+                                    fn () => $dbForDatabases->getDocument($collectionId, $documentId)
+                                ));
+                            }
                             $operation['data'] = $doc->isEmpty() ? [] : $doc->getArrayCopy();
                             $data = $operation['data'];
                         }
