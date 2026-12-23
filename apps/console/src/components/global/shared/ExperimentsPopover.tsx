@@ -1,4 +1,4 @@
-import { FlaskConical, type LucideIcon } from 'lucide-react'
+import { FlaskConical, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,7 +23,9 @@ import { useT } from '@/lib/i18n/translate'
 import { useMarkExperimentsSeen } from '@/lib/react-query/hooks'
 import { parseExperimentsSeenAt, type UserPrefs } from '@/lib/user-prefs-keys'
 
-const EXPERIMENT_ICONS: Partial<Record<Experiment['flag'], LucideIcon>> = {}
+const EXPERIMENT_ICONS: Partial<Record<Experiment['flag'], LucideIcon>> = {
+  dnssec: ShieldCheck,
+}
 
 export function ExperimentsPopover() {
   const t = useT()

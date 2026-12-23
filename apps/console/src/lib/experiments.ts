@@ -21,7 +21,15 @@ export type Experiment = {
  * Feature flags the quality team can turn on from the header.
  * Add a row here to expose another flag. Everything else stays in the debug menu.
  */
-export const EXPERIMENTS: readonly Experiment[] = []
+export const EXPERIMENTS: readonly Experiment[] = [
+  {
+    flag: 'dnssec',
+    name: 'DNSSEC',
+    description:
+      'Sign the DNS records of domains registered with Appwrite, from domain settings.',
+    introducedAt: '2026-12-23',
+  },
+]
 
 export function hasQualityLabel(
   labels: readonly string[] | null | undefined,

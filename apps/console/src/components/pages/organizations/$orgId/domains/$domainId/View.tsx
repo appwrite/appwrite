@@ -1776,7 +1776,8 @@ export function View({ initialData }: ViewProps = {}) {
               )}
 
               {/* An API without DNSSEC doesn't send the attribute */}
-              {domain?.dnssec !== undefined &&
+              {features.dnssec &&
+                domain?.dnssec !== undefined &&
                 canManageAutoRenewal &&
                 !transferInProgress && (
                   <DomainDnssecCard

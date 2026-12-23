@@ -29,8 +29,11 @@ const RELEASED_FLAGS = [
 ] as const
 
 describe('experiments catalog', () => {
-  test('lists no previews', () => {
-    expect(EXPERIMENTS).toEqual([])
+  test('DNSSEC is the only preview, and off until it is turned on', () => {
+    expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual(['dnssec'])
+    for (const profile of Object.values(CONSOLE_PROFILES)) {
+      expect(profile.features.dnssec).toBe(false)
+    }
   })
 
   test('Git installation reuse is a debug-menu flag, not a preview', () => {
