@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use super::super::filters::key_text;
 use super::super::transactions::AfterCommit;
@@ -30,6 +31,10 @@ use crate::value::{Ext, Str, Value, to_text};
 /// How many times a batch whose create collided with a concurrent write runs
 /// again (`CREATE_RETRIES`).
 const CREATE_RETRIES: usize = 2;
+
+/// How many times a locking read that no transaction encloses runs again
+/// after a deadlock (`DEADLOCK_RETRIES`).
+const DEADLOCK_RETRIES: u64 = 2;
 
 /// The most documents one locking read asks for (`LOCK_BATCH_SIZE`). For more, MariaDB scans and
 /// locks the whole table even when told which index to read.
@@ -169,6 +174,31 @@ enum Merged {
     Changed(Document),
     /// The document as compared, which leaves the stored one unchanged.
     Unchanged(Document),
+}
+
+/// Runs a locking read that no transaction encloses, and runs it again after
+/// a deadlock or a serialization failure, at most [`DEADLOCK_RETRIES`] times
+/// (`repeatOnDeadlock()`). A lock wait timeout is returned at once, as it
+/// already waited the engine's limit.
+async fn repeat_on_deadlock<T, F, Fut>(mut read: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let mut attempt = 0;
+    loop {
+        match read().await {
+            Err(error)
+                if attempt < DEADLOCK_RETRIES
+                    && error.kind() == Kind::Contention
+                    && matches!(error.state(), Some("40001" | "40P01")) =>
+            {
+                attempt += 1;
+                utopia_async::sleep(Duration::from_millis(50 * attempt)).await;
+            }
+            result => return result,
+        }
+    }
 }
 
 impl Database {
@@ -555,8 +585,13 @@ impl Database {
         let mut attempt = 0;
         loop {
             // Populated from the locked rows instead
-            let find = self.find_documents_to_upsert(upsert.collection, input, failure.is_some());
-            let stored = self.skip_relationships(find).await?;
+            let lock = failure.is_some();
+            let find = || self.skip_relationships(self.find_documents_to_upsert(upsert.collection, input, lock));
+            let stored = if lock && !upsert.adapter.in_transaction() {
+                Box::pin(repeat_on_deadlock(find)).await?
+            } else {
+                find().await?
+            };
             if let Some((duplicate, created)) = failure.take()
                 && !stored.iter().any(|(key, _)| created.contains(key))
             {

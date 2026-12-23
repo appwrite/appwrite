@@ -596,6 +596,28 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to update DNSSEC': 'עדכון DNSSEC נכשל',
   "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
     'חתימה על רשומות ה-DNS של הדומיין, כדי שניתן יהיה לזהות ולדחות תשובות DNS מזויפות.',
+  'Domain Protection': 'הגנה על הדומיין',
+  'Protect visitors from being sent to a fake copy of your site. Includes DNSSEC, which signs your DNS records.':
+    'הגנה על המבקרים מפני הפניה לעותק מזויף של האתר. כולל DNSSEC, שחותם על רשומות ה-DNS.',
+  'Charged now until this domain expires, then every year with it.':
+    'החיוב כעת הוא עד לתפוגת הדומיין, ולאחר מכן מדי שנה יחד איתו.',
+  'Renews every year with this domain.': 'מתחדש מדי שנה יחד עם הדומיין.',
+  'It stays on until this domain renews. DNSSEC then turns off in steps that keep your domain working.':
+    'ההגנה נשארת פעילה עד לחידוש הדומיין. לאחר מכן DNSSEC מושבת בשלבים, והדומיין ממשיך לפעול.',
+  'It stays on until this domain renews, and is not charged again. DNSSEC then turns off in steps that keep your domain working.':
+    'ההגנה נשארת פעילה עד לחידוש הדומיין, ללא חיוב נוסף. לאחר מכן DNSSEC מושבת בשלבים, והדומיין ממשיך לפעול.',
+  'You pay now for the time until this domain expires. After that, it is charged every year when the domain renews.':
+    'התשלום כעת הוא עבור התקופה עד לתפוגת הדומיין. לאחר מכן החיוב הוא מדי שנה, עם חידוש הדומיין.',
+  'Enable Domain Protection': 'הפעלת הגנה על הדומיין',
+  'Cancel Domain Protection': 'ביטול ההגנה על הדומיין',
+  'Domain Protection has been enabled': 'ההגנה על הדומיין הופעלה',
+  'Domain Protection stays on': 'ההגנה על הדומיין נשארת פעילה',
+  'Domain Protection will end when this domain renews':
+    'ההגנה על הדומיין תסתיים עם חידוש הדומיין',
+  'The payment was cancelled': 'התשלום בוטל',
+  'Cancel payment': 'ביטול התשלום',
+  'Cancel add-on': 'ביטול התוסף',
+  '{price}/year': '{price} לשנה',
   'Enable DNSSEC': 'הפעלת DNSSEC',
   'Available when this domain uses Appwrite nameservers.':
     'זמין כשהדומיין משתמש בשרתי השמות של Appwrite.',
