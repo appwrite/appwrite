@@ -129,7 +129,7 @@ pub(crate) async fn update(
         } else {
             match replay::plan(&db, api, &logs).await? {
                 Some(plan) => Some(plan),
-                None => return Err(context.refuse(Unported::Transaction)),
+                None => return Err(context.refuse(replay::refused(&logs))),
             }
         };
         let target = match &plan {

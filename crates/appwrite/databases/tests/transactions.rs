@@ -1846,7 +1846,10 @@ async fn staged_upserts_are_committed_over_what_is_stored() {
 
         let target = format!("{transactions}/{transaction}");
         let declined = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
-        assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+        assert_eq!(
+            declined.headers.get("x-appwrite-unported-reason").map(String::as_str),
+            Some("transactionPermissions")
+        );
         assert_eq!(stack.get(&target, &keyed).await.body["status"], "pending");
 
         let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
@@ -2472,7 +2475,7 @@ async fn commit_replays_upserts_and_numeric_changes_in_order() {
     .await;
     let path = format!("{}/grants", TRANSACTIONS[0]);
     let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transactionPermissions"));
     assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.body["pages"], 9);
     remove_databases("tx-commit-changes");

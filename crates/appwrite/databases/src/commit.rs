@@ -24,6 +24,7 @@ use appwrite_core::{Error, ErrorType, Result};
 use crate::Api;
 use crate::api::Parents;
 use crate::transaction::{fields, text};
+use crate::unported::Unported;
 use crate::write::{database_context_of, has_operator};
 
 /// What `stripResponseMetadata()` removes from a staged document.
@@ -308,6 +309,16 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
 
     let Some((_, database)) = database else { return Ok(None) };
     Ok(Some(Plan { database, collections: collections.into_iter().map(|(_, parents)| parents).collect(), operations }))
+}
+
+/// Why [`plan`] declines `logs`: staged updates or upserts that set permissions, as the row routes
+/// stage a user's upsert, are told apart.
+pub(crate) fn refused(logs: &[Document]) -> Unported {
+    let permissions = |log: &Document| {
+        matches!(text(log.get("action")).as_str(), "update" | "upsert")
+            && log.get("data").and_then(fields).is_some_and(|data| data.get_str("$permissions").is_some())
+    };
+    if logs.iter().any(permissions) { Unported::TransactionPermissions } else { Unported::Transaction }
 }
 
 /// The document of `collection` whose `$sequence` is `sequence`, read without authorization.
