@@ -1286,7 +1286,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p utopia-database --all-features
 
-      - name: Test increments and decrements over HTTP against MariaDB
+      - name: Test the databases routes over HTTP against MariaDB and MySQL
         env:
           RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
           KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
@@ -1294,7 +1294,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers
 
   build-rust:
     name: Build / Rust
