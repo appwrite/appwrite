@@ -115,6 +115,23 @@ async fn an_anonymous_session_is_created() {
 }
 
 #[utopia_async::test]
+async fn a_disabled_method_is_refused_before_the_callers_session() {
+    let stack = stack("disabled_methods", r#"{"anonymous": false, "emailPassword": false}"#).await;
+    let password = json!({"email": "ada@example.com", "password": "correct horse battery"});
+    for (path, body, message) in [
+        ("/v1/account/sessions/anonymous", json!({}), "Anonymous authentication is disabled for this project"),
+        ("/v1/account/sessions/email", password, "Email / Password authentication is disabled for this project"),
+    ] {
+        for headers in [vec![], vec![ADA]] {
+            let answer = stack.send("POST", path, &headers, body.clone()).await;
+            assert_eq!(refused(&answer), (501, "user_auth_method_unsupported"), "{path} {headers:?}");
+            assert_eq!(answer.body["message"], message);
+        }
+    }
+    remove_databases("disabled_methods");
+}
+
+#[utopia_async::test]
 async fn a_session_joins_the_device_the_browser_holds() {
     let stack = stack("joins_device", "{}").await;
     let before = stack.document("devices", "d1").await;

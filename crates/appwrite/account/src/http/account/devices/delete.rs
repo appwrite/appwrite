@@ -15,7 +15,7 @@ pub const ROUTE: Route = route!(
     name: "deleteDevice",
     sdk: "deleteDevice",
     scopes: SESSIONS_WRITE,
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, admin_mode: true, ..Labels::NONE },
     summary: "Delete device",
     description: "Delete the account switching device for the current browser. Every session the device holds is signed out, each firing its own session delete event, the device is removed, and both the device and session cookies are cleared. Use the string 'current' to reference the current browser's device.",
     group: "devices",

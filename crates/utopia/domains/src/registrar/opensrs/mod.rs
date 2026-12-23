@@ -227,7 +227,7 @@ impl Registrar for OpenSrs {
                 Operation::Nameservers,
                 "ADVANCED_UPDATE_NAMESERVERS",
                 Some(domain),
-                json!({"add_ns":hosts,"op_type":"add_remove"}),
+                json!({"assign_ns":hosts,"op_type":"assign"}),
             )
             .await?;
         Ok(Nameservers {

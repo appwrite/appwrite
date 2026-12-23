@@ -204,6 +204,20 @@ pub fn fake_php() -> String {
     endpoint
 }
 
+/// A PHP API that reads one request and closes the connection without an answer, then is gone.
+/// Returns the body it received.
+pub fn closing_php() -> (String, std::thread::JoinHandle<Vec<u8>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let php = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream);
+        reader.read_line(&mut String::new()).unwrap();
+        read_body(&mut reader)
+    });
+    (endpoint, php)
+}
+
 /// A percent-decoded query string value.
 fn decode(value: &str) -> String {
     let bytes = value.as_bytes();
@@ -309,7 +323,7 @@ fn collection(id: &str, attributes: Vec<Attribute>) -> Collection {
     Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
 }
 
-fn filtered(key: &str, filter: &str) -> Attribute {
+pub fn filtered(key: &str, filter: &str) -> Attribute {
     let mut attribute = Attribute::string(key, 16384);
     attribute.filters.push(filter.to_owned());
     attribute

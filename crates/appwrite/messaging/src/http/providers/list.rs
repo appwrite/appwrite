@@ -34,6 +34,6 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut queries = params.queries;
     queries.search(&params.search);
     db.authorization().skip(queries.resolve_cursor::<Provider>(&db, "providers", "Provider", |_| true)).await?;
-    let (providers, total) = queries.find_page::<Provider>(&db, "providers", params.total).await?;
+    let (providers, total) = context.search_page::<Provider>(&db, "providers", queries, params.total).await?;
     Ok(context.ok(&ProviderList { total, providers }))
 }

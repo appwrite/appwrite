@@ -381,11 +381,11 @@ async fn check_write_fallback() {
         ] {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
-            // Single creates, updates and deletes named in the body are staged here, not handed off.
+            // Single creates, updates, upserts and deletes named in the body are staged here, not handed off.
             let mut empty = body.clone();
             empty["transactionId"] = json!("");
             cases.push((method, path.clone(), empty, "transaction"));
-            if method == "PUT" || path.ends_with("crement") {
+            if path.ends_with("crement") {
                 cases.push((method, path, body, "transaction"));
             } else {
                 staged.push((method, path, body));
@@ -614,7 +614,7 @@ async fn check_write_fallback() {
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
         assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
     }
-    assert_eq!(staged.len(), 6);
+    assert_eq!(staged.len(), 8);
     for (method, target, body) in staged {
         let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
         assert_eq!(answer.kind(), "transaction_not_found", "{method} {target} {body}: {}", answer.raw);
@@ -1295,8 +1295,6 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
-    let staged = keyed(&stack, "PUT", &document, json!({"transactionId":"tx","data":{"pages":0}})).await;
-    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
 
     support::transaction_collections(&stack.seeded.db).await;
     let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;
@@ -1564,4 +1562,86 @@ async fn encrypted_json_values_are_written_back_exactly() {
         assert_eq!(read.get("smtp"), Some(&smtp), "{id}");
     }
     remove_databases("encrypted-json");
+}
+
+/// A write nests 32 levels of related documents at most: one that nests more is refused before
+/// anything is stored.
+#[test]
+fn a_write_nesting_33_levels_of_related_documents_is_refused() {
+    run_nested_write_test(too_many_levels);
+}
+
+async fn too_many_levels() {
+    let stack = stack("nesting").await;
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    // A post's author, whose posts have authors in turn.
+    let mut data = json!({"$id": "level33"});
+    for level in (0..33).rev() {
+        let next = if level % 2 == 0 { json!({"author": data}) } else { json!({"posts": [data]}) };
+        data = next;
+        data["$id"] = json!(format!("level{level}"));
+    }
+    data.as_object_mut().unwrap().remove("$id");
+    data["title"] = json!("Nested");
+
+    for (method, target, body) in [
+        ("POST", posts.to_owned(), json!({"documentId": "root", "data": data})),
+        ("PUT", format!("{posts}/root"), json!({"data": data})),
+        ("PATCH", format!("{posts}/p1"), json!({"data": data})),
+        ("PUT", format!("{posts}/p1"), json!({"data": data})),
+    ] {
+        let refused = keyed(&stack, method, &target, body).await;
+        assert_eq!(
+            refused.error(),
+            (
+                400,
+                "relationship_value_invalid",
+                400,
+                "Invalid relationship value. Related documents can be nested at most 32 levels deep."
+            ),
+            "{method} {target}"
+        );
+    }
+
+    let key = [("x-appwrite-key", &*write_key())];
+    for (collection, id) in [("posts", "root"), ("authors", "level1"), ("posts", "level2")] {
+        let target = format!("/v1/databases/legacy/collections/{collection}/documents/{id}");
+        assert_eq!(stack.get(&target, &key).await.kind(), "document_not_found", "{target}");
+    }
+    assert_ne!(stack.get(&format!("{posts}/p1"), &key).await.body["title"], "Nested");
+    remove_databases("nesting");
+}
+
+/// The deepest body the API reads is refused the same way.
+#[test]
+fn a_write_nesting_as_deep_as_json_allows_is_refused() {
+    run_nested_write_test(deepest_json);
+}
+
+async fn deepest_json() {
+    let stack = stack("nesting-json").await;
+    let posts = "/v1/databases/legacy/collections/posts/documents";
+    // With the body and its data, 511 levels: `json_decode()` reads no more.
+    let mut data = String::from("{\"$id\":\"last\"}");
+    for level in (0..509).rev() {
+        let key = if level % 2 == 0 { "author" } else { "posts" };
+        let id = if level == 0 { String::new() } else { format!("\"$id\":\"level{level}\",") };
+        data = format!("{{{id}\"{key}\":{data}}}");
+    }
+    let key = write_key();
+    let headers = [("x-appwrite-key", key.as_str())];
+    for (method, target, body) in [
+        ("POST", posts.to_owned(), format!("{{\"documentId\":\"root\",\"data\":{data}}}")),
+        ("PUT", format!("{posts}/root"), format!("{{\"data\":{data}}}")),
+        ("PATCH", format!("{posts}/p1"), format!("{{\"data\":{data}}}")),
+    ] {
+        let body = body.as_bytes();
+        let refused = support::send_raw(&stack.platform, method, &target, &headers, "application/json", body).await;
+        assert_eq!((refused.status, refused.kind()), (400, "relationship_value_invalid"), "{method}: {}", refused.raw);
+    }
+    for (collection, id) in [("posts", "root"), ("authors", "level1"), ("posts", "level2"), ("authors", "last")] {
+        let target = format!("/v1/databases/legacy/collections/{collection}/documents/{id}");
+        assert_eq!(stack.get(&target, &headers).await.kind(), "document_not_found", "{target}");
+    }
+    remove_databases("nesting-json");
 }

@@ -371,6 +371,13 @@ pub(crate) struct Failure<'a> {
     missing_field: bool,
 }
 
+impl Failure<'_> {
+    /// Whether the commit's result is unknown.
+    pub fn unconfirmed(&self) -> bool {
+        std::iter::successors(Some(&*self.error), |error| error.previous()).any(|e| e.kind() == Kind::Unconfirmed)
+    }
+}
+
 /// Run an upsert, or the create of the row `create` names. With a `slot`, keep the image it wrote
 /// there.
 async fn insert(

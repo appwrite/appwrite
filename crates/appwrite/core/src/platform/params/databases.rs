@@ -46,6 +46,17 @@ impl ActionContext<'_> {
         unported::count(&self.0.state, reason, self.route_path());
     }
 
+    /// Counts a list of a slow table by what became of its turn (`document.list.turns`).
+    pub fn count_list_turn(&self, outcome: &'static str) {
+        self.0.state.telemetry.counter("document.list.turns", Some("{request}"), None).add(
+            1,
+            &[
+                ("http.route", utopia_telemetry::Value::from(self.route_path())),
+                ("outcome", utopia_telemetry::Value::from(outcome)),
+            ],
+        );
+    }
+
     pub fn list_cache_status(&mut self, header: &'static str, hit: bool) {
         self.0.response_headers.push((header, if hit { "hit" } else { "miss" }.to_owned()));
     }

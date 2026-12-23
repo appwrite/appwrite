@@ -27,7 +27,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     event: "users.[userId].recovery.[tokenId].update",
     audit: audit("recovery.update", "user/{response.userId}"),
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Update password recovery (confirmation)",
     description: "/docs/references/account/update-recovery.md",

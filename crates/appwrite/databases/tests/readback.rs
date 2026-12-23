@@ -203,6 +203,10 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // An insert has no request to compare with and no earlier value.
+                    assert!(line.contains("requested: None, stored_is_old: None"), "{line}");
+                    // The row is named by its sequence, as the write receipt names it.
+                    assert!(line.contains(" row_sequence=4 "), "{line}");
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
@@ -224,11 +228,13 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     if probe {
         let output = log.0.lock().unwrap();
         let logs = String::from_utf8_lossy(&output);
-        assert!(logs.lines().any(|line| line.contains("updateRow")
-            && line.contains(r#"pre="coherent""#)
-            && line.contains(r#"word="match""#)));
-        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
-            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        // A row stored as written is only counted. The receipts of all writes stay.
+        assert!(!logs.contains(r#"word="match""#));
+        for route in ["updateDocument", "updateRow", "incrementDocumentAttribute", "decrementRowColumn"] {
+            assert!(
+                logs.lines().any(|line| line.contains(route) && line.contains("database write receipt")),
+                "{route}"
+            );
         }
     }
     assert_eq!(points().len(), expected);

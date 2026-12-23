@@ -10,6 +10,7 @@ use Appwrite\Auth\Validator\PasswordPwned\HIBP as PasswordPwnedHIBP;
 use Appwrite\Auth\Validator\PasswordPwned\Mock as PasswordPwnedMock;
 use Appwrite\Auth\Validator\PasswordPwned\None as PasswordPwnedNone;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Database\Searches;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Encryption\Project\Keys;
@@ -98,6 +99,8 @@ return function (Container $context): void {
             $project
         );
     }, ['pools', 'telemetry', 'project']);
+
+    $context->set('searches', fn (): Searches => new Searches(), []);
 
     $context->set('authorization', fn () => new Authorization(), []);
 
@@ -633,7 +636,7 @@ return function (Container $context): void {
 
     /**
      * The ID of the project the request names: a `project` query parameter or the X-Appwrite-Project
-     * header, else the access key of an S3 request or the path of a deprecated project alias.
+     * header, else the path of a deprecated project alias.
      * Empty, or `console`, for the console. Kept apart from the project document so that a
      * comparison with what the client sent never depends on how the document was looked up.
      */
@@ -641,23 +644,6 @@ return function (Container $context): void {
         $projectId = $request->getProject();
 
         $route = $utopia->match($request)?->route;
-
-        // S3 uses the Appwrite project ID as its SigV4 access key. Header-signed
-        // requests carry the credential scope in Authorization; presigned URLs
-        // carry it in the X-Amz-Credential query parameter.
-        if ($projectId === '' && \in_array('s3', $route?->getGroups() ?? [], true)) {
-            $credential = '';
-            $authorizationHeader = $request->getHeaderLine('authorization', '');
-            if (\preg_match('/Credential=([^\s,]+)/', $authorizationHeader, $matches) === 1) {
-                $credential = $matches[1];
-            } else {
-                $credential = $request->getQuery('X-Amz-Credential', '');
-            }
-
-            if (\is_string($credential)) {
-                $projectId = \explode('/', $credential, 2)[0];
-            }
-        }
 
         // Backwards compatibility for new services, originally project resources
         // These endpoints moved from /v1/projects/:projectId/<resource> to /v1/<resource>

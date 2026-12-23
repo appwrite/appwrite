@@ -143,6 +143,7 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.check_nesting(&collection, &document).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -531,6 +532,7 @@ impl Database {
         if updates.is_empty() {
             return Ok(0);
         }
+        self.check_nesting(&collection, &updates).await?;
 
         if self.checks_grants()
             && self.relationship_hook().is_some_and(|h| h.is_enabled())

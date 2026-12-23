@@ -97,8 +97,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if let Some(session) = session {
         context.fallback_session(&mut response, &session.encoded);
         context.set_cookies(&mut response, &context.store().key, &session.encoded, session.expire.unix());
-        // PHP populates targetUser for the audit and event at shutdown.
+        // PHP populates targetUser for the audit and event at shutdown, an API key's event too.
         // Leave an existing session and its impersonator intact.
+        context.events().actor = Some(user.message_payload());
         context.set_user(user);
     }
     Ok(response)

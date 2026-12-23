@@ -12,15 +12,16 @@ pub use static_list::StaticList;
 
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
 
-use super::{Context, Route};
+use super::{Context, Hooks, Route};
 use crate::Result;
 use crate::database::{
     LIMIT_COUNT, Project,
-    collections::{Schema, StaticSchema},
+    collections::{self, Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
 };
@@ -188,6 +189,29 @@ impl<'a> ActionContext<'a> {
         crate::unported::refuse(self.0, reason)
     }
 
+    /// [`Context::search`].
+    pub fn search(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Vec<Query>,
+        total: bool,
+    ) -> BoxFuture<'static, utopia_database::Result<(Vec<Document>, i64)>> {
+        self.0.search(db, collection, queries, total)
+    }
+
+    /// [`Context::search`] with typed documents.
+    pub async fn search_page<T: for<'d> From<&'d Document>>(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Queries,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        let (page, total) = self.search(db, collection, queries.into_inner(), total).await?;
+        Ok((documents::all(&page), total))
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -242,6 +266,11 @@ impl<'a> ActionContext<'a> {
         self.0.is_key()
     }
 
+    /// Whether the GraphQL API made the request for its caller.
+    pub fn is_graphql(&self) -> bool {
+        self.0.request.header_or_empty("x-appwrite-source") == "graphql"
+    }
+
     pub fn is_privileged(&self) -> bool {
         self.0.is_privileged()
     }
@@ -264,6 +293,10 @@ impl<'a> ActionContext<'a> {
 
     pub fn site_attributes(&self) -> &'static [ModelAttribute] {
         self.0.state.hooks.site_attributes(self.0)
+    }
+
+    pub fn rule_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.rule_attributes(self.0)
     }
 
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
@@ -642,6 +675,25 @@ impl Input for QueryList {
 impl Parameter for QueryList {
     fn metadata(&self) -> Value {
         json!({"default": [], "validator": self.1, "optional": true})
+    }
+}
+
+/// A [`QueryList`] that also accepts the fields an edition adds, which its hooks name.
+pub struct ExtendedQueries(pub QueryList, pub fn(&dyn Hooks) -> &'static [collections::Field]);
+
+impl Input for ExtendedQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), fields) = self;
+        let validator = schema.validator_with(fields(context.state.hooks.as_ref()));
+        context.named_queries(name, &validator).map(Queries)
+    }
+}
+
+impl Parameter for ExtendedQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
     }
 }
 

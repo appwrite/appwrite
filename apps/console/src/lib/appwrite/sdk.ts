@@ -251,15 +251,18 @@ const projectSdks = new Map<string, ProjectSdkRaw>()
  * `X-Appwrite-Project` and the environment's ID in `X-Appwrite-Environment`;
  * it has no project ID of its own. Set on the client, so service methods and
  * raw `client.call` alike act in the environment; cleared for the project itself.
+ * Methods that return a URL (downloads, previews) name the environment in the
+ * query instead, read from `config`, as a browser following it sends no header.
  */
 export function applyEnvironmentHeader(
   client: Client,
   environmentId: string | null,
 ) {
   if (environmentId) {
-    client.headers['X-Appwrite-Environment'] = environmentId
+    client.setEnvironment(environmentId)
   } else {
     delete client.headers['X-Appwrite-Environment']
+    client.config.environment = ''
   }
 }
 

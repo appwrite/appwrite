@@ -11,7 +11,7 @@ use appwrite_core::auth::{self, jwt, proofs};
 use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Session, User};
 use appwrite_core::platform::params::{Input, Parameter};
-use appwrite_core::platform::{ActionContext, Context, Labels, Route};
+use appwrite_core::platform::{ActionContext, BoxFuture, Context, Labels, Route};
 use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result, params};
 
@@ -172,12 +172,34 @@ enum Stored {
     Created { created: Document, linked: Option<Document>, target: Option<Document>, replaced: Option<Document> },
 }
 
+/// Completes the sign-in ([`sign_in`]) and logs a refusal's project and kind: the error's type,
+/// or `code_missing`, which shares its type with the errors a provider sends. An
+/// `user_already_exists` also names the check it came from. Nothing of the request goes into the
+/// log, so neither does the error's message.
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let provider = config::definition(&params.provider).map_or("unknown", |definition| definition.key);
+    let code_missing = php_empty(&params.code) && php_empty(&params.provider_error);
+    let mut case: Option<&'static str> = None;
+    // Boxed: the sign-in's own future is as deep as the compiler's recursion limit follows.
+    let signing_in: BoxFuture<'_, Result<Response>> = Box::pin(sign_in(context, params, &mut case));
+    let answer = signing_in.await;
+    if let Err(error) = &answer {
+        let refusal = match error.kind {
+            ErrorType::UserOauth2ProviderError if code_missing => "code_missing",
+            kind => kind.name(),
+        };
+        tracing::info!(project = %context.project().id, provider, refusal, case, "OAuth2 sign-in refused");
+    }
+    answer
+}
+
 /// `GET /v1/account/sessions/oauth2/:provider/redirect`: where the callback sends the person
 /// once the provider signed them in. The provider's tokens and user name the account: the one
 /// signed in (linking the identity), the one the identity or a session of it belongs to, the
 /// one with the address the provider verified, else a new one. The sign-in ends with a session
-/// cookie, or a token in the success URL to trade for one.
-pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+/// cookie, or a token in the success URL to trade for one. `case` becomes the check that found
+/// the account to exist already.
+async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Option<&'static str>) -> Result<Response> {
     let Params { provider, code, state_param, provider_error, error_description, device_id, profile } = params;
 
     if let Some(definition) = config::definition(&provider) {
@@ -198,8 +220,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(context.refuse(Unported::OAuth2Provider));
     }
     let provider_name = definition.name;
-    let secret = super::secret_text(&super::decrypt_secret(&app_secret))?;
-    let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, Map::new(), &[]) else {
+    let secret = super::decrypt_secret(&app_secret).map(|secret| super::secret_text(&secret)).transpose()?;
+    let Some(mut adapter) =
+        oauth2::adapter(&provider, &app_id, secret.as_deref().unwrap_or_default(), &callback, Map::new(), &[])
+    else {
         return Err(context.refuse(Unported::OAuth2Provider));
     };
 
@@ -311,6 +335,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             ),
         ));
     }
+    if secret.is_none() {
+        return Err(failing.fail(context, super::unreadable_secret()));
+    }
 
     adapter.set_device_id(&device_id);
     let exchanged: oauth2::Outcome<(String, String, i64, String)> = async {
@@ -376,6 +403,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             )
             .await?;
         if !taken.is_empty() {
+            *case = Some("caller_identity");
             return Err(failing.with(context, ErrorType::UserAlreadyExists));
         }
         if !php_empty(&provider_email) {
@@ -389,10 +417,12 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                 )
                 .await?;
             if !taken.is_empty() {
+                *case = Some("caller_address");
                 return Err(failing.with(context, ErrorType::UserAlreadyExists));
             }
             let queries = vec![Query::equal("email", [email.as_str()]), Query::not_equal("$id", signed_in.id.clone())];
             if identities::any(&db, "users", queries).await? {
+                *case = Some("caller_address");
                 return Err(failing.with(context, ErrorType::UserAlreadyExists));
             }
         }
@@ -543,6 +573,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             let created = match store_user(context, document).await {
                 Ok(created) => created,
                 Err(error) if error.kind == ErrorType::UserAlreadyExists => {
+                    *case = Some("new_account");
                     return Err(failing.fail(context, error));
                 }
                 Err(error) => return Err(error),
@@ -553,6 +584,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                 match db.create_document("targets", target).await {
                     Ok(target) => new_target = Some(target),
                     Err(error) if error.is_a(Kind::Duplicate) => {
+                        *case = Some("new_account");
                         return Err(failing.with(context, ErrorType::UserAlreadyExists));
                     }
                     Err(error) => return Err(error.into()),
@@ -591,6 +623,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             Query::not_equal("$id", user.id.clone()),
         ];
         if identities::any(&db, "users", queries).await? {
+            *case = Some("missing_address");
             return Err(failing.with(context, ErrorType::UserAlreadyExists));
         }
         if let Some(kind) = parsed.policy(context) {
@@ -733,7 +766,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         Ok(Stored::Conflict(conflict)) => (Some(conflict), None, None, None, None),
         Ok(Stored::Created { created, linked, target, replaced }) => (None, Some(created), linked, target, replaced),
         // The identity linked to another user, or the address a target of another.
-        Err(error) if error.is_a(Kind::Duplicate) => (Some(ErrorType::UserAlreadyExists), None, None, None, None),
+        Err(error) if error.is_a(Kind::Duplicate) => {
+            *case = Some("storing");
+            (Some(ErrorType::UserAlreadyExists), None, None, None, None)
+        }
         Err(error) => return Err(error.into()),
     };
 
@@ -834,6 +870,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         };
         context.event_param("userId", user.id.clone());
         context.event_param("sessionId", typed.id.clone());
+        context.events().session_user = Some(user.id.clone());
         context.event_payload_sensitive(&model, SESSION_SENSITIVE);
 
         response = redirect("");

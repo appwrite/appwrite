@@ -1042,3 +1042,129 @@ async fn permissive_origin_hook_echoes_any_origin_without_credentials() {
     assert_eq!(get.header("access-control-allow-origin"), origin);
     assert_eq!(get.header("access-control-allow-credentials"), "false");
 }
+
+#[utopia_async::test]
+async fn put_object_preserves_single_byte_zero_payload() {
+    let env = setup("zero_byte", Arc::new(DefaultHooks)).await;
+
+    // 1. Header-signed SigV4 with body `b"0"`.
+    let put = send(&env.platform, sign_and_build("PUT", "/v1/s3/public-s3/zero-signed.txt", "", b"0", None, &[])).await;
+    assert_eq!(put.status, 200, "signed PUT b\"0\" failed: {}", put.text());
+    assert_eq!(put.header("etag"), "\"cfcd208495d565ef66e7dff9f98764da\"");
+
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/zero-signed.txt", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.body, b"0");
+    assert_eq!(get.header("content-length"), "1");
+
+    // 2. UNSIGNED-PAYLOAD with body `b"0"`.
+    let put_u = send(
+        &env.platform,
+        sign_and_build("PUT", "/v1/s3/public-s3/zero-unsigned.txt", "", b"0", Some("UNSIGNED-PAYLOAD"), &[]),
+    )
+    .await;
+    assert_eq!(put_u.status, 200, "unsigned PUT b\"0\" failed: {}", put_u.text());
+    let get_u =
+        send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/zero-unsigned.txt", "", b"", None, &[])).await;
+    assert_eq!(get_u.status, 200);
+    assert_eq!(get_u.body, b"0");
+}
+
+#[utopia_async::test]
+async fn php_initiated_multipart_with_empty_array_parts_completes_on_rust() {
+    let env = setup("php_multipart_handoff", Arc::new(DefaultHooks)).await;
+
+    // Seed a multipart state record exactly as PHP `json_encode(['parts' => []])` writes it:
+    // `"parts": []` (JSON array instead of JSON object).
+    let upload_id = "php-handoff-upload-1";
+    let key = format!("s3.multipart.state.{PROJECT_ID}.{upload_id}");
+    let php_state = serde_json::json!({
+        "uploadId": upload_id,
+        "bucketId": "public-s3",
+        "key": "from-php.txt",
+        "fileId": "php-file-1",
+        "folder": "",
+        "name": "from-php.txt",
+        "path": "/tmp/appwrite-s3-test-php_multipart_handoff/app-p1/public-s3/php-file-1.txt",
+        "contentType": "text/plain",
+        "metadata": {},
+        "initiated": "2026-12-22T00:00:00.000Z",
+        "parts": [],
+    });
+    let encoded = serde_json::to_string(&php_state).unwrap();
+    env.platform.state().cache.save(&key, &php_std::Value::from(encoded.as_str()), "", 0).await.unwrap();
+
+    // Uploading part 1 on Rust must coerce `"parts": []` -> `{}` rather than panicking.
+    let part = send(
+        &env.platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/public-s3/from-php.txt",
+            &format!("partNumber=1&uploadId={upload_id}"),
+            b"hello-from-php-handoff",
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(part.status, 200, "UploadPart failed: {}", part.text());
+    let etag = part.header("etag");
+    assert!(!etag.is_empty());
+
+    let complete_xml = format!(
+        "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{etag}</ETag></Part></CompleteMultipartUpload>"
+    );
+    let complete = send(
+        &env.platform,
+        sign_and_build(
+            "POST",
+            "/v1/s3/public-s3/from-php.txt",
+            &format!("uploadId={upload_id}"),
+            complete_xml.as_bytes(),
+            None,
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(complete.status, 200, "CompleteMultipartUpload failed: {}", complete.text());
+
+    let get = send(&env.platform, sign_and_build("GET", "/v1/s3/public-s3/from-php.txt", "", b"", None, &[])).await;
+    assert_eq!(get.status, 200);
+    assert_eq!(get.body, b"hello-from-php-handoff");
+}
+
+#[utopia_async::test]
+async fn cancelled_with_lock_releases_redis_lock_for_next_caller() {
+    let env = setup("lock_cancel", Arc::new(DefaultHooks)).await;
+    let state = env.platform.state();
+
+    // Start an operation holding the lock, then cancel (drop) its future mid-flight.
+    let state_a = state.clone();
+    let handle = utopia_async::spawn(async move {
+        appwrite_s3::base::with_lock(&state_a, "s3:cancel-test-key", 600, 1.0, || async {
+            utopia_async::sleep(Duration::from_secs(30)).await;
+            Ok::<(), appwrite_s3::base::S3Error>(())
+        })
+        .await
+    });
+
+    // Give the task time to acquire the lock in Redis, then abort it.
+    utopia_async::sleep(Duration::from_millis(80)).await;
+    handle.abort();
+    let _ = handle.await;
+
+    // Wait briefly for the Drop guard's spawned release task to run EVAL del.
+    utopia_async::sleep(Duration::from_millis(80)).await;
+
+    // A second caller must be able to acquire the same lock immediately (not stall for 600s).
+    let acquired = utopia_async::timeout(
+        Duration::from_secs(2),
+        appwrite_s3::base::with_lock(state, "s3:cancel-test-key", 600, 1.0, || async {
+            Ok::<usize, appwrite_s3::base::S3Error>(42)
+        }),
+    )
+    .await
+    .expect("lock should be released on cancellation, not held for 600s")
+    .expect("lock body should succeed");
+    assert_eq!(acquired, 42);
+}

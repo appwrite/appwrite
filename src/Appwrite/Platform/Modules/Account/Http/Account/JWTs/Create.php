@@ -40,6 +40,7 @@ class Create extends Action
             ->label('scope', 'account')
             ->label('auth.type', 'jwt')
             ->label('impersonation', 'allow')
+            ->label('adminMode', 'allow')
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',

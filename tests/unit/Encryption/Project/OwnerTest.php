@@ -255,9 +255,9 @@ final class OwnerTest extends TestCase
         $projectKeys = new Keys($platform, new Env());
         $projectKeys->create($project, 1);
         $cipher = new Cipher($projectKeys);
-        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 'schedule', 1), true);
+        $stored = \json_decode($cipher->encrypt('policy', $owner, 'schedules', 'data', 1), true);
         $this->assertSame($project->getSequence() . ':1', $stored['key']);
-        $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data', 'schedule'));
+        $this->assertSame('policy', $cipher->decrypt($stored, $owner, 'schedules', 'data'));
     }
 
     /**

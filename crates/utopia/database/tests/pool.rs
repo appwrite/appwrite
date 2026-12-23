@@ -15,7 +15,8 @@
 //! `PoolDelegationTest::testQueryBuilderReadsTheRowsOfTheBorrowedAdapter`,
 //! `PoolHostnameTest::testADatabaseOverAPoolNamesThePoolsHostname`,
 //! `PoolAlterLockTest`, `PoolCastingTest`, `ReadWritePoolTest`'s database
-//! and cache tests, `ReadWritePoolMetadataTest`, `ReadWritePoolWriteDecisionTest`).
+//! and cache tests, `ReadWritePoolMetadataTest`, `ReadWritePoolWriteDecisionTest`
+//! but its locking find, ported over probes).
 //! `PoolParityTest` and `ReadWritePoolRoutingTest` scan PHP sources.
 //!
 //! Not matched: a capability question on a pool whose first checkout fails
@@ -34,7 +35,7 @@ use std::time::Duration;
 use probe::Probe;
 use utopia_database::adapter::pool::{Lane, Pool, Pooled, ReadWritePool};
 use utopia_database::adapter::{
-    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
+    Adapter, Casting, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
 };
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
@@ -387,6 +388,70 @@ async fn test_a_write_that_got_a_connection_may_have_applied() {
         connections.reclaim(&held);
         let _ = pool.delete("gone").await;
         assert!(may_have_applied(), "a write that got a connection");
+    })
+    .await;
+}
+
+/// In a transaction the outermost commit decides: a rollback leaves the request as it was, also
+/// one of a nested call, and a commit that may be stored is never forgotten.
+#[utopia_async::test]
+async fn test_a_transaction_may_have_applied_once_it_commits() {
+    use utopia_database::Error;
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let books = collection("books");
+    let refused = || Error::new(Kind::Runtime, "refused");
+    let rolled_back = || {
+        with_transaction(&pool, || async {
+            let _ = pool.delete_document(&books, "b").await;
+            assert!(pool.in_transaction());
+            Err::<(), _>(refused())
+        })
+    };
+
+    tracking_writes(async {
+        rolled_back().await.unwrap_err();
+        assert!(!may_have_applied(), "a rollback");
+
+        let nested = with_transaction(&pool, || async {
+            with_transaction(&pool, || async {
+                let _ = pool.delete_document(&books, "b").await;
+                Ok(())
+            })
+            .await?;
+            assert!(!may_have_applied(), "a nested transaction");
+            Err::<(), _>(refused())
+        });
+        nested.await.unwrap_err();
+        assert!(!may_have_applied(), "a rollback around a nested transaction");
+
+        probe.fail_commits(vec![Error::transaction("the connection no longer holds the transaction"); 3]);
+        with_transaction(&pool, || async { Ok(()) }).await.unwrap_err();
+        assert!(!may_have_applied(), "commits that stored nothing");
+
+        with_transaction(&pool, || async { Ok(()) }).await.unwrap();
+        assert!(may_have_applied(), "a commit");
+        rolled_back().await.unwrap_err();
+        assert!(may_have_applied(), "a rollback after a commit");
+    })
+    .await;
+
+    tracking_writes(async {
+        probe.fail_commits(vec![Error::unconfirmed("the commit could not be confirmed")]);
+        let error = with_transaction(&pool, || async { Ok(()) }).await.unwrap_err();
+        assert_eq!(error.kind(), Kind::Unconfirmed);
+        assert!(may_have_applied(), "an unconfirmed commit");
+    })
+    .await;
+
+    tracking_writes(async {
+        let schema = with_transaction(&pool, || async {
+            let _ = pool.create("schema").await;
+            Err::<(), _>(refused())
+        });
+        schema.await.unwrap_err();
+        assert!(may_have_applied(), "a schema change, which MySQL and MariaDB commit at once");
     })
     .await;
 }
@@ -1273,6 +1338,16 @@ async fn test_writes_route_to_the_write_pool_and_make_reads_sticky() {
 }
 
 #[utopia_async::test]
+async fn test_the_first_cast_leaves_the_reads_on_the_read_pool() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(true).set_sticky_duration(5000);
+    Casting::cast_datetime(&pool, "2026-01-01 00:00:00").unwrap_err();
+    pool.ping().await.unwrap();
+    assert!(read.calls().contains(&"ping"));
+    assert_eq!(checkouts(&write), 0, "a cast is no write");
+}
+
+#[utopia_async::test]
 async fn test_sticky_duration_expiry_and_disabled_stickiness_route_reads_normally() {
     let (pool, write, read) = read_write();
     pool.set_sticky_duration(1);
@@ -1312,6 +1387,35 @@ async fn test_reads_that_decide_a_write_and_reads_after_a_transaction_go_to_the_
         "reads inside and right after a transaction stay on the primary: {:?}",
         read.calls()
     );
+}
+
+/// PHP: `ReadWritePoolWriteDecisionTest::testALockingFindReadsThePrimary`.
+#[utopia_async::test]
+async fn test_a_locking_find_reads_the_primary() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(false);
+    let sessions = collection("sessions");
+    for (probe, expiry) in [(&write, "2099"), (&read, "2025")] {
+        probe.memory().create_collection("sessions", &[], &[]).await.unwrap();
+        let mut session = Array::new();
+        session.set(ArrayKey::from("$id"), Value::Str(Str::from("session")));
+        session.set(ArrayKey::from("expiry"), Value::Str(Str::from(expiry)));
+        probe.memory().create_document(&sessions, Document::new(session).unwrap()).await.unwrap();
+    }
+    write.clear_calls();
+    read.clear_calls();
+
+    let options = Find { for_update: true, ..Find::default() };
+    let documents = pool.authorization().skip(pool.find(&sessions, vec![], options)).await.unwrap();
+
+    assert_eq!(documents.len(), 1, "The locking find should return the session");
+    assert_eq!(
+        documents[0].get("expiry").map(utopia_database::value::to_text).as_deref(),
+        Some("2099"),
+        "The locking find was routed to a replica that has not seen the renewal"
+    );
+    assert_eq!(write.calls(), ["find"]);
+    assert!(read.calls().is_empty(), "a locking find never reaches the replica: {:?}", read.calls());
 }
 
 #[utopia_async::test]
@@ -1469,6 +1573,28 @@ fn test_engine_answers_need_no_connection_once_a_handle_checked_one_out() {
         assert_eq!(checkouts(&probe), checked_out, "an engine answer was asked of a connection");
         release_tx.send(()).unwrap();
         holder.await.unwrap();
+    });
+}
+
+/// A handle that never set the schema mode keeps the connections' own while every connection is
+/// out, instead of taking the pool for one without defined attributes.
+#[test]
+fn test_the_schema_mode_of_the_connections_is_known_while_every_connection_is_out() {
+    without_freezing(|| async {
+        for schemaless in [false, true] {
+            let probe = Arc::new(Probe::new("mongo").schemaless());
+            probe.set_own_schemaless(schemaless);
+            let connections = waiting_pool(&probe);
+            Pool::new(connections.clone()).warm().await.unwrap();
+            let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+            let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+            let holder = hold(&connections, entered_tx, release_rx);
+            entered_rx.await.unwrap();
+
+            assert_eq!(Pool::new(connections).supports(Capability::DefinedAttributes), !schemaless);
+            release_tx.send(()).unwrap();
+            holder.await.unwrap();
+        }
     });
 }
 

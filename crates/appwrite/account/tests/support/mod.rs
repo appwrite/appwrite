@@ -67,12 +67,22 @@ pub fn fake_redis(commands: Commands) -> u16 {
 
 /// [`fake_redis`], keeping every argument of each command in `arguments` too.
 pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
+    serving_redis(commands, arguments, b"+OK\r\n")
+}
+
+/// [`fake_redis`], whose rate limits (scripts that answer the hits so far) are all used up.
+pub fn exhausted_redis() -> u16 {
+    serving_redis(Commands::default(), Arguments::default(), b":1000000\r\n")
+}
+
+/// A fake Redis that answers a script with `script`.
+fn serving_redis(commands: Commands, arguments: Arguments, script: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (commands, arguments) = (commands.clone(), arguments.clone());
-            std::thread::spawn(move || redis_session(stream, commands, arguments));
+            std::thread::spawn(move || redis_session(stream, commands, arguments, script));
         }
     });
     port
@@ -88,7 +98,7 @@ pub fn messages(arguments: &Arguments, command: &str, key: &str) -> Vec<Json> {
         .collect()
 }
 
-fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
+fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments, script: &[u8]) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -113,6 +123,7 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
             "GET" => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
             "LPUSH" => b":1\r\n",
+            "EVAL" | "EVALSHA" => script,
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
@@ -291,7 +302,7 @@ fn filtered(key: &str, filter: &str) -> Attribute {
     attribute
 }
 
-fn strings(values: &[&str]) -> Value {
+pub fn strings(values: &[&str]) -> Value {
     utopia_database::value::list(values.iter().map(|v| Value::from(*v)))
 }
 
