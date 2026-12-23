@@ -1,5 +1,5 @@
 //! Two and three concurrent updates of the same fields on one document, and upserts of new
-//! documents whose values are all empty.
+//! documents whose values are all empty, or whose document another writer deletes meanwhile.
 //!
 //! `locks_rows` promises that an update reads its row for update and holds it until commit, so
 //! writers serialize: each sees the previous writer's `$updatedAt`, and `now_after` gives every
@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
-use utopia_database::{Attribute, Authorization, Collection, Database, Document, Kind, Value};
+use utopia_database::{Attribute, Authorization, Collection, Database, Document, Index, Kind, Value};
 
 /// No server: skip, unless CI promised the fixtures.
 fn unreachable(what: &str, reason: &str) {
@@ -201,6 +201,126 @@ async fn check_empty_upserts(engine: Target, label: &str) {
     let error = main.upsert_document("r", empty("incomplete", &[])).await.unwrap_err();
     assert_eq!(error.kind(), Kind::Structure, "{engine:?} {error:?}");
     main.delete(Some(&database)).await.unwrap();
+}
+
+/// Upserts of one shared document beside each writer's own counter, while the shared one is deleted
+/// over and over. An upsert that collides with it may run again, so each counter must show exactly
+/// the upserts that succeeded: a batch applied twice, or one that failed half stored, shows here.
+async fn check_upserts_beside_deletes(engine: Target, label: &str) {
+    const WRITERS: usize = 4;
+    const ROUNDS: usize = 50;
+    let database = format!("gone_{label}");
+    let Some(main) = open(engine, &database, "ns").await else { return };
+    let _ = main.delete(Some(&database)).await;
+    main.create(None).await.unwrap();
+    let attributes = vec![Attribute::integer("count")];
+    main.create_collection(Collection::create("t", "t", attributes, vec![], None, false, Default::default()).unwrap())
+        .await
+        .unwrap();
+
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let deleter = open(engine, &database, "ns").await.unwrap();
+    let stop = done.clone();
+    let deletes = utopia_async::spawn(async move {
+        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = deleter.delete_document("t", "shared").await;
+        }
+    });
+    let mut writers = Vec::new();
+    for writer in 0..WRITERS {
+        let db = open(engine, &database, "ns").await.unwrap();
+        writers.push(utopia_async::spawn(async move {
+            let own = format!("own{writer}");
+            let (mut stored, mut refused) = (0, 0);
+            for _ in 0..ROUNDS {
+                let batch =
+                    vec![empty(&own, &[("count", Value::Int(1))]), empty("shared", &[("count", Value::Int(1))])];
+                match db.upsert_documents("t", batch, 10, None, Some("count")).await {
+                    Ok(_) => stored += 1,
+                    Err(error) if error.kind() == Kind::Duplicate => refused += 1,
+                    Err(error) => panic!("{engine:?} {error:?}"),
+                }
+            }
+            (own, stored, refused)
+        }));
+    }
+    let mut results = Vec::new();
+    for writer in writers {
+        results.push(writer.await);
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    deletes.await.unwrap();
+    for result in results {
+        let (own, stored, refused) = result.unwrap();
+        println!("{engine:?} {own}: {stored} stored, {refused} refused");
+        assert!(stored > 0, "{engine:?} {own}: none stored");
+        let counter = main.get_document("t", &own, Vec::new(), false).await.unwrap();
+        assert_eq!(counter.get("count"), Some(&Value::Int(stored)), "{engine:?} {own}, {refused} refused");
+    }
+    main.delete(Some(&database)).await.unwrap();
+}
+
+/// PHP: `UpsertCollisionTests::testAUniqueValueThatNamesTheDocumentIdKeyIsStillAUniqueConflict`.
+async fn check_a_value_that_names_the_key(engine: Target, label: &str) {
+    let database = format!("named_{label}");
+    let Some(main) = open(engine, &database, "ns").await else { return };
+    let _ = main.delete(Some(&database)).await;
+    main.create(None).await.unwrap();
+    let attributes = vec![Attribute::string("slug", 64)];
+    let indexes = vec![Index::unique("slug", ["slug"], vec![], vec![]).unwrap()];
+    main.create_collection(Collection::create("t", "t", attributes, indexes, None, false, Default::default()).unwrap())
+        .await
+        .unwrap();
+    let slug = [("slug", Value::from("for key '_uid'"))];
+    main.create_document("t", empty("holder", &slug)).await.unwrap();
+
+    let error = main.upsert_document("t", empty("other", &slug)).await.unwrap_err();
+
+    assert_eq!(error.kind(), Kind::Unique, "{engine:?} {error:?}");
+    assert!(main.get_document("t", "other", Vec::new(), false).await.unwrap().is_empty(), "{engine:?}");
+    main.delete(Some(&database)).await.unwrap();
+}
+
+#[utopia_async::test(threads = 4)]
+async fn upserts_beside_deletes_count_each_increase_once_on_mariadb() {
+    check_upserts_beside_deletes(Target::Sql(Engine::MariaDb), "maria").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn a_unique_value_that_names_the_document_key_is_a_unique_conflict_on_mariadb() {
+    check_a_value_that_names_the_key(Target::Sql(Engine::MariaDb), "maria").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn upserts_beside_deletes_count_each_increase_once_on_mysql() {
+    check_upserts_beside_deletes(Target::Sql(Engine::MySql), "mysql").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn a_unique_value_that_names_the_document_key_is_a_unique_conflict_on_mysql() {
+    check_a_value_that_names_the_key(Target::Sql(Engine::MySql), "mysql").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn upserts_beside_deletes_count_each_increase_once_on_postgres() {
+    check_upserts_beside_deletes(Target::Sql(Engine::Postgres), "pg").await;
+}
+
+#[utopia_async::test(threads = 4)]
+async fn a_unique_value_that_names_the_document_key_is_a_unique_conflict_on_postgres() {
+    check_a_value_that_names_the_key(Target::Sql(Engine::Postgres), "pg").await;
+}
+
+#[cfg(feature = "mongo")]
+#[utopia_async::test(threads = 4)]
+async fn upserts_beside_deletes_count_each_increase_once_on_mongo() {
+    check_upserts_beside_deletes(Target::Mongo, "mongo").await;
+}
+
+#[cfg(feature = "mongo")]
+#[utopia_async::test(threads = 4)]
+async fn a_unique_value_that_names_the_document_key_is_a_unique_conflict_on_mongo() {
+    check_a_value_that_names_the_key(Target::Mongo, "mongo").await;
 }
 
 #[utopia_async::test(threads = 4)]
