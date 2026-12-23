@@ -981,6 +981,48 @@ fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// How far the commit of a transaction got, the `state` of `databases.transactions.commits`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitState {
+    Claimed,
+    Committed,
+    Failed,
+    Unconfirmed,
+}
+
+impl CommitState {
+    const ALL: [Self; 4] = [Self::Claimed, Self::Committed, Self::Failed, Self::Unconfirmed];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Claimed => "claimed",
+            Self::Committed => "committed",
+            Self::Failed => "failed",
+            Self::Unconfirmed => "unconfirmed",
+        }
+    }
+}
+
+/// `databases.transactions.commits`. Each commit is counted as claimed, and once more when its end
+/// is stored or its result is unknown.
+#[derive(Clone)]
+pub struct TransactionCommits(Counter);
+
+impl TransactionCommits {
+    /// Every state starts at 0.
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        let counter = telemetry.counter("databases.transactions.commits", Some("{commit}"), None);
+        for state in CommitState::ALL {
+            counter.add(0, &[("state", state.name().into())]);
+        }
+        Self(counter)
+    }
+
+    pub fn add(&self, state: CommitState) {
+        self.0.add(1, &[("state", state.name().into())]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry};
