@@ -123,7 +123,11 @@ async fn a_counter_changes_once_when_its_connection_is_lost() {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
     let server = Database::new(Arc::new(Pool::new(direct.pool.clone())), cache);
     server.set_authorization(Arc::new(Authorization::new(false))).set_database(SCHEMA).set_namespace("_1");
-    let _ = server.delete(Some(SCHEMA)).await;
+    // The schema's name is fixed, so one that exists is somebody else's, or left by a failed run.
+    assert!(
+        !server.exists(Some(SCHEMA)).await.unwrap(),
+        "MariaDB already has a database named {SCHEMA}: not touching it"
+    );
     pools.insert("database_db_main".to_owned(), direct);
     let seeded = support::seed(&pools).await;
 
