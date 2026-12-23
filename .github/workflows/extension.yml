@@ -147,6 +147,51 @@ jobs:
             --platform "linux/${{ matrix.arch }}" \
             --tag "$IMAGE:$TAG-${{ matrix.arch }}" --push .
 
+  routes:
+    name: Routes (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || format('gcrunner={0}-extension-routes-{1}/runner=image', github.run_id, strategy.job-index) }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+          - arch: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Build
+        run: docker buildx build --target route-exporter .
+
+      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push
+        if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+        env:
+          RELEASE: ${{ github.event.release.tag_name }}
+        run: |
+          tag="$(crates/extension/tag.sh)-routes-${{ matrix.arch }}"
+          if [ -n "$RELEASE" ]; then
+            tag="${RELEASE#v}-routes-${{ matrix.arch }}"
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --retry 3 --retry-all-errors --max-time 30 \
+              "https://hub.docker.com/v2/repositories/$IMAGE/tags/$tag" || true)
+            case "$status" in
+              200) exit 0 ;;
+              404) ;;
+              *) echo "::error::Docker Hub answered $status for $IMAGE:$tag."; exit 1 ;;
+            esac
+          fi
+          docker buildx build --target route-exporter \
+            --platform "linux/${{ matrix.arch }}" --tag "$IMAGE:$tag" --push .
+
   manifest:
     name: Manifest
     needs: build

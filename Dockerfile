@@ -72,6 +72,11 @@ RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
     && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
     && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
 
+# Published by extension.yml, so a consumer need not compile the exporter.
+FROM scratch AS route-exporter
+
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /appwrite-rust
+
 FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
