@@ -159,6 +159,51 @@ pub fn has_lost_connection_code(state: Option<&str>, driver_code: Option<i64>) -
     state.is_some_and(|s| POSTGRES_STATES.contains(&s)) || driver_code.is_some_and(|c| MYSQL_ERRORS.contains(&c))
 }
 
+/// MySQL and MariaDB error codes of a connection that could not be opened
+/// (`ER_CON_COUNT_ERROR`, `ER_SERVER_SHUTDOWN`, `CR_CONNECTION_ERROR`,
+/// `CR_CONN_HOST_ERROR`), and the two a proxy in front of the server reports
+/// while it finds no server to hand the session to (`9001`, `9002`).
+pub const CONNECT_ERRORS: [i64; 6] = [1040, 1053, 2002, 2003, 9001, 9002];
+
+/// PostgreSQL SQLSTATEs of a connection that could not be opened
+/// (`sqlclient_unable_to_establish_sqlconnection`, `connection_does_not_exist`,
+/// `sqlserver_rejected_establishment_of_sqlconnection`, `too_many_connections`,
+/// `cannot_connect_now`).
+pub const CONNECT_STATES: [&str; 5] = ["08001", "08003", "08004", "53300", "57P03"];
+
+/// Whether `error`, or an error it wraps, is a driver error
+/// ([`crate::Kind::Driver`]) of a connection that could not be opened
+/// ([`CONNECT_ERRORS`], [`CONNECT_STATES`]): the statement it was opened for
+/// was never sent. Another kind's code of the same number does not count.
+///
+/// ```
+/// use utopia_database::connection::is_unreachable;
+/// use utopia_database::{Error, Kind};
+///
+/// let unreachable = Error::new(Kind::Driver, "SQLSTATE[HY000]: General error: 9001 Max connect timeout reached")
+///     .with_string_code(b"HY000")
+///     .with_driver_code(9001);
+/// assert!(is_unreachable(&unreachable));
+/// let duplicate = Error::new(Kind::Driver, "SQLSTATE[23000]: 1062 Duplicate entry")
+///     .with_string_code(b"23000")
+///     .with_driver_code(1062);
+/// assert!(!is_unreachable(&duplicate));
+/// assert!(!is_unreachable(&Error::new(Kind::Mongo, "socket error").with_code(9001)));
+/// ```
+pub fn is_unreachable(error: &crate::Error) -> bool {
+    let mut current = Some(error);
+    while let Some(error) = current {
+        if error.kind() == crate::Kind::Driver
+            && (error.driver_code().is_some_and(|code| CONNECT_ERRORS.contains(&code))
+                || error.state().is_some_and(|state| CONNECT_STATES.contains(&state)))
+        {
+            return true;
+        }
+        current = error.previous();
+    }
+    false
+}
+
 /// Whether `error` was caused by a lost connection:
 /// a driver error ([`crate::Kind::Driver`]) whose state ([`crate::Error::state`],
 /// `errorInfo[0]`) or driver code ([`crate::Error::driver_code`],

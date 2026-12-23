@@ -90,6 +90,8 @@ pub enum DatabaseFailure {
     PoolExhausted,
     /// A commit was sent but its result could not be confirmed.
     CommitUnconfirmed,
+    /// The database could not be connected to, so the statement was never sent.
+    Unreachable,
 }
 
 /// Audit labels (`audits.event`, `audits.resource`).
