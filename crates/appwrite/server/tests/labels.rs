@@ -419,6 +419,8 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("auth.type", text("auth.type").unwrap_or_default(), authentication));
     let impersonation = labels.impersonation.map(|kind| php_case(&format!("{kind:?}"), "-")).unwrap_or_default();
     pairs.push(("impersonation", text("impersonation").unwrap_or_default(), impersonation));
+    let admin_mode = if labels.admin_mode { "allow" } else { "" };
+    pairs.push(("adminMode", text("adminMode").unwrap_or_default(), admin_mode.to_owned()));
     // A flag PHP leaves out is `false`; any value but a literal bool is a mismatch.
     let flag = |name: &str| match php(name) {
         None => "false".to_owned(),

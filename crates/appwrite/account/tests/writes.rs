@@ -3,8 +3,10 @@
 
 mod support;
 
+use appwrite_account::Account;
 use appwrite_core::auth::jwt;
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::Module;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
@@ -477,4 +479,72 @@ async fn a_project_without_jwt_authentication_issues_none() {
     assert_eq!(refused(&answer), (501, "user_auth_method_unsupported"));
     assert_eq!(answer.body["message"], "JWT authentication is disabled for this project");
     remove_databases("jwt-disabled");
+}
+
+/// The console user signed in in admin mode, as an owner of `p1`'s organization.
+const AS_ADMIN: [(&str, &str); 2] = [ADMIN, ("x-appwrite-mode", "admin")];
+
+/// Makes the console user an owner of `p1`'s organization.
+async fn own_project(stack: &Stack) {
+    let console = &stack.console;
+    let skip = console.authorization();
+    let organization = support::document("org", &["any"], &[("name", Value::from("Org"))]);
+    let organization = skip.skip(console.create_document("teams", organization)).await.unwrap();
+    let sequence = |document: &Document| document.sequence().map(utopia_database::value::to_text).unwrap();
+    let admin = skip.skip(console.get_document("users", "admin", Vec::new(), false)).await.unwrap();
+    let fields = [
+        ("userId", Value::from("admin")),
+        ("userInternalId", Value::from(sequence(&admin).as_str())),
+        ("teamId", Value::from("org")),
+        ("roles", support::strings(&["owner"])),
+        ("confirm", Value::Bool(true)),
+    ];
+    skip.skip(console.create_document("memberships", support::document("mo", &["any"], &fields))).await.unwrap();
+    let mut updates = Document::default();
+    updates.put("teamInternalId", Value::from(sequence(&organization).as_str()));
+    skip.skip(console.update_document("projects", "p1", updates)).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn admin_mode_on_a_project_changes_no_account() {
+    let stack = stack("admin_mode", "{}").await;
+    own_project(&stack).await;
+    let refused_write = "Admin mode is not allowed for account changes";
+    let answer = stack.send("DELETE", "/v1/account", &AS_ADMIN, json!({})).await;
+    assert_eq!(refused(&answer), (400, "general_bad_request"), "{}", answer.body);
+    assert_eq!(answer.body["message"], refused_write);
+    assert!(stack.deletes().await.is_empty(), "a refused delete left a job");
+    assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a refused write left messages");
+
+    // Reads, by HEAD too, still answer with the console user.
+    let account = get(&stack.platform, "/v1/account", &AS_ADMIN).await;
+    assert_eq!((account.status, &account.body["$id"]), (200, &json!("admin")), "{}", account.body);
+    assert_eq!(send(&stack.platform, "HEAD", "/v1/account", &AS_ADMIN).await.status, 200);
+
+    // Every write of the module is refused, but for those labelled.
+    let mut writes = 0;
+    for route in Account.rust_routes() {
+        if route.namespace() != "account" || *route.method() == "GET" || route.labels().admin_mode {
+            continue;
+        }
+        let target = route.path().split('/').map(|part| if part.starts_with(':') { "x" } else { part });
+        let target = target.collect::<Vec<_>>().join("/");
+        let answer = stack.send(route.method().as_str(), &target, &AS_ADMIN, json!({})).await;
+        assert_eq!(refused(&answer), (400, "general_bad_request"), "{} {target}: {}", route.method(), answer.body);
+        assert_eq!(answer.body["message"], refused_write, "{} {target}", route.method());
+        writes += 1;
+    }
+    assert!(writes > 10, "only {writes} account writes were asked");
+    let jwt = stack.send("POST", "/v1/account/jwts", &AS_ADMIN, json!({})).await;
+    assert_eq!(jwt.status, 201, "{}", jwt.body);
+
+    let mut allowed: Vec<_> =
+        Account.routes().iter().filter(|route| route.labels().admin_mode).map(|route| route.name()).collect();
+    allowed.sort_unstable();
+    assert_eq!(allowed, ["createDevice", "createJWT", "deleteDevice", "updateDeviceSession"]);
+
+    // A project's own user can still change their account.
+    let own = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "Ada L."})).await;
+    assert_eq!(own.status, 200, "{}", own.body);
+    remove_databases("admin_mode");
 }

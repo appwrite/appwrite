@@ -272,6 +272,19 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
         }
     }
 
+    // Account changes are refused in admin mode on a project, unless the
+    // route's label allows them.
+    if context.mode == Mode::Admin
+        && !context.project.is_console()
+        && context.user.is_some()
+        && !key_actor
+        && context.route.namespace() == "account"
+        && *context.route.method() != Method::GET
+        && !context.route.labels().admin_mode
+    {
+        return Err(Error::with_message(ErrorType::GeneralBadRequest, "Admin mode is not allowed for account changes"));
+    }
+
     // Products an operator provisions (DocumentsDB, VectorsDB, embeddings)
     // are closed to everyone, keys included, until turned on.
     if !context.route.namespace().is_empty() && !product_enabled(&state.config.products, context.route.namespace()) {

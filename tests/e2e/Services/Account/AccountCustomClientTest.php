@@ -15995,4 +15995,42 @@ final class AccountCustomClientTest extends Scope
 
         return [$user['body'], $session['cookies']['a_session_' . $project['$id']]];
     }
+
+    public function testAdminModeChangesNoAccount(): void
+    {
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-mode' => 'admin',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ];
+
+        foreach ([
+            [Client::METHOD_DELETE, '/account', []],
+            [Client::METHOD_PATCH, '/account/prefs', ['prefs' => ['theme' => 'dark']]],
+            [Client::METHOD_PATCH, '/account/name', ['name' => 'Renamed']],
+            [Client::METHOD_POST, '/account/mfa/authenticators/totp', []],
+            [Client::METHOD_POST, '/account/targets/push', ['targetId' => Id::unique(), 'identifier' => 'token']],
+            [Client::METHOD_POST, '/account/verifications/email', ['url' => 'http://localhost/verify']],
+        ] as [$method, $path, $params]) {
+            $response = $this->client->call($method, $path, $headers, $params);
+            $this->assertSame(400, $response['headers']['status-code'], $method . ' ' . $path);
+            $this->assertSame(Exception::GENERAL_BAD_REQUEST, $response['body']['type'], $method . ' ' . $path);
+            $this->assertSame('Admin mode is not allowed for account changes', $response['body']['message'], $method . ' ' . $path);
+        }
+
+        foreach (['/account/jwts', '/account/devices'] as $path) {
+            $response = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $response['headers']['status-code'], $path);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/account', $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($this->getRoot()['$id'], $response['body']['$id']);
+        $this->assertSame($this->getRoot()['name'], $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_HEAD, '/account', $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+    }
 }

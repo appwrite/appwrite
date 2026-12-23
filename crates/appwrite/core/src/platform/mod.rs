@@ -242,6 +242,9 @@ pub struct Labels {
     /// `impersonation`: `None` refuses an impersonator's account writes
     /// only.
     pub impersonation: Option<Impersonation>,
+    /// `adminMode` = `allow`: a console user in admin mode on a project may call this account
+    /// write; without it, the write is refused.
+    pub admin_mode: bool,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -289,6 +292,7 @@ impl Labels {
         authentication: None,
         session_allow_active: false,
         impersonation: None,
+        admin_mode: false,
         error_page: false,
         any_origin: false,
         cache: false,
