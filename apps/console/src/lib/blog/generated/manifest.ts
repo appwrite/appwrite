@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "ef-core-appwrite-postgres",
+    "href": "/blog/post/ef-core-appwrite-postgres",
+    "title": "Use EF Core with Appwrite Postgres in .NET functions",
+    "description": "Build a .NET 11 function on Appwrite Cloud that stores data in Appwrite Postgres with EF Core, connects through the pooler, and runs migrations safely.",
+    "date": "2026-12-23",
+    "lastUpdated": "2026-12-23",
+    "timeToRead": 10,
+    "author": "aditya-oberai",
+    "category": "tutorials",
+    "featured": false,
+    "cover": "/images/blog/ef-core-appwrite-postgres/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-java-runtime",
     "href": "/blog/post/announcing-java-runtime",
     "title": "Announcing Java runtimes for Appwrite Functions on Cloud",
