@@ -7,6 +7,7 @@ const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environ
 pub mod advisor;
 pub mod alerts;
 pub mod graphql;
+pub mod integrity;
 pub mod migrations;
 pub mod organization;
 pub mod project;

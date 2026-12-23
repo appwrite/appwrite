@@ -43,6 +43,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_functions::Functions, Routing::Shadow(5)),
     (&PhpService("graphql", http::graphql::ROUTES), Routing::Php),
     (&appwrite_health::Health, Routing::Shadow(8)),
+    (&PhpService("integrity", http::integrity::ROUTES), Routing::Php),
     (&appwrite_locale::Locale, Routing::Shadow(10)),
     (&appwrite_messaging::Messaging, Routing::Live(6)),
     (&appwrite_account::mock::Mock, Routing::Development(9)),

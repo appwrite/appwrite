@@ -174,6 +174,7 @@ pub enum Group {
     Escalations,
     GraphQL,
     Health,
+    Integrity,
     Locale,
     Migrations,
     Notifications,
