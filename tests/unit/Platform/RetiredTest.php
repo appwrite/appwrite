@@ -37,7 +37,12 @@ final class RetiredTest extends TestCase
         }
 
         $s3 = new SwooleRequest();
-        foreach (['/v1/s3' => true, '/v1/s3/bucket/key.txt' => true, '/v1/s3x' => false] as $uri => $retired) {
+        foreach ([
+            '/v1/s3' => true,
+            '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256' => true,
+            '/v1/s3/bucket/key.txt' => true,
+            '/v1/s3x' => false,
+        ] as $uri => $retired) {
             $s3->server = ['request_method' => 'PUT', 'request_uri' => $uri];
             $this->assertSame($retired, Retired::serves(new Request($s3)), $uri);
         }
@@ -89,6 +94,8 @@ final class RetiredTest extends TestCase
             $storage->server = ['request_uri' => '/v1/storage/buckets'];
             $s3Root = new SwooleRequest();
             $s3Root->server = ['request_uri' => '/v1/s3'];
+            $s3Presigned = new SwooleRequest();
+            $s3Presigned->server = ['request_uri' => '/v1/s3?X-Amz-Algorithm=AWS4-HMAC-SHA256'];
             $s3Object = new SwooleRequest();
             $s3Object->server = ['request_uri' => '/v1/s3/bucket/object.txt'];
             $users = new SwooleRequest();
@@ -96,12 +103,14 @@ final class RetiredTest extends TestCase
 
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($storage)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Root)));
+            $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Root)));
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Presigned)));
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($s3Object)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
         } finally {

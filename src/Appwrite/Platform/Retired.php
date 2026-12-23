@@ -52,7 +52,8 @@ final class Retired
             return false;
         }
 
-        $uri = $request->getURI();
+        $parsed = \parse_url($request->getURI(), PHP_URL_PATH);
+        $uri = \is_string($parsed) ? $parsed : $request->getURI();
         foreach (self::MODULES as $module) {
             if ($uri === "/v1/$module" || \str_starts_with($uri, "/v1/$module/")) {
                 // Cloud also registers installations and SSO under /v1/teams.
@@ -90,7 +91,8 @@ final class Retired
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
     public static function endpoint(Request $request): string
     {
-        $uri = $request->getURI();
+        $parsed = \parse_url($request->getURI(), PHP_URL_PATH);
+        $uri = \is_string($parsed) ? $parsed : $request->getURI();
         if (
             $uri === '/v1/storage' || \str_starts_with($uri, '/v1/storage/')
             || $uri === '/v1/s3' || \str_starts_with($uri, '/v1/s3/')
