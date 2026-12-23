@@ -505,6 +505,9 @@ async fn subscribers_get_only_the_rendered_execution() {
     for queue in ["v1-functions", "v1-webhooks"] {
         let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
         assert_eq!(event["payload"]["payload"], reply["body"]);
+        // Every message carries the project as `ProjectContext::toArray()` makes it.
+        assert_eq!(event["payload"]["project"], queues[0]["payload"]["project"], "{queue}");
+        assert_eq!(event["payload"]["project"]["readPermissions"], json!(["any"]));
         if queue == "v1-functions" {
             for field in ["function", "functionId", "deployment", "execution"] {
                 assert_eq!(event["payload"].get(field), Some(&Value::Null), "{field}");
@@ -694,6 +697,80 @@ async fn replay_and_body_limit() {
         assert_eq!(reply["status"], status);
     }
     remove_databases("replay");
+}
+
+/// Completes another stage between this request's read of the project and its own mark.
+struct Meanwhile {
+    recorder: Failing,
+    platform: utopia_database::Database,
+}
+
+impl Hooks for Meanwhile {
+    fn init<'a>(&'a self, _: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async {
+            let stages = r#"{"teams.create":{"status":"completed","at":"now","actorType":"user"}}"#;
+            // Later than the read, to the millisecond the stored date has.
+            utopia_async::sleep(std::time::Duration::from_millis(5)).await;
+            self.platform.update_document("projects", "p1", document_of("onboarding", stages.into())).await?;
+            Ok(())
+        })
+    }
+
+    fn shutdown<'a>(&'a self, finished: &'a appwrite_core::platform::Finished) -> BoxFuture<'a, ()> {
+        self.recorder.shutdown(finished)
+    }
+
+    fn broker<'a>(
+        &'a self,
+        config: &'a appwrite_core::config::Config,
+    ) -> BoxFuture<'a, Result<Option<Arc<dyn appwrite_core::queue::Broker>>, appwrite_core::platform::BootError>> {
+        self.recorder.broker(config)
+    }
+}
+
+#[utopia_async::test]
+async fn a_stage_completed_meanwhile_is_kept() {
+    let pools = pools("onboarding-race").await;
+    let seeded = seed(&pools).await;
+    seeded.platform.create_attribute("projects", support::filtered("onboarding", "json")).await.unwrap();
+    seeded.platform.update_document("projects", "p1", document_of("onboarding", "{}".into())).await.unwrap();
+    let recorder = Arc::new(Failure {
+        at: "",
+        calls: Default::default(),
+        finished: Default::default(),
+        messages: Default::default(),
+    });
+    let hooks = Arc::new(Meanwhile { recorder: Failing(recorder.clone()), platform: seeded.platform.clone() });
+    let api = platform_with(&pools, None, fake_redis(Commands::default()), None, hooks, Arc::new(NoTelemetry)).await;
+    let reply = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[("content-type", "application/json")],
+        r#"{"async":true}"#.into(),
+    )
+    .await;
+    assert_eq!(reply.status, 202, "{}", reply.kind());
+    utopia_async::timeout(std::time::Duration::from_secs(10), recorder.finished.notified())
+        .await
+        .expect("execution shutdown did not finish");
+    let stages = stages(&seeded).await;
+    assert_eq!(stages.keys().collect::<Vec<_>>(), ["teams.create", "app.request"]);
+    remove_databases("onboarding-race");
+}
+
+fn document_of(key: &str, value: utopia_database::Value) -> utopia_database::Document {
+    let mut document = utopia_database::Document::default();
+    document.put(key, value);
+    document
+}
+
+async fn stages(seeded: &support::Seeded) -> serde_json::Map<String, Value> {
+    let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
+    match project.get("onboarding").and_then(utopia_database::Value::try_to_json) {
+        Some(Value::Object(stages)) => stages,
+        _ => Default::default(),
+    }
 }
 
 // One executor answer on a local socket; returns its URL and the request it got.

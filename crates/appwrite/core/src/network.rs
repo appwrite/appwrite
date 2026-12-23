@@ -30,6 +30,15 @@ pub fn url_host(url: &str) -> Option<String> {
     if host.is_empty() { None } else { Some(host.to_lowercase()) }
 }
 
+/// The host an `Origin` names. PHP: `Usage\Context::setHostname()`, which also takes a value that
+/// is no URL (the `null` of a sandboxed page) and finds no host in a URL without one.
+pub fn origin_hostname(origin: &str) -> String {
+    if origin.contains("://") {
+        return url_host(origin).unwrap_or_default();
+    }
+    origin.split(['/', '?', ':']).next().unwrap_or_default().to_lowercase()
+}
+
 /// Scheme of a URL.
 pub fn url_scheme(url: &str) -> Option<String> {
     let url = url.trim();
@@ -605,5 +614,23 @@ mod tests {
         assert_eq!(forwarded(&h, "x-forwarded-host").as_deref(), Some("Example.com:8443"));
         assert_eq!(forwarded(&h, "x-forwarded-port"), None);
         assert_eq!(forwarded(&h, "x-missing"), None);
+    }
+
+    /// Each host is what PHP's `setHostname()` keeps of the origin.
+    #[test]
+    fn an_origin_s_hostname_is_php_s() {
+        for (origin, hostname) in [
+            ("https://EXAMPLE.test:443/path", "example.test"),
+            ("https://user@Example.com", "example.com"),
+            ("appwrite-ios://com.app", "com.app"),
+            ("null", "null"),
+            ("Example.com", "example.com"),
+            ("example.com:3000/path", "example.com"),
+            ("example.com?x", "example.com"),
+            ("http://", ""),
+            ("file://", ""),
+        ] {
+            assert_eq!(origin_hostname(origin), hostname, "{origin}");
+        }
     }
 }

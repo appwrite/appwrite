@@ -87,6 +87,9 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// The user whose session the action created, when its response has no body that names them:
+    /// the project's session limit applies to them.
+    pub session_user: Option<String>,
 }
 
 /// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
