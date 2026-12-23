@@ -7,6 +7,7 @@ namespace Tests\Unit\Bus\Listeners;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Bus\Listeners\Mails;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
+use Appwrite\Usage\Context;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Event\MockPublisher;
 use Utopia\Database\Database;
@@ -21,6 +22,7 @@ final class MailsTest extends TestCase
     {
         $publisher = new MockPublisher();
         $publisherForMails = new MailPublisher($publisher, new Queue('mails'));
+        $usage = new Context();
 
         $dbForProject = $this->createStub(Database::class);
         $dbForProject->method('count')->willReturn(2);
@@ -69,6 +71,7 @@ final class MailsTest extends TestCase
                 locale: 'en',
             ),
             publisherForMails: $publisherForMails,
+            usage: $usage,
             locale: new Locale('en'),
             platform: ['platformName' => 'Appwrite'],
             dbForProject: $dbForProject,
@@ -76,6 +79,7 @@ final class MailsTest extends TestCase
 
         $events = $publisher->getEvents('mails');
         $this->assertCount(1, $events);
+        $this->assertSame([], $usage->getMetrics(), 'an email through the project\'s own SMTP is not counted');
         $this->assertSame('auth@acme.test', $events[0]['smtp']['senderEmail']);
         $this->assertSame('Acme Auth', $events[0]['smtp']['senderName']);
         $this->assertSame('reply@acme.test', $events[0]['smtp']['replyToEmail']);
@@ -86,6 +90,7 @@ final class MailsTest extends TestCase
     {
         $publisher = new MockPublisher();
         $publisherForMails = new MailPublisher($publisher, new Queue('mails'));
+        $usage = new Context();
 
         $dbForProject = $this->createStub(Database::class);
         $dbForProject->method('count')->willReturn(2);
@@ -127,6 +132,7 @@ final class MailsTest extends TestCase
                 locale: 'en',
             ),
             publisherForMails: $publisherForMails,
+            usage: $usage,
             locale: new Locale('en'),
             platform: ['platformName' => 'Appwrite'],
             dbForProject: $dbForProject,
@@ -134,6 +140,7 @@ final class MailsTest extends TestCase
 
         $events = $publisher->getEvents('mails');
         $this->assertCount(1, $events);
+        $this->assertSame([], $usage->getMetrics(), 'an email through the project\'s own SMTP is not counted');
         $this->assertNotSame('', $events[0]['smtp']['senderEmail']);
         $this->assertNotSame('', $events[0]['smtp']['senderName']);
     }
