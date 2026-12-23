@@ -175,16 +175,22 @@ function endOfMonth(date: string, add: number): string {
   return new Date(Date.UTC(year, m + add, 0)).toISOString().slice(0, 10)
 }
 
-// Migration moves a version to the newest LTS of its runtime enabled on Cloud,
-// or the newest enabled version when the runtime has no LTS releases.
-function replacement(runtime: Runtime): string | undefined {
-  const enabled = runtime.versions.filter(
-    (version) =>
-      (functions.has(version.key) || sites.has(version.key)) &&
-      !(scheduled(runtime, version) && version.eol <= data.asOf),
-  )
-  const lts = enabled.filter((version) => version.release === 'lts')
-  return (lts.length ? lts : enabled).at(-1)?.key
+// Migration moves a version to a newer one of its runtime that is enabled on
+// Cloud and supported for longer: the newest LTS among them, or the newest
+// when none is an LTS. Never to an older version, which code written for this
+// one may not run on, nor to one that reaches its end of life first (Java 27
+// for Java 25): with no such version enabled, there is no replacement yet.
+function replacement(runtime: Runtime, version: Version): string | undefined {
+  const newer = runtime.versions
+    .slice(runtime.versions.indexOf(version) + 1)
+    .filter(
+      (candidate) =>
+        (functions.has(candidate.key) || sites.has(candidate.key)) &&
+        !(scheduled(runtime, candidate) && candidate.eol <= data.asOf) &&
+        !(candidate.eol && version.eol && candidate.eol <= version.eol),
+    )
+  const lts = newer.filter((candidate) => candidate.release === 'lts')
+  return (lts.length ? lts : newer).at(-1)?.key
 }
 
 function list(items: string[]): string {
@@ -422,7 +428,7 @@ const schedule: Record<string, Record<string, string>> = {}
 for (const runtime of data.runtimes) {
   for (const version of runtime.versions) {
     if (!scheduled(runtime, version)) continue
-    const target = replacement(runtime)
+    const target = replacement(runtime, version)
     schedule[version.key] = {
       deprecatedAt: counted(version),
       frozenAt: endOfMonth(counted(version), frozenAfterMonths),
