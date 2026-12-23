@@ -419,6 +419,7 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
+        record_key_version(project, &database);
         let database = self.project_hooks(self.hooks(database)?)?;
         if let Some(opened) = &self.project_handle {
             opened(project, &database)?;
@@ -500,6 +501,7 @@ impl Databases {
             database.set_cache(cache.clone());
         }
         database.set_replay_reads(true);
+        record_key_version(project, &database);
         let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
@@ -652,9 +654,43 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
     }
 }
 
+/// Records on a database of `project` the key version the request read the project with: the
+/// `encrypt` filter writes with it, without a `projects` read per value (`project_keys::recorded`).
+fn record_key_version(project: &Project, database: &Database) {
+    if let Some(Value::Int(version)) = project.document.get("encryptionKeyVersion") {
+        database.set_metadata(project_keys::SEQUENCE, Value::from(project.sequence.as_str()));
+        database.set_metadata(project_keys::VERSION, Value::Int(*version));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_projects_databases_record_its_key_version() {
+        filters::tests::serial(async {
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let recorded = |db: &Database| {
+                let metadata = db.metadata();
+                [project_keys::SEQUENCE, project_keys::VERSION]
+                    .map(|key| metadata.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()))
+            };
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            assert_eq!(recorded(&db), [None, None], "a project read without the attribute records nothing");
+
+            project.document.put("encryptionKeyVersion", Value::Int(1));
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+            let db = databases.tenant("", &project, Databases::unchecked()).unwrap().unwrap();
+            assert_eq!(recorded(&db), [Some(Value::from("7")), Some(Value::Int(1))]);
+        });
+    }
 
     #[test]
     fn organization_and_account_keys_belong_to_the_console() {

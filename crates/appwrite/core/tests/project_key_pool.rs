@@ -98,19 +98,18 @@ async fn concurrent_encrypted_writes_in_transactions_do_not_wait_on_the_platform
 
     let mut row = Document::default();
     row.put("$id", Value::from("alpha"));
-    row.put("encryptionKeyVersion", Value::Int(0));
+    row.put("encryptionKeyVersion", Value::Int(1));
     let plain =
         Database::with_filters(platform.adapter().clone(), cache(), vec![Arc::new(Callback::new("encrypt", Ok, Ok))])
             .unwrap();
     let project = plain.authorization().skip(plain.create_document("projects", row)).await.unwrap();
-    let namespace = format!("_{}", project.sequence().map(to_text).unwrap());
+    let sequence = project.sequence().map(to_text).unwrap();
+    // The project's key, made with it.
+    project_keys::create(&platform, &sequence, "alpha", 1).await.unwrap();
+    let namespace = format!("_{sequence}");
     let project = handle(&connections, &namespace);
     project.create(None).await.unwrap();
     collection(&project, "secrets", vec![encrypted("secret")]).await;
-
-    // The first write, outside a transaction, creates the project's key.
-    let first = handle(&connections, &namespace);
-    first.authorization().skip(first.create_document("secrets", secret("first", "first"))).await.unwrap();
 
     // As many writes as there are connections, each holding one in its transaction while it
     // encrypts. A key read on a second connection would wait for the pool's timeout and fail.

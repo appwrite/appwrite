@@ -73,6 +73,26 @@ fn platform() -> Result<(String, Database), String> {
     Ok((platform.namespace.clone(), database))
 }
 
+/// The metadata naming the project a project database is for, by `$sequence`.
+pub const SEQUENCE: &str = "projectSequence";
+/// The metadata holding that project's `encryptionKeyVersion`, as the request read it.
+pub const VERSION: &str = "encryptionKeyVersion";
+
+/// The key version `database` records for `project`, when it is that project's database and the
+/// project has a key: `Keys::current()`'s answer, without reading the `projects` row again. A
+/// version 0 is not used: the project may have been given its key since, so `current` reads the row.
+fn recorded(database: &Database, project: &str) -> Option<u64> {
+    let metadata = database.metadata();
+    let get = |key: &str| metadata.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    if get(SEQUENCE).map(to_text).as_deref() != Some(project) {
+        return None;
+    }
+    match get(VERSION) {
+        Some(utopia_database::Value::Int(version)) if *version >= 1 => u64::try_from(*version).ok(),
+        _ => None,
+    }
+}
+
 /// Runs `work`, `platform`'s reads and writes, on the connection the transaction of `database`, the
 /// request's, pinned, when both draw from one pool: a second checkout per encrypted value would
 /// wait on connections held by concurrent requests waiting the same way.
@@ -132,8 +152,14 @@ pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> 
     if project.is_empty() {
         return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
+    // The project's own row carries the version it is written with.
+    let own = Some(version(document)).filter(|version| collection == "projects" && *version > 0);
+    let recorded = recorded(database, &project).or(own);
     let (version, key) = on_request_connection(&platform, database, async {
-        let version = current(&platform, &project, collection, document).await?;
+        let version = match recorded {
+            Some(version) => version,
+            None => current(&platform, &project).await?,
+        };
         Ok::<_, String>((version, key(&platform, &project, version).await?))
     })
     .await?;
@@ -142,9 +168,10 @@ pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> 
 }
 
 /// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
-/// `encryptionKeyVersion`. A project that has none yet gets version 1, created here; the console,
-/// which has no `projects` row, always writes with version 1.
-async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
+/// `encryptionKeyVersion`. Only reads: a project's keys are created with the project, or by
+/// the V25 migration for one made before project keys. The console, which has no
+/// `projects` row, writes with version 1 once its key exists.
+async fn current(platform: &Database, project: &str) -> Result<u64, String> {
     if project == super::CONSOLE_PROJECT {
         let id = format!("{}-1", super::CONSOLE_PROJECT);
         let row = platform
@@ -153,53 +180,39 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
             .await
             .map_err(|e| format!("Project key {id} is not readable: {e}"))?;
         if row.is_empty() {
-            create_once(platform, super::CONSOLE_PROJECT, super::CONSOLE_PROJECT, 1).await?;
+            return Err(format!("Project {project} has no encryption key version, refusing to encrypt."));
         }
         return Ok(1);
     }
 
-    // The project's own row is being written: it carries the version.
-    let writing = collection == "projects" && document.sequence().map(to_text).as_deref() == Some(project);
-    let row = if writing {
-        document.clone()
-    } else {
-        platform
-            .authorization()
-            .skip(platform.find_one(
-                "projects",
-                vec![
-                    Query::equal("$sequence", [project]),
-                    utopia_database::Query::from(utopia_query::Query::select(["encryptionKeyVersion"])),
-                ],
-            ))
-            .await
-            .map_err(|e| format!("Project {project} is not readable: {e}"))?
-    };
+    let row = platform
+        .authorization()
+        .skip(platform.find_one(
+            "projects",
+            vec![
+                Query::equal("$sequence", [project]),
+                utopia_database::Query::from(utopia_query::Query::select(["encryptionKeyVersion"])),
+            ],
+        ))
+        .await
+        .map_err(|e| format!("Project {project} is not readable: {e}"))?;
     if row.is_empty() {
         return Err(format!("Project {project} not found, refusing to encrypt."));
     }
-    let version = version(&row);
-    if version > 0 {
-        return Ok(version);
+    match version(&row) {
+        0 => Err(format!("Project {project} has no encryption key version, refusing to encrypt.")),
+        version => Ok(version),
     }
-
-    create_once(platform, project, row.id(), 1).await?;
-    // The row being written cannot be changed from here; its next write through PHP records the version.
-    if !writing {
-        let mut update = Document::default();
-        update.put("encryptionKeyVersion", utopia_database::Value::Int(1));
-        platform
-            .authorization()
-            .skip(platform.update_document("projects", row.id(), update))
-            .await
-            .map_err(|e| format!("Project {project} key version is not writable: {e}"))?;
-    }
-    Ok(1)
 }
 
-/// `Project\Keys::create()`, unless a concurrent write already created the version: a version is
-/// never replaced.
-async fn create_once(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
+/// `Project\Keys::create()`, unless the version exists already: a version is never replaced.
+/// Never run by a write: PHP makes keys on project creation and in the V25 migration, tests make theirs here.
+pub async fn create(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
+    // 0 means the project has no key; the stored `version` is an `i64`.
+    let stored = i64::try_from(version)
+        .ok()
+        .filter(|version| *version >= 1)
+        .ok_or_else(|| "Project key versions start at 1.".to_owned())?;
     let key = Zeroizing::new(
         <[u8; 32]>::try_from(utopia_auth::random_bytes(32).as_slice()).map_err(|_| "Key is not 32 bytes.")?,
     );
@@ -211,7 +224,7 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
     row.put("$id", text(&format!("{project}-{version}")));
     row.put("projectInternalId", text(project));
     row.put("projectId", text(project_id));
-    row.put("version", utopia_database::Value::Int(version as i64));
+    row.put("version", utopia_database::Value::Int(stored));
     row.put("wrappedKey", text(&wrapped));
     row.put("wrapper", text(ENV_WRAPPER));
     row.put("wrapperVersion", text(wrapper_version));

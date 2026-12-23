@@ -859,9 +859,12 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("region", Value::from("default")),
         ("auths", Value::from("{}")),
         ("services", Value::from(r#"{"tablesdb":false}"#)),
+        ("encryptionKeyVersion", Value::Int(1)),
     ];
     let project = platform.create_document("projects", document("p1", &["any"], &fields)).await.unwrap();
     let project_sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    // Its key, made with it.
+    appwrite_core::database::project_keys::create(&platform, &project_sequence, "p1", 1).await.unwrap();
     user_collections(&platform).await;
 
     let mut p1 = appwrite_core::database::Project::empty();
@@ -1305,6 +1308,8 @@ async fn project_keys(platform: &Database) {
     .collect();
     attributes.push(Attribute::integer("version"));
     platform.create_collection(collection("projectKeys", attributes)).await.unwrap();
+    // The console's key, made on install.
+    appwrite_core::database::project_keys::create(platform, "console", "console", 1).await.unwrap();
     let reader = platform.clone();
     appwrite_core::database::project_keys::read_from(&platform.namespace(), Arc::new(move || Ok(reader.clone())));
 }
