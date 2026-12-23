@@ -139,7 +139,7 @@ final class GraphQLCustomServerTest extends Scope
         $graphQLPayload = [
             'query' => $query,
             'variables' => [
-                'url' => 'https://www.google.com/',
+                'url' => self::SCREENSHOT_URL,
             ],
         ];
 
