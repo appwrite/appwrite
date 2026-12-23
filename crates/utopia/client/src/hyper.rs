@@ -79,9 +79,9 @@ impl HyperAdapter {
         }
     }
 
-    /// Retry a buffered, idempotent request once if a previously used socket
-    /// resets before response headers. Both attempts share the request deadline.
-    pub fn retry_reused_reset(idempotent: fn(&Request<Bytes>) -> bool) -> Self {
+    /// Retry a buffered, idempotent request once if a previously used socket is reset or
+    /// closed before response headers. Both attempts share the request deadline.
+    pub fn retry_reused(idempotent: fn(&Request<Bytes>) -> bool) -> Self {
         Self { replay: Some(idempotent), ..Self::new() }
     }
 
@@ -295,7 +295,7 @@ fn validate_uri(uri: &Uri) -> Result<(), Error> {
 #[derive(Clone, Default)]
 struct Used(Arc<AtomicBool>);
 
-fn reused_reset(error: &hyper_util::client::legacy::Error) -> bool {
+fn reused_closed(error: &hyper_util::client::legacy::Error) -> bool {
     let Some(connection) = error.connect_info() else { return false };
     let mut extras = http::Extensions::new();
     connection.get_extras(&mut extras);
@@ -306,6 +306,10 @@ fn reused_reset(error: &hyper_util::client::legacy::Error) -> bool {
     while let Some(err) = cause {
         if let Some(io) = err.downcast_ref::<io::Error>() {
             return io.kind() == io::ErrorKind::ConnectionReset;
+        }
+        // A clean close, such as a server ending an idle connection as the request arrives.
+        if err.downcast_ref::<hyper::Error>().is_some_and(hyper::Error::is_incomplete_message) {
+            return true;
         }
         cause = err.source();
     }
@@ -336,7 +340,7 @@ async fn dispatch(
             .map_err(|e| SendError::NotSent(Error::InvalidRequest(e.to_string())))
     };
     let response = match client.request(build()?).await {
-        Err(error) if replay && reused_reset(&error) => client.request(build()?).await,
+        Err(error) if replay && reused_closed(&error) => client.request(build()?).await,
         result => result,
     };
     if let Ok(response) = &response

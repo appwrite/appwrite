@@ -1555,7 +1555,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'MongoDB cannot replace a single document in a time series collection.':
     'MongoDB לא יכול להחליף מסמך בודד באוסף של סדרת זמן.',
   "{ field: -1 } or 'index_name'": "{ field: -1 } או 'index_name'",
-  'Mixed': 'מעורב',
+  Mixed: 'מעורב',
   'Index build may take a few minutes on this collection':
     'בניית אינדקס על האוסף הזה עשויה לקחת מספר דקות',
   'Index build may take considerable time on this collection':
@@ -1569,12 +1569,9 @@ export const heSharedUiDictionary: Record<string, string> = {
   // 2027 roadmap feedback (header banner and form)
   "We are planning Appwrite's 2027 roadmap. Tell us how Appwrite worked for you in 2026 and what should come next.":
     'אנחנו מתכננים את מפת הדרכים של Appwrite ל-2027. ספרו לנו איך הייתה השנה שלכם עם Appwrite ב-2026 ומה כדאי שיגיע בהמשך.',
-  'Share feedback':
-    'שיתוף משוב',
-  '2027 roadmap feedback':
-    'משוב על מפת הדרכים ל-2027',
-  'Help shape the 2027 roadmap':
-    'עזרו לנו לעצב את מפת הדרכים ל-2027',
+  'Share feedback': 'שיתוף משוב',
+  '2027 roadmap feedback': 'משוב על מפת הדרכים ל-2027',
+  'Help shape the 2027 roadmap': 'עזרו לנו לעצב את מפת הדרכים ל-2027',
   'Every question is optional, and candid answers help us most.':
     'כל השאלות אופציונליות, ותשובות כנות עוזרות לנו יותר מכל.',
   'What in Appwrite was most useful to you in 2026?':
@@ -1587,4 +1584,30 @@ export const heSharedUiDictionary: Record<string, string> = {
     'התשובות נשלחות לצוות Appwrite יחד עם כתובת האימייל של החשבון שלכם.',
   'Your answers have been sent to the Appwrite team.':
     'התשובות שלכם נשלחו לצוות Appwrite.',
+  // Runtime lifecycle banner and runtime selector
+  'Runtime reaching end of life': 'סביבת הריצה מתקרבת לסוף התמיכה',
+  '{runtime} reaches its end of life on {date}.':
+    'התמיכה ב-{runtime} מסתיימת ב-{date}.',
+  'New builds on it will be refused from {date}.':
+    'החל מ-{date} בניות חדשות לא יתאפשרו.',
+  'Switch to a supported version before then.': 'עברו לגרסה נתמכת לפני כן.',
+  'Runtime deprecated': 'סביבת הריצה הוצאה משימוש',
+  '{runtime} has reached its end of life.': 'התמיכה ב-{runtime} הסתיימה.',
+  'New builds on it will be refused once it is frozen.':
+    'לאחר ההקפאה בניות חדשות לא יתאפשרו.',
+  'Switch to a supported version, such as {replacement}, before then.':
+    'עברו לגרסה נתמכת, למשל {replacement}, לפני כן.',
+  'Builds paused': 'הבניות מושהות',
+  '{runtime} has reached its end of life and is frozen, so new builds on it are refused.':
+    'התמיכה ב-{runtime} הסתיימה וסביבת הריצה הוקפאה, ולכן בניות חדשות נדחות.',
+  'Your active deployment keeps serving. Switch to a supported version to deploy again.':
+    'הפריסה הפעילה ממשיכה לפעול. עברו לגרסה נתמכת כדי לפרוס שוב.',
+  'On {date}, Appwrite moves this site to {replacement} and rebuilds it.':
+    'ב-{date}, Appwrite יעביר את האתר ל-{replacement} ויבנה אותו מחדש.',
+  'On {date}, Appwrite moves this function to {replacement} and rebuilds it.':
+    'ב-{date}, Appwrite יעביר את הפונקציה ל-{replacement} ויבנה אותה מחדש.',
+  'Change runtime': 'שינוי סביבת הריצה',
+  'Runtime lifecycle': 'מחזור החיים של סביבות ריצה',
+  Frozen: 'מוקפא',
+  'Not available': 'לא זמין',
 }

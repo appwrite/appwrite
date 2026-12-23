@@ -167,6 +167,32 @@ function stages(runtime: Runtime, version: Version): string[] {
   ]
 }
 
+// Stage dates for enforcement, in the `_APP_COMPUTE_RUNTIME_STAGES` format. A
+// stage the docs give as a month takes effect on its last day, so "frozen in
+// February 2027" can't arrive before the 2 months the docs promise.
+function endOfMonth(date: string, add: number): string {
+  const [year, m] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, m + add, 0)).toISOString().slice(0, 10)
+}
+
+// Migration moves a version to a newer one of its runtime that is enabled on
+// Cloud and supported for longer: the newest LTS among them, or the newest
+// when none is an LTS. Never to an older version, which code written for this
+// one may not run on, nor to one that reaches its end of life first (Java 27
+// for Java 25): with no such version enabled, there is no replacement yet.
+function replacement(runtime: Runtime, version: Version): string | undefined {
+  const newer = runtime.versions
+    .slice(runtime.versions.indexOf(version) + 1)
+    .filter(
+      (candidate) =>
+        (functions.has(candidate.key) || sites.has(candidate.key)) &&
+        !(scheduled(runtime, candidate) && candidate.eol <= data.asOf) &&
+        !(candidate.eol && version.eol && candidate.eol <= version.eol),
+    )
+  const lts = newer.filter((candidate) => candidate.release === 'lts')
+  return (lts.length ? lts : newer).at(-1)?.key
+}
+
 function list(items: string[]): string {
   return items.length < 2
     ? (items[0] ?? '')
@@ -391,6 +417,28 @@ for (const runtime of data.runtimes) {
     ].join('\n'),
   )
 }
+
+// The server enforces app/config/runtime-stages.json; the copy in public/ is
+// the same schedule, published at appwrite.io/runtime-stages.json.
+const STAGES_FILES = [
+  join(APPWRITE_REPO, 'app', 'config', 'runtime-stages.json'),
+  join(ROOT, 'public', 'runtime-stages.json'),
+]
+const schedule: Record<string, Record<string, string>> = {}
+for (const runtime of data.runtimes) {
+  for (const version of runtime.versions) {
+    if (!scheduled(runtime, version)) continue
+    const target = replacement(runtime, version)
+    schedule[version.key] = {
+      deprecatedAt: counted(version),
+      frozenAt: endOfMonth(counted(version), frozenAfterMonths),
+      migratedAt: endOfMonth(counted(version), migratedAfterMonths),
+      ...(target && target !== version.key ? { replacement: target } : {}),
+    }
+  }
+}
+for (const file of STAGES_FILES)
+  await writeFile(file, `${JSON.stringify(schedule, null, 2)}\n`, 'utf-8')
 
 for (const name of await readdir(PARTIALS_DIR)) {
   if (name.startsWith(PREFIX) && !files.has(name))

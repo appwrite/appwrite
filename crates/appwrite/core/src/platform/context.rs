@@ -664,10 +664,7 @@ impl Context {
     }
 
     pub fn no_content(&self) -> Response {
-        // `noContent()` sends the default content type.
-        let mut response = Response::no_content_response();
-        response.set("content-type", "text/html");
-        response
+        Response::no_content_response().with_default_content_type()
     }
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).

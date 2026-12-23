@@ -35,18 +35,17 @@ const PRO_PLAN = {
 }
 
 /**
- * Accounts the upgrade entry experiment puts in each variant: `header` keeps
- * the header Upgrade button alone, `column` swaps it for the usage column,
- * `both` shows the two.
+ * Accounts the upgrade column experiment puts in each variant: `header` keeps
+ * the header Upgrade button, `column` swaps it for the usage column. Both
+ * keep the account menu's Upgrade button.
  */
 const ACCOUNTS = {
   header: 'header-account-1',
   column: 'column-account-1',
-  both: 'both-account-0',
 } as const
 
 /** A time inside the experiment's 14 days. */
-const DURING_EXPERIMENT = new Date('2026-12-10T12:00:00Z')
+const DURING_EXPERIMENT = new Date('2026-12-30T12:00:00Z')
 
 type Scenario = {
   plan: typeof FREE_PLAN | typeof PRO_PLAN
@@ -144,7 +143,7 @@ async function openProjects(page: Page, scenario: Scenario) {
   }
   const responses: Record<string, unknown> = {
     '/account': {
-      $id: scenario.accountId ?? ACCOUNTS.both,
+      $id: scenario.accountId ?? ACCOUNTS.column,
       $createdAt: createdAt,
       $updatedAt: createdAt,
       name: 'Ada Lovelace',
@@ -280,31 +279,32 @@ async function exposures(page: Page) {
 for (const [variant, accountId, shows] of [
   ['header', ACCOUNTS.header, { header: true, column: false }],
   ['column', ACCOUNTS.column, { header: false, column: true }],
-  ['both', ACCOUNTS.both, { header: true, column: true }],
 ] as const) {
-  test(`the ${variant} variant shows ${[
-    shows.header && 'the header button',
-    shows.column && 'the usage column',
-  ]
-    .filter(Boolean)
-    .join(' and ')}`, async ({ page }) => {
+  test(`the ${variant} variant shows ${
+    shows.header ? 'the header button' : 'the usage column'
+  } and the account menu button`, async ({ page }) => {
     const usage = await openProjects(page, { plan: FREE_PLAN, accountId })
 
     await expect(usage).toHaveCount(shows.column ? 1 : 0)
     await expect(headerUpgrade(page)).toHaveCount(shows.header ? 1 : 0)
     await expect
       .poll(() => exposures(page))
-      .toEqual([{ experiment: 'upgrade-entry-2026-12', variant }])
+      .toEqual([{ experiment: 'upgrade-column-2026-12', variant }])
+
+    await page.locator('[data-analytics="user-menu"]').click()
+    await expect(
+      page.getByRole('menu').locator('[data-analytics="account-menu-upgrade"]'),
+    ).toBeVisible()
   })
 }
 
-test('after the experiment, a Free organization keeps the header button alone', async ({
+test('after the experiment, a Free organization keeps the header button', async ({
   page,
 }) => {
   const usage = await openProjects(page, {
     plan: FREE_PLAN,
     accountId: ACCOUNTS.column,
-    now: new Date('2026-12-20T14:00:00Z'),
+    now: new Date('2027-01-06T20:00:00Z'),
   })
 
   await expect(headerUpgrade(page)).toHaveCount(1)
@@ -394,10 +394,10 @@ test('Debug → A/B tests lists the test and switches this browser to another va
 
   await page.getByRole('button', { name: 'Debug menu', exact: true }).click()
   await page.getByRole('option', { name: /^A\/B tests\b/ }).click()
-  const test = page.locator('[data-ab-test="upgrade-entry-2026-12"]')
-  await expect(test.getByText('Upgrade entry')).toBeVisible()
+  const test = page.locator('[data-ab-test="upgrade-column-2026-12"]')
+  await expect(test.getByText('Upgrade column')).toBeVisible()
   await expect(test.getByText('Running')).toBeVisible()
-  const picker = test.getByRole('combobox', { name: 'Upgrade entry' })
+  const picker = test.getByRole('combobox', { name: 'Upgrade column' })
   await expect(picker).toHaveValue('')
   await expect(picker.locator('option').first()).toHaveText('Assigned (header)')
 
@@ -411,7 +411,7 @@ test('Debug → A/B tests lists the test and switches this browser to another va
   await expect(headerUpgrade(page)).toHaveCount(1)
   // The exposure was the assigned variant's, before anything was picked.
   expect(await exposures(page)).toEqual([
-    { experiment: 'upgrade-entry-2026-12', variant: 'header' },
+    { experiment: 'upgrade-column-2026-12', variant: 'header' },
   ])
 })
 

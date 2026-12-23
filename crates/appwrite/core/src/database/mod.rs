@@ -100,6 +100,14 @@ impl Connections {
 
 type ProjectHandle = Box<dyn Fn(&Project, &Database) -> Result<()> + Send + Sync>;
 
+/// The host of a database's `dsn`, or of its `project`'s without one. Only the host: a DSN may
+/// carry credentials.
+pub fn server(dsn: &str, project: &str) -> String {
+    let dsn = if dsn.is_empty() { project } else { dsn };
+    let parsed = utopia_dsn::Dsn::parse(dsn).or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{dsn}")));
+    parsed.map(|dsn| dsn.host().to_owned()).unwrap_or_default()
+}
+
 /// Platform (`_console`) and project databases (`Appwrite\Database\Factory`).
 pub struct Databases {
     pools: HashMap<String, Connections>,

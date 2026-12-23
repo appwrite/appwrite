@@ -36,6 +36,7 @@ services:
       appwrite:
         ipv4_address: 172.16.238.250
       browser:
+      fixtures:
     entrypoint:
       - php
       - -e
@@ -728,6 +729,8 @@ services:
       - _APP_DOMAIN_TARGET_CAA
       - _APP_DOMAINS_NAMESERVERS
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_SIZE_LIMIT
     volumes:
       - appwrite-console-features:/run/appwrite-console:ro
@@ -760,6 +763,7 @@ services:
         || PathPrefix(`/v1/console/templates/email/`)
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
+        || PathPrefix(`/v1/s3`)
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule

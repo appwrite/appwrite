@@ -17,11 +17,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
 
-use super::{Context, Route};
+use super::{Context, Hooks, Route};
 use crate::Result;
 use crate::database::{
     LIMIT_COUNT, Project,
-    collections::{Schema, StaticSchema},
+    collections::{self, Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
 };
@@ -295,6 +295,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.site_attributes(self.0)
     }
 
+    pub fn rule_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.rule_attributes(self.0)
+    }
+
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
         self.0.state.hooks.team_model(self.0, team)
     }
@@ -508,6 +512,20 @@ impl Parameter for CustomId {
     }
 }
 
+/// The ID of a new user or team.
+pub struct RoleId;
+impl Input for RoleId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &crate::validators::RoleId)
+    }
+}
+impl Parameter for RoleId {
+    fn metadata(&self) -> Value {
+        CustomId.metadata()
+    }
+}
+
 pub struct OptionalEmail;
 impl Input for OptionalEmail {
     type Output = String;
@@ -671,6 +689,25 @@ impl Input for QueryList {
 impl Parameter for QueryList {
     fn metadata(&self) -> Value {
         json!({"default": [], "validator": self.1, "optional": true})
+    }
+}
+
+/// A [`QueryList`] that also accepts the fields an edition adds, which its hooks name.
+pub struct ExtendedQueries(pub QueryList, pub fn(&dyn Hooks) -> &'static [collections::Field]);
+
+impl Input for ExtendedQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), fields) = self;
+        let validator = schema.validator_with(fields(context.state.hooks.as_ref()));
+        context.named_queries(name, &validator).map(Queries)
+    }
+}
+
+impl Parameter for ExtendedQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
     }
 }
 
