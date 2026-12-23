@@ -413,10 +413,12 @@ mod tests {
     #[test]
     fn only_web_platforms_name_hostnames() {
         let platform = |kind: &str, hostname: &str, key: &str| Platform {
+            id: String::new(),
             kind: kind.into(),
             hostname: hostname.into(),
             key: key.into(),
             fingerprints: Vec::new(),
+            integrity: None,
         };
         let platforms = [
             platform("web", "App.Example.com", ""),
