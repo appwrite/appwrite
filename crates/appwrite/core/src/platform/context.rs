@@ -611,11 +611,13 @@ impl Context {
     }
 
     /// Publishes a message to a queue the PHP workers consume, now (as the
-    /// action's publishers do: `$publisherForMails->enqueue(...)`).
-    pub async fn enqueue<T: Serialize>(&self, queue: &str, message: &T) {
+    /// action's publishers do: `$publisherForMails->enqueue(...)`). Returns whether the queue took it.
+    pub async fn enqueue<T: Serialize>(&self, queue: &str, message: &T) -> bool {
         if let Err(e) = self.state.publisher.publish(queue, message).await {
             tracing::warn!(error = %e, queue, "queue publish failed");
+            return false;
         }
+        true
     }
 
     /// `$bus->dispatch(...)`: runs the listeners of `event` and waits for them. None can fail the

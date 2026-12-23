@@ -66,9 +66,9 @@ impl Mail {
     }
 
     /// `$publisherForMails->enqueue(new Mail(...))`, now.
-    pub async fn enqueue(&self, context: &Context) {
+    pub async fn enqueue(&self, context: &Context) -> bool {
         let message = self.message(&context.project, &context.state.config.platform);
-        context.enqueue(&context.state.config.queue_mails, &message).await;
+        context.enqueue(&context.state.config.queue_mails, &message).await
     }
 }
 

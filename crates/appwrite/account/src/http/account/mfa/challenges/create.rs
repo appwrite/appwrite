@@ -165,11 +165,11 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             if let Some(sms) = sms {
                 context.enqueue(&context.config().queue_messaging, &sms).await;
             }
-            if let Some(mail) = mail {
-                context.enqueue_mail(&mail).await;
-                if mail.smtp.is_empty() {
-                    context.metric("auth.method.email", 1);
-                }
+            if let Some(mail) = mail
+                && context.enqueue_mail(&mail).await
+                && mail.smtp.is_empty()
+            {
+                context.metric("auth.method.email", 1);
             }
             stored
         }

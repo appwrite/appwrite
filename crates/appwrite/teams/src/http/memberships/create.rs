@@ -417,8 +417,7 @@ impl Invitation {
             } else {
                 Default::default()
             };
-            context.enqueue_mail(&message).await;
-            if message.smtp.is_empty() {
+            if context.enqueue_mail(&message).await && message.smtp.is_empty() {
                 context.metric("auth.method.email", 1);
             }
         } else if !address.phone.is_empty() {
