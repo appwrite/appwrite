@@ -39,7 +39,7 @@ pub const ROUTE: Route = route!(
     scopes: SESSIONS_WRITE,
     audit: audit("user.create", "user/{response.$id}"),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create account",
     description: "/docs/references/account/create.md",

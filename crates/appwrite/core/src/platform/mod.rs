@@ -267,6 +267,9 @@ pub struct Labels {
     /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
     /// through the request's project database, the cache or the publishers.
     pub dry_run: bool,
+    /// Rust only: the refusals a live process answers on the route are logged
+    /// ([`crate::telemetry::log_refused`]).
+    pub log_refusals: bool,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
@@ -301,6 +304,7 @@ impl Labels {
         cache_params: None,
         cache_negotiate: &[],
         dry_run: false,
+        log_refusals: false,
         resource_type: None,
         usage_resource: "",
         read_ahead: None,
