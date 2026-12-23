@@ -80,7 +80,7 @@ The Rust API (`appwrite-rust`, built by `Dockerfile.rust`) runs next to the PHP 
 
 - One crate per module: `crates/appwrite/<service>` is the package `appwrite-<service>`. A route is one file under `src/http/`, named after the PHP action it ports (`functions/get.rs` for `Functions/Get.php`).
 - A module crate's `tests/` drive its routes through an in-process platform over SQLite files and fakes (`tests/support/mod.rs`). Start there: they need no stack.
-- `tests/spec.rs` checks Rust against the PHP source, and its coverage differs by crate: every route's method, path, SDK name, scopes, labels and params in `databases`, `functions`, `messaging` and `sites`; only the OAuth2 and mock routes in `account`; only the query schemas in `storage`. The other crates have none. Read the file's header before you rely on it.
+- `tests/spec.rs`, in the crates that have one, checks Rust against the PHP source. What it covers differs by crate, from every route's method, path, SDK name, scopes, labels and params (`functions`) to query schemas only (`storage`). Its header comment says what it checks: read that before you rely on it.
 - An e2e test reaches Rust through Traefik. The response header `X-Appwrite-Backend: rust` only says Traefik sent the request to Rust, which may have handed it to PHP, so a passing e2e test does not prove the Rust route served it. The module crate's tests do.
 - `crates/utopia/<name>` is the Rust port of `packages/<name>` or `utopia-php/<name>`. `bin/compat` (run it with no arguments for its commands) checks the two against each other.
 - Lint policy is in the root `Cargo.toml`. Silence one occurrence with `#[expect(lint, reason = "...")]`, never `#[allow]`.
