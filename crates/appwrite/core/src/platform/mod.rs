@@ -797,6 +797,12 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The platform the request's mail is sent for (`$platform`), whose name, logo and links it
+    /// carries, in place of CE's (`app/config/platform.php`).
+    fn mail_platform(&self, _context: &Context) -> Option<Value> {
+        None
+    }
+
     /// Headers the edition appends to CE's CORS allow and expose lists (`app/config/cors.php`).
     fn cors(&self) -> crate::network::CorsAdditions {
         crate::network::CorsAdditions::default()
