@@ -2191,6 +2191,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'since start of range': 'מתחילת הטווח',
   'Monthly active users': 'משתמשים פעילים חודשיים',
   'OTP attempts': 'ניסיונות OTP',
+  'Emails sent': 'אימיילים שנשלחו',
   'Sign-ups': 'הרשמות',
   'Screenshots generated': 'צילומי מסך שנוצרו',
   'Database reads': 'קריאות ממסד הנתונים',
@@ -2237,6 +2238,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'GB-hours': 'GB-hours',
   users: 'משתמשים',
   attempts: 'ניסיונות',
+  emails: 'אימיילים',
   screenshots: 'צילומי מסך',
   reads: 'קריאות',
   writes: 'כתיבות',
@@ -2328,6 +2330,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'ספירת משתמשים פעילים יומיים לאורך זמן. כל נקודה היא מספר המשתמשים שהיו פעילים מתחילת היום הקודם, לא משתמשים חדשים באותו מרווח.',
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.':
     'ניסיונות אימות OTP בטלפון במהלך התקופה שנבחרה. כל OTP שנשלח ב-SMS או בשיחה קולית נספר במגבלת התוכנית.',
+  "Authentication emails sent by Appwrite during the selected period, such as sign-in codes and links, verification and recovery emails, and team invitations. Emails sent through a custom SMTP server aren't counted.":
+    'אימיילים של אימות ש-Appwrite שלחה במהלך התקופה שנבחרה, כמו קודי התחברות וקישורי התחברות, אימיילים לאימות ולשחזור והזמנות לצוות. אימיילים שנשלחו דרך שרת SMTP מותאם אישית אינם נספרים.',
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).':
     'הרשמות משתמשים חדשים במהלך התקופה שנבחרה. גידול נטו בסך המשתמשים הרשומים (מחיקות חשבון מפחיתות ספירה זו).',
   'Webpage screenshots generated through the Avatars Screenshots API during the selected period. Each successful screenshot request counts toward your plan limit.':
@@ -2613,8 +2617,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'פעולות מסד נתונים כולל קריאות, כתיבות וספירת משאבים.',
   'WebSocket connections, messages sent, and bandwidth for live data synchronization.':
     'חיבורי WebSocket, הודעות שנשלחו ורוחב פס לסנכרון נתונים בזמן אמת.', // pragma: allowlist secret
-  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.':
-    'מדדי אימות כולל משתמשים פעילים יומיים, שבועיים וחודשיים, שימוש ב-OTP בטלפון ופעילות הרשמה.',
+  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, emails sent, and sign-up activity.':
+    'מדדי אימות כולל משתמשים פעילים יומיים, שבועיים וחודשיים, שימוש ב-OTP בטלפון, אימיילים שנשלחו ופעילות הרשמה.',
   'Combined function and site executions plus compute time across your project.':
     'הרצות משולבות של פונקציות ואתרים וכן זמן חישוב בכל הפרויקט.',
   'Function executions and compute time during the selected period.':

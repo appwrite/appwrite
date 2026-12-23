@@ -1678,6 +1678,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'since start of range': '期間の開始から',
   'Monthly active users': '月間アクティブユーザー',
   'OTP attempts': 'OTP 試行',
+  'Emails sent': '送信メール数',
   'Sign-ups': 'サインアップ',
   'Screenshots generated': '生成されたスクリーンショット',
   'Database reads': 'データベース読み取り',
@@ -1724,6 +1725,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'GB-hours': 'GB 時間',
   users: 'ユーザー',
   attempts: '試行',
+  emails: '通',
   screenshots: 'スクリーンショット',
   reads: '読み取り',
   writes: '書き込み',
@@ -1814,6 +1816,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '経時的な日間アクティブユーザー数。各ポイントは前日の始まり以降にアクティブだったユーザー数であり、その間隔の新規ユーザーではありません。',
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.':
     '選択期間中の電話 OTP 検証試行。送信された各 SMS または音声 OTP がプラン上限にカウントされます。',
+  "Authentication emails sent by Appwrite during the selected period, such as sign-in codes and links, verification and recovery emails, and team invitations. Emails sent through a custom SMTP server aren't counted.":
+    '選択期間中に Appwrite が送信した認証メール (サインイン用のコードとリンク、確認メール、復旧メール、チーム招待など)。カスタム SMTP サーバー経由で送信されたメールはカウントされません。',
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).':
     '選択期間中の新規ユーザー登録。登録ユーザー総数の純増 (アカウント削除はこの数を減らします)。',
   'Webpage screenshots generated through the Avatars Screenshots API during the selected period. Each successful screenshot request counts toward your plan limit.':
@@ -2116,8 +2120,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '読み取り、書き込み、リソース数を含むデータベース操作。',
   'WebSocket connections, messages sent, and bandwidth for live data synchronization.':
     'ライブデータ同期のための WebSocket 接続、送信メッセージ、帯域幅。',
-  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.':
-    '日間・週間・月間アクティブユーザー、電話 OTP 使用量、サインアップアクティビティを含む認証メトリクス。',
+  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, emails sent, and sign-up activity.':
+    '日間・週間・月間アクティブユーザー、電話 OTP 使用量、送信メール数、サインアップアクティビティを含む認証メトリクス。',
   'Combined function and site executions plus compute time across your project.':
     'プロジェクト全体の関数とサイトの実行とコンピュート時間の合計。',
   'Function executions and compute time during the selected period.':

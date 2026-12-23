@@ -166,10 +166,11 @@ export const AUTH_USAGE_CATEGORY: AuthUsageCategory = {
   label: 'Auth',
   icon: 'Users',
   description:
-    'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.',
+    'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, emails sent, and sign-up activity.',
   metrics: [
     { id: 'mau', name: 'Active users' },
     { id: 'otp', name: 'OTP attempts' },
+    { id: 'emails', name: 'Emails sent' },
     { id: 'signups', name: 'Sign-ups' },
   ],
 }
@@ -182,8 +183,8 @@ export function buildAuthUsageCategoryMetrics(): UsageCategory['metrics'] {
     unit:
       metric.id === 'otp'
         ? 'attempts'
-        : metric.id === 'signups'
-          ? 'users'
+        : metric.id === 'emails'
+          ? 'emails'
           : 'users',
     currentValue: 0,
     quota: null,

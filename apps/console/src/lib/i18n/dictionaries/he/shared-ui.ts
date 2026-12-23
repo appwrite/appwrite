@@ -699,6 +699,7 @@ export const heSharedUiDictionary: Record<string, string> = {
     'הארגון הגיע למגבלת השימוש של התוכנית. גישת API לפרויקט זה מושהית. שדרגו את התוכנית או המתינו עד סוף מחזור החיוב כדי להחזיר את גישת ה-API.',
   'Plan limit reached': 'מגבלת התוכנית הושגה',
   'Phone auth': 'אימות טלפון',
+  'Auth emails': 'אימיילים של אימות',
   'View current cycle usage': 'צפייה בשימוש במחזור הנוכחי',
   'Organization usage': 'שימוש בארגון',
   Screenshots: 'צילומי מסך',

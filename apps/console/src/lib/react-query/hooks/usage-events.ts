@@ -131,6 +131,7 @@ import {
   type AuthActiveUsersGaugeMetric,
   type AuthUsageChartOverview,
   fetchProjectAuthMauOverview,
+  fetchProjectAuthEmailOverview,
   fetchProjectAuthOtpOverview,
   fetchProjectAuthSignupsOverview,
 } from '@/lib/usage/auth-usage'
@@ -3906,6 +3907,48 @@ function authOtpChartQueryOptions(
   })
 }
 
+function authEmailChartQueryOptions(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  filterQueries?: UsageFilterQueries,
+  logRetentionHours?: number,
+  dateRangePresetId?: string | null,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return queryOptions({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'auth',
+        'email',
+        'chart',
+        'project',
+        projectId,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectAuthEmailOverview(
+        projectId!,
+        getBounds(),
+        interval,
+        mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
+      ),
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
 export function authSignupsChartQueryOptions(
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
@@ -3986,6 +4029,27 @@ export function useProjectAuthOtpChart(
 
   return useQuery({
     ...authOtpChartQueryOptions(
+      projectId,
+      dateRange,
+      interval,
+      filterQueries,
+      logRetentionHours,
+      dateRangePresetId,
+    ),
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+export function useProjectAuthEmailChart(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+
+  return useQuery({
+    ...authEmailChartQueryOptions(
       projectId,
       dateRange,
       interval,
