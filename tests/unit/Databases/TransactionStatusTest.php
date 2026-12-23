@@ -141,25 +141,32 @@ final class TransactionStatusTest extends TestCase
         // The claim is stored, the next tries to store `failed` are not.
         $this->project->planCommits(null, ...\array_fill(0, $lost, false));
 
-        // run() leaves every runtime hook on, which breaks the later tests that start a process.
+        $message = $answered = null;
+        $seconds = 0.0;
+        // run() leaves every runtime hook on, which breaks the later tests that start a process. A
+        // failed assertion inside it would end PHP, so the assertions follow it.
         $hooks = Runtime::getHookFlags();
-        run(function (): void {
-            $started = \hrtime(true);
-            try {
-                $this->commit(static fn (): never => throw new \RuntimeException('No database'));
-                $this->fail('The failure is reported');
-            } catch (\RuntimeException $error) {
-                $this->assertSame('No database', $error->getMessage());
-            }
+        try {
+            run(function () use (&$message, &$answered, &$seconds): void {
+                $started = \hrtime(true);
+                try {
+                    $this->commit(static fn (): never => throw new \RuntimeException('No database'));
+                } catch (\Throwable $error) {
+                    $message = $error->getMessage();
+                }
+                $seconds = (\hrtime(true) - $started) / 1e9;
+                $answered = $this->storedStatus();
 
-            $this->assertLessThan(0.5, (\hrtime(true) - $started) / 1e9, 'The answer waits for no further try');
-            $this->assertSame('committing', $this->storedStatus());
+                // End each pause between the tries early.
+                $this->endPauses();
+            });
+        } finally {
+            Runtime::setHookFlags($hooks);
+        }
 
-            // End each pause between the tries early.
-            $this->endPauses();
-        });
-        Runtime::setHookFlags($hooks);
-
+        $this->assertSame('No database', $message);
+        $this->assertLessThan(0.5, $seconds, 'The answer waits for no further try');
+        $this->assertSame('committing', $answered);
         $this->assertSame($status, $this->storedStatus());
     }
 
