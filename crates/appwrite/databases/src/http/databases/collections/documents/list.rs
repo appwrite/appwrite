@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::TryFutureExt;
 use serde_json::Value as Json;
+use utopia_async::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use utopia_database::adapter::{ExtraConnection, Spare};
 use utopia_database::database::Hook;
 use utopia_database::query::ParsedQuery;
@@ -185,38 +186,53 @@ pub(crate) async fn list(
         return Err(context.refuse(Unported::Join));
     }
     let spare = databases_db.adapter().spare_connections();
-    let in_flight = match spare.filter(|_| context.fallback_serves()) {
-        Some(spare) => match LISTS.admit(&context.project().id, &parents.table, spare) {
-            Ok(in_flight) => Some(in_flight),
-            Err(Refusal::ProjectLists { calm }) => {
-                return Err(context.refuse_with_pool_state(Unported::ProjectLists, calm));
-            }
-            Err(Refusal::Php(reason)) => return Err(context.refuse(reason)),
-            Err(Refusal::TimingOut(reason)) => {
-                let error = timing_out(context, reason.name());
-                return Err(tagged(context, api, Stage::Refusal, error));
-            }
-            Err(Refusal::Capped) => {
-                let error = timing_out(context, CAPPED);
-                return Err(tagged(context, api, Stage::Refusal, error));
-            }
-        },
+    let admitted = match spare.filter(|_| context.fallback_serves()) {
+        Some(spare) => {
+            let count = |outcome| context.count_list_turn(outcome);
+            Some(LISTS.enter(&context.project().id, &parents.table, spare, TURN_WAIT, count).await)
+        }
         None => None,
     };
+    let in_flight = match admitted.transpose() {
+        Ok(in_flight) => in_flight,
+        Err(Refusal::ProjectLists { calm }) => {
+            return Err(context.refuse_with_pool_state(Unported::ProjectLists, calm));
+        }
+        Err(Refusal::Php(reason)) => return Err(context.refuse(reason)),
+        Err(Refusal::TimingOut(reason)) => {
+            let error = timing_out(context, reason.name());
+            return Err(tagged(context, api, Stage::Refusal, error));
+        }
+        Err(Refusal::Capped) => {
+            let error = timing_out(context, CAPPED);
+            return Err(tagged(context, api, Stage::Refusal, error));
+        }
+        Err(Refusal::NoTurn) => {
+            context.count_list_turn("refused");
+            let error = timing_out(context, NO_TURN);
+            return Err(tagged(context, api, Stage::Refusal, error));
+        }
+    };
+    let project_sequence = context.project().sequence.clone();
     // A list that times out here marks its collection's lists as timing out.
+    let answered = |error: &Error| {
+        if in_flight.as_ref().is_some_and(|in_flight| in_flight.answered(error)) {
+            tracing::warn!(
+                project = project_sequence,
+                table = parents.table,
+                "a table's lists keep timing out: they run one at a time"
+            );
+        }
+    };
     let fail = |error: utopia_database::Error| {
         let error = failed(api, &collection_id, error);
-        if let Some(in_flight) = &in_flight {
-            in_flight.answered(&error);
-        }
+        answered(&error);
         error
     };
     let selects = queries.iter().any(|q| q.method() == Method::Select);
     let graph = Graph::load(&db, &parents, selects).await.map_err(|error| {
         let error = Error::from(error);
-        if let Some(in_flight) = &in_flight {
-            in_flight.answered(&error);
-        }
+        answered(&error);
         tagged(context, api, Stage::Graph, error)
     })?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
@@ -345,7 +361,9 @@ pub(crate) async fn list(
         context.list_cache_status(list_cache::HEADER, hit);
         (documents, total, reads)
     } else {
-        let extra = (include_total && !context.is_shadow()).then(|| extra(&databases_db)).flatten();
+        // A table's only list reads its total after its page: one statement at a time.
+        let alone = in_flight.as_ref().is_some_and(InFlight::alone);
+        let extra = (include_total && !context.is_shadow() && !alone).then(|| extra(&databases_db)).flatten();
         let total = include_total.then(count);
         if let Some(in_flight) = &in_flight {
             in_flight.reading();
@@ -532,6 +550,26 @@ const TIMING_OUT_LISTS: usize = 2;
 /// The reason logged for a list past [`TIMING_OUT_LISTS`] ([`timing_out`]).
 const CAPPED: &str = "tableLists";
 
+/// The timeouts of a collection's lists within [`SLOW_WINDOW`] that make it slow.
+const SLOW_TIMEOUTS: usize = 3;
+
+/// How long a timeout counts towards [`SLOW_TIMEOUTS`].
+const SLOW_WINDOW: Duration = Duration::from_secs(5 * 60);
+
+/// How long a collection stays slow after the last of its lists timed out: longer than
+/// [`TIMING_OUT`], so a collection that times out again minutes later is slow still.
+const SLOW: Duration = Duration::from_secs(15 * 60);
+
+/// How long a list of a slow collection waits for its turn. Shorter than a statement may run
+/// (15 s), which it still has ahead of it then.
+const TURN_WAIT: Duration = Duration::from_secs(5);
+
+/// How many lists of a slow collection wait for their turn at once.
+const TURN_WAITERS: usize = 20;
+
+/// The reason logged for a list of a slow collection that got no turn ([`timing_out`]).
+const NO_TURN: &str = "tableTurn";
+
 /// The lists of each project in flight in this process.
 static LISTS: LazyLock<Lists> = LazyLock::new(Lists::default);
 
@@ -564,11 +602,48 @@ type Table = (String, usize, String);
 /// ([`Refusal::Capped`]), not left to PHP. PHP would run each of them to its statement limit on
 /// the same database (fra1, 2026-12-13 14:15: one project's ~30 lists at once timed out at
 /// 15 s on 2 connections each, and the shard read 3-6x its rows).
+///
+/// A collection whose lists keep timing out ([`SLOW_TIMEOUTS`]) is slow: they run one at a time
+/// here, and the others wait for their turn ([`Lists::enter`]) or are answered with the timeout
+/// ([`Refusal::NoTurn`]). None is left to PHP for its project's share.
 #[derive(Default)]
 struct Lists {
     held: Mutex<HashMap<Key, Held>>,
     /// When a list of each collection last timed out.
     timed_out: Mutex<HashMap<Table, Instant>>,
+    slow: Mutex<HashMap<Table, Slow>>,
+}
+
+/// A collection whose lists timed out within [`SLOW_WINDOW`], or that is slow.
+#[derive(Default)]
+struct Slow {
+    /// Its lists' timeouts within [`SLOW_WINDOW`].
+    timeouts: Vec<Instant>,
+    /// When the last of its lists timed out, once it is slow.
+    since: Option<Instant>,
+    line: Arc<Line>,
+}
+
+impl Slow {
+    fn slow(&self, now: Instant) -> bool {
+        self.since.is_some_and(|since| now.duration_since(since) < SLOW)
+    }
+}
+
+/// The lists of a slow collection waiting for their turn.
+struct Line {
+    turn: Arc<Semaphore>,
+    /// Leave to wait, for [`TURN_WAITERS`] at once.
+    waiting: Semaphore,
+    /// The last list in flight ended: the one with the turn may have waited for lists admitted
+    /// before the collection was slow.
+    ended: Notify,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Self { turn: Arc::new(Semaphore::new(1)), waiting: Semaphore::new(TURN_WAITERS), ended: Notify::new() }
+    }
 }
 
 /// A project's lists in flight on a pool: all of them, those not reading yet, and how many of
@@ -593,6 +668,9 @@ enum Refusal {
     /// Its collection's lists time out and its project already runs [`TIMING_OUT_LISTS`] of
     /// them here.
     Capped,
+    /// Its collection is slow, and it got no turn within [`TURN_WAIT`] or [`TURN_WAITERS`] lists
+    /// already wait for one.
+    NoTurn,
 }
 
 /// A list counted in its project's [`Lists`] until dropped.
@@ -601,6 +679,8 @@ struct InFlight<'a> {
     key: Key,
     table: String,
     pending: AtomicBool,
+    /// Held by the only list of a slow collection.
+    turn: Option<OwnedSemaphorePermit>,
 }
 
 /// Whether a pool with `spare` is under pressure: a quarter of its size waits for a connection
@@ -610,11 +690,80 @@ fn pressed(spare: Spare) -> bool {
 }
 
 impl Lists {
+    /// Leave for a list as [`Lists::admit`] gives it, or its turn when its collection is slow: at
+    /// once while none of the collection's lists runs, else after waiting up to `wait` for it,
+    /// without a connection. `count` is told of a list that `waited` and of one then `served`.
+    async fn enter(
+        &self,
+        project: &str,
+        table: &str,
+        spare: Spare,
+        wait: Duration,
+        count: impl Fn(&'static str),
+    ) -> std::result::Result<InFlight<'_>, Refusal> {
+        let key = (project.to_owned(), spare.pool);
+        let line = self.line(&key, table, Instant::now()).filter(|_| !pressed(spare));
+        let Some(line) = line else { return self.admit(project, table, spare) };
+        let mut turn = line.turn.clone().try_acquire_owned().ok();
+        if let Some(in_flight) = self.alone(&key, table, spare.size, &mut turn) {
+            return Ok(in_flight);
+        }
+        let Ok(_waiting) = line.waiting.try_acquire() else { return Err(Refusal::NoTurn) };
+        count("waited");
+        let served = async {
+            if turn.is_none() {
+                turn = line.turn.clone().acquire_owned().await.ok();
+            }
+            loop {
+                if let Some(in_flight) = self.alone(&key, table, spare.size, &mut turn) {
+                    return in_flight;
+                }
+                line.ended.notified().await;
+            }
+        };
+        let in_flight = utopia_async::timeout(wait, served).await.map_err(|_| Refusal::NoTurn)?;
+        count("served");
+        Ok(in_flight)
+    }
+
+    /// The only list of `key`'s `table` in flight, for the holder of its `turn`: `None` without
+    /// one, while a list admitted before the collection was slow still runs, or while the project
+    /// has its [`share`] of the pool of `size`.
+    fn alone(
+        &self,
+        key: &Key,
+        table: &str,
+        size: usize,
+        turn: &mut Option<OwnedSemaphorePermit>,
+    ) -> Option<InFlight<'_>> {
+        let mut lists = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let full = |held: &Held| held.lists >= share(size) || held.tables.contains_key(table);
+        if turn.is_none() || lists.get(key).is_some_and(full) {
+            return None;
+        }
+        Some(self.hold(lists.entry(key.clone()).or_default(), key, table, turn.take()))
+    }
+
+    /// Counts a list of `key`'s `table` in `held`.
+    fn hold(&self, held: &mut Held, key: &Key, table: &str, turn: Option<OwnedSemaphorePermit>) -> InFlight<'_> {
+        held.lists += 1;
+        held.pending += 1;
+        *held.tables.entry(table.to_owned()).or_default() += 1;
+        InFlight { lists: self, key: key.clone(), table: table.to_owned(), pending: AtomicBool::new(true), turn }
+    }
+
+    /// The line of `key`'s `table` while it is slow.
+    fn line(&self, (project, pool): &Key, table: &str, now: Instant) -> Option<Arc<Line>> {
+        let slow = self.slow.lock().unwrap_or_else(PoisonError::into_inner);
+        let slow = slow.get(&(project.clone(), *pool, table.to_owned())).filter(|slow| slow.slow(now))?;
+        Some(slow.line.clone())
+    }
+
     /// Leave for a list of `project`'s `table` on a pool with `spare`, or why it is not read
     /// here. Decided before the list asks for a connection, so it never waits to be refused.
     fn admit(&self, project: &str, table: &str, spare: Spare) -> std::result::Result<InFlight<'_>, Refusal> {
         let key = (project.to_owned(), spare.pool);
-        let marked = self.timing_out(&key, table);
+        let marked = self.timing_out(&key, table) || self.line(&key, table, Instant::now()).is_some();
         if pressed(spare) {
             return Err(if marked { Refusal::TimingOut(Unported::PoolWait) } else { Refusal::Php(Unported::PoolWait) });
         }
@@ -629,10 +778,7 @@ impl Lists {
                 return Err(Refusal::ProjectLists { calm });
             }
         }
-        held.lists += 1;
-        held.pending += 1;
-        *held.tables.entry(table.to_owned()).or_default() += 1;
-        Ok(InFlight { lists: self, key, table: table.to_owned(), pending: AtomicBool::new(true) })
+        Ok(self.hold(held, &key, table, None))
     }
 
     /// Whether a list of `key`'s `table` timed out here in the last [`TIMING_OUT`].
@@ -641,11 +787,35 @@ impl Lists {
         timed_out.get(&(project.clone(), *pool, table.to_owned())).is_some_and(|at| at.elapsed() < TIMING_OUT)
     }
 
-    /// A list of `table` timed out: forgets the tables whose last timeout is past [`TIMING_OUT`].
-    fn time_out(&self, table: Table) {
+    /// A list of `table` timed out at `now`: forgets the tables whose last timeout is past
+    /// [`TIMING_OUT`]. Whether it made the table slow, which it was not.
+    fn time_out(&self, table: Table, now: Instant) -> bool {
         let mut timed_out = self.timed_out.lock().unwrap_or_else(PoisonError::into_inner);
         timed_out.retain(|_, at| at.elapsed() < TIMING_OUT);
-        timed_out.insert(table, Instant::now());
+        timed_out.insert(table.clone(), now);
+        drop(timed_out);
+
+        let mut tables = self.slow.lock().unwrap_or_else(PoisonError::into_inner);
+        tables.retain(|_, slow| {
+            slow.timeouts.retain(|at| now.duration_since(*at) < SLOW_WINDOW);
+            // A line still in use stays the table's only one.
+            !slow.timeouts.is_empty() || slow.slow(now) || Arc::strong_count(&slow.line) > 1
+        });
+        let slow = tables.entry(table).or_default();
+        let before = slow.slow(now);
+        slow.timeouts.push(now);
+        if before || slow.timeouts.len() >= SLOW_TIMEOUTS {
+            slow.since = Some(now);
+        }
+        !before && slow.slow(now)
+    }
+
+    /// The last list in flight of `table` ended.
+    fn ended(&self, table: &Table) {
+        let slow = self.slow.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(slow) = slow.get(table) {
+            slow.line.ended.notify_one();
+        }
     }
 }
 
@@ -661,18 +831,24 @@ impl InFlight<'_> {
         }
     }
 
-    /// The list failed with `error`: a timeout marks its collection's lists.
-    fn answered(&self, error: &Error) {
-        if error.kind == ErrorType::DatabaseTimeout {
-            let (project, pool) = &self.key;
-            self.lists.time_out((project.clone(), *pool, self.table.clone()));
-        }
+    /// Whether it is its collection's only list, which reads on one connection at a time.
+    fn alone(&self) -> bool {
+        self.turn.is_some()
+    }
+
+    /// The list failed with `error`: a timeout marks its collection's lists. Whether it made the
+    /// collection slow.
+    fn answered(&self, error: &Error) -> bool {
+        let (project, pool) = &self.key;
+        error.kind == ErrorType::DatabaseTimeout
+            && self.lists.time_out((project.clone(), *pool, self.table.clone()), Instant::now())
     }
 }
 
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
         let mut lists = self.lists.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ended = false;
         if let Some(held) = lists.get_mut(&self.key) {
             held.lists -= 1;
             if *self.pending.get_mut() {
@@ -682,11 +858,16 @@ impl Drop for InFlight<'_> {
                 *count -= 1;
                 if *count == 0 {
                     held.tables.remove(&self.table);
+                    ended = true;
                 }
             }
             if held.lists == 0 {
                 lists.remove(&self.key);
             }
+        }
+        drop(lists);
+        if ended {
+            self.lists.ended(&(self.key.0.clone(), self.key.1, self.table.clone()));
         }
     }
 }
@@ -964,7 +1145,9 @@ mod tests {
         held.iter().for_each(InFlight::reading);
         let short = Spare { free: 2, ..idle };
         assert!(matches!(lists.admit("p1", "t1", short), Err(Refusal::ProjectLists { calm: false })));
-        held.iter().for_each(|list| list.answered(&Error::new(ErrorType::DatabaseTimeout)));
+        for list in &held {
+            list.answered(&Error::new(ErrorType::DatabaseTimeout));
+        }
         for free in [24, 3, 2, 0] {
             let calm = Spare { free, ..idle };
             assert!(matches!(lists.admit("p1", "t1", calm), Err(Refusal::Capped)));
@@ -980,6 +1163,142 @@ mod tests {
         drop(held);
         assert!(lists.held.lock().unwrap().is_empty());
         assert!(lists.timed_out.lock().unwrap().contains_key(&("p1".to_owned(), 1, "t1".to_owned())));
+    }
+
+    const IDLE: Spare = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+
+    fn table(name: &str) -> Table {
+        ("p1".to_owned(), 1, name.to_owned())
+    }
+
+    /// `p1`'s `t1` slow, with none of its lists in flight.
+    fn slow() -> Lists {
+        let lists = Lists::default();
+        for _ in 0..SLOW_TIMEOUTS {
+            lists.time_out(table("t1"), Instant::now());
+        }
+        lists
+    }
+
+    /// Three timeouts within five minutes make a collection slow, for fifteen minutes after the
+    /// last one. Two do not, nor three further apart, nor another collection's.
+    #[test]
+    fn a_collection_is_slow_after_three_timeouts_within_five_minutes() {
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let key = ("p1".to_owned(), 1);
+        let lists = Lists::default();
+        assert!(!lists.time_out(table("t1"), at(0)) && !lists.time_out(table("t1"), at(299)));
+        assert!(!lists.time_out(table("t2"), at(299)));
+        assert!(!lists.time_out(table("t1"), at(300)), "the first no longer counts");
+        assert!(lists.line(&key, "t1", at(300)).is_none());
+        assert!(lists.time_out(table("t1"), at(301)));
+        assert!(lists.line(&key, "t1", at(301)).is_some() && lists.line(&key, "t2", at(301)).is_none());
+        assert!(!lists.time_out(table("t1"), at(1_000)), "slow already");
+        assert!(lists.line(&key, "t1", at(1_899)).is_some());
+        assert!(lists.line(&key, "t1", at(1_900)).is_none());
+        assert!(!lists.time_out(table("t2"), at(1_900)));
+        assert!(!lists.slow.lock().unwrap().contains_key(&table("t1")), "forgotten once it is not");
+    }
+
+    /// A slow collection's lists run one at a time, the next once the first ends; its project's
+    /// other collections, other projects and other pools are not held by it.
+    #[utopia_async::test]
+    async fn a_slow_collection_runs_one_list_at_a_time() {
+        let lists = slow();
+        let counted = Mutex::new(Vec::new());
+        let count = |outcome| counted.lock().unwrap().push(outcome);
+        let first = lists.enter("p1", "t1", IDLE, TURN_WAIT, count).await.ok().unwrap();
+        assert!(first.alone());
+        for (project, table, pool) in [("p1", "t2", 1), ("p2", "t1", 1), ("p1", "t1", 2)] {
+            let other = lists.enter(project, table, Spare { pool, ..IDLE }, TURN_WAIT, count).await.ok().unwrap();
+            assert!(!other.alone());
+        }
+        assert!(counted.lock().unwrap().is_empty());
+        let mut second = std::pin::pin!(lists.enter("p1", "t1", IDLE, TURN_WAIT, count));
+        assert!(utopia_async::timeout(Duration::from_millis(50), &mut second).await.is_err());
+        assert_eq!(*counted.lock().unwrap(), ["waited"]);
+        drop(first);
+        let second = second.await.ok().unwrap();
+        assert_eq!(*counted.lock().unwrap(), ["waited", "served"]);
+        drop(second);
+        assert!(lists.held.lock().unwrap().is_empty());
+    }
+
+    /// The lists already in flight when their collection becomes slow end first.
+    #[utopia_async::test]
+    async fn a_turn_waits_for_the_lists_already_in_flight() {
+        let lists = Lists::default();
+        let mut held: Vec<_> = (0..3).map(|_| lists.admit("p1", "t1", IDLE).ok().unwrap()).collect();
+        let timeout = Error::new(ErrorType::DatabaseTimeout);
+        assert_eq!([0, 1, 2].map(|list: usize| held[list].answered(&timeout)), [false, false, true]);
+        let mut next = std::pin::pin!(lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {}));
+        while let Some(list) = held.pop() {
+            assert!(utopia_async::timeout(Duration::from_millis(20), &mut next).await.is_err());
+            drop(list);
+        }
+        assert!(next.await.ok().unwrap().alone());
+    }
+
+    /// Twenty lists wait, the next is refused at once; one whose client leaves makes room, and
+    /// one that waited its time is refused without making the collection slow for longer.
+    #[utopia_async::test]
+    async fn a_slow_collection_s_line_is_short() {
+        let lists = slow();
+        let since = lists.slow.lock().unwrap()[&table("t1")].since;
+        let first = lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {}).await.ok().unwrap();
+        let mut line: Vec<_> =
+            (0..TURN_WAITERS).map(|_| Box::pin(lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {}))).collect();
+        for waiting in &mut line {
+            assert!(utopia_async::timeout(Duration::from_millis(1), waiting).await.is_err());
+        }
+        let refused = lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {});
+        let refused = utopia_async::timeout(Duration::from_secs(1), refused).await.expect("refused at once");
+        assert!(matches!(refused, Err(Refusal::NoTurn)));
+        line.pop();
+        let waited = lists.enter("p1", "t1", IDLE, Duration::from_millis(20), |_| {}).await;
+        assert!(matches!(waited, Err(Refusal::NoTurn)));
+        assert_eq!(lists.slow.lock().unwrap()[&table("t1")].since, since);
+        // The first in line leaves before its turn, which goes to the second.
+        drop(line.remove(0));
+        drop(first);
+        assert!(line.remove(0).await.ok().unwrap().alone());
+    }
+
+    /// A slow collection's list is never left to PHP: not with its project's share used up, nor
+    /// under pool pressure, long after [`TIMING_OUT`].
+    #[utopia_async::test]
+    async fn a_slow_collection_s_list_is_not_left_to_php() {
+        let lists = slow();
+        lists.timed_out.lock().unwrap().clear();
+        let busy = Spare { free: 0, waiting: 1, ..IDLE };
+        let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t2", busy).ok().unwrap()).collect();
+        assert!(matches!(lists.admit("p1", "t2", busy), Err(Refusal::ProjectLists { .. })));
+        let only = lists.enter("p1", "t1", busy, TURN_WAIT, |_| {}).await.ok().unwrap();
+        assert!(only.alone());
+        let next = lists.enter("p1", "t1", busy, Duration::from_millis(20), |_| {}).await;
+        assert!(matches!(next, Err(Refusal::NoTurn)));
+        let pressed = Spare { waiting: 6, longest_wait: SHED_WAIT, ..busy };
+        let next = lists.enter("p1", "t1", pressed, TURN_WAIT, |_| {}).await;
+        assert!(matches!(next, Err(Refusal::TimingOut(Unported::PoolWait))));
+        drop((held, only));
+    }
+
+    /// A slow collection's list has no turn while its project's other lists hold its share of the
+    /// pool.
+    #[utopia_async::test]
+    async fn a_turn_stays_within_the_project_s_share() {
+        let lists = slow();
+        let mut held = Vec::new();
+        for _ in 0..share(IDLE.size) {
+            let list = lists.admit("p1", "t2", IDLE).ok().unwrap();
+            list.reading();
+            held.push(list);
+        }
+        let wait = Duration::from_millis(20);
+        assert!(matches!(lists.enter("p1", "t1", IDLE, wait, |_| {}).await, Err(Refusal::NoTurn)));
+        held.pop();
+        assert!(lists.enter("p1", "t1", IDLE, wait, |_| {}).await.ok().unwrap().alone());
     }
 
     type Read<T> = std::pin::Pin<Box<dyn Future<Output = std::result::Result<T, &'static str>> + Send>>;
