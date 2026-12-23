@@ -81,18 +81,6 @@ fn int_bool(value: Value) -> Value {
     }
 }
 
-/// A driver error, or any other, as the `DatabaseException` PHP wraps a
-/// `Throwable` in: same message and code, the error as its previous.
-fn wrap(e: Error) -> Error {
-    let message = e.message().to_owned();
-    let wrapped = Error::new(Kind::Database, message);
-    let wrapped = match e.state() {
-        Some(state) => wrapped.with_string_code(state.as_bytes()),
-        None => wrapped.with_code(e.code()),
-    };
-    wrapped.with_previous(e)
-}
-
 /// The tenant and id `createDocuments()` keys a document by.
 type DocumentKey = (String, String);
 
@@ -883,14 +871,6 @@ impl Sql {
             Ok::<_, Error>(deleted)
         };
         run.await.map_err(|e| self.process_write_exception(e))
-    }
-
-    /// `processWriteException()`: a document write's failure as this library's error: a driver
-    /// error mapped by `processException()`, so a lock conflict stays a retryable
-    /// [`Kind::Contention`], and an error of this library as it is.
-    fn process_write_exception(&self, e: Error) -> Error {
-        let e = self.process_exception(e);
-        if e.is_a(Kind::Database) { e } else { wrap(e) }
     }
 
     /// The name a statement on the collection's table refers to its columns

@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use appwrite_core::crypto;
 use appwrite_core::database::{filters, project_keys};
 use serde_json::Value as Json;
 use utopia_cache::{Cache, Memory};
@@ -204,6 +205,14 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(recorded.get("encryptionKeyVersion").map(to_text).as_deref(), Some("0"));
     assert_eq!(read(&alpha, "secrets", "one", "secret").await, Ok(Value::Null), "nothing is stored");
 
+    // So is a bulk update, which leaves the rows as they are.
+    insert(&alpha, "secrets", doc(&[("$id", Value::from("before")), ("secret", Value::from(""))])).await;
+    let updates = doc(&[("secret", Value::from("plain text"))]);
+    let refused = alpha.authorization().skip(alpha.update_documents("secrets", updates, vec![], 100, None)).await;
+    assert!(refused.is_err_and(|e| e.to_string().contains("has no encryption key version")));
+    assert_eq!(stored(&alpha, "secrets", "before", "secret").await, "");
+    alpha.authorization().skip(alpha.delete_document("secrets", "before")).await.unwrap();
+
     // Migrated, it writes with key version 1.
     migrate(&platform, "alpha", &sequence).await;
     write(&alpha, "secrets", "one", "secret", "plain text").await.unwrap();
@@ -216,11 +225,16 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let fields: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(fields, ["data", "iv", "tag", "key"]);
 
-    // A value is bound to its row's $id: copied to another row of the same project, it does not read.
-    let copied = stored(&alpha, "secrets", "two", "secret").await;
-    insert(&alpha, "secrets", doc(&[("$id", Value::from("moved")), ("secret", Value::from(copied.as_str()))])).await;
-    let moved = read(&alpha, "secrets", "moved", "secret").await;
-    assert!(moved.as_ref().is_err_and(|e| e.contains("does not decrypt")), "{moved:?}");
+    // A bulk update writes a project's rows with its key.
+    let after = || doc(&[("secret", Value::from("rotated"))]);
+    assert_eq!(
+        alpha.authorization().skip(alpha.update_documents("secrets", after(), vec![], 100, None)).await.unwrap(),
+        2
+    );
+    for id in ["one", "two"] {
+        assert_eq!(key_of(&stored(&alpha, "secrets", id, "secret").await), format!("{sequence}:1"));
+        assert_eq!(read(&alpha, "secrets", id, "secret").await, Ok(Value::from("rotated")));
+    }
 
     // A value copied to another project does not read there.
     let beta_project =
@@ -234,7 +248,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     insert(&beta, "secrets", doc(&[("$id", Value::from("one")), ("secret", Value::from(copied.as_str()))])).await;
     assert!(read(&beta, "secrets", "one", "secret").await.is_err());
 
-    // Nothing about project keys is kept in process memory (rfc#49): each write reads its project's
+    // Nothing about project keys is kept in process memory: each write reads its project's
     // version and key row from the platform again, so a platform without them refuses it.
     let unreadable = database(PLATFORM).await;
     project_keys::read_from(PLATFORM, Arc::new(move || Ok(unreadable.clone())));
@@ -247,32 +261,27 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
     assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("hash")));
 
-    // A bulk update of platform rows of several projects writes each row with its own project's key.
+    // A bulk update's one document stands for every row, so on the platform it names no project: rows of several
+    // projects are refused, and the console's are written when it names their collection.
     collection(&platform, "webhooks", vec![Attribute::string("projectInternalId", 64), encrypted("signatureKey")])
         .await;
-    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence), ("hook-alpha-2", &sequence)] {
-        insert(
-            &platform,
-            "webhooks",
-            doc(&[("$id", Value::from(id)), ("projectInternalId", Value::from(project.as_str()))]),
-        )
-        .await;
+    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence)] {
+        let row = doc(&[("$id", Value::from(id)), ("projectInternalId", Value::from(project.as_str()))]);
+        insert(&platform, "webhooks", row).await;
     }
-    let mut updates = Document::default();
-    updates.put("signatureKey", Value::from("rotated"));
-    let updated =
-        platform.authorization().skip(platform.update_documents("webhooks", updates, vec![], 100, None)).await.unwrap();
-    assert_eq!(updated, 3);
-    let mut ivs = Vec::new();
-    for (id, project) in [("hook-alpha", &sequence), ("hook-beta", &beta_sequence), ("hook-alpha-2", &sequence)] {
-        let value = stored(&platform, "webhooks", id, "signatureKey").await;
-        assert_eq!(key_of(&value), format!("{project}:1"), "{id} is written with its own project's key");
-        assert_eq!(read(&platform, "webhooks", id, "signatureKey").await, Ok(Value::from("rotated")));
-        ivs.push(serde_json::from_str::<Json>(&value).unwrap()["iv"].as_str().unwrap().to_owned());
-    }
-    ivs.sort();
-    ivs.dedup();
-    assert_eq!(ivs.len(), 3, "each row has its own IV");
+    let updates = doc(&[("signatureKey", Value::from("rotated"))]);
+    let refused = platform
+        .authorization()
+        .skip(platform.update_documents("webhooks", updates, vec![], 100, None))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("No owning project"), "{refused}");
+    assert_eq!(read(&platform, "webhooks", "hook-alpha", "signatureKey").await, Ok(Value::Null));
+    let updates = doc(&[("$collection", Value::from("users")), ("password", Value::from(""))]);
+    platform.authorization().skip(platform.update_documents("users", updates, vec![], 100, None)).await.unwrap();
+    assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
+    assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("")));
 
     // A new project's row has no internal id to bind a key to: any empty value is stored as it is.
     for (id, empty) in [("new-text", ""), ("new-list", "[]"), ("new-object", "{}")] {
@@ -304,7 +313,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     }
 
     // A project made before project keys cannot write an encrypted value of its own row either,
-    // until the V25 migration: the version is read from its stored row, never from the one written.
+    // until the V25 migration: the row carries version 0.
     let delta =
         insert(&platform, "projects", doc(&[("$id", Value::from("delta")), ("encryptionKeyVersion", Value::Int(0))]))
             .await;
@@ -353,6 +362,35 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     zeta.set_metadata(project_keys::VERSION, Value::Int(0));
     assert!(write(&zeta, "secrets", "unkeyed", "secret", "unkeyed").await.is_err());
 
+    // A recorded version whose key is missing is refused too, never written with the server key.
+    zeta.set_metadata(project_keys::VERSION, Value::Int(2));
+    let refused = write(&zeta, "secrets", "keyless", "secret", "keyless").await;
+    assert!(refused.as_ref().is_err_and(|e| e.contains(&format!("Project key {zeta_sequence}-2 not found"))));
+    assert_eq!(read(&zeta, "secrets", "keyless", "secret").await, Ok(Value::Null), "nothing is stored");
+
+    // With a key of the shared vectors, a written value opens with that key, as PHP opens it.
+    let vector = &fixture["projectKeys"][0];
+    let owner = vector["projectInternalId"].as_str().unwrap();
+    let version = vector["version"].as_i64().unwrap();
+    let mut row = doc(&[("$id", Value::from(format!("{owner}-{version}").as_str())), ("version", Value::Int(version))]);
+    for field in ["projectInternalId", "wrappedKey", "wrapper", "wrapperVersion"] {
+        row.put(field, Value::from(vector[field].as_str().unwrap()));
+    }
+    row.put("algorithm", Value::from("aes-256-gcm"));
+    insert(&platform, "projectKeys", row).await;
+    let shared = database(&format!("_{owner}")).await;
+    collection(&shared, "secrets", vec![encrypted("secret")]).await;
+    shared.set_metadata(project_keys::SEQUENCE, Value::from(owner));
+    shared.set_metadata(project_keys::VERSION, Value::Int(version));
+    write(&shared, "secrets", "one", "secret", "written by Rust").await.unwrap();
+    let value: Json = serde_json::from_str(&stored(&shared, "secrets", "one", "secret").await).unwrap();
+    assert_eq!(value["key"], format!("{owner}:{version}"));
+    let key: [u8; 32] = hex::decode(vector["key"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let iv: [u8; 12] = hex::decode(value["iv"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let tag: [u8; 16] = hex::decode(value["tag"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let plain = crypto::open_with_project_key(&key, value["data"].as_str().unwrap(), &iv, &tag);
+    assert_eq!(plain.as_deref(), Some(&b"written by Rust"[..]));
+
     // A project that does not exist writes nothing.
     let missing = database("_999").await;
     collection(&missing, "secrets", vec![encrypted("secret")]).await;
@@ -392,7 +430,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
         }
     }
 
-    // A dedicated database, its own tables in namespace '', keeps the server key (cloud#9223):
+    // A dedicated database, its own tables in namespace '', keeps the server key:
     // `Owner::isDedicated()`, and the legacy envelope, with no project key.
     let dedicated = database("").await;
     collection(&dedicated, "secrets", vec![encrypted("secret")]).await;

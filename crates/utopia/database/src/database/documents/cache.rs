@@ -10,7 +10,7 @@ use std::future::Future;
 
 use futures_util::StreamExt;
 
-use super::super::transactions::{ContextState, PurgeEvent};
+use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
 use super::cached::{create_document_cache_token, random_hex, text};
 use crate::cache::{Mutation, Target, Tokens};
@@ -419,7 +419,7 @@ impl Database {
                 collection: collection.to_owned(),
                 id: id.to_owned(),
             };
-            context.state().document_purge_events.push(event);
+            context.state().after_commit.push(AfterCommit::Purge(event));
         }
         Ok(())
     }
@@ -431,14 +431,6 @@ impl Database {
             self.with_document_tenant(document, self.queue_document_purge(collection, document.id())).await?;
         }
         Ok(())
-    }
-
-    /// Retires the cached copies of the documents a bulk update wrote, each under its tenant.
-    pub(crate) async fn retire_documents(&self, collection: &str, documents: &[Document]) -> Result<()> {
-        for document in documents {
-            self.with_document_tenant(document, self.advance_collection_cache_epoch(collection, document.id())).await?;
-        }
-        self.queue_document_purges(collection, documents).await
     }
 
     /// Purges every cached query result of a collection namespace: the

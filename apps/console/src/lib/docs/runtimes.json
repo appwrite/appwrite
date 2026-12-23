@@ -1,0 +1,852 @@
+{
+  "asOf": "2026-12-22",
+  "catalog": "appwrite/runtimes 0.20.9",
+  "schedule": {
+    "frozenAfterMonths": 2,
+    "migratedAfterMonths": 4,
+    "announced": "2026-12-22"
+  },
+  "cloud": {
+    "functions": [
+      "node-16.0",
+      "node-18.0",
+      "php-8.0",
+      "python-3.9",
+      "python-ml-3.11",
+      "ruby-3.0",
+      "dart-2.17",
+      "dart-3.1",
+      "bun-1.0",
+      "go-1.23",
+      "node-22",
+      "dart-3.5",
+      "bun-1.1",
+      "deno-2.0",
+      "php-8.3",
+      "ruby-3.3",
+      "python-3.12",
+      "bun-1.3",
+      "bun-1.4",
+      "deno-2.6",
+      "deno-2.9",
+      "dart-3.10",
+      "dart-3.11",
+      "dart-3.12",
+      "dart-3.13",
+      "go-1.26",
+      "go-1.27",
+      "node-24",
+      "node-25",
+      "node-26",
+      "php-8.4",
+      "python-3.14",
+      "python-3.15",
+      "ruby-4.0",
+      "rust-1.83",
+      "rust-1.99",
+      "dotnet-10",
+      "dotnet-11",
+      "java-25",
+      "java-27",
+      "kotlin-2.3",
+      "kotlin-2.5"
+    ],
+    "sites": [
+      "static-1",
+      "node-16.0",
+      "node-18.0",
+      "node-19.0",
+      "node-20.0",
+      "node-21.0",
+      "node-22",
+      "node-23",
+      "node-24",
+      "node-25",
+      "node-26",
+      "bun-1.0",
+      "bun-1.1",
+      "bun-1.2",
+      "bun-1.3",
+      "bun-1.4",
+      "deno-1.21",
+      "deno-1.24",
+      "deno-1.35",
+      "deno-1.40",
+      "deno-1.46",
+      "deno-2.0",
+      "deno-2.5",
+      "deno-2.6",
+      "deno-2.9",
+      "flutter-3.24",
+      "flutter-3.27",
+      "flutter-3.29",
+      "flutter-3.32",
+      "flutter-3.35",
+      "flutter-3.38",
+      "flutter-3.41",
+      "flutter-3.44",
+      "flutter-3.47"
+    ]
+  },
+  "runtimes": [
+    {
+      "id": "node",
+      "name": "Node.js",
+      "images": "https://hub.docker.com/r/openruntimes/node/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": "Node.js release schedule",
+        "url": "https://nodejs.org/en/about/previous-releases"
+      },
+      "versions": [
+        {
+          "key": "node-14.5",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2023-04-30",
+          "deprecated": true,
+          "release": "lts"
+        },
+        {
+          "key": "node-16.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2023-09-11",
+          "deprecated": true,
+          "release": "lts"
+        },
+        {
+          "key": "node-18.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2025-04-30",
+          "release": "lts"
+        },
+        {
+          "key": "node-19.0",
+          "architectures": ["x86", "arm64"],
+          "eol": "2023-06-01"
+        },
+        {
+          "key": "node-20.0",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-04-30",
+          "release": "lts"
+        },
+        {
+          "key": "node-21.0",
+          "architectures": ["x86", "arm64"],
+          "eol": "2024-06-01"
+        },
+        {
+          "key": "node-22",
+          "architectures": ["x86", "arm64"],
+          "eol": "2027-04-30",
+          "release": "lts"
+        },
+        {
+          "key": "node-23",
+          "architectures": ["x86", "arm64"],
+          "eol": "2025-06-01"
+        },
+        {
+          "key": "node-24",
+          "architectures": ["x86", "arm64"],
+          "eol": "2028-04-30",
+          "release": "lts"
+        },
+        {
+          "key": "node-25",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-06-01"
+        },
+        {
+          "key": "node-26",
+          "architectures": ["x86", "arm64"],
+          "eol": "2029-04-30",
+          "release": "lts"
+        }
+      ],
+      "note": "Even-numbered versions are long-term support (LTS) releases."
+    },
+    {
+      "id": "bun",
+      "name": "Bun",
+      "images": "https://hub.docker.com/r/openruntimes/bun/tags",
+      "policy": "release",
+      "note": "Bun publishes no end-of-life dates and supports only its latest release.",
+      "versions": [
+        {
+          "key": "bun-1.0",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "bun-1.1",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "bun-1.2",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "bun-1.3",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "bun-1.4",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "deno",
+      "name": "Deno",
+      "images": "https://hub.docker.com/r/openruntimes/deno/tags",
+      "policy": "release",
+      "eolSource": {
+        "label": "Deno stability and releases",
+        "url": "https://docs.deno.com/runtime/fundamentals/stability_and_releases/"
+      },
+      "note": "Deno supports its latest minor release, and marks some releases as long-term support (LTS) releases with a fixed end date.",
+      "versions": [
+        {
+          "key": "deno-1.21",
+          "architectures": ["x86"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "deno-1.24",
+          "architectures": ["x86"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "deno-1.35",
+          "architectures": ["x86"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "deno-1.40",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "deno-1.46",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "deno-2.0",
+          "architectures": ["x86", "arm64"],
+          "eol": "2024-11-21"
+        },
+        {
+          "key": "deno-2.5",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-04-30",
+          "release": "lts"
+        },
+        {
+          "key": "deno-2.6",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-02-25"
+        },
+        {
+          "key": "deno-2.9",
+          "architectures": ["x86", "arm64"],
+          "eol": "2027-01-31",
+          "release": "lts"
+        }
+      ]
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "images": "https://hub.docker.com/r/openruntimes/go/tags",
+      "policy": "release",
+      "eolSource": {
+        "label": "Go release policy",
+        "url": "https://go.dev/doc/devel/release#policy"
+      },
+      "note": "Go supports each major release until two newer major releases have shipped.",
+      "versions": [
+        {
+          "key": "go-1.23",
+          "architectures": ["x86", "arm64"],
+          "eol": "2025-08-12"
+        },
+        {
+          "key": "go-1.24",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-02-10"
+        },
+        {
+          "key": "go-1.25",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-08-19"
+        },
+        {
+          "key": "go-1.26",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "go-1.27",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "python",
+      "name": "Python",
+      "images": "https://hub.docker.com/r/openruntimes/python/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": "Python versions",
+        "url": "https://devguide.python.org/versions/"
+      },
+      "versions": [
+        {
+          "key": "python-3.8",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2024-10-07",
+          "deprecated": true
+        },
+        {
+          "key": "python-3.9",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2025-10-31"
+        },
+        {
+          "key": "python-3.10",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2026-10-01"
+        },
+        {
+          "key": "python-3.11",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2027-10-31"
+        },
+        {
+          "key": "python-3.12",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2028-10-31"
+        },
+        {
+          "key": "python-3.13",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2029-10-31"
+        },
+        {
+          "key": "python-3.14",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2030-10-31"
+        },
+        {
+          "key": "python-3.15",
+          "architectures": ["x86", "arm64"],
+          "eol": "2031-10-31"
+        }
+      ]
+    },
+    {
+      "id": "python-ml",
+      "name": "Python ML",
+      "images": "https://hub.docker.com/r/openruntimes/python-ml/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": "Python versions",
+        "url": "https://devguide.python.org/versions/"
+      },
+      "note": "Python ML follows the end-of-life dates of the Python version it ships.",
+      "versions": [
+        {
+          "key": "python-ml-3.11",
+          "architectures": ["x86", "arm64"],
+          "eol": "2027-10-31"
+        },
+        {
+          "key": "python-ml-3.12",
+          "architectures": ["x86", "arm64"],
+          "eol": "2028-10-31"
+        },
+        {
+          "key": "python-ml-3.13",
+          "architectures": ["x86", "arm64"],
+          "eol": "2029-10-31"
+        }
+      ]
+    },
+    {
+      "id": "dart",
+      "name": "Dart",
+      "images": "https://hub.docker.com/r/openruntimes/dart/tags",
+      "policy": "release",
+      "note": "Dart supports only its latest stable release and publishes no end-of-life dates.",
+      "versions": [
+        {
+          "key": "dart-2.15",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "dart-2.16",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "dart-2.17",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "dart-2.18",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-2.19",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.1",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.3",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.5",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.8",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.9",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.10",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.11",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.12",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "dart-3.13",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        }
+      ],
+      "eolSource": {
+        "label": "Dart support policy",
+        "url": "https://dart.dev/tools/sdk#support-policy"
+      }
+    },
+    {
+      "id": "php",
+      "name": "PHP",
+      "images": "https://hub.docker.com/r/openruntimes/php/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": "PHP supported versions",
+        "url": "https://www.php.net/supported-versions.php"
+      },
+      "versions": [
+        {
+          "key": "php-8.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2023-11-26",
+          "deprecated": true
+        },
+        {
+          "key": "php-8.1",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2025-12-31"
+        },
+        {
+          "key": "php-8.2",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2026-12-31"
+        },
+        {
+          "key": "php-8.3",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2027-12-31"
+        },
+        {
+          "key": "php-8.4",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2028-12-31"
+        }
+      ]
+    },
+    {
+      "id": "ruby",
+      "name": "Ruby",
+      "images": "https://hub.docker.com/r/openruntimes/ruby/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": "Ruby maintenance branches",
+        "url": "https://www.ruby-lang.org/en/downloads/branches/"
+      },
+      "note": "Ruby sets a version's end-of-life date a few years after its release. Versions without a date don't have one yet.",
+      "versions": [
+        {
+          "key": "ruby-3.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2024-04-23",
+          "deprecated": true
+        },
+        {
+          "key": "ruby-3.1",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2025-03-26"
+        },
+        {
+          "key": "ruby-3.2",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2026-04-01"
+        },
+        {
+          "key": "ruby-3.3",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2027-03-31"
+        },
+        {
+          "key": "ruby-3.4",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "ruby-4.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "dotnet",
+      "name": ".NET",
+      "images": "https://hub.docker.com/r/openruntimes/dotnet/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": ".NET support policy",
+        "url": "https://dotnet.microsoft.com/platform/support/policy/dotnet-core"
+      },
+      "versions": [
+        {
+          "key": "dotnet-6.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2024-11-12",
+          "deprecated": true,
+          "release": "lts"
+        },
+        {
+          "key": "dotnet-7.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2024-05-14",
+          "deprecated": true,
+          "release": "sts"
+        },
+        {
+          "key": "dotnet-8.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2026-11-10",
+          "release": "lts"
+        },
+        {
+          "key": "dotnet-10",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2028-11-14",
+          "release": "lts"
+        },
+        {
+          "key": "dotnet-11",
+          "architectures": ["x86", "arm64"],
+          "eol": "2028-11-14",
+          "release": "sts"
+        }
+      ],
+      "note": "LTS releases are supported for three years. Since .NET 9, standard-term support (STS) releases are supported for two years, so .NET 11 (STS) reaches end of life on the same day as .NET 10 (LTS)."
+    },
+    {
+      "id": "java",
+      "name": "Java",
+      "images": "https://hub.docker.com/r/openruntimes/java/tags",
+      "policy": "fixed",
+      "eolSource": {
+        "label": "Eclipse Temurin support",
+        "url": "https://adoptium.net/support/"
+      },
+      "note": "Java runtimes are built on Eclipse Temurin, and versions marked LTS are long-term support releases. End-of-life dates are the earliest that Adoptium commits to. Adoptium builds each LTS version for as long as it's maintained upstream, which is why Java 8 and 11 are supported longer than Java 17.",
+      "versions": [
+        {
+          "key": "java-8.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2032-12-31",
+          "release": "lts"
+        },
+        {
+          "key": "java-11.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2032-01-31",
+          "release": "lts"
+        },
+        {
+          "key": "java-17.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2029-01-31",
+          "release": "lts"
+        },
+        {
+          "key": "java-18.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2022-09-30",
+          "deprecated": true
+        },
+        {
+          "key": "java-21.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2031-09-30",
+          "release": "lts"
+        },
+        {
+          "key": "java-22",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2024-09-30"
+        },
+        {
+          "key": "java-25",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": "2033-09-30",
+          "release": "lts"
+        },
+        {
+          "key": "java-27",
+          "architectures": ["x86", "arm64"],
+          "eol": "2027-03-31"
+        }
+      ]
+    },
+    {
+      "id": "swift",
+      "name": "Swift",
+      "images": "https://hub.docker.com/r/openruntimes/swift/tags",
+      "policy": "release",
+      "note": "Swift publishes no end-of-life dates.",
+      "versions": [
+        {
+          "key": "swift-5.5",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "swift-5.8",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "swift-5.9",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "swift-5.10",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "swift-6.2",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "kotlin",
+      "name": "Kotlin",
+      "images": "https://hub.docker.com/r/openruntimes/kotlin/tags",
+      "policy": "release",
+      "note": "Starting with Kotlin 2.4, each release line is supported for 18 months. Earlier versions have no published end-of-life date.",
+      "versions": [
+        {
+          "key": "kotlin-1.6",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null,
+          "deprecated": true
+        },
+        {
+          "key": "kotlin-1.8",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "kotlin-1.9",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "kotlin-2.0",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "kotlin-2.3",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "kotlin-2.5",
+          "architectures": ["x86", "arm64"],
+          "eol": "2028-06-02"
+        }
+      ],
+      "eolSource": {
+        "label": "Kotlin releases",
+        "url": "https://kotlinlang.org/docs/releases.html"
+      }
+    },
+    {
+      "id": "flutter",
+      "name": "Flutter",
+      "images": "https://hub.docker.com/r/openruntimes/flutter/tags",
+      "policy": "release",
+      "note": "Flutter publishes no end-of-life dates.",
+      "versions": [
+        {
+          "key": "flutter-3.24",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.27",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.29",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.32",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.35",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.38",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.41",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.44",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        },
+        {
+          "key": "flutter-3.47",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "static",
+      "name": "Static",
+      "images": "https://hub.docker.com/r/openruntimes/static/tags",
+      "policy": "none",
+      "note": "Static serves the output of a site build without a language runtime.",
+      "versions": [
+        {
+          "key": "static-1",
+          "architectures": ["x86", "arm64"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "cpp",
+      "name": "C++",
+      "images": "https://hub.docker.com/r/openruntimes/cpp/tags",
+      "policy": "none",
+      "note": "C++ versions are language standards, which don't reach end of life.",
+      "versions": [
+        {
+          "key": "cpp-17",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        },
+        {
+          "key": "cpp-20",
+          "architectures": ["x86", "arm64", "armv7", "armv8"],
+          "eol": null
+        }
+      ]
+    },
+    {
+      "id": "rust",
+      "name": "Rust",
+      "images": "https://hub.docker.com/r/openruntimes/rust/tags",
+      "policy": "release",
+      "eolSource": {
+        "label": "Rust security policy",
+        "url": "https://www.rust-lang.org/policies/security"
+      },
+      "note": "Rust supports only its latest stable release.",
+      "versions": [
+        {
+          "key": "rust-1.83",
+          "architectures": ["x86", "arm64"],
+          "eol": "2025-01-09"
+        },
+        {
+          "key": "rust-1.99",
+          "architectures": ["x86", "arm64"],
+          "eol": "2026-11-12"
+        }
+      ]
+    }
+  ]
+}

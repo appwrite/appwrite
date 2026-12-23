@@ -7,6 +7,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\System\System;
 
 trait PresencesBase
 {
@@ -42,6 +43,27 @@ trait PresencesBase
         return $headers;
     }
 
+    /**
+     * Presence requests go straight to Rust when the Rust endpoint is set.
+     */
+    private function callPresences(string $method, string $path, array $headers, array $params = []): array
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return $this->client->call($method, $path, $headers, $params);
+        }
+
+        $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $headers['x-appwrite-fallback'] = '1';
+        $this->client->setEndpoint($rust);
+        try {
+            return $this->client->call($method, $path, $headers, $params);
+        } finally {
+            $this->client->setEndpoint($this->endpoint);
+        }
+    }
+
     protected function setupPresence(array $overrides = []): array
     {
         $projectId = $this->getProject()['$id'];
@@ -60,7 +82,7 @@ trait PresencesBase
             ],
         ], $overrides);
 
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             [
@@ -78,7 +100,7 @@ trait PresencesBase
 
         $this->assertEquals($payload['userId'], $response['body']['userId']);
 
-        $canonicalPresence = $this->client->call(
+        $canonicalPresence = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             [
@@ -107,7 +129,7 @@ trait PresencesBase
 
     protected function resolvePresenceForUser(string $userId, array $headers): array
     {
-        $presence = $this->client->call(
+        $presence = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             $headers,
@@ -130,7 +152,7 @@ trait PresencesBase
         if ($this->getSide() === 'client' || $this->getSide() === 'console') {
             $userId = $this->getUser()['$id'];
 
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -147,7 +169,7 @@ trait PresencesBase
             $this->assertNotEmpty($upsert['body']['$id']);
             $this->assertEquals($userId, $upsert['body']['userId']);
 
-            $get = $this->client->call(
+            $get = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences/' . $upsert['body']['$id'],
                 \array_merge([
@@ -166,7 +188,7 @@ trait PresencesBase
 
         $presence = $this->setupPresence();
 
-        $get = $this->client->call(
+        $get = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -209,7 +231,7 @@ trait PresencesBase
             $payload['userId'] = $this->getUser()['$id'];
         }
 
-        $upsert = $this->client->call(
+        $upsert = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             $headers,
@@ -220,7 +242,7 @@ trait PresencesBase
         $this->assertNotEmpty($upsert['body']['$id']);
         $this->assertEquals($metadata, $upsert['body']['metadata']);
 
-        $get = $this->client->call(
+        $get = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $upsert['body']['$id'],
             $headers
@@ -233,7 +255,7 @@ trait PresencesBase
     public function testListPresences(): void
     {
         if ($this->getSide() === 'client' || $this->getSide() === 'console') {
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -250,7 +272,7 @@ trait PresencesBase
             $this->assertNotEmpty($upsert['body']['$id']);
             $this->assertArrayHasKey('userId', $upsert['body']);
 
-            $list = $this->client->call(
+            $list = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences',
                 \array_merge([
@@ -282,7 +304,7 @@ trait PresencesBase
 
             if ($projectId === 'console') {
                 // The console project has no API keys; seed via the other user's own session.
-                $this->client->call(
+                $this->callPresences(
                     Client::METHOD_PUT,
                     '/presences/' . Id::unique(),
                     [
@@ -304,7 +326,7 @@ trait PresencesBase
                 ]);
             }
 
-            $otherList = $this->client->call(
+            $otherList = $this->callPresences(
                 Client::METHOD_GET,
                 '/presences',
                 \array_merge([
@@ -328,7 +350,7 @@ trait PresencesBase
 
         $presence = $this->setupPresence();
 
-        $list = $this->client->call(
+        $list = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             \array_merge([
@@ -375,7 +397,7 @@ trait PresencesBase
         $this->assertNotContains($presenceTwo['$id'], \array_column($stale['body']['presences'], '$id'));
 
         // Changing the first presence's permissions must purge the list cache.
-        $update = $this->client->call(
+        $update = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presenceOne['$id'],
             \array_merge([
@@ -435,7 +457,7 @@ trait PresencesBase
             $payload['permissions'] = $permissions;
         }
 
-        $upsert = $this->client->call(
+        $upsert = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -487,7 +509,7 @@ trait PresencesBase
      */
     private function listPresencesCached(array $query): array
     {
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             \array_merge([
@@ -536,7 +558,7 @@ trait PresencesBase
         ];
 
         // Create a presence for user1 using a presence-scoped API key so we can set ACLs.
-        $presenceAllow = $this->client->call(
+        $presenceAllow = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -557,7 +579,7 @@ trait PresencesBase
         $presenceIdAllow = $presenceAllow['body']['$id'];
 
         // user2 can read
-        $get = $this->client->call(
+        $get = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $presenceIdAllow,
             \array_merge([
@@ -568,7 +590,7 @@ trait PresencesBase
         $this->assertEquals(200, $get['headers']['status-code']);
 
         // user2 can update
-        $patch = $this->client->call(
+        $patch = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presenceIdAllow,
             \array_merge([
@@ -584,7 +606,7 @@ trait PresencesBase
         $this->assertEquals('busy', $patch['body']['status']);
 
         // user2 can delete
-        $delete = $this->client->call(
+        $delete = $this->callPresences(
             Client::METHOD_DELETE,
             '/presences/' . $presenceIdAllow,
             \array_merge([
@@ -595,7 +617,7 @@ trait PresencesBase
         $this->assertEquals(204, $delete['headers']['status-code']);
 
         // Create another presence for user1 without granting any special permissions to user2.
-        $presenceDeny = $this->client->call(
+        $presenceDeny = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -616,7 +638,7 @@ trait PresencesBase
         $presenceIdDeny = $presenceDeny['body']['$id'];
 
         // user2 cannot read
-        $getDeny = $this->client->call(
+        $getDeny = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $presenceIdDeny,
             \array_merge([
@@ -628,7 +650,7 @@ trait PresencesBase
         $this->assertEquals(404, $getDeny['headers']['status-code']);
 
         // user2 cannot update
-        $patchDeny = $this->client->call(
+        $patchDeny = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presenceIdDeny,
             \array_merge([
@@ -642,7 +664,7 @@ trait PresencesBase
         $this->assertEquals(404, $patchDeny['headers']['status-code']);
 
         // user2 cannot delete
-        $deleteDeny = $this->client->call(
+        $deleteDeny = $this->callPresences(
             Client::METHOD_DELETE,
             '/presences/' . $presenceIdDeny,
             \array_merge([
@@ -656,7 +678,7 @@ trait PresencesBase
     public function testUpdatePresenceSparseFields(): void
     {
         if ($this->getSide() === 'client' || $this->getSide() === 'console') {
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -679,7 +701,7 @@ trait PresencesBase
             );
             $presenceId = $presence['$id'];
 
-            $update = $this->client->call(
+            $update = $this->callPresences(
                 Client::METHOD_PATCH,
                 '/presences/' . $presenceId,
                 \array_merge([
@@ -713,7 +735,7 @@ trait PresencesBase
             $payload['userId'] = $presence['userId'];
         }
 
-        $update = $this->client->call(
+        $update = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -745,7 +767,7 @@ trait PresencesBase
                 'x-appwrite-project' => $this->getProject()['$id'],
             ], $this->getHeaders());
 
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 $headers,
@@ -765,7 +787,7 @@ trait PresencesBase
             $payload = ['metadata' => $metadata, 'userId' => $presence['userId']];
         }
 
-        $update = $this->client->call(
+        $update = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presenceId,
             $headers,
@@ -797,7 +819,7 @@ trait PresencesBase
             'cookie' => 'a_session_' . $projectId . '=' . $user2['session'],
         ];
 
-        $create = $this->client->call(
+        $create = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -819,7 +841,7 @@ trait PresencesBase
             ], $headersUser1)
         );
 
-        $reassign = $this->client->call(
+        $reassign = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -835,7 +857,7 @@ trait PresencesBase
         $this->assertEquals(200, $reassign['headers']['status-code']);
         $this->assertSame($user2['$id'], $reassign['body']['userId']);
 
-        $getOldOwner = $this->client->call(
+        $getOldOwner = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -845,7 +867,7 @@ trait PresencesBase
         );
         $this->assertEquals(404, $getOldOwner['headers']['status-code']);
 
-        $getNewOwner = $this->client->call(
+        $getNewOwner = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -856,7 +878,7 @@ trait PresencesBase
         $this->assertEquals(200, $getNewOwner['headers']['status-code']);
         $this->assertSame($user2['$id'], $getNewOwner['body']['userId']);
 
-        $patchOldOwner = $this->client->call(
+        $patchOldOwner = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -869,7 +891,7 @@ trait PresencesBase
         );
         $this->assertEquals(404, $patchOldOwner['headers']['status-code']);
 
-        $patchNewOwner = $this->client->call(
+        $patchNewOwner = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -887,7 +909,7 @@ trait PresencesBase
     public function testDeletePresence(): void
     {
         if ($this->getSide() === 'client' || $this->getSide() === 'console') {
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -910,7 +932,7 @@ trait PresencesBase
             );
             $presenceId = $presence['$id'];
 
-            $delete = $this->client->call(
+            $delete = $this->callPresences(
                 Client::METHOD_DELETE,
                 '/presences/' . $presenceId,
                 \array_merge([
@@ -929,7 +951,7 @@ trait PresencesBase
             'metadata' => ['cleanup' => true],
         ]);
 
-        $delete = $this->client->call(
+        $delete = $this->callPresences(
             Client::METHOD_DELETE,
             '/presences/' . $presence['$id'],
             \array_merge([
@@ -958,19 +980,19 @@ trait PresencesBase
             'permissions' => [Permission::read(Role::users())],
         ];
 
-        $upsert = $this->client->call(Client::METHOD_PUT, '/presences/' . ID::unique(), $headers, $payload);
+        $upsert = $this->callPresences(Client::METHOD_PUT, '/presences/' . ID::unique(), $headers, $payload);
         $this->assertEquals(200, $upsert['headers']['status-code']);
         $presenceId = $upsert['body']['$id'];
 
-        $heartbeat = $this->client->call(Client::METHOD_PUT, '/presences/' . $presenceId, $headers, $payload);
+        $heartbeat = $this->callPresences(Client::METHOD_PUT, '/presences/' . $presenceId, $headers, $payload);
         $this->assertEquals(200, $heartbeat['headers']['status-code']);
 
-        $update = $this->client->call(Client::METHOD_PATCH, '/presences/' . $presenceId, $headers, [
+        $update = $this->callPresences(Client::METHOD_PATCH, '/presences/' . $presenceId, $headers, [
             'status' => 'away',
         ]);
         $this->assertEquals(200, $update['headers']['status-code']);
 
-        $delete = $this->client->call(Client::METHOD_DELETE, '/presences/' . $presenceId, $headers);
+        $delete = $this->callPresences(Client::METHOD_DELETE, '/presences/' . $presenceId, $headers);
         $this->assertEquals(204, $delete['headers']['status-code']);
     }
 
@@ -1000,7 +1022,7 @@ trait PresencesBase
         ]);
         $this->assertEquals(200, $block['headers']['status-code']);
 
-        $read = $this->client->call(Client::METHOD_GET, '/presences/' . $presence['$id'], \array_merge([
+        $read = $this->callPresences(Client::METHOD_GET, '/presences/' . $presence['$id'], \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getPresenceServerHeaders()));
@@ -1031,7 +1053,7 @@ trait PresencesBase
         $delete = $this->client->call(Client::METHOD_DELETE, '/users/' . $user['body']['$id'], $headers);
         $this->assertEquals(204, $delete['headers']['status-code']);
 
-        $read = $this->client->call(Client::METHOD_GET, '/presences/' . $presence['$id'], \array_merge([
+        $read = $this->callPresences(Client::METHOD_GET, '/presences/' . $presence['$id'], \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getPresenceServerHeaders()));
@@ -1049,7 +1071,7 @@ trait PresencesBase
         }
 
         if ($this->getSide() === 'client') {
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -1085,11 +1107,11 @@ trait PresencesBase
             'ttl' => 60,
         ];
 
-        $list1 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list1 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list1['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list1['headers']);
 
-        $list2 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list2 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list2['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list2['headers']);
         $this->assertEquals('hit', $list2['headers']['x-appwrite-cache']);
@@ -1103,7 +1125,7 @@ trait PresencesBase
             $updatePayload['userId'] = $presence['userId'];
         }
 
-        $update = $this->client->call(
+        $update = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presence['$id'],
             $headers,
@@ -1112,7 +1134,7 @@ trait PresencesBase
         $this->assertEquals(200, $update['headers']['status-code']);
         $this->assertEquals('cache-update-applied', $update['body']['status']);
 
-        $list3 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list3 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list3['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list3['headers']);
         $this->assertEquals('miss', $list3['headers']['x-appwrite-cache']);
@@ -1126,7 +1148,7 @@ trait PresencesBase
         }
 
         if ($this->getSide() === 'client') {
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -1162,11 +1184,11 @@ trait PresencesBase
             'ttl' => 60,
         ];
 
-        $list1 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list1 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list1['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list1['headers']);
 
-        $list2 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list2 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list2['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list2['headers']);
         $this->assertEquals('hit', $list2['headers']['x-appwrite-cache']);
@@ -1179,7 +1201,7 @@ trait PresencesBase
             $updatePayload['userId'] = $presence['userId'];
         }
 
-        $update = $this->client->call(
+        $update = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . $presence['$id'],
             $headers,
@@ -1188,7 +1210,7 @@ trait PresencesBase
         $this->assertEquals(200, $update['headers']['status-code']);
         $this->assertEquals($presence['$id'], $update['body']['$id']);
 
-        $list3 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list3 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list3['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list3['headers']);
         $this->assertEquals('miss', $list3['headers']['x-appwrite-cache']);
@@ -1202,7 +1224,7 @@ trait PresencesBase
         }
 
         if ($this->getSide() === 'client') {
-            $upsert = $this->client->call(
+            $upsert = $this->callPresences(
                 Client::METHOD_PUT,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -1238,23 +1260,23 @@ trait PresencesBase
             'ttl' => 60,
         ];
 
-        $list1 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list1 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list1['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list1['headers']);
 
-        $list2 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list2 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list2['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list2['headers']);
         $this->assertEquals('hit', $list2['headers']['x-appwrite-cache']);
 
-        $delete = $this->client->call(
+        $delete = $this->callPresences(
             Client::METHOD_DELETE,
             '/presences/' . $presence['$id'],
             $headers
         );
         $this->assertEquals(204, $delete['headers']['status-code']);
 
-        $list3 = $this->client->call(Client::METHOD_GET, '/presences', $headers, $listPayload);
+        $list3 = $this->callPresences(Client::METHOD_GET, '/presences', $headers, $listPayload);
         $this->assertEquals(200, $list3['headers']['status-code']);
         $this->assertArrayHasKey('x-appwrite-cache', $list3['headers']);
         $this->assertEquals('miss', $list3['headers']['x-appwrite-cache']);
@@ -1263,7 +1285,7 @@ trait PresencesBase
     public function testUpdateNotFound(): void
     {
         if ($this->getSide() === 'client' || $this->getSide() === 'console') {
-            $response = $this->client->call(
+            $response = $this->callPresences(
                 Client::METHOD_PATCH,
                 '/presences/' . Id::unique(),
                 \array_merge([
@@ -1287,7 +1309,7 @@ trait PresencesBase
             $payload['userId'] = $this->getUser()['$id'];
         }
 
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_PATCH,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -1320,7 +1342,7 @@ trait PresencesBase
         }
 
         for ($attempt = 0; $attempt < 20; $attempt++) {
-            $presence = $this->client->call(Client::METHOD_PUT, '/presences/' . Id::unique(), $headers, $payload + [
+            $presence = $this->callPresences(Client::METHOD_PUT, '/presences/' . Id::unique(), $headers, $payload + [
                 'status' => 'online',
             ]);
             $this->assertEquals(200, $presence['headers']['status-code']);
@@ -1337,7 +1359,7 @@ trait PresencesBase
             $this->assertContains($update['headers']['status-code'], [200, 404], 'Update raced with delete: ' . \json_encode($update['body']));
             $this->assertContains($delete['headers']['status-code'], [204, 404], 'Delete raced with update: ' . \json_encode($delete['body']));
 
-            $list = $this->client->call(Client::METHOD_GET, '/presences', $headers, [
+            $list = $this->callPresences(Client::METHOD_GET, '/presences', $headers, [
                 'queries' => [Query::equal('userId', [$userId])->toString()],
             ]);
             $this->assertEquals(200, $list['headers']['status-code']);
@@ -1359,7 +1381,7 @@ trait PresencesBase
             return;
         }
 
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -1383,7 +1405,7 @@ trait PresencesBase
             return;
         }
 
-        $response = $this->client->call(
+        $response = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             \array_merge([
@@ -1413,7 +1435,7 @@ trait PresencesBase
             'x-appwrite-project' => $projectId,
         ], $this->getPresenceServerHeaders());
 
-        $firstUpsert = $this->client->call(
+        $firstUpsert = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             $headers,
@@ -1425,7 +1447,7 @@ trait PresencesBase
         );
         $this->assertEquals(200, $firstUpsert['headers']['status-code']);
 
-        $secondUpsert = $this->client->call(
+        $secondUpsert = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . Id::unique(),
             $headers,
@@ -1440,7 +1462,7 @@ trait PresencesBase
         $this->assertEquals('away', $secondUpsert['body']['status']);
         $this->assertEquals(['source' => 'second-upsert'], $secondUpsert['body']['metadata']);
 
-        $list = $this->client->call(
+        $list = $this->callPresences(
             Client::METHOD_GET,
             '/presences',
             $headers,
@@ -1502,7 +1524,7 @@ trait PresencesBase
 
         $sharedPresenceId = Id::unique();
 
-        $victim = $this->client->call(
+        $victim = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . $sharedPresenceId,
             $headersUser1,
@@ -1515,7 +1537,7 @@ trait PresencesBase
         $this->assertEquals($sharedPresenceId, $victim['body']['$id']);
         $this->assertEquals($user1['$id'], $victim['body']['userId']);
 
-        $attack = $this->client->call(
+        $attack = $this->callPresences(
             Client::METHOD_PUT,
             '/presences/' . $sharedPresenceId,
             $headersUser2,
@@ -1542,7 +1564,7 @@ trait PresencesBase
                 'x-appwrite-project' => $projectId,
                 'x-appwrite-key' => $this->getPresenceApiKey(),
             ];
-        $check = $this->client->call(
+        $check = $this->callPresences(
             Client::METHOD_GET,
             '/presences/' . $sharedPresenceId,
             $checkHeaders

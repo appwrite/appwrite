@@ -44,7 +44,8 @@ pub(in crate::platform) fn formats(context: &mut Context) {
     }
     let locale = string_param(&context.request, "locale")
         .unwrap_or_else(|| context.request.header_or_empty("x-appwrite-locale").to_owned());
-    if !locale.is_empty() && state.translations.has(&locale) {
+    // Only a code of the catalog counts, as in PHP: `de-unknown` is not `de`.
+    if state.locale_codes.as_deref().is_some_and(|codes| crate::locale::codes::contains(codes, &locale)) {
         context.locale = locale;
     }
 }

@@ -92,7 +92,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     let upload_id = query(&context.request, "uploadId", "");
     if !upload_id.is_empty() {
         let mp_lock = multipart_lock_key(&context.project.id, &upload_id);
-        with_lock(context, &mp_lock, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+        with_lock(&context.state, &mp_lock, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
             let upload = multipart_upload_for_bucket(context, &upload_id, &bucket_id, &key).await?;
             delete_multipart_upload(context, storage.as_ref(), &bucket_doc, &upload).await
         })
@@ -103,7 +103,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     // DeleteObject (`DELETE /v1/s3/<bucket>/<key>`)
     let collection = schema::bucket_collection(&sequence_text(&bucket_doc));
     let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &key);
-    let file = with_lock(context, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+    let file = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
         let Some(file) = find_object(&db, &bucket_doc, &key).await? else {
             return Ok(None);
         };

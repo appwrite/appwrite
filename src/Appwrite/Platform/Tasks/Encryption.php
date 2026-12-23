@@ -474,15 +474,15 @@ class Encryption extends Action
                     if ($file->getAttribute('openSSLCipher') === Cipher::NAME) {
                         // Only the file's own key is under the old version: wrap it again, the stored bytes stay as they are
                         $metadata['encryption'] = [
-                            'key' => \base64_encode(FileEncryption::cipher($metadata['encryption'] ?? throw new \RuntimeException('no file key'), $projectKeys, $project, $bucket, $file->getId())->wrap(EncryptionKey::current())),
+                            'key' => \base64_encode(FileEncryption::cipher($metadata['encryption'] ?? throw new \RuntimeException('no file key'), $projectKeys, $project, $file->getId())->wrap(EncryptionKey::current())),
                             'version' => $version,
                         ];
                         $updates = ['metadata' => $metadata, 'openSSLVersion' => $version];
                     } else {
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project, $bucket, $file->getId());
-                        $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $bucket, $file->getId())->encrypt(new FileEncryption($file, $bucket, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
+                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project);
+                        $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $file->getId())->encrypt(new FileEncryption($file, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
                         // holds the old IV and tag, and those only decrypt the old bytes. The extension stays, previews read it.

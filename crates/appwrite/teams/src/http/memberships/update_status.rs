@@ -1,4 +1,5 @@
 use appwrite_core::auth::{proofs, session::new_session, token_verify};
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::{
     documents::{self, Membership, Team, User},
     users::owner_permissions,
@@ -76,7 +77,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         accept(&db, &team, &user, &membership_id, &secret, session.as_ref(), console).await?;
     db.purge_cached_document("users", &user.id).await?;
     if let Some(verified) = verified_email {
-        context.email_verified(&verified).await?;
+        context.dispatch(&EmailVerified { user: verified }).await;
     }
     if claimed && !context.is_shadow() {
         context.mqtt_revoke(&user.id).await;

@@ -12,7 +12,6 @@ use Appwrite\Platform\Modules\Databases;
 use Appwrite\Platform\Modules\Functions;
 use Appwrite\Platform\Modules\GraphQL;
 use Appwrite\Platform\Modules\Health;
-use Appwrite\Platform\Modules\Locale;
 use Appwrite\Platform\Modules\Messaging;
 use Appwrite\Platform\Modules\Migrations;
 use Appwrite\Platform\Modules\Mock;
@@ -45,7 +44,6 @@ class Appwrite extends Platform
         $this->addModule(new Functions\Module());
         $this->addModule(new GraphQL\Module());
         $this->addModule(new Health\Module());
-        $this->addModule(new Locale\Module());
         $this->addModule(new Messaging\Module());
         $this->addModule(new Mock\Module());
         $this->addModule(new Notifications\Module());

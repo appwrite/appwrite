@@ -413,7 +413,7 @@ impl Invitation {
             message.variables.insert("owner".into(), owner.map(Json::String).unwrap_or_default());
             message.variables.insert("team".into(), Json::String(name.to_owned()));
             message.custom_mail_options = if base == mail::BRANDED {
-                mail::platform_sender(&context.config().platform)
+                mail::platform_sender(&context.mail_platform())
             } else {
                 Default::default()
             };

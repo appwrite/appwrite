@@ -100,6 +100,22 @@ final class EncryptionKeyTest extends TestCase
         EncryptionKey::decode(self::token('attacker-key'));
     }
 
+    public function testDecodeRefusesMalformedHeader(): void
+    {
+        [, $payload, $signature] = \explode('.', self::token('first-key'));
+
+        foreach ([['alg' => 'HS256', 'kid' => ['key']], ['alg' => ['HS256']]] as $header) {
+            $header = \rtrim(\strtr(\base64_encode(\json_encode($header)), '+/', '-_'), '=');
+
+            try {
+                EncryptionKey::decode("$header.$payload.$signature");
+                $this->fail('A token with a malformed header was accepted');
+            } catch (JWTException $error) {
+                $this->assertSame(JWT::ERROR_TOKEN_INVALID, $error->getCode());
+            }
+        }
+    }
+
     public function testDecodeReportsExpiryOfOldKey(): void
     {
         \putenv('_APP_OPENSSL_KEY_V2=second-key');

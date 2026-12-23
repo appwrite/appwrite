@@ -61,14 +61,14 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     }
 }
 
-/// `error` as the edition answers it: a pool exhaustion with [`crate::platform::Hooks::pool_exhausted`]'s
-/// type and its description, where the edition has one, told whether the request
-/// `may_have_applied` a write before.
+/// `error` as the edition answers it: a database failure with
+/// [`crate::platform::Hooks::database_failure`]'s type and its description, where the edition has
+/// one, told whether the request `may_have_applied` a write before.
 fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
-    if !error.is_pool_exhausted() {
+    let Some(failure) = error.database_failure() else {
         return error;
-    }
-    match hooks.pool_exhausted(may_have_applied) {
+    };
+    match hooks.database_failure(failure, may_have_applied) {
         Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
         None => error,
     }
@@ -154,8 +154,8 @@ fn xml_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{CustomType, ErrorType, POOL_EXHAUSTED};
-    use crate::platform::DefaultHooks;
+    use crate::error::{COMMIT_UNCONFIRMED, CustomType, ErrorType, POOL_EXHAUSTED};
+    use crate::platform::{DatabaseFailure, DefaultHooks};
 
     static UNAVAILABLE: CustomType =
         CustomType { name: "database_unavailable", code: 503, description: "Retry.", publish: false };
@@ -164,8 +164,9 @@ mod tests {
 
     struct Refusing;
     impl Hooks for Refusing {
-        fn pool_exhausted(&self, may_have_applied: bool) -> Option<ErrorType> {
-            Some(ErrorType::Custom(if may_have_applied { &UNKNOWN } else { &UNAVAILABLE }))
+        fn database_failure(&self, failure: DatabaseFailure, may_have_applied: bool) -> Option<ErrorType> {
+            let unknown = may_have_applied || failure == DatabaseFailure::CommitUnconfirmed;
+            Some(ErrorType::Custom(if unknown { &UNKNOWN } else { &UNAVAILABLE }))
         }
     }
 
@@ -197,5 +198,19 @@ mod tests {
         );
         let other = edition(&Refusing, Error::internal("Pool 'p' could not provide"), false);
         assert_eq!((other.kind, other.status()), (ErrorType::GeneralUnknown, 500));
+    }
+
+    /// CE answers a commit that could not be confirmed as `general_unknown`; an edition with its
+    /// own types answers it with that type's code and description. Neither asks for a retry.
+    #[test]
+    fn an_edition_answers_an_unconfirmed_commit_with_its_own_type() {
+        let unconfirmed = || Error::with_code(ErrorType::Custom(&COMMIT_UNCONFIRMED), "Failed to commit", 500);
+        let ce = edition(&DefaultHooks, unconfirmed(), true);
+        assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
+        let own = edition(&Refusing, unconfirmed(), true);
+        assert_eq!(
+            (own.kind.name(), own.status(), own.public_message()),
+            ("database_outcome_unknown", 503, "Read back.")
+        );
     }
 }

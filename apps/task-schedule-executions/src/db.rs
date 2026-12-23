@@ -144,11 +144,10 @@ pub struct PlatformExecutionStore {
 
 impl PlatformExecutionStore {
     /// Connects to the platform console database.
-    pub async fn connect(console_dsn: &str, platform_namespace: &str) -> Result<Self, String> {
+    pub async fn connect(console_dsn: &str, platform_namespace: &str, cache: Arc<Cache>) -> Result<Self, String> {
         let pool = Pool::connect(console_dsn, PoolOptions::new("console").size(4))
             .await
             .map_err(|error| format!("console DB connect failed: {error}"))?;
-        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
         let db = Database::new(Arc::new(pool), cache);
         configure_database(&db, platform_namespace)?;
         Ok(Self { db })

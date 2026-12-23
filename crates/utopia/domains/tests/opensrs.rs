@@ -144,6 +144,15 @@ async fn update_and_read() {
     let details = UpdateDetails { auto_renew: Some(true), privacy: None };
     assert!(!a.update_domain(d, details).await.unwrap());
     assert!(a.update_domain(d, details).await.unwrap());
+    s.take();
+    s.reply(200, &response(200, 1, ""));
+    s.reply(200, &response(200, 0, ""));
+    a.remove_dnssec(d).await.unwrap();
+    assert!(a.remove_dnssec(d).await.is_err());
+    let r = s.take();
+    let body = std::str::from_utf8(r[0].body()).unwrap();
+    assert!(body.contains("<item key='action'>SET_DNSSEC_INFO</item>"));
+    assert!(body.contains("<item key='domain'>example.net</item>\n<item key=\"dnssec\">\n<dt_array>\n</dt_array>"));
     s.reply(200, &response(200, 1, "<item key='domain_auth_info'>a&amp;b</item>"));
     assert_eq!(a.get_auth_code(d).await.unwrap(), "a&b");
     s.reply(200, &response(200, 1, "<item key='status'>pending_admin</item>"));

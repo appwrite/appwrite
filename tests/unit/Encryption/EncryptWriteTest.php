@@ -279,7 +279,7 @@ final class EncryptWriteTest extends TestCase
     {
         $sequence = $this->keylessProject('alpha');
 
-        // Writes only read the version: the backfill (bin/encryption --only=keys) gives a project its key
+        // Writes only read the version: `migrate` gives a project its key
         $this->assertWriteRefused($this->projectDatabase($sequence), 'has no encryption key version');
         $this->assertTrue($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
@@ -311,7 +311,8 @@ final class EncryptWriteTest extends TestCase
             $this->skip(fn () => $this->dbForPlatform->updateDocuments('projects', new Document(['smtp' => ['enabled' => true]]), [Query::equal('$id', ['alpha'])]));
             $this->fail('A project row was written without a project key.');
         } catch (\Throwable $error) {
-            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+            // One document stands for every row, so it names no project
+            $this->assertStringContainsString('No owning project', $error->getMessage());
         }
 
         $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
@@ -332,6 +333,43 @@ final class EncryptWriteTest extends TestCase
             $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', $id, 'secret')['key']);
             $this->assertSame('after', $this->read($database, 'secrets', $id, 'secret'));
         }
+    }
+
+    /**
+     * As an account's email or phone update voids the pending invites of a console user.
+     */
+    public function testABulkUpdateOfConsoleRowsNamesItsCollection(): void
+    {
+        $this->projectKeys->create(new Document(['$id' => Owner::CONSOLE_PROJECT, '$sequence' => Owner::CONSOLE_PROJECT]), 1);
+        foreach (['one', 'two'] as $id) {
+            $this->skip(fn () => $this->dbForPlatform->createDocument('users', new Document(['$id' => $id, 'password' => 'before'])));
+        }
+
+        $this->skip(fn () => $this->dbForPlatform->updateDocuments('users', new Document(['$collection' => 'users', 'password' => ''])));
+
+        foreach (['one', 'two'] as $id) {
+            $this->assertSame('console:1', $this->stored($this->dbForPlatform, 'users', $id, 'password')['key']);
+            $this->assertSame('', $this->read($this->dbForPlatform, 'users', $id, 'password'));
+        }
+
+        $this->expectExceptionMessage('No owning project');
+        $this->skip(fn () => $this->dbForPlatform->updateDocuments('users', new Document(['password' => 'after'])));
+    }
+
+    public function testABulkUpdateOfAProjectWithoutAKeyIsNeverWritten(): void
+    {
+        $sequence = $this->keylessProject('alpha');
+        $database = $this->projectDatabase($sequence);
+        $this->storeRaw($database, 'secrets', ['$id' => 'one', 'secret' => '']);
+
+        try {
+            $this->skip(fn () => $database->updateDocuments('secrets', new Document(['secret' => 'after'])));
+            $this->fail('A value was written without a project key.');
+        } catch (\Throwable $error) {
+            $this->assertStringContainsString('has no encryption key version', $error->getMessage());
+        }
+
+        $this->assertSame('', $this->read($database, 'secrets', 'one', 'secret'));
     }
 
     public function testADatabaseOfTheProjectsOwnEncryptsWithTheVersionItWasOpenedWith(): void
@@ -398,7 +436,7 @@ final class EncryptWriteTest extends TestCase
 
         $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
 
-        // The legacy envelope (cloud#9223): the current server key version, no project key
+        // The legacy envelope: the current server key version, no project key
         $stored = $this->stored($database, 'secrets', 'one', 'secret');
         $this->assertSame(['data', 'method', 'iv', 'tag', 'version'], \array_keys($stored));
         $this->assertSame('1', $stored['version']);

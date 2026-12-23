@@ -1,5 +1,6 @@
-//! Temporary Cloud rollout check for live single creates and updates. Count at the
-//! commit boundary, even if the request never reaches a successful flush.
+//! Temporary Cloud rollout check for live single creates and updates, and for one row of each
+//! committed transaction. Count at the commit boundary, even if the request never reaches a
+//! successful flush.
 
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
@@ -88,6 +89,30 @@ pub(crate) fn sample(context: &impl ObserveWrite) -> Result<Slot, &'static str> 
 pub(crate) struct Commit(Arc<Mutex<Option<Outcome>>>);
 
 impl Commit {
+    /// The check of a replayed transaction, armed once its database transaction has committed.
+    /// `created` is the row to read back when the commit created or upserted it. As on the single
+    /// upsert route, an upsert counts as a create.
+    pub(crate) fn transaction(context: &impl ObserveWrite, created: Option<(&str, &str)>, sampled: bool) -> Self {
+        let context = context.write_observation();
+        if context.config.edition != "cloud" || context.shadow || appwrite_core::shadow::dry_run().is_some() {
+            return Self::default();
+        }
+        context.eligible_creates.add(1, &[("operation", context.operation.into())]);
+        let key = created.and_then(|(table, id)| {
+            crate::receipt::correlation(&context.config.openssl_key_v1, &context.project.id, table, id)
+        });
+        Self(Arc::new(Mutex::new(Some(Outcome {
+            route: context.operation,
+            update: created.is_none(),
+            counter: context.create_readbacks.clone(),
+            create: key.map(|key| Create::observe(&key, sampled)),
+            recheck: None,
+            row_sequence: None,
+            pre: None,
+            skip: Some("response"),
+        }))))
+    }
+
     pub(crate) fn observer(
         &self,
         context: &impl ObserveWrite,
@@ -102,6 +127,7 @@ impl Commit {
             eligible.add(1, &[("operation", route.into())]);
             *pending.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Outcome {
                 route,
+                update: is_update(route),
                 counter: counter.clone(),
                 create: key.map(|key| Create::observe(key, sampled)),
                 recheck: None,
@@ -162,6 +188,7 @@ impl Commit {
                     outcome.count(word, "none");
                     let mut log = MismatchLog {
                         route: outcome.route,
+                        update: outcome.update,
                         word,
                         pre: outcome.pre,
                         create: outcome.create.take(),
@@ -178,7 +205,7 @@ impl Commit {
                 }
                 Ok(Ok((Verdict::Changed, _, _))) => "changed",
                 Ok(Ok((Verdict::Missing, _, Some(missing))))
-                    if matches!(outcome.route, "createDocument" | "createRow") =>
+                    if matches!(outcome.route, "createDocument" | "createRow") || outcome.create.is_some() =>
                 {
                     // Once the first miss is known, cancellation or error must not hide it.
                     outcome.recheck = Some("cancelled");
@@ -228,6 +255,7 @@ struct MismatchLog {
     word: &'static str,
     pre: Option<&'static str>,
     route: &'static str,
+    update: bool,
     create: Option<Arc<Create>>,
     detail: Mismatch,
     recheck: &'static str,
@@ -235,17 +263,18 @@ struct MismatchLog {
 
 impl Drop for MismatchLog {
     fn drop(&mut self) {
-        let fields = self.detail.fields();
+        let (fields, labels) = (self.detail.fields(), self.detail.labels());
         let recheck = self.recheck;
         let route = self.route;
+        let row_sequence = self.detail.sequence();
         // Which engine wrote, and whether an update held its row until commit, so a mismatch
         // from two writers that did not serialize tells itself apart from a bad write.
         let adapter = self.detail.engine();
         let row_lock = lock_word(adapter, self.detail.row_locked());
-        if is_update(route) {
-            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, recheck, adapter, row_lock, "database update readback");
+        if self.update {
+            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, ?labels, row_sequence, recheck, adapter, row_lock, "database update readback");
         } else {
-            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, recheck, adapter, row_lock, correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
+            tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, ?labels, row_sequence, recheck, adapter, row_lock, correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
         }
     }
 }
@@ -255,6 +284,8 @@ impl Drop for MismatchLog {
 struct Outcome {
     pre: Option<&'static str>,
     route: &'static str,
+    /// Whether the row was updated. A transaction's route does not tell.
+    update: bool,
     counter: Counter,
     create: Option<Arc<Create>>,
     row_sequence: Option<u64>,
@@ -269,7 +300,11 @@ impl Outcome {
 
     fn record(&self, word: &'static str, reason: &'static str) {
         self.count(word, reason);
-        if is_update(self.route) {
+        // The counter is enough for a row that was stored as written.
+        if word == "match" {
+            return;
+        }
+        if self.update {
             tracing::info!(parent: None, route = self.route, word, pre = self.pre, reason, "database update readback");
         } else {
             tracing::info!(parent: None, route = self.route, word, reason, correlation = self.create.as_ref().map(|c| c.key.as_str()), row_sequence = self.row_sequence, recheck = self.recheck, "database create readback");

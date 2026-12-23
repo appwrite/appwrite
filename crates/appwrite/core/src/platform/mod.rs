@@ -83,6 +83,15 @@ impl ReadAhead<'_> {
     }
 }
 
+/// A database failure an edition may answer with a type of its own ([`Hooks::database_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseFailure {
+    /// A database pool lent the request no connection in time.
+    PoolExhausted,
+    /// A commit was sent but its result could not be confirmed.
+    CommitUnconfirmed,
+}
+
 /// Audit labels (`audits.event`, `audits.resource`).
 #[derive(Debug, Clone, Copy)]
 pub struct Audit {
@@ -775,10 +784,22 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// Whether `route` echoes any CORS origin with credentials disabled
+    /// (Cloud's `origin: '*'` override in `app/init/resources/request.php`).
+    fn permissive_origin(&self, _route: &Route) -> bool {
+        false
+    }
+
     /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
     /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
     /// configures its own: every project allows them as origins, and they get no certificate.
     fn platform_hostnames(&self) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The platform the request's mail is sent for (`$platform`), whose name, logo and links it
+    /// carries, in place of CE's (`app/config/platform.php`).
+    fn mail_platform(&self, _context: &Context) -> Option<Value> {
         None
     }
 
@@ -855,10 +876,18 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
-    /// acceptance invokes them after the transaction commits and before the response.
-    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async { Ok(()) })
+    /// The listeners of the event bus, in the order they run, made once at boot
+    /// (`app/listeners.php`). An edition's list takes CE's from [`crate::bus::listeners`],
+    /// without the listeners it replaces, and adds its own after them.
+    fn listeners(&self) -> Vec<Box<dyn crate::bus::Listener>> {
+        crate::bus::listeners()
+    }
+
+    /// Sends a verified webhook this region has nothing to do for to the edition's other regions
+    /// (PHP: `preprocessEvent()`), without waiting for them. `false`, with nothing sent, has PHP
+    /// serve the webhook and send the copies. An edition with several regions must override this.
+    fn forward_webhook<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
     }
 
     /// Self-hosted installations allow one console organization.
@@ -876,6 +905,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
+    /// its context exists: `context.user` is the one the action set. Keep small owned values, not
+    /// the context. Not called for a failed request or in shadow mode, which run no such hook.
+    fn finishing(&self, _context: &Context) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        None
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.
@@ -887,6 +923,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// Edits the usage message of an execution that ran within the request `context` serves,
+    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
+    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
+    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 
     /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
     /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
@@ -947,14 +990,14 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
-    /// The type a request is answered with when a database pool lent it no connection in time
-    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
-    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
-    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
-    /// write). `may_have_applied` is whether a write or transaction of the request got a
-    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
-    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
-    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    /// The type a request that ended in `failure` ([`crate::Error::database_failure`]) is
+    /// answered with, for an edition with types of its own (Cloud's `Pool` throws
+    /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
+    /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
+    /// whether an earlier write or transaction of the request may be stored
+    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
+    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
         None
     }
 
@@ -1016,6 +1059,8 @@ pub struct Finished {
     pub params: Vec<(String, String)>,
     /// The request's authorization, shared by its databases.
     pub authorization: Arc<Authorization>,
+    /// What [`Hooks::finishing`] kept of the request.
+    pub kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl Finished {
@@ -1058,8 +1103,8 @@ pub struct Platform {
 }
 
 /// The routing table, shared by the platform's clones (one per request).
-struct Routes {
-    router: Router<Arc<Route>>,
+pub(in crate::platform) struct Routes {
+    pub(in crate::platform) router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
@@ -1180,7 +1225,7 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state.clone()))
+            .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(layers::ShedLayer::new(state.is_shadow()))
