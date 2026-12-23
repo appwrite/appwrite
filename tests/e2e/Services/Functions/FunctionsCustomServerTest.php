@@ -4385,7 +4385,7 @@ final class FunctionsCustomServerTest extends Scope
                     if ($body === 'long') {
                         $this->assertStringStartsWith("[WARNING] {$kind} truncated", $execution['body'][$key]);
                     } else {
-                        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", $execution['body'][$key]);
+                        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body'][$key]);
                     }
                 }
             }, 30_000, 500);
