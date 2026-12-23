@@ -65,7 +65,7 @@ impl Conn {
     pub(crate) async fn connect(config: &Config) -> Result<Conn> {
         let user = config.user.clone().unwrap_or_else(|| "postgres".to_owned());
         let mut pg = tokio_postgres::Config::new();
-        pg.host(if config.host.is_empty() { "localhost" } else { &config.host })
+        pg.host(config.server())
             .port(config.port.unwrap_or(5432))
             .dbname(config.database.as_deref().filter(|d| !d.is_empty()).unwrap_or(&user))
             .user(&user)

@@ -30,8 +30,9 @@ impl Log {
     }
 }
 
+/// Without a host, which means `localhost`.
 fn mysql(port: u16) -> Config {
-    Config::mysql("localhost", port).user("root").password("password")
+    Config::mysql("", port).user("root").password("password")
 }
 
 async fn check(config: Config, code: (&str, Option<i64>), message: &str) {
@@ -57,6 +58,21 @@ async fn check(config: Config, code: (&str, Option<i64>), message: &str) {
     assert_eq!(lost.len(), 1);
     assert!(!lost[0].contains("cause: Other") && !lost[0].contains("cause: Abandoned"), "{lost:?}");
     assert!(lost[0].ends_with(", host: localhost, idle: 1s)"), "{lost:?}");
+
+    // Closed again after a statement that ran on a new connection: its own time isn't idle time.
+    close(&mut connection, &mut other).await;
+    let slow = if config.driver == Driver::Postgres {
+        "SELECT pg_backend_pid()::text, pg_sleep(1.2)::text"
+    } else {
+        "SELECT CONNECTION_ID(), SLEEP(1.2)"
+    };
+    let rows = connection.query(slow, &[]).await.unwrap();
+    kill(as_str(&rows.rows[0][0]).unwrap(), &mut other).await;
+    utopia_async::sleep(Duration::from_millis(100)).await;
+    connection.query("SELECT 1", &[]).await.unwrap();
+    let lost = log.lost();
+    assert_eq!(lost.len(), 2);
+    assert!(lost[1].ends_with(", host: localhost, idle: 0s)"), "{lost:?}");
 
     // Closed inside a transaction: the caller gets the error it always got.
     connection.begin().await.unwrap();
@@ -89,10 +105,15 @@ async fn close(connection: &mut Connection, other: &mut Connection) {
     let postgres = connection.driver() == Driver::Postgres;
     let own = if postgres { "SELECT pg_backend_pid()::text" } else { "SELECT CONNECTION_ID()" };
     let rows = connection.query(own, &[]).await.unwrap();
-    let id = as_str(&rows.rows[0][0]).unwrap();
+    kill(as_str(&rows.rows[0][0]).unwrap(), other).await;
+    utopia_async::sleep(Duration::from_secs(1)).await;
+}
+
+/// Has the server close the connection `id`.
+async fn kill(id: &str, other: &mut Connection) {
+    let postgres = other.driver() == Driver::Postgres;
     let sql = if postgres { format!("SELECT pg_terminate_backend({id})") } else { format!("KILL {id}") };
     other.batch(&sql).await.unwrap();
-    utopia_async::sleep(Duration::from_secs(1)).await;
 }
 
 /// The code and message of a MySQL connection that is gone.

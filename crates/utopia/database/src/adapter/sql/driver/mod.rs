@@ -215,6 +215,11 @@ impl Config {
         self.hostname.as_deref().unwrap_or(&self.host)
     }
 
+    /// The server MariaDB/MySQL and PostgreSQL connect to: the host, `localhost` when it is empty.
+    pub(crate) fn server(&self) -> &str {
+        if self.host.is_empty() { "localhost" } else { &self.host }
+    }
+
     /// Whether a MariaDB/MySQL or PostgreSQL connection uses TLS (see [`Config::tls`](Config#structfield.tls)).
     #[must_use]
     pub fn tls(mut self, tls: bool) -> Self {
@@ -659,6 +664,7 @@ impl Connection {
                 }
                 let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
                 let Some((text, values)) = bound else { return Ok(Rows::default()) };
+                let _using = Using(&mut self.used_at);
                 self.link.query(driver, &text, values).await
             }
             other => other,
@@ -697,6 +703,7 @@ impl Connection {
                     self.lost = Some(e.clone());
                     return Err(e);
                 }
+                let _using = Using(&mut self.used_at);
                 self.link.batch(driver, sql).await
             }
             other => other,
@@ -753,6 +760,7 @@ impl Connection {
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e, idle).await?;
                 if op == Control::Begin && !in_transaction {
+                    let _using = Using(&mut self.used_at);
                     return self.link.batch(driver, sql).await.map(|_| ());
                 }
                 if op != Control::Rollback {
@@ -863,7 +871,7 @@ impl Connection {
         tracing::warn!(
             "[Database] Lost connection detected. Reconnecting... (cause: {}, host: {}, idle: {:.0}s)",
             self.link.cause(),
-            self.config.host,
+            self.config.server(),
             idle.as_secs_f64(),
         );
         if let Err(reconnect) = self.reconnect().await {

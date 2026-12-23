@@ -48,9 +48,8 @@ const CLOSED: &str = "ConnectionClosed";
 impl Conn {
     /// Connects over TCP with utf8mb4, the configured database selected.
     pub(crate) async fn connect(config: &Config) -> Result<Conn> {
-        let host = if config.host.is_empty() { "localhost".to_owned() } else { config.host.clone() };
         let opts = OptsBuilder::default()
-            .ip_or_hostname(host)
+            .ip_or_hostname(config.server())
             .tcp_port(config.port.unwrap_or(3306))
             .user(config.user.clone())
             .pass(config.password.clone())
