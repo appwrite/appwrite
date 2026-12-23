@@ -802,6 +802,66 @@ mod tests {
         assert_eq!(outcomes(&telemetry), ["forwarded"; 4]);
     }
 
+    /// A PHP API that reads each request and then closes the connection, or holds it open.
+    fn silent(hold: bool) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = sent.clone();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let _ = stream.read(&mut [0u8; 4096]);
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if hold {
+                    held.push(stream);
+                }
+            }
+        });
+        (endpoint, sent)
+    }
+
+    /// Only a request PHP may have received has an unknown outcome, and it is never sent again.
+    #[utopia_async::test]
+    async fn an_unconfirmed_handover_is_answered_as_the_edition_says() {
+        use http_body_util::BodyExt;
+
+        let refused = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", listener.local_addr().unwrap())
+        };
+        let never = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (broken, broken_sent) = silent(false);
+        let (slow, slow_sent) = silent(true);
+        for (endpoint, sent, unknown) in [
+            (refused, never.clone(), false),
+            ("http://php.invalid".to_owned(), never, false),
+            (broken, broken_sent, true),
+            (slow, slow_sent, true),
+        ] {
+            let telemetry = MemoryTelemetry::new();
+            let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+                .waiting(std::time::Duration::from_millis(500))
+                .answering(|method, route| {
+                    (method == "POST" && route == "/v1/users")
+                        .then(|| Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "\"unknown\""))
+                });
+            let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
+            let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
+            let response = service.call(request).await.unwrap();
+            let answered = (response.status_code(), Fallback::declined(&response));
+            assert_eq!(answered, if unknown { (500, false) } else { (405, true) }, "{endpoint}");
+            let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(body.as_ref(), if unknown { &b"\"unknown\""[..] } else { b"{}" }, "{endpoint}");
+            assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), usize::from(unknown), "{endpoint}");
+            // A route the edition has no answer for keeps the refusal.
+            assert_eq!(answer(&mut service, "PUT", &[]).await, (405, true), "{endpoint}");
+            assert_eq!(outcomes(&telemetry), ["failed"; 2]);
+        }
+    }
+
     #[utopia_async::test]
     async fn without_a_fallback_a_declined_request_is_refused() {
         let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });

@@ -995,6 +995,15 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The type a request of `method` and `route` is answered with when it was handed to PHP
+    /// ([`crate::fallback`]) and may have been served, but no answer came back: the connection
+    /// broke or timed out. Its description is sent whatever its code is. For a route whose
+    /// request must not be repeated blindly. `None`, the default, answers with the refusal, as
+    /// for a request that was never sent.
+    fn handover_unconfirmed(&self, _method: &str, _route: &str) -> Option<crate::ErrorType> {
+        None
+    }
+
     /// The hooks added to every project database (`dbForProject`, and each database the
     /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
     /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
@@ -1213,7 +1222,14 @@ impl Platform {
                     gauge.record(self.routes.retired_unmatched.len(), &[("status", "unknown".into())]);
                 }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
-                Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
+                let answering = state.clone();
+                let fallback = Fallback::new(endpoint, state.fallback.clone()).retiring(retired).answering(
+                    move |method, route| {
+                        let kind = answering.hooks.handover_unconfirmed(method, route)?;
+                        Some(hooks::error::described(&answering, kind))
+                    },
+                );
+                Some(Arc::new(fallback))
             }
             _ => None,
         };
