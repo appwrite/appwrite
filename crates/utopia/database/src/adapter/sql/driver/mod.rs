@@ -425,6 +425,19 @@ impl Link {
         }
     }
 
+    /// Why the connection was lost, as one fixed word.
+    fn cause(&self) -> &str {
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.cause(),
+            #[cfg(feature = "mariadb")]
+            Link::Mysql(c) => c.cause(),
+            #[cfg(feature = "sqlite")]
+            Link::Sqlite(_) => "Other",
+            Link::Closed => "ReconnectFailed",
+        }
+    }
+
     /// Whether the connection read a row large enough to renew it
     /// (MariaDB/MySQL).
     fn read_large_row(&self) -> bool {
@@ -532,6 +545,8 @@ pub struct Connection {
     renewal: Option<Renewal>,
     /// The earliest the connection is renewed again.
     renewable_at: Instant,
+    /// When the last statement ended, or the connection was opened.
+    used_at: Instant,
 }
 
 /// How often a connection is renewed at most.
@@ -567,6 +582,7 @@ impl Connection {
             regexp: false,
             renewal: None,
             renewable_at: Instant::now(),
+            used_at: Instant::now(),
         })
     }
 
@@ -616,14 +632,16 @@ impl Connection {
         let Some((text, values)) = bound else { return Ok(Rows::default()) };
         let started = Instant::now();
         let rows = self.link.query(driver, &text, values).await;
-        phase::record(phase::SQL_QUERY, started.elapsed());
+        let ended = Instant::now();
+        phase::record(phase::SQL_QUERY, ended.duration_since(started));
+        let idle = started.saturating_duration_since(std::mem::replace(&mut self.used_at, ended));
         match rows {
             Err(e) if crate::connection::is_lost(&e) => {
                 if crate::database::readback::WRITER_READBACK.try_with(|_| ()).is_ok() {
                     return Err(e);
                 }
                 let in_transaction = self.link.in_transaction();
-                self.recover(&e).await?;
+                self.recover(&e, idle).await?;
                 if in_transaction {
                     self.lost = Some(e.clone());
                     return Err(e);
@@ -656,10 +674,13 @@ impl Connection {
     async fn run_batch(&mut self, sql: &str) -> Result<u64> {
         self.guard(sql)?;
         let driver = self.config.driver;
-        match self.link.batch(driver, sql).await {
+        let idle = self.used_at.elapsed();
+        let changed = self.link.batch(driver, sql).await;
+        self.used_at = Instant::now();
+        match changed {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
-                self.recover(&e).await?;
+                self.recover(&e, idle).await?;
                 if in_transaction {
                     self.lost = Some(e.clone());
                     return Err(e);
@@ -710,11 +731,14 @@ impl Connection {
             _ => sql,
         };
         let driver = self.config.driver;
-        match self.link.batch(driver, sql).await {
+        let idle = self.used_at.elapsed();
+        let changed = self.link.batch(driver, sql).await;
+        self.used_at = Instant::now();
+        match changed {
             Ok(_) => Ok(()),
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
-                self.recover(&e).await?;
+                self.recover(&e, idle).await?;
                 if op == Control::Begin && !in_transaction {
                     return self.link.batch(driver, sql).await.map(|_| ());
                 }
@@ -776,6 +800,7 @@ impl Connection {
         let old = std::mem::replace(&mut self.link, link);
         old.close().await;
         self.lost = None;
+        self.used_at = Instant::now();
         Ok(())
     }
 
@@ -818,10 +843,16 @@ impl Connection {
         utopia_async::spawn(old.close());
     }
 
-    /// Reconnects after `e` lost the connection, logging it.
-    async fn recover(&mut self, e: &Error) -> Result<()> {
+    /// Reconnects after `e` lost the connection, logging it with its cause, the server and how
+    /// long the connection was unused before the statement.
+    async fn recover(&mut self, e: &Error, idle: Duration) -> Result<()> {
         tracing::warn!("[Database] {}", e.message());
-        tracing::warn!("[Database] Lost connection detected. Reconnecting...");
+        tracing::warn!(
+            "[Database] Lost connection detected. Reconnecting... (cause: {}, host: {}, idle: {:.0}s)",
+            self.link.cause(),
+            self.config.host,
+            idle.as_secs_f64(),
+        );
         if let Err(reconnect) = self.reconnect().await {
             let old = std::mem::replace(&mut self.link, Link::Closed);
             old.close().await;
