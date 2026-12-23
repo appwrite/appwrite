@@ -349,8 +349,19 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Turning it on takes a few hours. Your domain keeps working.':
     '有効になるまで数時間かかります。その間もドメインは利用できます。',
   'Turning on': '有効化中',
-  'This takes a few hours. Your domain keeps working.':
-    '数時間かかります。その間もドメインは利用できます。',
+  'Signing your DNS records. This takes a few hours. Your domain keeps working.':
+    'DNS レコードに署名しています。数時間かかります。その間もドメインは利用できます。',
+  'Publishing the key at the domain registry. Your domain keeps working.':
+    'ドメインレジストリに鍵を公開しています。その間もドメインは利用できます。',
+  'DNS root': 'DNS ルート',
+  'Chain of trust: {domain} is not connected':
+    '信頼の連鎖: {domain} は接続されていません',
+  'Chain of trust: {domain} is being connected':
+    '信頼の連鎖: {domain} を接続しています',
+  'Chain of trust: {domain} is connected':
+    '信頼の連鎖: {domain} は接続されています',
+  'Chain of trust: {domain} is being disconnected':
+    '信頼の連鎖: {domain} の接続を解除しています',
   'Turn it off before you delete this domain, transfer it out or change its nameservers. Turning it off takes at least a day.':
     'ドメインの削除、他社への移管、ネームサーバーの変更を行う前に無効にしてください。無効になるまで 1 日以上かかります。',
   'Turning off': '無効化中',

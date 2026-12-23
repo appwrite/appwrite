@@ -584,8 +584,18 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Turning it on takes a few hours. Your domain keeps working.':
     'ההפעלה אורכת כמה שעות. הדומיין ממשיך לפעול.',
   'Turning on': 'בתהליך הפעלה',
-  'This takes a few hours. Your domain keeps working.':
-    'זה אורך כמה שעות. הדומיין ממשיך לפעול.',
+  'Signing your DNS records. This takes a few hours. Your domain keeps working.':
+    'רשומות ה-DNS בתהליך חתימה. זה אורך כמה שעות. הדומיין ממשיך לפעול.',
+  'Publishing the key at the domain registry. Your domain keeps working.':
+    'המפתח בתהליך פרסום ברישום הדומיינים. הדומיין ממשיך לפעול.',
+  'DNS root': 'שורש ה-DNS',
+  'Chain of trust: {domain} is not connected':
+    'שרשרת אמון: {domain} אינו מחובר',
+  'Chain of trust: {domain} is being connected':
+    'שרשרת אמון: {domain} בתהליך חיבור',
+  'Chain of trust: {domain} is connected': 'שרשרת אמון: {domain} מחובר',
+  'Chain of trust: {domain} is being disconnected':
+    'שרשרת אמון: {domain} בתהליך ניתוק',
   'Turn it off before you delete this domain, transfer it out or change its nameservers. Turning it off takes at least a day.':
     'יש להשבית לפני מחיקת הדומיין, העברתו לרשם אחר או שינוי שרתי השמות. ההשבתה אורכת יום לפחות.',
   'Turning off': 'בתהליך השבתה',

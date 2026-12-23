@@ -8,6 +8,7 @@ import { useT } from '@/lib/i18n/translate'
 import { useUpdateDomainDnssec } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
+import { DnssecChain } from './DnssecChain'
 
 const OFF = {
   label: 'Disabled',
@@ -15,15 +16,19 @@ const OFF = {
   className: 'text-yellow-600 dark:text-yellow-500',
 }
 
-const TURNING_ON = {
-  label: 'Turning on',
-  description: 'This takes a few hours. Your domain keeps working.',
-  className: 'text-blue-600 dark:text-blue-400',
-}
-
 const STATUSES: Record<DomainDnssec, typeof OFF> = {
-  enabling: TURNING_ON,
-  submitted: TURNING_ON,
+  enabling: {
+    label: 'Turning on',
+    description:
+      'Signing your DNS records. This takes a few hours. Your domain keeps working.',
+    className: 'text-blue-600 dark:text-blue-400',
+  },
+  submitted: {
+    label: 'Turning on',
+    description:
+      'Publishing the key at the domain registry. Your domain keeps working.',
+    className: 'text-blue-600 dark:text-blue-400',
+  },
   active: {
     label: 'Enabled',
     description:
@@ -77,6 +82,8 @@ export function DomainDnssecCard({ domain }: { domain: DnssecDomain }) {
           )}
         </p>
       </div>
+      <div className="border-t border-border" />
+      <DnssecChain domain={domain.domain} status={domain.dnssec ?? null} />
       <div className="border-t border-border" />
       <div className="px-6 py-4 flex items-start justify-between gap-4">
         <div className="space-y-1">

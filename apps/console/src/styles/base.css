@@ -502,6 +502,16 @@ html:not([lang='en']):not([lang='he']) {
   will-change: transform;
 }
 
+/* A highlight along the link that DNSSEC is adding to the chain of trust. */
+@keyframes dnssec-link {
+  from {
+    inset-inline-start: -33%;
+  }
+  to {
+    inset-inline-start: 100%;
+  }
+}
+
 /* Video play/pause feedback: pops in, then drifts larger while fading out */
 @keyframes video-toggle-flash {
   0% {
