@@ -1846,7 +1846,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId/operations bulk
             /v1/tablesdb/transactions/:transactionId/operations transaction
             /v1/databases/transactions/:transactionId transaction
+            /v1/databases/transactions/:transactionId transactionPermissions
             /v1/tablesdb/transactions/:transactionId transaction
+            /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
