@@ -123,8 +123,9 @@ async fn an_edition_picks_the_platform_a_mail_is_sent_for() {
     let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery"});
     let signed_up = send_json(&served, "POST", "/v1/account", &[], Some(&account)).await;
     assert_eq!(signed_up.status, 201, "{}", signed_up.body);
+    let password = json!({"email": "neo@example.com", "password": "correct horse battery"});
     for headers in [vec![], vec![("x-appwrite-platform", "Brand")]] {
-        let answer = send_json(&served, "POST", "/v1/account/sessions/email", &headers, Some(&account)).await;
+        let answer = send_json(&served, "POST", "/v1/account/sessions/email", &headers, Some(&password)).await;
         assert_eq!(answer.status, 201, "{}", answer.body);
         support::settle().await;
     }
