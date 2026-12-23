@@ -59,11 +59,11 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let total = Topic::total(&target.provider_type)?;
 
     let id = if subscriber_id == "unique()" { unique_id() } else { subscriber_id };
-    let row = Subscriber::row(&id, &topic_id, &topic, &target, &owner);
+    let row = Subscriber::row(&id, &topic, &target, &owner);
 
     context.commit();
-    let created = insert(&db, row, &topic_id, total).await?;
-    context.event_param("topicId", topic_id);
+    let created = insert(&db, row, topic.id(), total).await?;
+    context.event_param("topicId", topic.id());
     context.event_param("subscriberId", id);
 
     Ok(context.created(&Subscriber::created(&created, target, owner)))

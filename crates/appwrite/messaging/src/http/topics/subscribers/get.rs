@@ -30,8 +30,8 @@ pub const ROUTE: Route = route!(
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    Topic::for_subscribers(&db, &params.topic_id).await?;
-    let subscriber = Subscriber::load(&db, &params.topic_id, &params.subscriber_id).await?;
+    let topic = Topic::for_subscribers(&db, &params.topic_id).await?;
+    let subscriber = Subscriber::load(&db, &topic, &params.subscriber_id).await?;
     let subscriber = subscriber.with_target(&db).await?;
     Ok(context.ok(&subscriber))
 }

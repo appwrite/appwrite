@@ -42,7 +42,11 @@ impl Stack {
     }
 
     async fn remove(&self, id: &str) -> Answer {
-        send(&self.platform, "DELETE", &format!("{NEWS}/{id}"), &[self.caller()]).await
+        self.remove_as(id, self.caller()).await
+    }
+
+    async fn remove_as(&self, id: &str, caller: (&str, &str)) -> Answer {
+        send(&self.platform, "DELETE", &format!("{NEWS}/{id}"), &[caller]).await
     }
 
     fn caller(&self) -> (&str, &str) {
@@ -151,6 +155,25 @@ async fn a_subscriber_whose_target_is_gone_can_be_removed() {
 }
 
 #[utopia_async::test]
+async fn a_user_removes_only_their_own_subscriber() {
+    let stack = Stack::new("own").await;
+    let project = &stack.seeded.project;
+    project.delete_document("subscribers", "sb2").await.unwrap();
+    assert_eq!(stack.add("t1", "hers", "tg2", stack.caller()).await.status, 201);
+    assert_eq!(stack.add("t1", "his", "tg3", ADA).await.status, 201);
+    assert_eq!(stack.remove_as("hers", ADA).await.refusal(), (404, "subscriber_not_found"));
+    assert_eq!(stack.remove_as("his", ADA).await.status, 204);
+    assert!(!stack.row("hers").await.is_empty());
+}
+
+#[utopia_async::test]
+async fn a_target_whose_user_is_gone_is_not_found() {
+    let stack = Stack::new("orphan").await;
+    stack.seeded.project.delete_document("users", "u2").await.unwrap();
+    assert_eq!(stack.add("t2", "late", "tg2", stack.caller()).await.refusal(), (404, "user_target_not_found"));
+}
+
+#[utopia_async::test]
 async fn a_count_already_at_zero_does_not_keep_the_subscriber() {
     let stack = Stack::new("drift").await;
     let mut drifted = Document::default();
@@ -174,7 +197,8 @@ async fn repeats_at_the_same_time_count_once() {
     let added = adds.iter().find(|answer| answer.status == 201).unwrap();
     let id = added.body["$id"].as_str().unwrap();
     let removes = futures_util::future::join_all([(); 4].map(|()| stack.remove(id))).await;
-    assert!(removes.iter().all(|answer| matches!(answer.status, 204 | 404)));
-    assert!(removes.iter().any(|answer| answer.status == 204));
+    let mut statuses: Vec<u16> = removes.iter().map(|answer| answer.status).collect();
+    statuses.sort_unstable();
+    assert_eq!(statuses, [204, 404, 404, 404]);
     assert_eq!(stack.total("pushTotal").await, Some(1));
 }

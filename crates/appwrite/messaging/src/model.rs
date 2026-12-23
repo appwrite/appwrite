@@ -141,6 +141,11 @@ impl Topic {
             .ok_or_else(|| Error::new(ErrorType::TopicNotFound))
     }
 
+    /// The stored ID, which a database may also find by another case.
+    pub fn id(&self) -> &str {
+        &self.metadata.id
+    }
+
     pub fn subscriber_filter(&self) -> Query {
         Query::equal("topicInternalId", [self.sequence.clone()])
     }
@@ -220,13 +225,13 @@ impl Owner {
 
 impl Subscriber {
     /// The row that subscribes `target` to `topic`. Its owner may read and delete it.
-    pub fn row(id: &str, topic_id: &str, topic: &Topic, target: &Target, owner: &Owner) -> Document {
+    pub fn row(id: &str, topic: &Topic, target: &Target, owner: &Owner) -> Document {
         let role = Role::user(&owner.id, "");
         let provider_type = target.provider_type.as_str();
         let mut row = Document::default();
         row.put("$id", Value::from(id));
         row.put("$permissions", documents::strings(&[Permission::read(&role), Permission::delete(&role)]));
-        row.put("topicId", Value::from(topic_id));
+        row.put("topicId", Value::from(topic.id()));
         row.put("topicInternalId", documents::internal_id(&topic.sequence));
         row.put("targetId", Value::from(target.id.as_str()));
         row.put("targetInternalId", documents::internal_id(&target.sequence));
@@ -241,11 +246,15 @@ impl Subscriber {
         Self { target, user_name: owner.name, ..Self::from(row) }
     }
 
-    pub async fn load(db: &Database, topic_id: &str, id: &str) -> Result<Self> {
+    pub async fn load(db: &Database, topic: &Topic, id: &str) -> Result<Self> {
         documents::get::<Self>(db, "subscribers", id)
             .await?
-            .filter(|subscriber| subscriber.topic_id == topic_id)
+            .filter(|subscriber| subscriber.topic_id == topic.id())
             .ok_or_else(|| Error::new(ErrorType::SubscriberNotFound))
+    }
+
+    pub fn id(&self) -> &str {
+        &self.metadata.id
     }
 
     pub fn user_id(&self) -> &str {
