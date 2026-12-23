@@ -8,6 +8,8 @@ class Folder extends Validator
 {
     public const MAX_LENGTH = 2048;
 
+    private const string CONTROL_CHARACTERS = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x7F";
+
     public function getDescription(): string
     {
         return 'Folder must be `/`-separated segments without empty, `.`, or `..` segments, must not start with `/`, must not contain control characters, and must be at most ' . self::MAX_LENGTH . ' characters long including the trailing slash.';
@@ -27,7 +29,7 @@ class Folder extends Validator
             return false;
         }
 
-        if (\preg_match('/[\x00-\x1F\x7F]/', $value)) {
+        if (\strcspn($value, self::CONTROL_CHARACTERS) !== \strlen($value)) {
             return false;
         }
 
