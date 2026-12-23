@@ -37,7 +37,7 @@ class Delete extends Action
             ->desc('Delete subscriber')
             ->groups(['api', 'messaging'])
             ->label('audits.event', 'subscriber.delete')
-            ->label('audits.resource', 'subscriber/{request.$subscriberId}')
+            ->label('audits.resource', 'subscriber/{request.subscriberId}')
             ->label('event', 'topics.[topicId].subscribers.[subscriberId].delete')
             ->label('scope', 'subscribers.write')
             ->label('resourceType', RESOURCE_TYPE_SUBSCRIBERS)
@@ -80,9 +80,8 @@ class Delete extends Action
             throw new Exception(Exception::SUBSCRIBER_NOT_FOUND);
         }
 
-        $target = $dbForProject->getDocument('targets', $subscriber->getAttribute('targetId'));
-
-        $totalAttribute = match ($target->getAttribute('providerType')) {
+        // The subscriber's own type: its target may already be deleted
+        $totalAttribute = match ($subscriber->getAttribute('providerType')) {
             MESSAGE_TYPE_EMAIL => 'emailTotal',
             MESSAGE_TYPE_SMS => 'smsTotal',
             MESSAGE_TYPE_PUSH => 'pushTotal',
