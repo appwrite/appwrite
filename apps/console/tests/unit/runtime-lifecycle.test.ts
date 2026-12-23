@@ -24,6 +24,13 @@ describe('lifecycleBanner', () => {
     expect(
       lifecycleBanner(runtime({ stage: 'sunset' }), day('2027-01-01')),
     ).toBeNull()
+    // A stage this console doesn't know shows nothing, even with dates that have passed.
+    expect(
+      lifecycleBanner(
+        runtime({ stage: 'sunset', ...node22 }),
+        day('2027-07-01'),
+      ),
+    ).toBeNull()
   })
 
   test(`gives a notice from ${NOTICE_DAYS} days before end of life`, () => {

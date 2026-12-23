@@ -18,6 +18,15 @@ export type RuntimeWithLifecycle = Models.Runtime & {
   replacement?: string | null
 }
 
+/** The stages this console knows; a stage added later shows no banner. */
+const KNOWN_STAGES = [
+  'supported',
+  'deprecated',
+  'frozen',
+  'migrated',
+  'removed',
+]
+
 /** How long before end of life a resource on the version gets a notice. */
 export const NOTICE_DAYS = 90
 
@@ -66,7 +75,7 @@ export function lifecycleBanner(
   runtime: RuntimeWithLifecycle | undefined,
   now: Date,
 ): LifecycleBanner | null {
-  if (!runtime?.stage) return null
+  if (!runtime?.stage || !KNOWN_STAGES.includes(runtime.stage)) return null
   const replacement = runtime.replacement ?? null
 
   switch (stageAt(runtime, now)) {
