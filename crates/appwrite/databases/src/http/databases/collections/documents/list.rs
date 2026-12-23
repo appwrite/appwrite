@@ -226,7 +226,7 @@ pub(crate) async fn list(
                 table = parents.table,
                 server = server(&dsn, &project_dsn),
                 duration_ms = running.elapsed().as_millis() as u64,
-                alone = in_flight.as_ref().is_some_and(InFlight::alone),
+                one_at_a_time = in_flight.as_ref().is_some_and(InFlight::alone),
                 "a list timed out"
             );
         }
