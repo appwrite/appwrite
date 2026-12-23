@@ -6,8 +6,10 @@ mod support;
 
 use appwrite_databases::unported::Unported;
 use serde_json::{Value as Json, json};
-use support::{ADA, BOB, Hashes, Stack, key, remove_databases, stack, stack_with_cache};
-use utopia_database::Query;
+use support::{
+    ADA, BOB, Hashes, Stack, collection_of, column, document, key, remove_databases, stack, stack_with_cache,
+};
+use utopia_database::{Attribute, Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
@@ -179,6 +181,60 @@ async fn an_aggregation_answers_aggregate_rows() {
     assert_eq!(answer.status, 200, "{}", answer.raw);
     assert_eq!(answer.body["documents"].as_array().map(Vec::len), Some(1), "{}", answer.raw);
     remove_databases("aggregate");
+}
+
+/// Each value of an encrypted column has a random IV of its own, so a list that compares or
+/// combines the stored values answers 400. One that counts them, or reads another column, is served.
+#[utopia_async::test]
+async fn aggregations_of_an_encrypted_column_are_refused() {
+    const VAULTS: &str = "/v1/databases/legacy/collections/vaults/documents";
+    let stack = stack("encrypted-aggregate").await;
+    let seeded = &stack.seeded;
+    let columns = vec![
+        column(Attribute::string("label", 128), "string"),
+        column(Attribute::integer("rank"), "integer"),
+        column(Attribute::string("secret", 2048).filters(["encrypt"]), "string"),
+    ];
+    let vaults =
+        collection_of(&seeded.db, &seeded.legacy, "legacy", "vaults", &["read(\"any\")"], false, true, columns).await;
+    for (id, rank) in [("v1", 1), ("v2", 2)] {
+        let fields = [("label", Value::from("same")), ("rank", Value::Int(rank)), ("secret", Value::from("sealed"))];
+        seeded.db.create_document(&vaults, document(id, &["any"], &fields)).await.unwrap();
+    }
+
+    let aggregate = "Invalid query: Cannot aggregate encrypted attribute: secret";
+    for (queries, message) in [
+        (vec![Query::min("secret", "value")], aggregate),
+        (vec![Query::max("secret", "value")], aggregate),
+        (vec![Query::sum("secret", "value")], aggregate),
+        (vec![Query::avg("secret", "value")], aggregate),
+        (vec![Query::count_distinct("secret", "value")], aggregate),
+        (
+            vec![Query::count("*", "value"), Query::group_by(["secret"])],
+            "Invalid query: Cannot group by encrypted attribute: secret",
+        ),
+        (vec![Query::distinct(), Query::select(["secret"])], "Cannot select distinct encrypted attribute: secret"),
+    ] {
+        let answer = keyed(&stack, &with(VAULTS, &queries)).await;
+        assert_eq!(answer.status, 400, "{message}: {}", answer.raw);
+        assert_eq!(answer.kind(), "general_query_invalid", "{}", answer.raw);
+        assert_eq!(answer.body["message"], message);
+    }
+
+    for (queries, expected) in [
+        (vec![Query::count("secret", "value")], json!(2)),
+        (vec![Query::sum("rank", "value")], json!(3)),
+        (vec![Query::count("secret", "value"), Query::group_by(["label"])], json!(2)),
+    ] {
+        let answer = keyed(&stack, &with(VAULTS, &queries)).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        assert_eq!(answer.body["documents"].as_array().map(Vec::len), Some(1), "{}", answer.raw);
+        assert_eq!(answer.body["documents"][0]["value"], expected, "{}", answer.raw);
+    }
+    let answer = keyed(&stack, &with(VAULTS, &[Query::distinct(), Query::select(["label"])])).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["documents"].as_array().map(Vec::len), Some(1), "{}", answer.raw);
+    remove_databases("encrypted-aggregate");
 }
 
 /// Parents are found as `getDocument` finds them.
