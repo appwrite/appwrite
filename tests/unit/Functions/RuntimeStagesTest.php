@@ -131,12 +131,11 @@ final class RuntimeStagesTest extends TestCase
 
     public function testShippedScheduleIsValid(): void
     {
-        $file = __DIR__ . '/../../../app/config/runtime-stages.json';
-        if (!\is_file($file)) {
-            $this->markTestSkipped('app/config/runtime-stages.json is generated with the docs and not present yet.');
-        }
+        // Enforcement loads this file at boot, and refuses to start when it's missing or invalid.
+        $stages = RuntimeStages::load('enabled', __DIR__ . '/../../../app/config/runtime-stages.json', '');
 
-        $this->assertSame(RuntimeStages::SUPPORTED, RuntimeStages::load('enabled', $file, '')->stage('node-26', self::at('2027-01-01')));
+        $this->assertSame(RuntimeStages::SUPPORTED, $stages->stage('node-26', self::at('2027-01-01')));
+        $this->assertSame(RuntimeStages::FROZEN, $stages->stage('node-16.0', self::at('2027-02-28')));
     }
 
     private function schedule(): string
