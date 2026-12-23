@@ -15,7 +15,8 @@ class SignatureV4
     private const MAX_PRESIGNED_EXPIRY = 604800;
 
     /**
-     * The AWS access key ID is the Appwrite project ID; the AWS secret is an Appwrite API key secret.
+     * The AWS access key ID is the Appwrite project ID, or `<projectId>/<environmentId>` for an environment of the
+     * project; the AWS secret is an Appwrite API key secret.
      *
      * @return Document The project API key whose secret signed the request
      */
@@ -54,23 +55,28 @@ class SignatureV4
             $presigned = false;
         }
 
+        // The scope is the last four parts: the access key of an environment has a slash of its own
+        $accessKey = \implode('/', \array_slice($credential, 0, -4));
+        $credential = \array_slice($credential, -4);
+
         if (
-            \count($credential) !== 5
+            \count($credential) !== 4
+            || $credential[0] === ''
             || $credential[1] === ''
-            || $credential[2] === ''
-            || $credential[3] !== 's3'
-            || $credential[4] !== 'aws4_request'
+            || $credential[2] !== 's3'
+            || $credential[3] !== 'aws4_request'
         ) {
             throw new Exception(Exception::USER_UNAUTHORIZED, 'Invalid AWS Signature V4 credential scope.');
         }
 
-        $projectId = $credential[0];
-
-        if ($projectId === '') {
+        if ($accessKey === '') {
             throw new Exception(Exception::USER_UNAUTHORIZED, 'Missing AWS credential project ID.');
         }
 
-        if ($projectId !== $project->getId()) {
+        $parentId = (string) $project->getAttribute('parentId', '');
+        $environmentKey = $parentId === '' ? '' : $parentId . '/' . $project->getAttribute('environmentId', '');
+
+        if ($accessKey !== $project->getId() && $accessKey !== $environmentKey) {
             throw new Exception(Exception::USER_UNAUTHORIZED, 'AWS credential project ID does not belong to the selected project.');
         }
 
@@ -93,12 +99,12 @@ class SignatureV4
         $this->verifySignedAmzHeaders($request, $normalizedSignedHeaders);
 
         if ($presigned) {
-            $this->validatePresignedDate($date, $credential[1], (string) $expires);
+            $this->validatePresignedDate($date, $credential[0], (string) $expires);
         } else {
-            $this->validateDate($date, $credential[1]);
+            $this->validateDate($date, $credential[0]);
         }
 
-        $scope = \implode('/', \array_slice($credential, 1, 4));
+        $scope = \implode('/', $credential);
         $keys = $this->keys($project);
         $methods = [\strtoupper($request->getMethod())];
         // Fastly may rewrite HeadObject/HeadBucket to GET while forwarding the
@@ -115,7 +121,7 @@ class SignatureV4
 
             foreach ($keys as $key) {
                 $secret = (string) $key->getAttribute('secret');
-                $signingKey = $this->signingKey($secret, $credential[1], $credential[2], $credential[3]);
+                $signingKey = $this->signingKey($secret, $credential[0], $credential[1], $credential[2]);
                 $expected = \hash_hmac('sha256', $stringToSign, $signingKey);
 
                 if (!\hash_equals($expected, $signature)) {
