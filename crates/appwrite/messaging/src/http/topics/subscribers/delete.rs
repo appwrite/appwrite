@@ -63,7 +63,7 @@ async fn still_subscribed(db: &Database, topic: &Topic, user_id: &str) -> bool {
     match db.authorization().skip(db.find_one("subscribers", others)).await {
         Ok(other) => !other.is_empty(),
         Err(error) => {
-            tracing::error!(kind = ?error.kind(), "Failed to read the user's other subscribers");
+            tracing::error!(error = %error, "Failed to read the user's other subscribers");
             false
         }
     }
