@@ -16,6 +16,9 @@ final class Redaction
 {
     public const string MASK = '***';
 
+    /** Shorter lines of a multi-line secret, such as a lone brace, are not masked on their own. */
+    private const int MIN_LINE_LENGTH = 8;
+
     /** The characters of a JWT: base64url segments joined by dots. */
     private const string JWT_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.';
 
@@ -66,12 +69,20 @@ final class Redaction
 
     /**
      * Replace each secret, longest first so one that contains another is masked
-     * whole, then any build key.
+     * whole, then any build key. The lines of a multi-line secret are masked on
+     * their own too, as they can arrive in separate log batches.
      *
      * @param array<string> $secrets
      */
     public static function redact(string $logs, array $secrets): string
     {
+        foreach ($secrets as $secret) {
+            if (\str_contains($secret, "\n")) {
+                $lines = \array_map('trim', \explode("\n", $secret));
+                \array_push($secrets, ...\array_filter($lines, static fn (string $line): bool => \strlen($line) >= self::MIN_LINE_LENGTH));
+            }
+        }
+
         $secrets = \array_values(\array_filter($secrets, static fn (string $secret): bool => $secret !== ''));
         \usort($secrets, static fn (string $a, string $b): int => \strlen($b) <=> \strlen($a));
 
