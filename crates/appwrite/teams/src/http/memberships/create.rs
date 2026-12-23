@@ -417,7 +417,9 @@ impl Invitation {
             } else {
                 Default::default()
             };
-            context.enqueue_mail(&message).await;
+            if context.enqueue_mail(&message).await && message.smtp.is_empty() {
+                context.metric("auth.method.email", 1);
+            }
         } else if !address.phone.is_empty() {
             if context.config().sms_provider.is_empty() {
                 return Err(Error::with_message(ErrorType::GeneralPhoneDisabled, "Phone provider not configured"));

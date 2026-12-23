@@ -173,6 +173,7 @@ async fn a_password_signs_in() {
     assert_eq!(stack.audits().await, [("session.create".to_owned(), "user/neo".to_owned(), "neo".to_owned())]);
     // The account's first session sends no alert; the next one does.
     assert!(stack.queued("v1-mails").await.is_empty());
+    assert_eq!(stack.counted_emails().await, 0);
     let alias = stack.send("POST", "/v1/account/sessions", &[], body.clone()).await;
     assert_eq!(alias.status, 201, "{}", alias.body);
     let mails = stack.queued("v1-mails").await;
@@ -181,6 +182,7 @@ async fn a_password_signs_in() {
     assert_eq!((&mails[0]["variables"]["user"], &mails[0]["variables"]["device"]), (&json!("Neo"), &json!("UNKNOWN")));
     assert!(mails[0]["bodyTemplate"].as_str().unwrap().ends_with("/app/config/locale/templates/email-base.tpl"));
     assert_eq!(mails[0]["smtp"], json!([]));
+    assert_eq!(stack.counted_emails().await, 1);
     // Each sign-in is one event, and a password proves no address.
     assert_eq!(stack.dispatched.take(), [("SessionCreated", "neo".to_owned()), ("SessionCreated", "neo".to_owned())]);
 
@@ -260,6 +262,7 @@ async fn an_email_code_signs_in_and_claims_the_account() {
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!((&mails[0]["template"], &mails[0]["recipient"]), (&json!("otp"), &json!("otp@example.com")));
     assert_eq!(mails[0]["variables"]["phrase"], json!(phrase));
+    assert_eq!(stack.counted_emails().await, 1);
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
     assert!(code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()), "{code}");
     let token = stack.document("tokens", &token_id).await;
@@ -319,6 +322,29 @@ async fn an_email_code_signs_in_and_claims_the_account() {
 }
 
 #[utopia_async::test]
+async fn emails_through_the_project_s_own_smtp_are_not_counted() {
+    let stack = stack_configured("custom_smtp", r#"{"sessionAlerts": true}"#, senders).await;
+    let mut project = utopia_database::Document::default();
+    project.put("smtp", Value::from_json(&json!({"enabled": true, "host": "smtp.example.com", "port": 587})));
+    stack.console.update_document("projects", "p1", project).await.unwrap();
+
+    let answer = stack.send("POST", "/v1/account/tokens/email", &[], json!({"email": "ada@example.com"})).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    sign_up(&stack, "neo", "neo@example.com").await;
+    let body = json!({"email": "neo@example.com", "password": "correct horse battery"});
+    for _ in 0..2 {
+        let answer = stack.send("POST", "/v1/account/sessions/email", &[], body.clone()).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+    }
+    let mails = stack.queued("v1-mails").await;
+    let sent: Vec<_> = mails.iter().map(|mail| (&mail["template"], &mail["smtp"]["host"])).collect();
+    let host = json!("smtp.example.com");
+    assert_eq!(sent, [(&json!("otp"), &host), (&json!("session-alert"), &host)]);
+    assert_eq!(stack.counted_emails().await, 0);
+    remove_databases("custom_smtp");
+}
+
+#[utopia_async::test]
 async fn a_magic_url_signs_in() {
     let stack = stack_configured("magic_url", "{}", senders).await;
     let body = json!({"userId": "mu", "email": "mu@example.com"});
@@ -329,6 +355,7 @@ async fn a_magic_url_signs_in() {
     let mails = stack.queued("v1-mails").await;
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!((&mails[0]["template"], &mails[0]["bodyTemplate"]), (&json!("magic-url"), &json!("")));
+    assert_eq!(stack.counted_emails().await, 1);
     let redirect = mails[0]["variables"]["redirect"].as_str().unwrap().to_owned();
     assert!(redirect.contains("/auth/magic-url?userId=mu&tokenId="), "{redirect}");
     let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();

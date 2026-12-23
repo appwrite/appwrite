@@ -769,6 +769,59 @@ final class UsageCustomServerTest extends Scope
         }, 60_000, 500);
     }
 
+    public function testAuthEmailsAreMetered(): void
+    {
+        self::$project = $this->getProject(true);
+        $this->waitForUsageStats();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $email = \uniqid() . '@appwrite.io';
+
+        // The project fixture sends through its own SMTP server, which is not counted.
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/smtp', $headers, ['enabled' => false]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        // Nothing is sent to an address without an account.
+        foreach ([$email, \uniqid() . '@appwrite.io'] as $recipient) {
+            $response = $this->client->call(Client::METHOD_POST, '/account/recovery', $headers, [
+                'email' => $recipient,
+                'url' => 'http://localhost/recovery',
+            ]);
+            $this->assertSame(201, $response['headers']['status-code']);
+        }
+
+        $usageHeaders = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['usage.read'])]);
+        $this->assertEventually(function () use ($usageHeaders) {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
+                'metrics' => ['network.requests', METRIC_AUTH_METHOD_EMAIL],
+                'dimensions' => ['path'],
+                'queries' => [Query::startsWith('path', '/v1/account/')->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            [$requests, $emails] = \array_map(
+                fn (array $metric) => \array_column($metric['points'], 'value', 'path'),
+                $response['body']['metrics'],
+            );
+            $this->assertEquals(['/v1/account/tokens/email' => 1, '/v1/account/tokens/magic-url' => 1, '/v1/account/recovery' => 2], $requests);
+            $this->assertEquals(['/v1/account/tokens/magic-url' => 1, '/v1/account/recovery' => 1], $emails);
+        }, 60_000, 500);
+    }
+
     public function testListEventsRanksTopPaths(): void
     {
         self::$project = $this->getProject(true);

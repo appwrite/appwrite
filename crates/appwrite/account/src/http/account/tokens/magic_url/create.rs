@@ -97,8 +97,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             console_sender: false,
         },
     )?;
-    if deliverable {
-        context.enqueue_mail(&mail).await;
+    if deliverable && context.enqueue_mail(&mail).await && mail.smtp.is_empty() {
+        context.metric("auth.method.email", 1);
     }
 
     context.events().audit_resource = Some(format!("user/{}", recipient.id()));

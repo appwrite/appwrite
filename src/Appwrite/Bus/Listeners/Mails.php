@@ -7,6 +7,7 @@ use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Event\Message\Mail as MailMessage;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Template\Template;
+use Appwrite\Usage\Context;
 use Utopia\Bus\Listener;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -32,13 +33,14 @@ class Mails extends Listener
         $this
             ->desc('Sends session alert emails')
             ->inject('publisherForMails')
+            ->inject('usage')
             ->inject('locale')
             ->inject('platform')
             ->inject('dbForProject')
             ->callback($this->handle(...));
     }
 
-    public function handle(SessionCreated $event, MailPublisher $publisherForMails, Locale $locale, array $platform, Database $dbForProject): void
+    public function handle(SessionCreated $event, MailPublisher $publisherForMails, Context $usage, Locale $locale, array $platform, Database $dbForProject): void
     {
         $project = new Document($event->project);
 
@@ -145,7 +147,7 @@ class Mails extends Listener
             ];
         }
 
-        $publisherForMails->enqueue(new MailMessage(
+        $enqueued = $publisherForMails->enqueue(new MailMessage(
             project: $project,
             recipient: $event->user['email'],
             subject: $subject,
@@ -158,5 +160,9 @@ class Mails extends Listener
             customMailOptions: $isBranded ? ['senderName' => $platform['emailSenderName']] : [],
             platform: $platform,
         ));
+
+        if ($enqueued && empty($smtpConfig)) {
+            $usage->addMetric(METRIC_AUTH_METHOD_EMAIL, 1);
+        }
     }
 }

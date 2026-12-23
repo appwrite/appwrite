@@ -145,8 +145,8 @@ impl ActionContext<'_> {
         self.0.enqueue(queue, message).await;
     }
 
-    pub async fn enqueue_mail(&self, mail: &crate::mail::Mail) {
-        mail.enqueue(self.0).await;
+    pub async fn enqueue_mail(&self, mail: &crate::mail::Mail) -> bool {
+        mail.enqueue(self.0).await
     }
 
     pub fn template_file(&self, name: &str) -> Result<Template> {

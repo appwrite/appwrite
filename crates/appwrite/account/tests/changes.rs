@@ -176,6 +176,7 @@ async fn an_email_verification_link_proves_the_address() {
     let mails = stack.queued("v1-mails").await;
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!((&mails[0]["template"], &mails[0]["recipient"]), (&json!("verification"), &json!("neo@example.com")));
+    assert_eq!(stack.counted_emails().await, 1);
     assert_eq!((&mails[0]["name"], &mails[0]["variables"]["user"]), (&json!("Neo"), &json!("Neo")));
     let redirect = mails[0]["variables"]["redirect"].as_str().unwrap().to_owned();
     assert!(redirect.starts_with("http://localhost/verify?from=mail&userId=neo&secret="), "{redirect}");
@@ -233,6 +234,7 @@ async fn an_email_verification_code_proves_the_address() {
     assert!(!answer.body["phrase"].as_str().unwrap().is_empty(), "{}", answer.body);
     let mails = stack.queued("v1-mails").await;
     assert_eq!(mails[0]["template"], "otp-verification");
+    assert_eq!(stack.counted_emails().await, 1);
     assert_eq!(mails[0]["variables"]["phrase"], answer.body["phrase"]);
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
     let redeem = json!({"userId": "neo", "secret": code});
@@ -296,6 +298,7 @@ async fn a_recovery_link_resets_the_password() {
     assert_eq!((&answer.body["userId"], &answer.body["secret"]), (&json!(token_id), &json!("")));
     let mails = stack.queued("v1-mails").await;
     assert_eq!((&mails[0]["template"], &mails[0]["recipient"]), (&json!("recovery"), &json!("neo@example.com")));
+    assert_eq!(stack.counted_emails().await, 1);
     let redirect = mails[0]["variables"]["redirect"].as_str().unwrap().to_owned();
     let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();
     assert_eq!(stack.audits().await, [("recovery.create".to_owned(), "user/neo".to_owned(), String::new())]);
@@ -312,6 +315,7 @@ async fn a_recovery_link_resets_the_password() {
         .await;
     assert_eq!(answer.status, 201, "{}", answer.body);
     assert!(stack.queued("v1-mails").await.is_empty());
+    assert_eq!(stack.counted_emails().await, 0);
     assert!(stack.document("tokens", answer.body["$id"].as_str().unwrap()).await.is_empty());
 
     let weak = json!({"userId": "neo", "secret": secret, "password": "short"});
@@ -349,6 +353,7 @@ async fn a_recovery_code_resets_the_password() {
     let token_id = answer.body["$id"].as_str().unwrap().to_owned();
     let mails = stack.queued("v1-mails").await;
     assert_eq!(mails[0]["template"], "otp-recovery");
+    assert_eq!(stack.counted_emails().await, 1);
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
 
     // An older SDK's userId is renamed to tokenId by the request filter.

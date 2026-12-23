@@ -540,6 +540,7 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::string("teamInternalId", 64),
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
+        filtered("smtp", "json"),
         filtered("oAuthProviders", "json"),
         // The onboarding hook records the app's first request here, once.
         filtered("onboarding", "json"),
@@ -1052,6 +1053,13 @@ impl Stack {
         let queued = messages(&self.sent, "LPUSH", &key);
         self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|k| *k != key));
         queued.iter().map(|message| message["payload"].clone()).collect()
+    }
+
+    /// The auth emails counted in the usage queued since the last call.
+    pub async fn counted_emails(&self) -> i64 {
+        let usage = self.queued("v1-stats-usage").await;
+        let metrics = usage.iter().flat_map(|message| message["metrics"].as_array().unwrap());
+        metrics.filter(|m| m["key"] == "auth.method.email").map(|m| m["value"].as_i64().unwrap()).sum()
     }
 
     /// Whether the cached document of user `id` was purged since the last call.

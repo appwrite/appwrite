@@ -93,7 +93,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     )?;
     if deliverable {
         mail.headers = OtpToken::headers(&secret, &context.origin(""));
-        context.enqueue_mail(&mail).await;
+        if context.enqueue_mail(&mail).await && mail.smtp.is_empty() {
+            context.metric("auth.method.email", 1);
+        }
     }
 
     context.events().audit_resource = Some(format!("user/{}", recipient.id()));
