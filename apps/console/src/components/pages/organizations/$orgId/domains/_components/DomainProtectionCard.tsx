@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -87,8 +88,13 @@ export function DomainProtectionCard({
   const run = async (action: () => Promise<unknown>, message: string) => {
     setSubmitting(true)
     try {
-      await action()
-      toast.success(message)
+      const result = await action()
+      // The bank can take a while: the card keeps saying so
+      if ((result as Models.Addon | null)?.status === 'pending') {
+        toast.info(t('Payment pending'))
+      } else {
+        toast.success(message)
+      }
     } catch (error) {
       toast.error(getErrorMessage(error))
     } finally {
