@@ -255,6 +255,8 @@ type MockOptions = {
   }
   /** Flags on every series response; not in the Console SDK model yet. */
   seriesHistory?: { summarized?: boolean; summarizedExcluded?: boolean }
+  /** Limits `seriesHistory` to the comparison series, which ends before today. */
+  seriesHistoryOnComparisonOnly?: boolean
 }
 
 const MOBILE_EVENT_COUNTS: Record<string, number> = {
@@ -491,10 +493,14 @@ async function mockAppwriteApi(
     if (apiPath === `/analytics/properties/${PROPERTY_ID}/metrics`) {
       mock.metrics.push(url)
       const metrics = metricsFor(url, options)
+      const endAt = new Date(url.searchParams.get('endAt') ?? '').getTime()
+      const flagged =
+        url.searchParams.get('interval') &&
+        (!options.seriesHistoryOnComparisonOnly || endAt < Date.now() - DAY_MS)
       return json(200, {
         total: metrics.length,
         metrics,
-        ...(url.searchParams.get('interval') ? options.seriesHistory : {}),
+        ...(flagged ? options.seriesHistory : {}),
       })
     }
     const annotationsPath = `/analytics/properties/${PROPERTY_ID}/annotations`
@@ -1823,6 +1829,24 @@ test.describe('analytics property (mocked API)', () => {
       'Hourly charts and some filters need event detail, which is kept for 180 days.',
     )
     await attachScreenshot(page, 'property-history-excluded')
+  })
+
+  test('says when only the comparison shows daily totals', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      seriesHistory: { summarized: true },
+      seriesHistoryOnComparisonOnly: true,
+    })
+    await openProperty(page)
+
+    const notice = page.getByTestId('analytics-history-notice')
+    await expect(notice).toHaveText(
+      'Days older than 180 days show daily totals',
+      { timeout: 30_000 },
+    )
+
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await page.getByRole('menuitemradio', { name: 'No comparison' }).click()
+    await expect(notice).toHaveCount(0)
   })
 
   test('shows a note in the chart tooltip and offers to add one', async ({
