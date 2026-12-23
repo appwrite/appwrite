@@ -19,7 +19,7 @@ use crate::cache::Target;
 use crate::change::Change;
 use crate::collection::Collection;
 use crate::document::{self, Document};
-use crate::error::{Error, Kind, Result};
+use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event, Written};
 use crate::operator::Operator;
 use crate::permission::PermissionType;
@@ -159,6 +159,15 @@ type Committed = Arc<Mutex<Option<(Working, HashSet<usize>)>>>;
 /// The duplicate a batch's create collided with, and the [`Database::upsert_key`]
 /// of each document the batch created (`Exception\Collision`).
 type Collided = (Error, HashSet<String>);
+
+/// Whether a create of which no document is found stored any more collided with one deleted since,
+/// so that it can run again (`mayCreateAgain()`): only when the engine named the document id as the
+/// colliding key, and no two of the created ids differ only in case, as those collide with each
+/// other.
+fn may_create_again(duplicate: &Error, created: &HashSet<String>) -> bool {
+    let folded: HashSet<String> = created.iter().map(|key| key.to_ascii_lowercase()).collect();
+    duplicate.is_marked(Mark::Identifier) && folded.len() == created.len()
+}
 
 /// A document an upsert prepared (`prepareUpsert()`'s result).
 enum Prepared {
@@ -567,13 +576,15 @@ impl Database {
     /// (`upsertBatch()`). A document with no stored document is created, and
     /// a concurrent write that created it first fails the batch: when the
     /// failed write ran in a transaction, which rolls the whole batch back,
-    /// the batch runs again, finding it stored, at most [`CREATE_RETRIES`]
-    /// times. Without a transaction the writes before it stay applied, so
+    /// the batch runs again, at most [`CREATE_RETRIES`] times. It then finds
+    /// the document stored, or, when it was deleted meanwhile and no
+    /// transaction encloses the upsert, creates it. Without a transaction the writes before it stay applied, so
     /// running them again could apply an increase twice: the failure is
     /// returned instead.
     ///
     /// Fails ([`crate::Kind::Duplicate`]) when the create collided with
-    /// nothing a locked read finds stored, or on its last attempt.
+    /// nothing a locked read finds stored and may not run again
+    /// ([`may_create_again`]), or on its last attempt.
     async fn upsert_batch(
         &self,
         upsert: &Upsert<'_>,
@@ -594,6 +605,7 @@ impl Database {
             };
             if let Some((duplicate, created)) = failure.take()
                 && !stored.iter().any(|(key, _)| created.contains(key))
+                && (upsert.adapter.in_transaction() || !may_create_again(&duplicate, &created))
             {
                 return Err(duplicate);
             }
