@@ -306,7 +306,7 @@ class Update extends Action
                                 $this->handleUpdateOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
                                 break;
                             case 'upsert':
-                                $this->handleUpsertOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
+                                $this->handleUpsertOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state, $operation->getPermissions() !== []);
                                 break;
                             case 'delete':
                                 $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
@@ -829,6 +829,7 @@ class Update extends Action
      * @param array $data
      * @param \DateTime $createdAt
      * @param array &$state
+     * @param bool $defaultPermissions Whether the permissions in the data are the default ones of a new document
      * @return void
      * @throws \Utopia\Database\Exception
      */
@@ -838,13 +839,21 @@ class Update extends Action
         ?string $documentId,
         array $data,
         \DateTime $createdAt,
-        array &$state
+        array &$state,
+        bool $defaultPermissions
     ): void {
         if ($documentId) {
             $data['$id'] = $documentId;
         }
 
         $dependent = isset($state[$collectionId][$documentId]);
+
+        // The default permissions are only for a new document
+        if ($defaultPermissions && ($dependent || !$dbForDatabases->getAuthorization()->skip(fn () => $dbForDatabases->skipRelationships(
+            fn () => $dbForDatabases->getDocument($collectionId, $documentId)
+        ))->isEmpty())) {
+            unset($data['$permissions']);
+        }
 
         if ($dependent) {
             $existingDoc = $state[$collectionId][$documentId];

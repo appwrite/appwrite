@@ -160,18 +160,17 @@ pub(crate) async fn save(
         return Err(api.not_found(&document_id));
     }
     // An existing document whose permissions were not sent keeps the ones its locked row holds.
+    let mut defaults = Vec::new();
     let permissions = match write::permissions(context, permissions)? {
         Some(permissions) => Some(permissions),
-        None if document.is_empty() => Some(
-            context
-                .roles_user()
-                .filter(|user| !user.id.is_empty() && user.id != "0")
-                .map(|user| {
-                    let role = Role::user(&user.id, "");
-                    vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
-                })
-                .unwrap_or_default(),
-        ),
+        None if document.is_empty() => {
+            if let Some(user) = context.roles_user().filter(|user| !user.id.is_empty() && user.id != "0") {
+                let role = Role::user(&user.id, "");
+                defaults = vec![Permission::read(&role), Permission::update(&role), Permission::delete(&role)];
+            }
+            // Empty ones are not staged: a new document has none either way.
+            (transaction_id.is_none() || !defaults.is_empty()).then(|| defaults.clone())
+        }
         None => None,
     };
 
@@ -207,7 +206,9 @@ pub(crate) async fn save(
             Operation::Update => "update",
             Operation::Upsert => "upsert",
         };
-        let log = staging::log(&parents, &transaction, Some(&document_id), action, data.clone());
+        let mut log = staging::log(&parents, &transaction, Some(&document_id), action, data.clone());
+        // Marks the permissions in the data as the default ones, which are for a new document.
+        log.put("$permissions", list(defaults.iter().map(|p| Value::from(p.as_str()))));
         staging::stage(context, &db, transaction_id, vec![log], max).await?;
         // A patch answers with the whole document, an upsert with what it was sent and the permissions it keeps.
         let current = match operation {

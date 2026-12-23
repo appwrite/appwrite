@@ -1821,6 +1821,17 @@ async fn staged_upserts_are_committed_over_what_is_stored() {
 
         let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
         let plain = created.body["$id"].as_str().unwrap();
+        // A key has no default permissions, so none are staged for a new document.
+        let bare = put(plain, "bare", json!({"data": {(field): "New"}})).await;
+        assert_eq!((bare.status, &bare.body["$permissions"]), (201, &json!([])), "{}", bare.raw);
+        let query = Query::equal("documentId", ["bare"]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(
+            logs.last().unwrap().get("data").unwrap().try_to_json().unwrap(),
+            json!({"$id": "bare", (field): "New"})
+        );
+        let within = stack.get(&format!("{base}/bare?transactionId={plain}"), &keyed).await;
+        assert_eq!(within.body["$permissions"], json!([]), "{}", within.raw);
         for value in ["New", "Newer"] {
             let answer = put(plain, id, json!({"data": {(field): value}})).await;
             assert_eq!(answer.status, 201, "{}", answer.raw);
@@ -1858,6 +1869,14 @@ async fn the_commit_authorizes_a_users_staged_upsert() {
     assert_eq!(new.status, 201, "{}", new.raw);
     let own = json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"]);
     assert_eq!(new.body["$permissions"], own, "{}", new.raw);
+    // The log marks them as the default ones, and none that were sent.
+    let sent = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(own.clone())).await;
+    assert_eq!(sent.status, 201, "{}", sent.raw);
+    let db = &stack.seeded.db;
+    let query = vec![Query::equal("documentId", ["n9"]), Query::order_asc("", None)];
+    let logs = db.find("transactionLogs", query, utopia_database::PermissionType::Read).await.unwrap();
+    let marks: Vec<_> = logs.iter().map(|log| json!(log.permissions().unwrap())).collect();
+    assert_eq!(marks, [own, json!([])]);
 
     // `n2` is anyone's to read and nobody's to change.
     let before = stack.get(&format!("{notes}/n2"), &[ADA]).await;
