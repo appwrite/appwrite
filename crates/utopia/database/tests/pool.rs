@@ -35,7 +35,7 @@ use std::time::Duration;
 use probe::Probe;
 use utopia_database::adapter::pool::{Lane, Pool, Pooled, ReadWritePool};
 use utopia_database::adapter::{
-    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
+    Adapter, Casting, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
 };
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
@@ -1335,6 +1335,16 @@ async fn test_writes_route_to_the_write_pool_and_make_reads_sticky() {
     assert!(write.calls().contains(&"ping"), "a read right after a write stays on the write pool");
     assert!(read.calls().is_empty());
     assert!(!pool.served_by_replica());
+}
+
+#[utopia_async::test]
+async fn test_the_first_cast_leaves_the_reads_on_the_read_pool() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(true).set_sticky_duration(5000);
+    Casting::cast_datetime(&pool, "2026-01-01 00:00:00").unwrap_err();
+    pool.ping().await.unwrap();
+    assert!(read.calls().contains(&"ping"));
+    assert_eq!(checkouts(&write), 0, "a cast is no write");
 }
 
 #[utopia_async::test]

@@ -1110,7 +1110,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         if let Some(known) = *lock(&self.answers.conversion) {
             return Ok(known);
         }
-        let answer = self.delegate_sync("conversion", |a| Ok(conversion_of(a)))?;
+        let answer = self.delegate_sync("castBefore", |a| Ok(conversion_of(a)))?;
         *lock(&self.answers.conversion) = Some(answer);
         Ok(answer)
     }
