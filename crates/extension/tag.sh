@@ -17,8 +17,10 @@ else
     sum="shasum -a 256" # macOS
 fi
 
+base=$(grep -m 1 ' AS extension-toolchain$' Dockerfile)
+
 {
-    grep -m 1 ' AS extension-build$' Dockerfile
+    echo "$base"
     find Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates -type f | LC_ALL=C sort | while read -r file; do
         $sum "$file"
     done
