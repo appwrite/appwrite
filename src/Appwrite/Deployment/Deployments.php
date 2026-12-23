@@ -8,6 +8,7 @@ use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Vcs\Validator\Directory;
 use Executor\Executor;
@@ -326,6 +327,7 @@ readonly class Deployments
         // Refused before it is queued: the deployment is left failed with the
         // reason, the active deployment stays live and no job is submitted.
         try {
+            static::assertBuildable($resource);
             $this->admit($resource, $deployment);
         } catch (\Throwable $error) {
             $buildLogs = $error instanceof Exception && $error->getCode() < 500
@@ -406,6 +408,25 @@ readonly class Deployments
         }
 
         return $deployment;
+    }
+
+    /**
+     * Refuses a build on a frozen runtime version. Every build passes here
+     * before admit(), which an edition may override without calling the parent.
+     * It reads the runtime from the resource it is given, so a migration can
+     * build a frozen resource on its new runtime before saving the switch.
+     *
+     * @throws Exception
+     */
+    final protected static function assertBuildable(Document $resource): void
+    {
+        $sites = $resource->getCollection() === 'sites';
+
+        RuntimeStages::current()->assertBuildable(
+            $resource->getAttribute($sites ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $sites ? 'sites' : 'functions',
+        );
     }
 
     /**

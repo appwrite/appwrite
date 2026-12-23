@@ -588,6 +588,11 @@ impl Pool<Channel<Pooled>> {
     ///
     /// No network connection is opened until [`Pool::warm`] or the first operation runs. If `dsn`
     /// carries a database/schema name in its path, it is applied to the returned handle.
+    // Without an engine no DSN parses, so the connection closure never runs.
+    #[cfg_attr(
+        not(any(feature = "postgres", feature = "mariadb", feature = "sqlite", feature = "mongo")),
+        allow(unused_variables)
+    )]
     pub fn from_dsn(dsn: &str, options: PoolOptions) -> Result<Self> {
         let parsed = super::dsn::ParsedDsn::parse(dsn)?;
         let database = parsed.database().map(str::to_owned);

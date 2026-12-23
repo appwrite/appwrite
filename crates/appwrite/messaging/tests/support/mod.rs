@@ -117,6 +117,11 @@ pub fn remove_databases(test: &str) {
 
 /// One SQLite connection per pool name, in files named after `test`.
 pub async fn pools(test: &str) -> HashMap<String, Connections> {
+    pools_of(test, 1).await
+}
+
+/// [`pools`] of up to `size` connections each.
+pub async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
         let path = database_file(test, name);
@@ -125,7 +130,7 @@ pub async fn pools(test: &str) -> HashMap<String, Connections> {
         let pool = utopia_pools::Pool::new(
             utopia_pools::Channel::new(),
             name,
-            1,
+            size,
             move || {
                 let path = path.clone();
                 async move {
@@ -302,7 +307,7 @@ pub struct Seeded {
     pub project: Database,
 }
 
-fn sequence(document: &Document) -> String {
+pub fn sequence(document: &Document) -> String {
     document.sequence().map(utopia_database::value::to_text).unwrap_or_default()
 }
 
@@ -525,6 +530,17 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_on(pools, redis_port, shadow, hooks, Arc::new(Memory::new())).await
+}
+
+/// [`platform_with`], on `cache`.
+pub async fn platform_on(
+    pools: &HashMap<String, Connections>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    cache: Arc<dyn DynAdapter>,
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -534,7 +550,6 @@ pub async fn platform_with(
     config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
-    let cache: Arc<dyn DynAdapter> = Arc::new(Memory::new());
     let backends = Backends {
         cache,
         abuse: Some(redis.clone()),
