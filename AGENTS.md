@@ -53,7 +53,7 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
   - **Extend** -- shared exceptions
 - **src/Appwrite/Platform/** -- HTTP modules, workers, CLI tasks. Register modules in `src/Appwrite/Platform/Appwrite.php`. See [Modules](#modules).
 - **src/Executor/** -- Open Runtimes executor HTTP client (create/run/delete function and site runtimes)
-- **crates/** -- Rust workspace crates (`appwrite`, `extension`, `tools`, `utopia`) powering Rust workers and tasks. See [apps/README.md](apps/README.md)
+- **crates/** -- Rust workspace crates (`appwrite`, `extension`, `tools`, `utopia`) powering the Rust API, workers and tasks. API routes are one file each under `crates/appwrite/<service>/src/http/`. See [apps/README.md](apps/README.md) for workers and tasks
 - **packages/** -- Utopia libraries absorbed into this repository and autoloaded directly (`agents`, `bus`); each is an independent Composer package mirrored to `utopia-php/<name>`, managed with `bin/monorepo`. See [rfc/monorepo.md](rfc/monorepo.md)
 - **apps/** -- deployable applications with their own runtime, image, and release (`console`: the web Console, Bun + TanStack Start, shipped as `appwrite/new`). Not Utopia packages: no Composer autoload, no split mirror. Do not confuse with `app/`, the PHP server. See [apps/README.md](apps/README.md) and [Console](#console).
 - **app/config/** -- static product config (collections, locales, SDKs, runtimes, scopes, errors, OAuth, storage)
@@ -79,6 +79,8 @@ Keep Appwrite-specific domain here (product events, SDK specs, GraphQL, usage, m
 Code that extends, subclasses, adapts or wraps a Utopia library goes in `src/Appwrite/Utopia/{Lib}/` (namespace `Appwrite\Utopia\{Lib}`), mirroring the library name: [`Utopia/Database/Validator`](src/Appwrite/Utopia/Database/Validator), [`Utopia/Database/Documents/User.php`](src/Appwrite/Utopia/Database/Documents/User.php), [`Utopia/Request`](src/Appwrite/Utopia/Request), [`Utopia/Response`](src/Appwrite/Utopia/Response). Appwrite-domain logic stays in its own domain namespace or platform module, not under `Utopia/`. Behavior any app would need belongs in the Utopia library itself: fix the library instead of adding an app-side gap-filler.
 
 ## Modules
+
+Users, Teams and Storage are served only by the Rust API and have no PHP module. Other services can have the same route in both, so check `crates/appwrite/` and `crates/utopia/` before you change an endpoint, and keep both sides in step.
 
 Each module under `src/Appwrite/Platform/Modules/` owns one domain: HTTP endpoints, optional workers, and rarely CLI tasks. Generally each API service is its own module; put related code under one roof. Register new modules in `src/Appwrite/Platform/Appwrite.php`.
 
@@ -119,7 +121,7 @@ src/Appwrite/Platform/Modules/Functions
 
 ## HTTP actions
 
-Action files must be `Get.php`, `Create.php`, `Update.php`, `Delete.php`, or `XList.php` (`List` is reserved). Model non-CRUD work as a property update (`Teams/Http/Memberships/Status/Update.php` → `PATCH /v1/teams/:teamId/memberships/:membershipId/status`). Never RPC-style files (`Verify.php`, `Block.php`).
+Action files must be `Get.php`, `Create.php`, `Update.php`, `Delete.php`, or `XList.php` (`List` is reserved). Model non-CRUD work as a property update (`Functions/Http/Deployments/Status/Update.php` → `PATCH /v1/functions/:functionId/deployments/:deploymentId/status`). Never RPC-style files (`Verify.php`, `Block.php`).
 
 | REST verb | HTTP | File | SDK `name` | Example |
 |-----------|------|------|------------|---------|
@@ -131,7 +133,7 @@ Action files must be `Get.php`, `Create.php`, `Update.php`, `Delete.php`, or `XL
 
 Path, directory, action class, `getName()`, and SDK `Method` `name` describe the same REST operation. SDK `name` is a REST verb, plus a qualifier when needed (`createStringColumn`, `updateStatus`). Never RPC verbs (`verify`, `block`, `send`). `getName()` is a stable registered id (legacy values like `createTeam` exist); new code should match the REST verb (+ qualifier).
 
-Skeleton (full example: `src/Appwrite/Platform/Modules/Teams/Http/Teams/Create.php`):
+Skeleton (full example: `src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php`):
 
 ```php
 class Create extends Action
@@ -141,9 +143,9 @@ class Create extends Action
     public function __construct()
     {
         $this->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
-            ->setHttpPath('/v1/teams')
-            ->label('scope', 'teams.write')
-            ->inject('response')->inject('dbForProject')
+            ->setHttpPath('/v1/webhooks')
+            ->label('scope', 'webhooks.write')
+            ->inject('response')->inject('dbForPlatform')
             ->callback($this->action(...));
     }
 }
@@ -165,7 +167,7 @@ HTTP actions `use Utopia\Platform\Scope\HTTP`. Constructor methods (chain on `$t
 | `inject()` | Object dependency from the container — see [Reuse](#reuse) |
 | `callback()` | Handler. Use `$this->action(...)` |
 
-Common `label()` keys: `scope` (`teams.write`), `event` (`teams.[teamId].create`), `audits.event` / `audits.resource`, `sdk` (`new Method(...)`), `resourceType`, `usage.resource` / `usage.metric` / `usage.params`, `abuse` (a list of `Limit::attempts([...parts], ...)` / `Limit::failures(...)`, see [`Abuse/Limit.php`](src/Appwrite/Abuse/Limit.php)), `docs` (`false` for non-public routes). Example: [`Teams/Http/Teams/Create.php`](src/Appwrite/Platform/Modules/Teams/Http/Teams/Create.php); aliases: [`Webhooks/Http/Webhooks/XList.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/XList.php); abuse/usage: [`Tokens/Http/Tokens/Buckets/Files/Create.php`](src/Appwrite/Platform/Modules/Tokens/Http/Tokens/Buckets/Files/Create.php).
+Common `label()` keys: `scope` (`teams.write`), `event` (`teams.[teamId].create`), `audits.event` / `audits.resource`, `sdk` (`new Method(...)`), `resourceType`, `usage.resource` / `usage.metric` / `usage.params`, `abuse` (a list of `Limit::attempts([...parts], ...)` / `Limit::failures(...)`, see [`Abuse/Limit.php`](src/Appwrite/Abuse/Limit.php)), `docs` (`false` for non-public routes). Example: [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php); aliases: [`Webhooks/Http/Webhooks/XList.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/XList.php); abuse/usage: [`Tokens/Http/Tokens/Buckets/Files/Create.php`](src/Appwrite/Platform/Modules/Tokens/Http/Tokens/Buckets/Files/Create.php).
 
 On list endpoints, do not add a separate `search` parameter; callers pass search queries via `Query.search()` within the `queries` param. On `new Method(...)`, write the `description:` inline as a heredoc (`<<<EOT ... EOT`); do not reference external markdown files.
 
@@ -218,22 +220,22 @@ flowchart TD
 
 ## Reuse
 
-Follow existing patterns fanatically. Match the nearest module that already does the job (`Teams/Http/Teams/Create.php`, `Users/Http/Users/Create.php`, `Compute/Base.php`). Do not invent a parallel style.
+Follow existing patterns fanatically. Match the nearest module that already does the job (`Webhooks/Http/Webhooks/Create.php`, `Functions/Http/Functions/Create.php`, `Compute/Base.php`). Do not invent a parallel style.
 
 Favor reuse through existing domain structures over new abstractions. Preferred, in order:
 
 1. **Private methods on the action** when the logic is only for that action. Example: `cancel()` in [`Functions/Http/Deployments/Status/Update.php`](src/Appwrite/Platform/Modules/Functions/Http/Deployments/Status/Update.php); `handlePushEvent()` in [`VCS/Http/GitHub/Events/Create.php`](src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events/Create.php).
-2. **Shared action base** only when sibling actions share a real domain step. Example: [`Users/Base.php`](src/Appwrite/Platform/Modules/Users/Base.php) `createUser()` used by [`Users/Http/Users/Create.php`](src/Appwrite/Platform/Modules/Users/Http/Users/Create.php) and the hash-specific creates; [`Compute/Base.php`](src/Appwrite/Platform/Modules/Compute/Base.php) shared by Functions and Sites. Keep inheritance flat — GitHub/Gitea/GitLab/Bitbucket event handlers duplicate similar private methods rather than a deep `Events/Base`.
+2. **Shared action base** only when sibling actions share a real domain step. Example: [`Compute/Base.php`](src/Appwrite/Platform/Modules/Compute/Base.php) shared by Functions and Sites. Keep inheritance flat — GitHub/Gitea/GitLab/Bitbucket event handlers duplicate similar private methods rather than a deep `Events/Base`.
 3. **Domain libraries** at `src/Appwrite/{Concept}/` for a clear business concept. Example: [`src/Appwrite/Event`](src/Appwrite/Event) (queue publishers), [`src/Appwrite/Auth`](src/Appwrite/Auth) (password and OAuth validators), [`src/Appwrite/Network`](src/Appwrite/Network), [`src/Appwrite/Deployment`](src/Appwrite/Deployment).
-4. **Extend existing documents** when the behavior belongs on the entity. Example: [`Documents/User.php`](src/Appwrite/Utopia/Database/Documents/User.php) (`isPrivileged()`, `isKey()`, `getRoles()`, `tokenVerify()`) used from [`Teams/Http/Teams/Create.php`](src/Appwrite/Platform/Modules/Teams/Http/Teams/Create.php) — not a `UserHelper`.
+4. **Extend existing documents** when the behavior belongs on the entity. Example: [`Documents/User.php`](src/Appwrite/Utopia/Database/Documents/User.php) (`isPrivileged()`, `isKey()`, `getRoles()`, `tokenVerify()`) used from the Databases document actions — not a `UserHelper`.
 
 Do not create a class unless it is a well-defined domain concept. Every new class adds cognitive load. If you cannot explain its purpose in the domain, it should not exist. Do not create `Helper`, `Utils`, or similarly named classes or methods — that usually means the domain is not modeled.
 
 Do not optimize for reuse at all costs. A little duplication is better than an abstraction that is harder to follow. Prioritize readability and consistency with existing patterns over extracting every repeated line.
 
-Do not use dependency injection as a reuse hack. Inject **object dependencies** (`Database $dbForProject`, `Event $queueForEvents`, `User $user` in [`Teams/Http/Teams/Create.php`](src/Appwrite/Platform/Modules/Teams/Http/Teams/Create.php)), registered in [`app/init/resources.php`](app/init/resources.php). Never inject a `callable` / `Closure` to share a procedure, and never add a global function, static `Utils` method, or any other global-shaped hook to make code reusable. Put shared behavior on the domain object, a domain library, or a private/base method — or duplicate it.
+Do not use dependency injection as a reuse hack. Inject **object dependencies** (`Database $dbForPlatform`, `Event $queueForEvents` in [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php)), registered in [`app/init/resources.php`](app/init/resources.php). Never inject a `callable` / `Closure` to share a procedure, and never add a global function, static `Utils` method, or any other global-shaped hook to make code reusable. Put shared behavior on the domain object, a domain library, or a private/base method — or duplicate it.
 
-Actions should read like a story. The `action()` method is the plot: [`Teams/Http/Teams/Create.php`](src/Appwrite/Platform/Modules/Teams/Http/Teams/Create.php) creates the team, then the membership, then events, then the response. Do not jump through extra layers. Extract a method only when it improves clarity, encapsulates meaningful domain behavior, or has genuine reuse — not because a block is used once.
+Actions should read like a story. The `action()` method is the plot: [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php) creates the webhook, then clears the project cache, then events, then the response. Do not jump through extra layers. Extract a method only when it improves clarity, encapsulates meaningful domain behavior, or has genuine reuse — not because a block is used once.
 
 ## Conventions
 
@@ -264,7 +266,7 @@ Follow PSR-12/PSR-4 unless noted. These apply to code, paths, labels, tests, and
 
 | Context | Avoid | Prefer |
 |---------|-------|--------|
-| `Modules/Teams/Http/Teams/` | `createTeam`, `listTeams` | `create`, `list` |
+| `Modules/Webhooks/Http/Webhooks/` | `createWebhook`, `listWebhooks` | `create`, `list` |
 | SDK `namespace: 'teams'` | `name: 'createTeam'` | `name: 'create'` |
 | `Modules/Functions/Http/Deployments/` | `createFunctionDeployment` | `create` / `createTemplateDeployment` |
 | `Modules/Project/.../Platforms/Android/` | `createProjectAndroidPlatform` | `create`; SDK `createAndroidPlatform` |
@@ -299,11 +301,11 @@ Add a qualifier only when the verb or single name is ambiguous (`createStringCol
 
 ## Collections
 
-Project collections are defined in [`app/config/collections/projects.php`](app/config/collections/projects.php) (merged with `common.php` into `Config::getParam('collections')['projects']`). That config is the source of truth for which collections a project owns.
+Project collections are defined in [`app/config/collections/projects.json`](app/config/collections/projects.json) (merged with `common.json` into `Config::getParam('collections')['projects']`). That config is the source of truth for which collections a project owns.
 
 Order matters when a patch script creates a new project collection:
 
-1. **First** add the collection to `app/config/collections/projects.php`, then merge and deploy it.
+1. **First** add the collection to `app/config/collections/projects.json`, then merge and deploy it.
 2. **Only then** run the patch script that creates the collection.
 
 On a shared-tables host, the patch script must create the collection as a **global shared collection**: call `$dbForProject->setTenant(null)` before `createCollection()` so the table and its `_metadata` row belong to no tenant and are shared by every project on the host. If it is created while a project's tenant is set, its `_metadata` row gets that project's tenant and the collection is missing for every other project on the host.

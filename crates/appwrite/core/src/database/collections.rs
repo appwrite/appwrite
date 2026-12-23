@@ -51,6 +51,87 @@ pub const USERS: Schema = Schema {
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
 
+/// `Queries\Presences`.
+pub const PRESENCES: Schema = Schema {
+    attributes: &[
+        ("userInternalId", ColumnType::Id, false),
+        ("userId", STRING, false),
+        ("expiresAt", DATETIME, false),
+        ("status", STRING, false),
+        ("source", STRING, false),
+    ],
+};
+
+/// `Queries\Notifications` on the platform database.
+pub const NOTIFICATIONS: Schema = Schema {
+    attributes: &[
+        ("read", BOOLEAN, false),
+        ("type", STRING, false),
+        ("channel", STRING, false),
+        ("messageId", STRING, false),
+        ("projectId", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("firstSeen", DATETIME, false),
+        ("lastSeen", DATETIME, false),
+        ("subjectType", STRING, false),
+        ("subjectId", STRING, false),
+        ("status", STRING, false),
+    ],
+};
+
+/// `Queries\Schedules` on the platform database.
+pub const SCHEDULES: Schema = Schema {
+    attributes: &[
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("projectId", STRING, false),
+        ("schedule", STRING, false),
+        ("active", BOOLEAN, false),
+        ("region", STRING, false),
+    ],
+};
+
+/// `Queries\Rules` on the platform database.
+pub const RULES: Schema = Schema {
+    attributes: &[
+        ("domain", STRING, false),
+        ("type", STRING, false),
+        ("trigger", STRING, false),
+        ("deploymentResourceType", STRING, false),
+        ("deploymentResourceId", STRING, false),
+        ("deploymentId", STRING, false),
+        ("deploymentVcsProviderBranch", STRING, false),
+    ],
+};
+
+/// `Queries\ReviewLearnings` on the project database.
+pub const REVIEW_LEARNINGS: Schema =
+    Schema { attributes: &[("repositoryId", STRING, false), ("author", STRING, false)] };
+
+/// `Queries\ReviewRepositories` on the platform database.
+pub const REVIEW_REPOSITORIES: Schema =
+    Schema { attributes: &[("installationId", STRING, false), ("providerRepositoryId", STRING, false)] };
+
+/// `Queries\ReviewEvents`.
+pub const REVIEW_EVENTS: Schema = Schema { attributes: &[("type", STRING, false), ("time", DATETIME, false)] };
+
+/// `Queries\Reviews`.
+pub const REVIEWS: Schema = Schema {
+    attributes: &[
+        ("repositoryId", STRING, false),
+        ("providerPullRequestId", STRING, false),
+        ("providerPullRequestAuthor", STRING, false),
+        ("providerCommitHash", STRING, false),
+        ("trigger", STRING, false),
+        ("status", STRING, false),
+        ("verdict", STRING, false),
+        ("tier", STRING, false),
+    ],
+};
+
 /// `Queries\Buckets`.
 pub const BUCKETS: Schema = Schema {
     attributes: &[
@@ -322,19 +403,93 @@ impl Schema {
         let mut attributes: Vec<Attribute> =
             self.attributes.iter().map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
-        let filter = Filter::with_options(
-            &attributes,
-            INTEGER.as_str(),
-            FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
-        );
-        vec![
-            Arc::new(Limit::default()),
-            Arc::new(Offset::default()),
-            Arc::new(Cursor::default()),
-            Arc::new(filter),
-            Arc::new(Order::new(&attributes, true, true)),
-        ]
+        list_validators(&attributes, INTEGER)
     }
+}
+
+/// A static list exposes only its declared fields and a string document ID.
+/// Use the same attributes for validation and the in-memory collection.
+pub struct StaticSchema {
+    pub collection: &'static str,
+    pub attributes: fn() -> Vec<Attribute>,
+}
+
+pub const CONTINENTS: StaticSchema = StaticSchema {
+    collection: "continents",
+    attributes: || vec![Attribute::string("name", 128), Attribute::string("code", 8)],
+};
+
+pub const COUNTRIES: StaticSchema = StaticSchema { collection: "countries", attributes: CONTINENTS.attributes };
+
+pub const PHONES: StaticSchema = StaticSchema {
+    collection: "phones",
+    attributes: || {
+        vec![Attribute::string("code", 16), Attribute::string("countryCode", 8), Attribute::string("countryName", 128)]
+    },
+};
+
+pub const CURRENCIES: StaticSchema = StaticSchema {
+    collection: "currencies",
+    attributes: || {
+        vec![
+            Attribute::string("symbol", 16),
+            Attribute::string("name", 128),
+            Attribute::string("symbolNative", 16),
+            Attribute::integer("decimalDigits"),
+            Attribute::float("rounding"),
+            Attribute::string("code", 8),
+            Attribute::string("namePlural", 128),
+        ]
+    },
+};
+
+pub const LANGUAGES: StaticSchema = StaticSchema {
+    collection: "languages",
+    attributes: || {
+        vec![Attribute::string("name", 128), Attribute::string("code", 8), Attribute::string("nativeName", 128)]
+    },
+};
+
+pub const LOCALE_CODES: StaticSchema = StaticSchema {
+    collection: "localeCodes",
+    attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],
+};
+
+// The shared static query validator supplies the ID. Provider parameters are not filterable.
+pub const CONSOLE_OAUTH2_PROVIDERS: StaticSchema = StaticSchema { collection: "providers", attributes: Vec::new };
+
+pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
+    collection: "scopes",
+    attributes: || {
+        vec![
+            Attribute::string("description", 2048),
+            Attribute::string("category", 128),
+            Attribute::boolean("deprecated"),
+        ]
+    },
+};
+
+impl StaticSchema {
+    pub fn validator(&self) -> Queries {
+        let mut attributes = vec![Attribute::string("$id", 128)];
+        attributes.extend((self.attributes)());
+        Queries::new(list_validators(&attributes, STRING), 0)
+    }
+}
+
+fn list_validators(attributes: &[Attribute], id_type: ColumnType) -> Vec<Arc<dyn QueryValidator>> {
+    let filter = Filter::with_options(
+        attributes,
+        id_type.as_str(),
+        FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
+    );
+    vec![
+        Arc::new(Limit::default()),
+        Arc::new(Offset::default()),
+        Arc::new(Cursor::default()),
+        Arc::new(filter),
+        Arc::new(Order::new(attributes, true, true)),
+    ]
 }
 
 /// The collections of `$collections['projects']` (`projects.php` merged

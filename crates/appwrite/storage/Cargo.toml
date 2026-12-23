@@ -32,9 +32,9 @@ utopia-compression = { workspace = true, default-features = false, features = ["
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-dsn.workspace = true
 utopia-http.workspace = true
-# Previews: pure-Rust codecs, libwebp (lossy WebP), and ravif (pure-Rust AVIF encoding).
-# libheif is not linked, so AVIF/HEIC input and HEIC output stay refused to PHP.
-utopia-image = { workspace = true, features = ["libwebp", "ravif"] }
+# Previews: pure-Rust codecs, libwebp (lossy WebP), ravif (pure-Rust AVIF encoding fallback),
+# and libheif (AVIF/HEIC decoding, AVIF encoding, and HEIC encoding when an HEVC plugin is present).
+utopia-image = { workspace = true, features = ["libwebp", "ravif", "libheif"] }
 utopia-lock.workspace = true
 utopia-query.workspace = true
 utopia-storage = { workspace = true, features = ["s3"] }

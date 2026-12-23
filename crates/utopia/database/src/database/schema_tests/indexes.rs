@@ -42,8 +42,6 @@ fn renames(f: &Fixture) -> Vec<String> {
         .collect()
 }
 
-// ---- IndexValidationTest -----------------------------------------------
-
 #[test]
 fn creating_an_index_on_a_missing_attribute_is_invalid() {
     block_on(async {
@@ -153,8 +151,6 @@ fn a_second_ttl_index_is_refused_on_a_collection_create() {
         assert!(f.adapter.calls_of("createCollection").is_empty());
     });
 }
-
-// ---- IndexSchemaReconciliationTest ---------------------------------------
 
 #[test]
 fn an_adapter_that_does_not_rename_the_index_refuses_the_rename() {
@@ -325,8 +321,6 @@ fn an_adapter_that_does_not_delete_the_index_fails_the_delete() {
     });
 }
 
-// ---- CreateIndexesTest -------------------------------------------------
-
 #[test]
 fn an_empty_list_creates_nothing() {
     block_on(async {
@@ -416,8 +410,6 @@ fn creates_every_index_and_returns_them_as_stored() {
     });
 }
 
-// ---- fitIndexToAttributes ----------------------------------------------
-
 #[test]
 fn indexes_are_fitted_to_their_attributes() {
     let f = catalog();
@@ -440,8 +432,6 @@ fn indexes_are_fitted_to_their_attributes() {
     let fulltext = f.db.fit_index_to_attributes(&Index::fulltext("f", ["tags"]), &attributes).unwrap();
     assert!(fulltext.lengths.is_empty());
 }
-
-// ---- OrphanIndexTest ---------------------------------------------------
 
 fn orphaned(schema_index: schema::Index) -> Fixture {
     let f = catalog();

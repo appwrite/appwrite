@@ -173,6 +173,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_CONSOLE_BITBUCKET_SECRET
       - _APP_CONSOLE_GOOGLE_APP_ID
       - _APP_CONSOLE_GOOGLE_SECRET
+      - _APP_CONSOLE_CHATGPT_APP_ID
+      - _APP_CONSOLE_CHATGPT_SECRET
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SYSTEM_TEAM_EMAIL
@@ -186,6 +188,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
@@ -410,6 +413,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LIMIT_REALTIME_QUERIES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_TRUSTED_HEADERS
@@ -480,6 +484,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_REALTIME_TAIL_RATE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -553,6 +558,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
@@ -715,6 +721,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
@@ -794,6 +801,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
@@ -972,6 +980,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
@@ -1150,6 +1159,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
@@ -1312,6 +1322,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
@@ -1438,6 +1449,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
@@ -1489,6 +1501,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -1532,6 +1545,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
@@ -1594,6 +1608,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -1664,6 +1679,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -1711,6 +1727,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EXECUTOR_SECRET
@@ -1823,6 +1840,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_STORAGE_DEVICE
@@ -1904,6 +1922,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_FORMAT
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -1974,6 +1993,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_DOMAIN
@@ -2044,6 +2064,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_DOMAIN
@@ -2130,6 +2151,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_DOMAIN
@@ -2232,6 +2254,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
@@ -2291,6 +2314,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -2362,6 +2386,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_DOMAIN
@@ -2422,6 +2447,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -2478,6 +2504,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DOMAIN_SITES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -2518,6 +2545,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
@@ -2564,6 +2592,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
@@ -2609,6 +2638,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_REDIS_HOST
@@ -3114,6 +3144,8 @@ _APP_CONSOLE_BITBUCKET_APP_ID=
 _APP_CONSOLE_BITBUCKET_SECRET=
 _APP_CONSOLE_GOOGLE_APP_ID=
 _APP_CONSOLE_GOOGLE_SECRET=
+_APP_CONSOLE_CHATGPT_APP_ID=
+_APP_CONSOLE_CHATGPT_SECRET=
 _APP_DB_ADAPTER=postgresql
 _APP_DB_HOST=postgresql
 _APP_DB_PORT=5432
@@ -3170,11 +3202,11 @@ _APP_SYSTEM_EMAIL_ADDRESS=noreply@appwrite.io
 _APP_SYSTEM_TEAM_EMAIL=team@appwrite.io
 _APP_EMAIL_SECURITY=security@appwrite.io
 _APP_EMAIL_CERTIFICATES=certificates@appwrite.io
-_APP_SMTP_HOST=maildev
-_APP_SMTP_PORT=1025
-_APP_SMTP_SECURE=
-_APP_SMTP_USERNAME=user
-_APP_SMTP_PASSWORD=password
+_APP_SMTP_HOST=
+_APP_SMTP_PORT=
+_APP_SMTP_SECURE=tls
+_APP_SMTP_USERNAME=
+_APP_SMTP_PASSWORD=
 _APP_SMS_PROVIDER=sms://username:password@mock
 _APP_SMS_FROM=+123456789
 _APP_SMS_PROJECTS_DENY_LIST=

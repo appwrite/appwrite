@@ -220,7 +220,7 @@ class V26 extends Filter
         $projectProviders = [];
 
         foreach ($providers as $key => $provider) {
-            if (!($provider['enabled'] ?? false)) {
+            if (!($provider['enabled'] ?? false) || !empty($provider['console'])) {
                 continue;
             }
 

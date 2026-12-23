@@ -15,34 +15,30 @@ publish = false
 
 [features]
 default = ["mysql", "postgres", "mongodb"]
-mysql = ["dep:mysql_async"]
-postgres = ["dep:tokio-postgres", "dep:tokio-rustls", "dep:rustls", "dep:webpki-roots"]
-mongodb = ["dep:mongodb", "dep:futures-util"]
+mysql = ["utopia-database/mysql", "utopia-database/mariadb-tls"]
+postgres = ["utopia-database/postgres", "utopia-database/postgres-tls"]
+mongodb = ["utopia-database/mongo"]
 
 [dependencies]
 appwrite-worker = { path = "../../crates/appwrite/worker" }
-futures-util = { version = "0.3", optional = true }
-mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls", "dns-resolver"], optional = true }
-mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"], optional = true }
-redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 serde_json = { version = "1", features = ["preserve_order"] }
-time = { version = "0.3", features = ["formatting", "parsing"] }
+time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
-tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"], optional = true }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+utopia-cache = { path = "../../crates/utopia/cache" }
 utopia-config = { path = "../../crates/utopia/config" }
+utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["pool"] }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-schedule = { path = "../../crates/utopia/schedule" }
 utopia-span = { path = "../../crates/utopia/span" }
 utopia-telemetry = { path = "../../crates/utopia/telemetry", features = ["otlp"] }
 utopia-validators = { path = "../../crates/utopia/validators" }
-webpki-roots = { version = "1", optional = true }
 
 [dev-dependencies]
 time = { version = "0.3", features = ["macros"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
+utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["memory"] }
 
 [profile.release]
 lto = "thin"

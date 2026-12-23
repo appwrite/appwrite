@@ -82,6 +82,7 @@ use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::schema;
 use crate::storage;
+use crate::validator::big_int::{BigInt, Operand};
 use crate::value::{Array, Value, as_operator};
 
 /// The first `$sequence` given to a created document the adapter under the
@@ -331,6 +332,10 @@ fn operated(collection: &Collection, stored: &Document, key: &str, operator: &Op
     })
 }
 
+fn counter_operand(value: &Value) -> Result<Operand<'_>> {
+    Operand::from_value(value).ok_or_else(|| Error::type_error("Value must be numeric."))
+}
+
 fn sum(a: &Value, b: &Value) -> Value {
     match (a, b) {
         (Value::Int(a), Value::Int(b)) => Value::Int(a.saturating_add(*b)),
@@ -512,11 +517,18 @@ impl Adapter for Overlay {
     fn as_any(&self) -> &dyn Any {
         self
     }
+    fn pool_name(&self) -> Option<&str> {
+        self.inner.pool_name()
+    }
     fn capabilities(&self) -> crate::capability::Capabilities {
         self.inner.capabilities()
     }
     fn supports(&self, capability: Capability) -> bool {
         self.inner.supports(capability)
+    }
+    /// Each dry run reads its own buffer first, over a cache other runs use too.
+    fn shares_reads(&self) -> bool {
+        false
     }
     fn limits(&self) -> Arc<Limits> {
         self.inner.limits()
@@ -771,29 +783,40 @@ impl Adapter for Overlay {
         if stored.is_empty() {
             return Ok(false);
         }
-        let held = stored.get(attribute).filter(|held| !matches!(held, Value::Null)).cloned();
-        let current = held.clone().unwrap_or(Value::Int(0));
-        // The engines' guard: the row is updated while the value it holds is within the bound
-        // (which the caller already moved by the amount), or holds none and zero is within it.
-        let within = |bound: &Option<Value>, above: bool| match bound {
-            None => true,
-            Some(bound) => {
-                let Some(bound) = number(bound) else {
-                    return false;
-                };
-                match held.as_ref().map(number) {
-                    Some(Some(held)) if above => held <= bound,
-                    Some(Some(held)) => held >= bound,
-                    Some(None) => false,
-                    None if above => bound >= 0.0,
-                    None => bound <= 0.0,
-                }
+        let current = stored.get(attribute).filter(|v| !matches!(v, Value::Null)).unwrap_or(&Value::Int(0));
+        // Replay can seed the raw SQL integer as text. Keep both the guard and
+        // the stored sum exact, including values above the precision of f64.
+        let integer = collection.attributes()?.iter().any(|a| a.key == attribute && a.is_integer());
+        let next = if integer {
+            let current = counter_operand(current)?;
+            if let Some(max) = &max
+                && BigInt::compare(current, counter_operand(max)?)?.is_gt()
+            {
+                return Ok(false);
             }
+            if let Some(min) = &min
+                && BigInt::compare(current, counter_operand(min)?)?.is_lt()
+            {
+                return Ok(false);
+            }
+            Value::from(BigInt::add(current, counter_operand(&value)?)?)
+        } else {
+            let within = |bound: &Value, above: bool| match (number(current), number(bound)) {
+                (Some(n), Some(limit)) => {
+                    if above {
+                        n <= limit
+                    } else {
+                        n >= limit
+                    }
+                }
+                _ => false,
+            };
+            if max.as_ref().is_some_and(|b| !within(b, true)) || min.as_ref().is_some_and(|b| !within(b, false)) {
+                return Ok(false);
+            }
+            sum(current, &value)
         };
-        if !within(&max, true) || !within(&min, false) {
-            return Ok(false);
-        }
-        stored.put(attribute, sum(&current, &value));
+        stored.put(attribute, next);
         stored.put(document::UPDATED_AT, Value::from(updated_at));
         self.buffer.write(Op::Update, collection.id(), id, Some(stored));
         Ok(true)
@@ -839,6 +862,8 @@ impl Adapter for Overlay {
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         self.scope()?;
+        // Never for update: the rows are not written, and are not locked.
+        let options = Find { for_update: false, ..options };
         let (held, buffered) = self.buffer.of(collection.id());
         if held.is_empty() {
             return self.inner.find(collection, queries, options).await;
@@ -959,6 +984,10 @@ impl Adapter for Overlay {
 
     fn locks_rows(&self) -> bool {
         self.inner.locks_rows()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        self.inner.engine_name()
     }
 }
 
@@ -1163,8 +1192,43 @@ mod tests {
             let person = overlay.get_document(&collection, id, vec![], false).await.unwrap();
             assert_eq!(person.get("visits").unwrap_or(&Value::Null), &visits, "{id}");
         }
+        // A text seed must produce an integer in the write buffer itself.
+        let mut seed = overlay.get_document(&collection, "ada", vec![], false).await.unwrap();
+        seed.put("visits", Value::from("41"));
+        buffer.seed("people", "ada", Some(seed));
+        skip.skip(visits(1, 42)).await.unwrap();
+        let written = buffer.writes().pop().unwrap().document.unwrap();
+        assert!(matches!(written.get("visits"), Some(Value::Int(42))));
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[utopia_async::test]
+    async fn an_upsert_locks_no_row_of_the_adapter_under_it() {
+        use crate::adapter::sql::driver::Config;
+        use crate::adapter::sql::{Engine, Sql};
+        let sqlite = Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap();
+        let spy = crate::database::spy::Spy::new(Arc::new(sqlite));
+        let (_live, dry, _buffer) = databases_over(spy.clone()).await;
+        let locked = Arc::new(Mutex::new(Vec::new()));
+        let recorded = locked.clone();
+        spy.intercept(move |seen| {
+            if seen.method == "find" && seen.for_update {
+                recorded.lock().unwrap().push(seen.method.to_owned());
+            }
+            Ok(())
+        });
+        let skip = dry.authorization();
+        for (id, name) in [("ada", "Countess"), ("bob", "Robert")] {
+            let mut person = Document::default();
+            person.put("$id", Value::from(id)).put("name", Value::from(name));
+            person.put("email", Value::from(format!("{id}@example.com").as_str()));
+            let upserted = skip.skip(dry.upsert_document("people", person)).await.unwrap();
+            assert_eq!(upserted.get("name"), Some(&Value::from(name)));
+        }
+        assert!(spy.count("find") > 0, "the upserts read the adapter under the overlay");
+        assert!(locked.lock().unwrap().is_empty(), "a dry run locked rows of the adapter under it");
     }
 
     #[utopia_async::test]

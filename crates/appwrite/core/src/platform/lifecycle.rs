@@ -87,12 +87,18 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    let write = !crate::shadow::serves(request.method());
+    // A `GET` that declares an event writes too: the OAuth2 redirect creates the session.
+    let write = !crate::shadow::serves(request.method()) || (!state.is_shadow() && route.event().is_some());
     let path = route.path();
     let response = serve(platform, request, route, params).await;
     if write {
-        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
-        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+        let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
+        let result = WriteResult::of(status, response.has_header(unported::HEADER));
+        let mut attributes = vec![("result", Value::from(result.name())), ("http.route", Value::from(path))];
+        if let Some(provider) = response.extensions().get::<SignInProvider>() {
+            attributes.push(("provider", Value::from(provider.0)));
+        }
+        state.write_results.add(1, &attributes);
     }
     response
 }
@@ -103,7 +109,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
     match routed_preflight(&mut context).await {
-        Ok(()) => preflight::preflight(&state, &context.request),
+        Ok(()) => preflight::preflight(&state, &platform.routes, &context.request),
         Err(error) => {
             let mut response = finalize(context, Err(error));
             response.extensions_mut().insert(Matched::default());
@@ -185,8 +191,8 @@ async fn dry_run(
 
 /// Ends a dry run, if `response` is one's: the shutdown work that publishes, recorded with the
 /// size the response has now, as the usage of the write would count it. Answers as the action
-/// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
-/// (a 200).
+/// did, or, when the request asks for the effects, with
+/// `{"mode", "status", "speed", "body", "effects"}` (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     let Some(Pending { run, body, results, route, error }) = response.extensions_mut().remove::<Pending>() else {
         return response;
@@ -217,6 +223,8 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     let envelope = serde_json::json!({
         "mode": run.mode().as_str(),
         "status": response.status().as_u16(),
+        // Its length is part of the bytes the usage counts and differs from PHP's by itself.
+        "speed": response.header("x-debug-speed").first(),
         "body": body,
         "effects": run.effects(),
     });
@@ -227,12 +235,22 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     enveloped
 }
 
+/// Left in the extensions of a response sent before its request failed (the OAuth2 redirect to the
+/// failure URL): the error's status, which the response does not show.
+#[derive(Clone, Copy)]
+struct Failed(u16);
+
+/// The OAuth2 provider a sign-in goes through, for `rust.writes.results`: a key of the
+/// `oAuthProviders` config, never the request's own text, which would make a series of its own.
+#[derive(Clone, Copy)]
+pub(super) struct SignInProvider(pub &'static str);
+
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
-    if !route.has_group(Group::Api) && request.has_invalid_form_encoding() {
+    if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
         return decline(&state, &route, unported::InvalidFormEncoding, crate::ErrorType::GeneralBadRequest);
     }
     let mut context = Context::new(state.clone(), request, route, params);
@@ -247,6 +265,9 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // outside them (the OAuth2 callbacks) runs its action alone.
             if context.route.has_group(Group::Api) {
                 authenticate(&mut context, !unmatched).await?;
+                state.hooks.init(&mut context).await?;
+            } else if context.route.has_group(Group::S3) {
+                init_s3(&mut context).await?;
                 state.hooks.init(&mut context).await?;
             } else if context.route.groups().iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
                 resources::project::resolve_alone(&mut context).await;
@@ -283,7 +304,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         abuse::give_back(&context).await;
     }
     // The error hook still resolves the project (its name titles the error page).
-    if result.is_err() && !context.route.has_group(Group::Api) {
+    if result.is_err() && !context.route.has_group(Group::Api) && !context.route.has_group(Group::S3) {
         resources::project::resolve_alone(&mut context).await;
     }
     let matched = Matched {
@@ -298,7 +319,11 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     } else {
         None
     };
+    let provider = context.extensions.remove::<SignInProvider>();
     let mut response = finalize(context, result);
+    if let Some(provider) = provider {
+        response.extensions_mut().insert(provider);
+    }
     if let Some(stage) = stage {
         response.extensions_mut().insert(stage);
     }
@@ -418,11 +443,69 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
+    // PHP runs these by the order of the route's groups, which name `auth` before `session` and
+    // `recentSession`: a method that is off is refused before the caller's session is looked at.
+    auth_methods::auth_methods(context).await?;
     session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
-    auth_methods::auth_methods(context).await?;
     Ok(())
+}
+
+/// Init hooks of the `s3` group (`Modules/S3/Http/Init.php` + Cloud's `general.php`
+/// `s3` hooks): resolves the project (including SigV4 access-key fallback) and custom-domain
+/// rule, then runs the edition's [`Hooks::project`] hook (environment guard, resource blocks,
+/// region guard, plan resolution) and marks the security headers active.
+async fn init_s3(context: &mut Context) -> Result<()> {
+    let state = context.state.clone();
+    let platform_db = context.platform_db()?;
+    let domain = hostnames::origin_domain(&context.request);
+    let (supplied_project, rule) = futures_util::future::join(
+        resources::project::resolve(context, &platform_db),
+        hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+    )
+    .await;
+    let _ = supplied_project?;
+    let rule = rule?;
+    context.rule = hostnames::rule_for(&state, &context.project, &rule);
+    let named = context.project.id.clone();
+    state
+        .hooks
+        .project(ProjectPhase {
+            request: &context.request,
+            route: &context.route,
+            region: &state.config.region,
+            geo_secret: state.config.geo_secret.as_deref(),
+            geo: &mut context.geo,
+            platform_db: &platform_db,
+            extensions: &mut context.extensions,
+            projects: &state.projects,
+            project: &mut context.project,
+            found: &mut context.project_found,
+        })
+        .await?;
+    if context.project.id != named {
+        context.rule = hostnames::rule_for(&state, &context.project, &rule);
+    }
+    context.secured = true;
+    Ok(())
+}
+
+/// Extra headers exposed by the S3 gateway (`Modules/S3/Http/Init.php`).
+const S3_EXPOSE_HEADERS: [&str; 6] =
+    ["Accept-Ranges", "Content-Length", "Content-Range", "ETag", "Last-Modified", "x-amz-meta-content-length"];
+
+fn merge_s3_expose_headers(cors: &mut Vec<(&'static str, String)>) {
+    if let Some((_, existing)) = cors.iter_mut().find(|(k, _)| *k == "access-control-expose-headers") {
+        let mut names: Vec<String> =
+            existing.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        for header in S3_EXPOSE_HEADERS {
+            if !names.iter().any(|h| h == header) {
+                names.push(header.to_owned());
+            }
+        }
+        *existing = names.join(", ");
+    }
 }
 
 /// Builds the final response (success or error) with the headers that
@@ -430,7 +513,15 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
-    let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
+    let mut cors = if context.state.hooks.permissive_origin(&context.route) {
+        network::permissive_cors_headers(origin, context.state.hooks.cors())
+    } else {
+        network::cors_headers(origin, &allowed, context.state.hooks.cors())
+    };
+    let s3 = context.route.has_group(Group::S3);
+    if s3 {
+        merge_s3_expose_headers(&mut cors);
+    }
     // A bearer is a header credential: any origin reads what it returns, without credentials.
     if context.state.hooks.bearer(&context) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
         cors = network::bearer_cors_headers(origin, cors);
@@ -441,7 +532,10 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     // security headers when they came before it); an error after it only
     // skips the shutdown hooks.
     if let Some(mut sent) = context.sent.take() {
-        context.failed |= result.is_err();
+        if let Err(error) = &result {
+            context.failed = true;
+            sent.extensions_mut().insert(Failed(error.code));
+        }
         if context.sent_secured {
             for (k, v) in &cors {
                 sent.add(k, v);
@@ -462,11 +556,15 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
         Err(error) => error::error(&context, error),
     };
     let is_error = response.status().as_u16() >= 400;
-    // CORS headers come from the `api` group's init hook, and the error hook.
+    // CORS headers come from the `api`/`s3` group's init hook, and the error hook.
     let api = context.route.has_group(Group::Api);
-    if api || is_error {
+    if api || s3 || is_error {
         for (k, v) in &cors {
-            response.add(k, v);
+            if s3 {
+                response.set(k, v);
+            } else {
+                response.add(k, v);
+            }
         }
     }
     if !context.secured {
@@ -483,7 +581,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
         response.add(k, v);
     }
     // Errors' `no-cache` headers come next: [`super::layers::NoCacheLayer`].
-    send(context, response, api, true)
+    send(context, response, api || s3, true)
 }
 
 /// The shutdown work of a success, prepared while the context exists: it
@@ -505,6 +603,16 @@ fn send(context: Context, mut response: Response, api: bool, action: bool) -> Re
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
+        response.extensions_mut().insert(job);
+    } else if is_error
+        && api
+        && !context.failed
+        && scheduled
+        && (!context.events.batch.is_empty() || !context.events.deletes.is_empty() || !context.events.queued.is_empty())
+    {
+        // A multi-item operation (such as S3 DeleteObjects) may commit earlier items before a later
+        // item fails; flush only those explicitly queued side effects so committed deletes are not lost.
+        let job = shutdown::prepare_committed(context, response.status());
         response.extensions_mut().insert(job);
     }
     response

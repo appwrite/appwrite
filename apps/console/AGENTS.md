@@ -1710,6 +1710,25 @@ After flagging a post:
 1. Run `bun run generate:blog-manifest` and `bun run generate:cover-manifest`, and commit the regenerated files.
 2. Run `bun run lint:removed-blog-links` (also in CI) and remove every link it reports: drop "related reading" list items and `arrow_link` blocks, unwrap or rewrite inline links so the sentence still reads well. Point legacy redirects that targeted the post at `/home`.
 
+### Runtime version tables
+
+The version tables on the runtimes page and the runtime lifecycle page are generated, and have no fixed column widths so they fit the docs column. Never edit the `src/content/docs-partials/runtimes-*.md` partials by hand.
+
+- **Source of truth:** `src/lib/docs/runtimes.json`. It holds each version's architectures, upstream end-of-life date and `deprecated` flag (copied from the runtime catalog), and the lists of runtimes enabled on Appwrite Cloud.
+- **When it changes:**
+  - a release of `appwrite/runtimes` adds or removes a version;
+  - Cloud enables or disables a runtime;
+  - an upstream end-of-life date is set.
+- **`asOf`:** the date the per-runtime summary ("next end of life") is computed from. Move it to today whenever you edit the file.
+- **Sites frameworks:** the framework table reads each framework's default `buildRuntime` from `app/config/frameworks.json` at the repository root (`APPWRITE_REPO` overrides the path), so regenerate after changing a default.
+- **Sites runtimes page:** `src/content/docs/products/sites/runtimes` has one section per runtime with a version in the Cloud Sites list, each including `runtimes-sites-<id>.md`. When Cloud enables Sites on another runtime, add its section there.
+- **After editing it:** run `bun run generate:runtime-docs` (`generate:docs` runs it too) and commit the regenerated partials.
+- **How stages are dated:**
+  - Dates come only for runtimes whose `policy` is `fixed` and whose version has an end of life.
+  - Stages count from the end of life, or from `schedule.announced` (the day the schedule was published) when that is later. Builds are blocked `frozenAfterMonths` after it, and the version is migrated `migratedAfterMonths` after it.
+  - Versions counted from the announcement month form the first cohort (`runtimes-cohort.md`), one row per runtime. Never move `announced` later once published: it would push the first cohort's dates back.
+  - Every other version shows a dash.
+
 ### Static OG images
 
 - Do not reference static files under `/images/open-graph/` (removed). Default OG images use the dynamic `/og/image.png` endpoint via `buildOgImageUrl` - see `getMarketingHomeOgImage` in `src/lib/marketing/route-meta.ts` for the pattern.

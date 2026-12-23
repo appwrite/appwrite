@@ -22,7 +22,7 @@ env:
 jobs:
   version:
     name: Version
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-version/runner=standard
     outputs:
       version: ${{ steps.version.outputs.version }}
 
@@ -56,7 +56,7 @@ jobs:
   build:
     name: Build / ${{ matrix.image }} (${{ matrix.platform.arch }})
     needs: version
-    runs-on: ${{ matrix.platform.runner }}
+    runs-on: ${{ matrix.platform.arch == 'arm64' && 'ubuntu-24.04-arm' || format('gcrunner={0}-release-build-{1}/runner=image', github.run_id, strategy.job-index) }}
     timeout-minutes: 90
     strategy:
       # A failed leg leaves the others' digests in place, so "Re-run failed jobs" builds only it.
@@ -66,6 +66,7 @@ jobs:
           - appwrite
           - api
           - task-schedule-alerts
+          - task-schedule-executions
           - task-schedule-functions
           - task-stats-resources
           - worker-executions
@@ -75,9 +76,7 @@ jobs:
           - worker-webhooks
         platform:
           - arch: amd64
-            runner: ubuntu-24.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
     env:
       # The Rust API and workers publish as appwrite/appwrite:<tag>-<image> (<tag>-api,
       # <tag>-worker-functions, ...), latest included.
@@ -145,7 +144,7 @@ jobs:
   manifest:
     name: Release / ${{ matrix.image }}
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-manifest-${{ strategy.job-index }}/runner=image
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -154,6 +153,7 @@ jobs:
           - appwrite
           - api
           - task-schedule-alerts
+          - task-schedule-executions
           - task-schedule-functions
           - task-stats-resources
           - worker-executions

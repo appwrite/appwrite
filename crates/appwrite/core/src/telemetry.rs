@@ -938,6 +938,15 @@ mod tests {
         assert!(telemetry.values(Kind::Histogram, "http.server.response.body.size").is_some());
     }
 
+    /// A request answered with 503 is recorded with that status.
+    #[test]
+    fn a_503_is_recorded_with_its_status() {
+        let telemetry = MemoryTelemetry::new();
+        HttpInstruments::new(&telemetry).ended(&Served { status: 503, ..served(Some("/v1/users")) });
+        let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
+        assert!(durations[0].attributes.contains(&("http.response.status_code".to_owned(), Value::Int(503))));
+    }
+
     /// The delay is measured every interval, and a runtime thread held past it shows.
     #[utopia_async::test]
     async fn the_runtime_delay_shows_a_thread_held_without_yielding() {

@@ -234,11 +234,12 @@ pub(super) fn shadow_refusal(state: &State) -> Response {
 #[derive(Clone)]
 pub(super) struct PreflightLayer {
     state: Arc<State>,
+    routes: Arc<super::Routes>,
 }
 
 impl PreflightLayer {
-    pub(super) fn new(state: Arc<State>) -> Self {
-        Self { state }
+    pub(super) fn new(state: Arc<State>, routes: Arc<super::Routes>) -> Self {
+        Self { state, routes }
     }
 }
 
@@ -246,7 +247,7 @@ impl<S> Layer<S> for PreflightLayer {
     type Service = Preflight<S>;
 
     fn layer(&self, inner: S) -> Preflight<S> {
-        Preflight { inner, state: self.state.clone() }
+        Preflight { inner, state: self.state.clone(), routes: self.routes.clone() }
     }
 }
 
@@ -254,6 +255,7 @@ impl<S> Layer<S> for PreflightLayer {
 pub(super) struct Preflight<S> {
     inner: S,
     state: Arc<State>,
+    routes: Arc<super::Routes>,
 }
 
 impl<S> Service<Request> for Preflight<S>
@@ -272,7 +274,7 @@ where
         // Another host than the platform's goes through the router first
         // ([`super::lifecycle::run`]), as PHP's `Http::options()` runs it.
         if request.method() == Method::OPTIONS && !routed(&self.state, &request) {
-            return Either::Left(ready(Ok(preflight::preflight(&self.state, &request))));
+            return Either::Left(ready(Ok(preflight::preflight(&self.state, &self.routes, &request))));
         }
         Either::Right(self.inner.call(request))
     }
@@ -725,6 +727,21 @@ mod tests {
         let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
         assert!(points[0].attributes.iter().any(|(name, value)| name == "http.route" && *value == "/v1/users".into()));
         assert!(points[0].attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into()));
+    }
+
+    /// A user agent PHP's clients send with a Latin-1 byte (read as U+FFFD) or in UTF-8: forwarded
+    /// as is, though http 1.6 refuses non-ASCII text from a `&str`.
+    #[utopia_async::test]
+    async fn php_serves_a_declined_request_with_a_non_ascii_header() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "notFound" });
+
+        for agent in ["Chrome Caf\u{FFFD}/1.0", "Chrome Café/1.0"] {
+            assert_eq!(answer(&mut service, "POST", &[("user-agent", agent), ("cookie", "a=é")]).await, (200, false));
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 2]);
     }
 
     #[utopia_async::test]

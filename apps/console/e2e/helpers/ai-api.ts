@@ -10,6 +10,17 @@ import type { Page, Route } from '@playwright/test'
 
 export const NOW = '2026-12-16T12:00:00.000+00:00'
 
+/**
+ * What each AI usage metric adds up to in the last hour. Cached input tokens
+ * are part of the input: 40% of it.
+ */
+const USAGE_TOTALS: Record<string, number> = {
+  'ai.requests': 57,
+  'ai.tokens.input': 18_400,
+  'ai.tokens.input.cached': 7_360,
+  'ai.tokens.output': 4_600,
+}
+
 /** The signed-in account every state starts from. A state holds its own copy. */
 export const ACCOUNT = {
   $id: 'user000000000000000001',
@@ -836,7 +847,7 @@ export async function mockAIApi(
           points: [
             {
               time: new Date(Date.now() - 3_600_000).toISOString(),
-              value: metric === 'ai.requests' ? 57 : 18_400,
+              value: USAGE_TOTALS[metric] ?? 18_400,
             },
           ],
         })),

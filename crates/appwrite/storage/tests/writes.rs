@@ -460,6 +460,69 @@ async fn create_file_chunked_upload_resumes_and_completes_idempotently() {
     remove_databases(name);
 }
 
+/// A chunked upload PHP started with a key wrapped by the project's key goes back to PHP before
+/// anything is written, whether or not the request has a range.
+#[utopia_async::test]
+async fn create_file_refuses_to_continue_a_project_keyed_upload() {
+    let _uploads = configure_uploads_env();
+    let name = "create_project_keyed";
+    let pools = pools(name).await;
+    let (_, db) = seed(&pools).await;
+    set_bucket_fields(&db, "public", &[("allowedFileExtensions", list(std::iter::empty::<Value>()))]).await;
+
+    let commands = Commands::default();
+    let app =
+        platform(&pools, Arc::new(Memory::new()), recording_redis(commands.clone(), Arguments::default()), None).await;
+    let write_key = key(&["files.write"]);
+    let range = format!("bytes {}-{}/{}", 5 * 1024 * 1024, 5 * 1024 * 1024 + 3, 5 * 1024 * 1024 + 4);
+
+    for metadata in [
+        r#"{"encryption":{"key":"a2V5","projectKey":"1:1"}}"#,
+        r#"{"encryption":{"key":"a2V5","version":"1","projectKey":null}}"#,
+    ] {
+        let path = temp_file(name, "pending.txt", b"first chunk");
+        set_file_fields(
+            &db,
+            "bucket_1",
+            "a",
+            &[
+                ("path", Value::from(path.to_string_lossy().as_ref())),
+                ("sizeOriginal", Value::Int(5 * 1024 * 1024 + 4)),
+                ("chunksTotal", Value::Int(2)),
+                ("chunksUploaded", Value::Int(1)),
+                ("metadata", Value::from(metadata)),
+            ],
+        )
+        .await;
+        for headers in [
+            vec![("x-appwrite-key", write_key.as_str()), ("content-range", &range), ("x-appwrite-id", "a")],
+            vec![("x-appwrite-key", write_key.as_str())],
+        ] {
+            let answer = send_multipart(
+                &app,
+                "/v1/storage/buckets/public/files",
+                &headers,
+                &[("fileId", "a")],
+                Some(("file", "pending.txt", "text/plain", b"tail")),
+            )
+            .await;
+            assert_eq!(answer.kind(), "general_not_implemented", "{:?}", answer.body);
+            assert_eq!(answer.headers["x-appwrite-unported-reason"], "projectKey");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), b"first chunk");
+        let stored = db.get_document("bucket_1", "a", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.raw("chunksUploaded"), Some(&Value::Int(1)));
+    }
+    // Released with each refusal, so PHP can take the same lock.
+    let commands = commands.lock().unwrap();
+    let locks: Vec<usize> = (0..commands.len()).filter(|i| commands[*i] == "SET storage:file:p1:public:a").collect();
+    assert_eq!(locks.len(), 4);
+    assert!(locks.iter().all(|i| commands[i + 1].contains("\"del\"")), "{commands:?}");
+    drop(commands);
+
+    remove_databases(name);
+}
+
 #[utopia_async::test]
 async fn create_file_enforces_validators_permissions_extensions_and_signatures() {
     let _uploads = configure_uploads_env();
@@ -588,6 +651,35 @@ async fn create_file_enforces_validators_permissions_extensions_and_signatures()
     )
     .await;
     assert_eq!(ada_bad_perm.refusal(), (401, "user_unauthorized"));
+
+    remove_databases(name);
+}
+
+#[utopia_async::test]
+async fn create_file_rejects_out_of_range_content_range() {
+    let _uploads = configure_uploads_env();
+    let name = "storage-writes-out-of-range-content-range";
+    let pools = pools(name).await;
+    let (_, _db) = seed(&pools).await;
+    let app =
+        platform(&pools, Arc::new(Memory::new()), recording_redis(Commands::default(), Arguments::default()), None)
+            .await;
+    let write_key = key(&["files.write"]);
+
+    for header in [
+        "bytes 9223372036854775807-9223372036854775807/9223372036854775807",
+        "bytes 0-99999999999999999999/99999999999999999999",
+    ] {
+        let answer = send_multipart(
+            &app,
+            "/v1/storage/buckets/public/files",
+            &[("x-appwrite-key", &write_key), ("content-range", header)],
+            &[("fileId", "unique()")],
+            Some(("file", "range.png", "image/png", b"hi")),
+        )
+        .await;
+        assert_eq!(answer.refusal(), (400, "storage_invalid_content_range"), "{header}");
+    }
 
     remove_databases(name);
 }

@@ -4,6 +4,8 @@ use std::borrow::Cow;
 use std::fmt;
 use std::panic::Location;
 
+use crate::platform::DatabaseFailure;
+
 macro_rules! error_types {
     ($( $variant:ident => ($name:literal, $code:literal, $description:literal), )*) => {
         /// Error types with their wire name, default HTTP code and description.
@@ -68,6 +70,7 @@ error_types! {
     GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
     ProjectNotFound => ("project_not_found", 404, "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used."),
+    ScheduleNotFound => ("schedule_not_found", 404, "Schedule with the requested ID could not be found."),
     ProjectKeyExpired => ("project_key_expired", 401, "The project key has expired. Please generate a new key using the Appwrite console."),
     ProjectIdMissing => ("project_id_missing", 403, "When using project API key, make sure to pass x-appwrite-project header with your project ID."),
     UserIdMissing => ("user_id_missing", 403, "When using account API key, make sure to pass x-appwrite-user header with your user ID."),
@@ -124,6 +127,9 @@ error_types! {
     TransactionExpired => ("transaction_expired", 410, "The transaction has expired. Please create a new transaction and try again."),
     TransactionLimitExceeded => ("transaction_limit_exceeded", 400, "The maximum number of operations per transaction has been exceeded."),
     TransactionNotReady => ("transaction_not_ready", 400, "The transaction is not ready yet. Please try again later."),
+    TransactionInvalid => ("transaction_invalid", 400, "The transaction is invalid. Please check the transaction state and try again."),
+    TransactionFailed => ("transaction_failed", 400, "The transaction has errored. Please check the transaction data and try again."),
+    TransactionConflict => ("transaction_conflict", 409, "The transaction has a conflict. Please resolve the conflict and try again."),
     ProviderNotFound => ("provider_not_found", 404, "Provider with the requested ID could not be found."),
     DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     RowAlreadyExists => ("row_already_exists", 409, "Row with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
@@ -203,11 +209,16 @@ error_types! {
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
     FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
+    FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
+    PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),
+    ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
@@ -232,8 +243,18 @@ pub struct CustomType {
 /// The type of a request a database pool lent no connection in time
 /// ([`utopia_database::adapter::pool::is_exhausted`]): CE's `general_unknown`, 500, as PHP's
 /// `Http::error()` wraps the pool's `\Exception`, kept apart so an edition can answer it with
-/// its own ([`crate::platform::Hooks::pool_exhausted`]).
+/// its own ([`crate::platform::Hooks::database_failure`]).
 pub static POOL_EXHAUSTED: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The type of a request whose commit could not be confirmed
+/// ([`utopia_database::Kind::Unconfirmed`]): CE's `general_unknown`, 500, kept apart as
+/// [`POOL_EXHAUSTED`] is.
+pub static COMMIT_UNCONFIRMED: CustomType = CustomType {
     name: ErrorType::GeneralUnknown.name(),
     code: 500,
     description: ErrorType::GeneralUnknown.description(),
@@ -319,9 +340,17 @@ impl Error {
         self.status() >= 500
     }
 
-    /// Whether a database pool lent the request no connection in time ([`POOL_EXHAUSTED`]).
-    pub fn is_pool_exhausted(&self) -> bool {
-        self.kind == ErrorType::Custom(&POOL_EXHAUSTED)
+    /// The database failure an edition may answer with a type of its own
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`]).
+    pub fn database_failure(&self) -> Option<DatabaseFailure> {
+        let ErrorType::Custom(kind) = self.kind else { return None };
+        if std::ptr::eq(kind, &POOL_EXHAUSTED) {
+            Some(DatabaseFailure::PoolExhausted)
+        } else if std::ptr::eq(kind, &COMMIT_UNCONFIRMED) {
+            Some(DatabaseFailure::CommitUnconfirmed)
+        } else {
+            None
+        }
     }
 }
 
@@ -364,6 +393,10 @@ impl From<utopia_database::Error> for Error {
                     err.attribute().unwrap_or("")
                 ),
             ),
+            Kind::Unconfirmed => {
+                tracing::error!(error = %err, "database commit unconfirmed");
+                Error::with_code(ErrorType::Custom(&COMMIT_UNCONFIRMED), err.to_string(), 500)
+            }
             _ => {
                 tracing::error!(error = %err, "database error");
                 Error::internal(err.to_string())
@@ -396,13 +429,23 @@ mod tests {
         )
         .with_string_code(utopia_database::adapter::pool::EXHAUSTED_STATE.as_bytes());
         let error = Error::from(exhausted);
-        assert!(error.is_pool_exhausted());
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::PoolExhausted));
         assert_eq!(error.kind.name(), "general_unknown");
         assert_eq!(error.status(), 500);
         assert_eq!(error.public_message(), "Server Error");
         let other = Error::from(utopia_database::Error::new(utopia_database::Kind::Exception, "Pool 'x' broke"));
-        assert!(!other.is_pool_exhausted());
+        assert_eq!(other.database_failure(), None);
         assert_eq!(other.kind, ErrorType::GeneralUnknown);
+    }
+
+    /// A commit that could not be confirmed answers `general_unknown`, 500, told apart from
+    /// other failures, also from a pool exhaustion.
+    #[test]
+    fn an_unconfirmed_commit_is_general_unknown_told_apart() {
+        let error = Error::from(utopia_database::Error::unconfirmed("The commit could not be confirmed"));
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
+        assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+        assert_eq!(error.public_message(), "Server Error");
     }
 
     #[test]

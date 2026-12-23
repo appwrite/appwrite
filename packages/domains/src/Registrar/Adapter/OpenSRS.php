@@ -143,6 +143,32 @@ class OpenSRS extends Adapter
         ];
     }
 
+    /**
+     * Turn off DNSSEC by removing every DS record of a domain from the registry
+     *
+     * @see https://domains.opensrs.guide/docs/set_dnssec_info
+     */
+    public function removeDnssec(string $domain): void
+    {
+        try {
+            $result = $this->sanitizeResponse($this->send([
+                'object' => 'DOMAIN',
+                'action' => 'SET_DNSSEC_INFO',
+                'attributes' => [
+                    'domain' => $domain,
+                    'dnssec' => [],
+                ],
+            ]));
+        } catch (Exception $e) {
+            throw new DomainsException('Failed to remove DNSSEC: ' . $e->getMessage(), $e->getCode(), $e);
+        }
+
+        $elements = $result->xpath('//body/data_block/dt_assoc/item[@key="is_success"]') ?: [];
+        if ((string) ($elements[0] ?? '') !== '1') {
+            throw new DomainsException('Failed to remove DNSSEC: not confirmed by OpenSRS');
+        }
+    }
+
     private function register(string $domain, string $regType, array $user, array $contacts, array $nameservers = [], int $periodYears = 1, ?string $authCode = null, ?float $purchasePrice = null, bool $autorenewEnabled = false): string
     {
         $hasNameservers = $nameservers === [] ? 0 : 1;

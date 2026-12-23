@@ -6,7 +6,7 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::{Attributes, Session, User};
+use appwrite_core::database::documents::{Attributes, User};
 use appwrite_core::params;
 use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
@@ -165,8 +165,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     session.put("$permissions", owner_permissions(&user.id));
     let session = db.create_document("sessions", session).await?;
     db.purge_cached_document("users", &user.id).await?;
-    let typed = Session::from(&session);
-    let response = base::respond(context, Issued { user: user.clone(), session, secret, expire }, device).await?;
-    base::session_alert(context, &user, &typed).await;
+    let issued = Issued { user: user.clone(), session: session.clone(), secret, expire };
+    let response = base::respond(context, issued, device).await?;
+    base::session_created(context, &user, &session).await;
     Ok(response)
 }

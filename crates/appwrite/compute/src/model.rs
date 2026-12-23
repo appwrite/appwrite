@@ -440,7 +440,16 @@ pub fn select(selected: &[String], items: &mut [Plain]) {
 
 /// `$response->dynamic($document, $model)`: the model, through the client's format filters.
 pub fn one(context: &Context, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Response> {
-    let render = context.render();
+    render_one(context.render(), model, document, attributes)
+}
+
+/// Render one model with the filters available to a typed action.
+pub fn render_one(
+    render: Render,
+    model: &Model,
+    document: &Document,
+    attributes: &[ModelAttribute],
+) -> Result<Response> {
     let mut content = output(model, document, render.sensitive, attributes)?;
     format(render, model.kind, false, &mut content);
     json(&content)
@@ -457,7 +466,18 @@ pub fn list(
     attributes: &[ModelAttribute],
     selected: &[String],
 ) -> Result<Response> {
-    let render = context.render();
+    render_list(context.render(), model, total, documents, attributes, selected)
+}
+
+/// Keep the same format filters and selection order for typed actions.
+pub fn render_list(
+    render: Render,
+    model: &Model,
+    total: i64,
+    documents: &[Document],
+    attributes: &[ModelAttribute],
+    selected: &[String],
+) -> Result<Response> {
     let mut items = Vec::with_capacity(documents.len());
     for document in documents {
         let mut item = output(model, document, render.sensitive, attributes)?;

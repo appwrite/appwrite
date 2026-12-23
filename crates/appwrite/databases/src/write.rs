@@ -12,6 +12,7 @@ use serde_json::Value as Json;
 use utopia_database::database::Hook;
 use utopia_database::event::{Domain, Event};
 use utopia_database::hook::{Lifecycle, Named, Selective};
+use utopia_database::relationship::{RelationshipSide, RelationshipType};
 use utopia_database::validator::key::Key;
 use utopia_database::value::{Ext, Str, to_text};
 use utopia_database::{Array, Database, Document, Kind, Operator, Permission, PermissionType, Role, Value};
@@ -19,7 +20,8 @@ use utopia_validators::object::{Input, Type, Validator, Verdict};
 
 use appwrite_core::database::list_cache::ListCache;
 use appwrite_core::event::DatabaseContext;
-use appwrite_core::platform::{Context, Limit, Part};
+use appwrite_core::platform::params::{Input as RouteInput, Parameter, ProjectUid};
+use appwrite_core::platform::{ActionContext, Context, Limit, Part};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
@@ -126,8 +128,8 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
-    // Single creates, updates and deletes stage here when the body names the transaction.
-    // PHP commits them. A collection with relationships is refused by the action itself.
+    // Single creates, updates, upserts and deletes stage here when the body names the transaction.
+    // The action decides which relationship shapes can be staged.
     let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
     let reason = if supplied("transactionId") && !staged_here {
         Unported::Transaction
@@ -154,13 +156,116 @@ struct CheckedParents(Result<Parents>);
 struct CheckedWriteDatabase(Database);
 
 pub(crate) async fn write_database(context: &mut Context, database: &Document) -> Result<Database> {
-    if let Some(CheckedWriteDatabase(db)) = context.extensions.remove() {
+    open_write_database(&mut ActionContext::new(context), database).await
+}
+
+pub(crate) async fn open_write_database(context: &mut ActionContext<'_>, database: &Document) -> Result<Database> {
+    if let Some(CheckedWriteDatabase(db)) = context.take_extension() {
         return Ok(db);
     }
-    context
-        .databases_db(database)
-        .await?
-        .ok_or_else(|| appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+    context.databases_db(database).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))
+}
+
+// A single owning link, either by ID or by one flat related object.
+// The target schema must agree with the catalog before we accept a nested write.
+async fn direct_link(context: &mut Context, parents: &Parents) -> Result<bool> {
+    let create = matches!(context.route.name(), "createDocument" | "createRow");
+    if (!create && !matches!(context.route.name(), "updateDocument" | "updateRow"))
+        || context.param("transactionId").is_some()
+        || context.param("permissions").is_some()
+    {
+        return Ok(false);
+    }
+    let catalog = context.db()?;
+    let uid = api::uid(&catalog);
+    let Some(fields) = context.param("data").and_then(Json::as_object) else {
+        return Ok(false);
+    };
+    if !create && fields.len() != 1 {
+        return Ok(false);
+    }
+    let mut links = relationships(&parents.collection).into_iter().filter(|(key, _)| fields.contains_key(key));
+    let Some((key, definition)) = links.next() else {
+        return Ok(false);
+    };
+    if links.next().is_some() {
+        return Ok(false);
+    }
+    let nested = match fields.get(&key) {
+        Some(Json::String(id)) if id != "0" && uid.is_valid(&Value::from(id.as_str())) => None,
+        Some(value @ Json::Object(child)) if !has_operator(value) => {
+            // POST generates a fresh ID. PATCH names a specific child, which
+            // the relationship hook updates or creates in the same transaction.
+            match (create, child.get("$id")) {
+                (true, None) => {}
+                (true, Some(Json::String(id))) if id == "unique()" => {}
+                (false, Some(Json::String(id))) if id != "0" && uid.is_valid(&Value::from(id.as_str())) => {}
+                _ => return Ok(false),
+            }
+            let mut names = Vec::new();
+            for (name, value) in child {
+                if name == "$id" {
+                    continue;
+                }
+                if name.starts_with('$') || value.is_object() || value.is_array() {
+                    return Ok(false);
+                }
+                names.push(name.clone());
+            }
+            if names.is_empty() {
+                return Ok(false);
+            }
+            Some(names)
+        }
+        _ => return Ok(false),
+    };
+    let names: Vec<_> = fields.keys().cloned().collect();
+    let db = write_database(context, &parents.database).await?;
+    let table = db.get_collection(&parents.table).await?;
+    context.extensions.insert(CheckedWriteDatabase(db.clone()));
+    let attributes = table.attributes()?;
+    let Some(owner) = attributes.iter().find(|a| a.key == key) else {
+        return Ok(false);
+    };
+    let Some(link) = &owner.relationship else { return Ok(false) };
+    if owner.side != Some(RelationshipSide::Parent)
+        || link.kind != RelationshipType::ManyToOne
+        || link.two_way
+        || !names
+            .iter()
+            .all(|name| name == &key || attributes.iter().any(|a| &a.key == name && a.relationship.is_none()))
+    {
+        return Ok(false);
+    }
+    let Some(child) = nested else { return Ok(true) };
+    let target = &link.related_collection;
+    if target == &parents.table {
+        return Ok(false);
+    }
+    let public_id = related_collection(&definition);
+    if public_id.is_empty() {
+        return Ok(false);
+    }
+    let related = Catalog::new(&catalog, parents).collection(&public_id).await?;
+    if related.is_empty()
+        || !related.get("enabled").is_some_and(Value::truthy)
+        || appwrite_core::database::filters::lacks_format_options(&related)
+        || *target
+            != format!(
+                "database_{}_collection_{}",
+                parents.database_sequence(),
+                appwrite_core::database::documents::sequence_text(&related)
+            )
+    {
+        return Ok(false);
+    }
+    let Some(schema) = db.find_collection(target).await? else { return Ok(false) };
+    let attributes = schema.attributes()?;
+    if !child.iter().all(|name| attributes.iter().any(|a| &a.key == name && a.relationship.is_none())) {
+        return Ok(false);
+    }
+    context.extensions.insert(crate::readback::Nested { key, table: target.clone() });
+    Ok(true)
 }
 
 pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Result<()> {
@@ -219,7 +324,7 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
                 relationships(&parents.collection).iter().any(|(key, _)| fields.contains_key(key))
             })
         };
-        if touches_relationship {
+        if touches_relationship && !direct_link(context, parents).await? {
             return Err(appwrite_core::unported::refuse(context, Unported::RelationshipWrite));
         }
         if appwrite_core::database::filters::lacks_format_options(&parents.collection) {
@@ -230,14 +335,14 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
     Ok(())
 }
 
-pub(crate) async fn parents(
-    context: &mut Context,
+pub(crate) async fn checked_parents(
+    context: &mut ActionContext<'_>,
     api: Api,
     db: &Database,
     database_id: &str,
     collection_id: &str,
 ) -> Result<Parents> {
-    if let Some(CheckedParents(result)) = context.extensions.remove() {
+    if let Some(CheckedParents(result)) = context.take_extension() {
         return result;
     }
     let database = api::database(context, db, database_id).await?;
@@ -249,9 +354,19 @@ fn named(value: &Json) -> bool {
     value.as_str().is_some_and(|id| !id.is_empty())
 }
 
-/// The single writes Rust stages into a transaction. Upserts and numeric updates stay with PHP.
+/// The single writes Rust stages into a transaction. Numeric updates stay with PHP.
 fn stages_here(route: &str) -> bool {
-    matches!(route, "createDocument" | "createRow" | "updateDocument" | "updateRow" | "deleteDocument" | "deleteRow")
+    matches!(
+        route,
+        "createDocument"
+            | "createRow"
+            | "updateDocument"
+            | "updateRow"
+            | "upsertDocument"
+            | "upsertRow"
+            | "deleteDocument"
+            | "deleteRow"
+    )
 }
 
 /// Check the envelope only. The action still validates field values and permissions.
@@ -307,7 +422,7 @@ fn single_write(context: &Context) -> bool {
 
 /// Before the schema is available, conservatively include nested and relationship values.
 /// Operators can arrive as objects or JSON strings.
-fn has_operator(value: &Json) -> bool {
+pub(crate) fn has_operator(value: &Json) -> bool {
     match value {
         Json::Object(map) => {
             map.get("method").and_then(Json::as_str).is_some_and(Operator::is_method) || map.values().any(has_operator)
@@ -632,7 +747,7 @@ pub(crate) fn parse_operators(data: &mut Array, relationship_keys: &[String]) ->
 
 /// `Permission::aggregate($permissions, [Read, Update, Delete])`, then the check that a caller
 /// who is neither a key nor privileged grants only roles it holds: `None` stays `None`.
-pub(crate) fn permissions(context: &Context, permissions: Option<Vec<String>>) -> Result<Option<Vec<String>>> {
+pub(crate) fn permissions(context: &impl api::Caller, permissions: Option<Vec<String>>) -> Result<Option<Vec<String>>> {
     let Some(permissions) = permissions else { return Ok(None) };
     let permissions = Permission::aggregate(&permissions, &AGGREGATED)?;
     check_grants(context, &permissions)?;
@@ -640,7 +755,7 @@ pub(crate) fn permissions(context: &Context, permissions: Option<Vec<String>>) -
 }
 
 /// Users can only grant their own roles; keys and privileged users any.
-pub(crate) fn check_grants(context: &Context, permissions: &[String]) -> Result<()> {
+pub(crate) fn check_grants(context: &impl api::Caller, permissions: &[String]) -> Result<()> {
     if crate::api::trusted(context) {
         return Ok(());
     }
@@ -652,8 +767,8 @@ pub(crate) fn check_grants(context: &Context, permissions: &[String]) -> Result<
             }
             let role = permission.role();
             let role = Role::new(role.name().clone(), role.identifier(), role.dimension()).to_string();
-            if !context.authorization.has_role(&role) {
-                let roles: Vec<String> = context.authorization.roles().iter().map(to_text).collect();
+            if !context.authorization().has_role(&role) {
+                let roles: Vec<String> = context.authorization().roles().iter().map(to_text).collect();
                 return Err(Error::with_message(
                     ErrorType::UserUnauthorized,
                     format!("Permissions must be one of: ({})", roles.join(", ")),
@@ -771,14 +886,14 @@ impl Refusals<'_> {
 /// The event params and contexts every write of a document sets (`setParam('databaseId')`,
 /// `setContext('database')`, `setParam('collectionId')`, `setParam('tableId')`,
 /// `setContext('collection' | 'table')`), then the document's (`documentId`, `rowId`).
-pub(crate) fn event(context: &mut Context, parents: &Parents, database_id: &str, document_id: &str) {
+pub(crate) fn publish_event(context: &mut ActionContext<'_>, parents: &Parents, database_id: &str, document_id: &str) {
     let collection_id = parents.collection.id().to_owned();
     context.event_param("databaseId", database_id);
     context.event_param("collectionId", collection_id.clone());
     context.event_param("tableId", collection_id);
     context.event_param("documentId", document_id);
     context.event_param("rowId", document_id);
-    context.events.database = Some(Box::new(database_context(parents)));
+    context.events().database = Some(Box::new(database_context(parents)));
 }
 
 /// The realtime and event contexts of a collection of `parents`' database.
@@ -820,18 +935,6 @@ pub(crate) async fn purge_after(lists: &ListCache) {
 /// The collection's cached list responses (`getListCache()`).
 pub(crate) async fn list_cache(db: &Database, database: &Document, collection_id: &str) -> ListCache {
     ListCache::new(db.cache(), crate::list_cache::key(db, database, collection_id).await)
-}
-
-/// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
-/// without it.
-pub(crate) fn request_timestamp(context: &Context) -> Result<Option<php_std::datetime::DateTime>> {
-    let header = context.request.header_or_empty("x-appwrite-timestamp");
-    if header.is_empty() {
-        return Ok(None);
-    }
-    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc()).map(Some).map_err(
-        |_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"),
-    )
 }
 
 /// The keys of the collection's relationships: what realtime leaves out of the payload
@@ -884,5 +987,23 @@ impl Lifecycle for RelatedUpdates {
 
     fn selective(&self) -> Option<&dyn Selective> {
         Some(self)
+    }
+}
+
+/// Check the transaction argument before validating any write path parameter.
+pub struct WriteDatabaseId;
+
+impl Parameter for WriteDatabaseId {
+    fn metadata(&self) -> Json {
+        ProjectUid.metadata()
+    }
+}
+
+impl RouteInput for WriteDatabaseId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        transaction_param(context)?;
+        ProjectUid.read(context, name)
     }
 }

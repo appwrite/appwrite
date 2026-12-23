@@ -87,9 +87,11 @@ async fn schema_reads_share_catalogs_and_keep_their_public_names() {
         let missing = stack.get(&format!("{books}/indexes/missing"), &headers).await;
         assert_eq!(missing.status, 404);
         assert_eq!(missing.body["type"], if groups == "tables" { "column_index_not_found" } else { "index_not_found" });
-        let bad = format!("{root}/missing/{groups}/books/{fields}/_bad");
-        assert_eq!(stack.get(&bad, &headers).await.status, 400);
-        assert_eq!(stack.get(&bad, &[("x-appwrite-key", &key(&["users.read"]))]).await.status, 401);
+        for target in [fields, "indexes"] {
+            let bad = format!("{root}/missing/{groups}/books/{target}/_bad");
+            assert_eq!(stack.get(&bad, &headers).await.status, 400);
+            assert_eq!(stack.get(&bad, &[("x-appwrite-key", &key(&["users.read"]))]).await.status, 401);
+        }
     }
     remove_databases("schema");
 }
@@ -238,6 +240,59 @@ async fn database_and_collection_search_ignore_zero_like_php_empty() {
         assert_eq!(found.body[group][0]["$id"], "match");
     }
     remove_databases("schema-search");
+}
+
+#[utopia_async::test]
+async fn tables_are_listed_by_row_security_as_php_does() {
+    let stack = stack("schema-security").await;
+    let catalog = format!("database_{}", stack.seeded.legacy);
+    for (id, security) in [("closed", true), ("open", false)] {
+        let item = document(
+            id,
+            &[],
+            &[
+                ("databaseInternalId", Value::from(stack.seeded.legacy.as_str())),
+                ("databaseId", Value::from("legacy")),
+                ("name", Value::from(id)),
+                ("enabled", Value::Bool(true)),
+                ("documentSecurity", Value::Bool(security)),
+            ],
+        );
+        stack.seeded.db.create_document(&catalog, item).await.unwrap();
+    }
+    let token = key(&["databases.read", "collections.read"]);
+    let headers = [("x-appwrite-key", token.as_str())];
+    let pair = query_param(json!({"method":"equal","attribute":"$id","values":["closed","open"]}));
+    let equal = |name: &str, value: serde_json::Value| json!({"method":"equal","attribute":name,"values":[value]});
+    for (groups, name, other) in
+        [("tables", "rowSecurity", "documentSecurity"), ("collections", "documentSecurity", "rowSecurity")]
+    {
+        let root = if groups == "tables" { "tablesdb" } else { "databases" };
+        let path = format!("/v1/{root}/legacy/{groups}?{pair}");
+        let nested = json!({"method":"and","values":[equal(name, json!(true)), equal("enabled", json!(true))]});
+        for (query, expected) in [
+            (equal(name, json!(true)), vec!["closed"]),
+            (
+                json!({"method":"or","values":[equal(name, json!(false)), equal("name", json!("missing"))]}),
+                vec!["open"],
+            ),
+            (json!({"method":"or","values":[nested, equal("name", json!("missing"))]}), vec!["closed"]),
+            (json!({"method":"orderDesc","attribute":name}), vec!["closed", "open"]),
+            (json!({"method":"orderAsc","attribute":name}), vec!["open", "closed"]),
+        ] {
+            let list = stack.get(&format!("{path}&{}", query_param(query.clone())), &headers).await;
+            assert_eq!(list.status, 200, "{groups} {query} {}", list.raw);
+            assert_eq!(list.body["total"], expected.len(), "{groups} {query}");
+            let ids: Vec<_> =
+                list.body[groups].as_array().unwrap().iter().map(|t| t["$id"].as_str().unwrap()).collect();
+            assert_eq!(ids, expected, "{groups} {query}");
+        }
+        // Each API knows only its own name.
+        let list = stack.get(&format!("{path}&{}", query_param(equal(other, json!(true)))), &headers).await;
+        assert_eq!(list.status, 400, "{groups} {}", list.raw);
+        assert_eq!(list.body["type"], "general_argument_invalid", "{groups} {}", list.raw);
+    }
+    remove_databases("schema-security");
 }
 
 fn query_param(query: serde_json::Value) -> String {
