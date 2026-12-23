@@ -125,16 +125,20 @@ return function (Container $container): void {
     }, ['request', 'console', 'authorization']);
 
     $container->set('originValidator', function (array $platform, Request $request, Project $project, Authorization $authorization, string $mode) use ($findRule) {
-        $allowedHostnames = [...($platform['hostnames'] ?? [])];
+        $consoleHostnames = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_CONSOLE_HOSTNAMES', ''))));
+        $allowedHostnames = [...($platform['hostnames'] ?? []), ...$consoleHostnames];
+
+        $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowedHostnames = Platform::getConsoleHostnames($allowedHostnames, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
 
         /* Add the console host, the console web app can live apart from the API host */
-        $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
         if (!empty($consoleHostname)) {
             $allowedHostnames[] = $consoleHostname;
         }
-
-        $consoleHostnames = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_CONSOLE_HOSTNAMES', ''))));
-        $allowedHostnames = [...$allowedHostnames, ...$consoleHostnames];
 
         /* Admin mode carries the console session, so only console hosts may use it */
         if (!$project->isEmpty() && $project->getId() !== 'console' && $mode !== APP_MODE_ADMIN) {

@@ -1410,6 +1410,105 @@ final class VCSGiteaConsoleClientTest extends Scope
         }, 30000, 1000);
     }
 
+    public function testGiteaPullRequestCannotMarkACommitItDoesNotHead(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->createInstallationHelper()['$id'];
+
+        $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
+            'name' => 'pull-head-' . \uniqid(),
+            'auto_init' => true,
+            'default_branch' => 'main',
+            'private' => false,
+        ]);
+        $this->assertEquals(201, $repository['headers']['status-code'], \json_encode($repository['body']));
+        $repositoryName = $repository['body']['name'];
+        $repositoryPath = '/api/v1/repos/' . self::GITEA_USERNAME . '/' . $repositoryName;
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders()), [
+            'functionId' => Id::unique(),
+            'name' => 'Gitea pull request head',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'installationId' => $installationId,
+            'providerRepositoryId' => (string) $repository['body']['id'],
+            'providerBranch' => 'main',
+        ]);
+        $this->assertEquals(201, $function['headers']['status-code'], \json_encode($function['body']));
+
+        $main = $this->giteaApiHelper(Client::METHOD_GET, $repositoryPath . '/branches/main');
+        $this->assertEquals(200, $main['headers']['status-code'], \json_encode($main['body']));
+        $mainCommitHash = $main['body']['commit']['id'];
+
+        // A pull request of the victim's own, whose head is not the commit the delivery names.
+        $file = $this->giteaApiHelper(Client::METHOD_POST, $repositoryPath . '/contents/index.js', [
+            'branch' => 'main',
+            'new_branch' => 'feature',
+            'content' => \base64_encode("module.exports = async (context) => context.res.send('feature');\n"),
+        ]);
+        $this->assertEquals(201, $file['headers']['status-code'], \json_encode($file['body']));
+
+        $pullRequest = $this->giteaApiHelper(Client::METHOD_POST, $repositoryPath . '/pulls', [
+            'title' => 'Feature',
+            'head' => 'feature',
+            'base' => 'main',
+        ]);
+        $this->assertEquals(201, $pullRequest['headers']['status-code'], \json_encode($pullRequest['body']));
+        $pullRequestNumber = (int) $pullRequest['body']['number'];
+
+        // Everything the delivery names is the victim's, apart from the commit, which is the
+        // production branch's rather than the pull request's head, and the fork it claims the
+        // pull request comes from. The instance-wide secret signs it all the same.
+        $payload = [
+            'action' => 'opened',
+            'number' => $pullRequestNumber,
+            'pull_request' => [
+                'head' => [
+                    'ref' => 'feature',
+                    'sha' => $mainCommitHash,
+                    'repo' => ['full_name' => 'attacker/' . $repositoryName],
+                ],
+                'base' => ['ref' => 'main'],
+                'user' => ['login' => 'attacker', 'avatar_url' => ''],
+            ],
+            'repository' => [
+                'id' => (int) $repository['body']['id'],
+                'name' => $repositoryName,
+                'full_name' => self::GITEA_USERNAME . '/' . $repositoryName,
+                'html_url' => 'http://gitea:3000/' . self::GITEA_USERNAME . '/' . $repositoryName,
+                'owner' => ['login' => self::GITEA_USERNAME],
+            ],
+            'sender' => ['html_url' => 'http://gitea:3000/attacker', 'avatar_url' => ''],
+        ];
+
+        $body = \json_encode($payload, JSON_THROW_ON_ERROR);
+        $event = $this->client->call(Client::METHOD_POST, '/vcs/gitea/events', [
+            'content-type' => 'application/json',
+            'x-gitea-event' => 'pull_request',
+            'x-gitea-signature' => \hash_hmac('sha256', $body, System::getEnv('_APP_VCS_GITEA_WEBHOOK_SECRET', '')),
+        ], $payload);
+        $this->assertSame(200, $event['headers']['status-code'], \json_encode($event['body']));
+
+        // The delivery is handled synchronously, so anything it wrote is there by now: no commit
+        // is marked as waiting for an external contributor to be authorized...
+        $statuses = $this->giteaApiHelper(Client::METHOD_GET, $repositoryPath . '/commits/' . $mainCommitHash . '/statuses');
+        $this->assertEquals(200, $statuses['headers']['status-code'], \json_encode($statuses['body']));
+        foreach ($statuses['body'] as $status) {
+            $this->assertNotSame('Authorization required for external contributor.', $status['description'] ?? '', 'The forged delivery marked a commit the pull request does not head.');
+        }
+
+        // ...and the pull request carries no authorization link, which only an external pull
+        // request gets.
+        $comments = $this->giteaApiHelper(Client::METHOD_GET, $repositoryPath . '/issues/' . $pullRequestNumber . '/comments');
+        $this->assertEquals(200, $comments['headers']['status-code'], \json_encode($comments['body']));
+        foreach ($comments['body'] as $comment) {
+            $this->assertStringNotContainsString('authorize-contributor', (string) ($comment['body'] ?? ''), 'The forged delivery commented on the pull request.');
+        }
+    }
+
     public function testCreateInstallationWithoutState(): void
     {
         $response = $this->callGiteaCallbackHelper(['code' => 'unused']);
