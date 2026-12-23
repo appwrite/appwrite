@@ -17,8 +17,8 @@ impl From<&Document> for RuleRow {
 
 #[derive(Serialize)]
 pub(crate) struct RuleList {
-    pub rules: Vec<RenderedRule>,
     pub total: i64,
+    pub rules: Vec<RenderedRule>,
 }
 
 #[derive(Serialize)]
