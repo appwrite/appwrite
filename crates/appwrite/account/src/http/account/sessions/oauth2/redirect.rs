@@ -172,12 +172,29 @@ enum Stored {
     Created { created: Document, linked: Option<Document>, target: Option<Document>, replaced: Option<Document> },
 }
 
+/// Completes the sign-in ([`sign_in`]) and logs a refusal's kind: the error's type, or
+/// `code_missing`, which shares its type with the errors a provider sends. Nothing of the
+/// request goes into the log, so neither does the error's message.
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let provider = config::definition(&params.provider).map_or("unknown", |definition| definition.key);
+    let code_missing = php_empty(&params.code) && php_empty(&params.provider_error);
+    let answer = sign_in(context, params).await;
+    if let Err(error) = &answer {
+        let refusal = match error.kind {
+            ErrorType::UserOauth2ProviderError if code_missing => "code_missing",
+            kind => kind.name(),
+        };
+        tracing::info!(provider, refusal, "OAuth2 sign-in refused");
+    }
+    answer
+}
+
 /// `GET /v1/account/sessions/oauth2/:provider/redirect`: where the callback sends the person
 /// once the provider signed them in. The provider's tokens and user name the account: the one
 /// signed in (linking the identity), the one the identity or a session of it belongs to, the
 /// one with the address the provider verified, else a new one. The sign-in ends with a session
 /// cookie, or a token in the success URL to trade for one.
-pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+async fn sign_in(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params { provider, code, state_param, provider_error, error_description, device_id, profile } = params;
 
     if let Some(definition) = config::definition(&provider) {

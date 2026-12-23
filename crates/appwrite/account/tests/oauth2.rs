@@ -439,6 +439,90 @@ async fn a_provider_secret_that_cannot_be_decrypted_ends_the_flow() {
     remove_databases("oauth2_unreadable_secret");
 }
 
+/// A project whose provider was switched off.
+struct ProviderOff;
+
+impl Hooks for ProviderOff {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        let project = Arc::make_mut(&mut context.project);
+        project.oauth_providers["mockEnabled"] = json!(false);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// What the process logs while the guard lives.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// What was logged since the last call.
+    fn take(&self) -> String {
+        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[utopia_async::test]
+async fn a_refused_sign_in_logs_its_kind_and_nothing_of_the_request() {
+    let (log, _guard) = Log::capture();
+    let stack = stack("oauth2_refusal_kind", "{}").await;
+    let off = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(ProviderOff),
+        |_| {},
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Fprivatepage";
+    for (platform, sent, same_browser, refusal) in [
+        (&stack.platform, "&code=privatecode", false, "user_oauth2_state_invalid"),
+        (&stack.platform, "&error=privateerror&error_description=privatetext", true, "user_oauth2_provider_error"),
+        (&stack.platform, "", true, "code_missing"),
+        (&off, "&code=privatecode", true, "project_provider_disabled"),
+    ] {
+        let started = get(&stack.platform, start, &[]).await;
+        let state = query(location(&started))["state"].as_str().unwrap().to_owned();
+        let nonce = cookie(&started, "a_oauth2_p1");
+        let nonces = format!("a_oauth2_p1={nonce}");
+        let headers = if same_browser { vec![("cookie", nonces.as_str())] } else { Vec::new() };
+        let encoded = php_std::encoding::urlencode(state.as_bytes());
+        log.take();
+        let target = format!("/v1/account/sessions/oauth2/mock/redirect?state={encoded}{sent}");
+        let answer = get(platform, &target, &headers).await;
+        assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
+
+        let logged = log.take();
+        let lines: Vec<&str> = logged.lines().filter(|line| line.contains("OAuth2 sign-in refused")).collect();
+        assert_eq!(lines.len(), 1, "{logged}");
+        assert!(lines[0].ends_with(&format!("provider=\"mock\" refusal=\"{refusal}\"")), "{}", lines[0]);
+        for private in ["private", "localhost", nonce.as_str(), state.as_str()] {
+            assert!(!logged.contains(private), "{private} in {logged}");
+        }
+    }
+    remove_databases("oauth2_refusal_kind");
+}
+
 /// Cloud gives the Console its provider settings from the process environment. Model a
 /// split deployment without changing the environment shared by the test process.
 struct ConsoleProviders;
