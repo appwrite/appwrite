@@ -1,6 +1,7 @@
 //! `GET /v1/messaging/topics/:topicId/subscribers`:
 //! `Modules/Messaging/Http/Topics/Subscribers/XList.php`.
 
+use futures_util::{StreamExt, TryStreamExt};
 use utopia_http::Response;
 
 use appwrite_core::database::collections;
@@ -31,6 +32,10 @@ pub const ROUTE: Route = route!(
     serve: Rust(action)
 );
 
+/// The most subscribers whose target and user are read at once; all but one take a branch of the
+/// database's `fan_out`.
+const READ_AT_ONCE: usize = 8;
+
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
     let topic = Topic::for_subscribers(&db, &params.topic_id).await?;
@@ -39,8 +44,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     queries.push(topic.subscriber_filter());
     db.authorization().skip(queries.resolve_cursor::<Subscriber>(&db, "subscribers", "Subscriber", |_| true)).await?;
     let (subscribers, total) = context.search_page::<Subscriber>(&db, "subscribers", queries, params.total).await?;
-    let subscribers =
-        futures_util::future::try_join_all(subscribers.into_iter().map(|subscriber| subscriber.with_target(&db)))
-            .await?;
+    let branches = db.fan_out(subscribers.len().min(READ_AT_ONCE).saturating_sub(1));
+    let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
+    let reads = subscribers.into_iter().map(|subscriber| subscriber.with_target(&db));
+    let subscribers = futures_util::stream::iter(reads).buffered(width).try_collect().await?;
+    drop(branches);
     Ok(context.ok(&SubscriberList { total, subscribers }))
 }
