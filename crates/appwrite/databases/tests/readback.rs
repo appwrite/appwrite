@@ -67,6 +67,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     if probe {
         let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
         let trigger = format!(
