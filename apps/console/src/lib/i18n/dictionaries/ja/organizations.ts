@@ -361,6 +361,29 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Failed to update DNSSEC': 'DNSSEC の更新に失敗しました',
   "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
     'このドメインの DNS レコードに署名し、偽造された DNS 応答を検出して拒否できるようにします。',
+  'Domain Protection': 'ドメイン保護',
+  'Protect visitors from being sent to a fake copy of your site. Includes DNSSEC, which signs your DNS records.':
+    '訪問者がサイトの偽物に誘導されるのを防ぎます。DNS レコードに署名する DNSSEC が含まれます。',
+  'Charged now until this domain expires, then every year with it.':
+    '今回はドメインの有効期限までの分が請求され、以降は毎年ドメインと一緒に請求されます。',
+  'Renews every year with this domain.':
+    '毎年このドメインと一緒に更新されます。',
+  'It stays on until this domain renews. DNSSEC then turns off in steps that keep your domain working.':
+    'このドメインが更新されるまで有効です。その後、ドメインを稼働させたまま DNSSEC が段階的に無効になります。',
+  'It stays on until this domain renews, and is not charged again. DNSSEC then turns off in steps that keep your domain working.':
+    'このドメインが更新されるまで有効で、再度請求されることはありません。その後、ドメインを稼働させたまま DNSSEC が段階的に無効になります。',
+  'You pay now for the time until this domain expires. After that, it is charged every year when the domain renews.':
+    '今回はドメインの有効期限までの分をお支払いいただきます。以降は毎年、ドメインの更新時に請求されます。',
+  'Enable Domain Protection': 'ドメイン保護を有効にする',
+  'Cancel Domain Protection': 'ドメイン保護を解約する',
+  'Domain Protection has been enabled': 'ドメイン保護を有効にしました',
+  'Domain Protection stays on': 'ドメイン保護は継続されます',
+  'Domain Protection will end when this domain renews':
+    'ドメイン保護はこのドメインの更新時に終了します',
+  'The payment was cancelled': '支払いをキャンセルしました',
+  'Cancel payment': '支払いをキャンセル',
+  'Cancel add-on': 'アドオンを解約',
+  '{price}/year': '{price}/年',
   'Enable DNSSEC': 'DNSSEC を有効化',
   'Available when this domain uses Appwrite nameservers.':
     'このドメインが Appwrite のネームサーバーを使用している場合に利用できます。',
