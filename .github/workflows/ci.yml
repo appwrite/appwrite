@@ -375,6 +375,10 @@ jobs:
           --output semgrep.sarif
           src/Appwrite app/controllers app/init
 
+      - name: Drop baselined findings from the SARIF
+        if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
+        run: node .semgrep/baseline.js sarif semgrep.json semgrep.sarif
+
       - name: Comment new findings on the PR
         if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
