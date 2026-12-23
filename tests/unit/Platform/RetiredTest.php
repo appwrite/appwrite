@@ -31,7 +31,7 @@ final class RetiredTest extends TestCase
         $this->assertTrue(Retired::serves(new Request($storage)));
 
         $locale = new SwooleRequest();
-        foreach (['/v1/locale' => true, '/v1/locale/countries/eu' => true, '/v1/locales' => false] as $uri => $retired) {
+        foreach (['/v1/locale' => true, '/v1/locale/countries/eu' => true, '/v1//locale/countries' => true, '//v1/locale//countries/' => true, '/v1/locales' => false, '/v2/locale' => false, '/locale' => false] as $uri => $retired) {
             $locale->server = ['request_method' => 'GET', 'request_uri' => $uri];
             $this->assertSame($retired, Retired::serves(new Request($locale)), $uri);
         }
@@ -88,6 +88,8 @@ final class RetiredTest extends TestCase
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
 
             \putenv('_APP_RUST_STORAGE_ENDPOINT=http://appwrite-rust-storage');
+            $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
+            $storage->server = ['request_uri' => '/v1//storage/buckets'];
             $this->assertSame('http://appwrite-rust-storage', Retired::endpoint(new Request($storage)));
             $this->assertSame('http://appwrite-rust', Retired::endpoint(new Request($users)));
         } finally {
