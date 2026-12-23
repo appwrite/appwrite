@@ -119,6 +119,7 @@ pub(crate) const ROUTES: &[Route] = &[
     policies::deny_corporate_email::update::ROUTE,
     policies::deny_realtime_guests::update::ROUTE,
     policies::account_devices::update::ROUTE,
+    policies::integrity::update::ROUTE,
     videos::profiles::create::ROUTE,
     videos::profiles::list::ROUTE,
     videos::profiles::get::ROUTE,

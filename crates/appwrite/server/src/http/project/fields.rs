@@ -66,6 +66,8 @@ pub(super) enum Field {
     SessionDuration,
     SessionLimit,
     UserLimit,
+    IntegrityMode,
+    IntegrityDuration,
     Disabled,
     ProfileId,
     ProfileName,
@@ -202,7 +204,7 @@ impl Parameter for Field {
             Self::Otp => json!({"validator":"Text","default":"","max":6,"min":6,"alphabet":"digits"}),
             Self::NormalizedPhone => json!({"validator":"Phone","default":null,"normalize":true}),
             Self::PolicyId => {
-                json!({"validator":"WhiteList","default":"","values":["password-dictionary","password-history","password-strength","password-personal-data","password-pwned","password-rotation","session-alert","session-duration","session-invalidation","session-limit","user-limit","membership-privacy","mfa-factors","deny-aliased-email","deny-disposable-email","deny-free-email","deny-corporate-email","deny-realtime-guests","passkey","account-devices"],"strict":true,"enum":{"name":"ProjectPolicyId"}})
+                json!({"validator":"WhiteList","default":"","values":["password-dictionary","password-history","password-strength","password-personal-data","password-pwned","password-rotation","session-alert","session-duration","session-invalidation","session-limit","user-limit","membership-privacy","mfa-factors","deny-aliased-email","deny-disposable-email","deny-free-email","deny-corporate-email","deny-realtime-guests","passkey","account-devices","integrity"],"strict":true,"enum":{"name":"ProjectPolicyId"}})
             }
             Self::OptionalFlag => json!({"validator":"Boolean","default":null,"optional":true,"loose":false}),
             Self::RelyingParty => json!({"validator":"Text","default":"","max":253,"min":0}),
@@ -215,6 +217,12 @@ impl Parameter for Field {
             Self::SessionDuration => json!({"validator":"Range","default":null,"min":60,"max":31536000}),
             Self::SessionLimit => json!({"validator":"Range","default":null,"min":1,"max":100}),
             Self::UserLimit => json!({"validator":"Range","default":null,"nullable":true,"min":0,"max":10000}),
+            Self::IntegrityMode => {
+                json!({"validator":"WhiteList","default":null,"values":["disabled","monitor","enforced"],"strict":true,"enum":{"name":"IntegrityMode"}})
+            }
+            Self::IntegrityDuration => {
+                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":1800,"max":604800})
+            }
             Self::Disabled => json!({"validator":"Boolean","default":false,"loose":false}),
             Self::ProfileId => json!({"validator":"CustomId","default":""}),
             Self::ProfileName => json!({"validator":"Text","default":"","max":128}),
