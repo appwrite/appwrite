@@ -9,6 +9,7 @@ use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::datetime::Timestamp;
 
 use crate::Result;
+use crate::database::users::Metadata;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::{Limit, Part};
@@ -161,15 +162,23 @@ fn values(context: &Context) -> Vec<(String, String)> {
             other => php_std::json::to_string(other, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
         };
         // Sign in matches emails, and directories match usernames,
-        // case-insensitively, so the limit must too.
+        // case-insensitively, so the limit must too. The aliases of one inbox
+        // (`a.lex+1@gmail.com`, `alex@gmail.com`) reach the same person, so
+        // they share a count.
         let text = match name.as_str() {
-            "email" => text.to_ascii_lowercase(),
+            "email" => canonical(text.to_ascii_lowercase()),
             "username" => text.trim_matches(TRIM).to_ascii_lowercase(),
             _ => text,
         };
         values.push((format!("param.{name}"), text));
     }
     values
+}
+
+/// `Limit::canonical()`: the address's canonical form, or the address as
+/// written when it has none.
+fn canonical(email: String) -> String {
+    Metadata::parse(&email).and_then(|metadata| metadata.canonical).unwrap_or(email)
 }
 
 /// The characters PHP's `trim()` strips.
@@ -205,6 +214,17 @@ mod tests {
         ];
         assert_eq!(limit.key(&values), "projectId:p1,url:/v1/account/sessions/email,param.email:a@b.c");
         assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
+    }
+
+    /// Every alias of one inbox counts as its canonical address, as PHP's
+    /// `Limit::values()` keeps it, and an address with no canonical form as written.
+    #[test]
+    fn inbox_aliases_count_as_one_address() {
+        for alias in ["alexcarter@gmail.com", "alex.carter@gmail.com", "a.l.e.x.c.a.r.t.e.r+1@googlemail.com"] {
+            assert_eq!(canonical(alias.to_owned()), "alexcarter@gmail.com");
+        }
+        assert_ne!(canonical("jordanmiller@gmail.com".to_owned()), "alexcarter@gmail.com");
+        assert_eq!(canonical("not an address".to_owned()), "not an address");
     }
 
     /// `param.a|b` is kept per whichever of the params the request carries, under the part's
