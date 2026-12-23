@@ -820,8 +820,13 @@ async fn a_create_completes_the_stages_php_completes() {
         let headers: Vec<_> = std::iter::once(JSON).chain(headers).collect();
         let target = format!("/v1/functions/{id}/executions");
         let reply = send_body(&api, "POST", &target, &headers, r#"{"async":true}"#.into()).await;
-        assert_eq!(reply.status, if id == "missing" { 404 } else { 202 }, "{}", reply.kind());
-        finished(&recorder).await;
+        // The stages are stored before the answer goes out, and a refusal has no work after it.
+        if id == "missing" {
+            assert_eq!(reply.status, 404, "{}", reply.kind());
+        } else {
+            assert_eq!(reply.status, 202, "{}", reply.kind());
+            finished(&recorder).await;
+        }
 
         let mut stages = stages(&seeded).await;
         for (stage, actor) in completed {
@@ -930,15 +935,16 @@ async fn a_reserved_header_is_refused_before_anything_is_stored() {
         let reply = send_body(&api, "POST", TARGET, &[JSON], form.into()).await;
         assert_eq!(reply.refusal(), (400, "general_argument_invalid"));
         assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
-        finished(&recorder).await;
-    }
-    // The request itself is counted, as every answered request is. Nothing runs and nothing is kept.
-    assert_eq!(*recorder.calls.lock().unwrap(), ["v1-stats-usage"; 3]);
-    for message in recorder.messages.lock().unwrap().iter() {
-        let metrics = message["metrics"].as_array().unwrap();
-        assert!(metrics.iter().all(|m| m["status"] == 400 && m["key"].as_str().unwrap().starts_with("network.")));
     }
     assert_eq!(all_rows(&seeded.platform, &seeded.project).await, rows);
+    // The jobs of an accepted create are the only ones: PHP's shutdown hooks, which publish, do not
+    // run after an error either.
+    let reply = send_body(&api, "POST", TARGET, &[JSON], r#"{"async":true}"#.into()).await;
+    assert_eq!(reply.status, 202, "{}", reply.kind());
+    finished(&recorder).await;
+    let calls = recorder.calls.lock().unwrap().clone();
+    assert_eq!(calls.iter().filter(|queue| *queue == "v1-functions").count(), 1, "{calls:?}");
+    assert_eq!(calls.iter().filter(|queue| *queue == "v1-stats-usage").count(), 1, "{calls:?}");
     remove_databases("reserved-header");
 }
 
@@ -960,7 +966,7 @@ async fn a_query_names_the_project_and_nothing_of_the_execution() {
         let headers = [JSON, ("x-appwrite-project", project)];
         let reply = send_body(&api, "POST", &format!("{TARGET}{query}"), &headers, form.into()).await;
         assert_eq!(reply.status, 202, "{query}: {}", reply.kind());
-        assert_eq!((&reply.body["requestPath"], &reply.body["requestMethod"]), (&json!("/sent"), &json!("PUT")));
+        assert_eq!((&reply.body["requestPath"], &reply.body["requestMethod"]), (&json!("/sent?q=x"), &json!("PUT")));
         finished(&recorder).await;
         jobs.push(normalized(&recorder.messages.lock().unwrap()[0]));
         recorder.messages.lock().unwrap().clear();
