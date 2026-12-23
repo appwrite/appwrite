@@ -13,6 +13,9 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 
+/** What a normal review costs; keep in step with StrengthSelect and Cloud's billing. */
+const NORMAL_REVIEW_CREDITS = 50
+
 type CreditsProps = {
   projectId: string
   organizationId: string | null | undefined
@@ -73,6 +76,9 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
     !canBuyMore &&
     (spent >= allowance ||
       isReviewCreditsLimitReached(organization?.billingLimits))
+  // Usage alerts cannot catch a 50% jump straight to the cap, so warn while one review is left.
+  const lastReview =
+    !canBuyMore && !blocked && allowance - spent <= NORMAL_REVIEW_CREDITS
   const percent = Math.min(100, (spent / allowance) * 100)
   const format = (n: number) => n.toLocaleString()
 
@@ -80,7 +86,11 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
     <div
       className={cn(
         'mb-6 flex flex-col gap-3 rounded-xl border bg-card/50 px-6 py-4 sm:flex-row sm:items-center sm:gap-6',
-        blocked ? 'border-destructive/50' : 'border-border',
+        blocked
+          ? 'border-destructive/50'
+          : lastReview
+            ? 'border-amber-500/50'
+            : 'border-border',
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -104,7 +114,11 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
           </div>
           <Progress
             value={percent}
-            className={cn('mt-1.5 h-1.5', blocked && '[&>div]:bg-destructive')}
+            className={cn(
+              'mt-1.5 h-1.5',
+              blocked && '[&>div]:bg-destructive',
+              lastReview && '[&>div]:bg-amber-500',
+            )}
           />
           <p className="mt-1.5 text-[11px] text-muted-foreground">
             {blocked
@@ -115,23 +129,31 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
                 : t(
                     'All included credits are used. New pull requests are not reviewed until the next billing cycle or an upgrade.',
                   )
-              : extra > 0
-                ? t(
-                    '{extra} extra credits so far, about ${cost} on your next invoice.',
-                  )
-                    .replace('{extra}', format(extra))
-                    .replace('{cost}', extraCost.toFixed(2))
-                : canBuyMore
+              : lastReview
+                ? budgeting
                   ? t(
-                      'Extra credits past the allowance are billed with your usage, up to your budget cap.',
+                      'One more normal review uses the rest of the included credits. Reviews then stop until the next billing cycle.',
                     )
-                  : budgeting
+                  : t(
+                      'One more normal review uses the rest of the included credits. Access is then restricted until the next billing cycle or an upgrade.',
+                    )
+                : extra > 0
+                  ? t(
+                      '{extra} extra credits so far, about ${cost} on your next invoice.',
+                    )
+                      .replace('{extra}', format(extra))
+                      .replace('{cost}', extraCost.toFixed(2))
+                  : canBuyMore
                     ? t(
-                        'Reviews stop when the included credits are used, so you are never billed for extra credits.',
+                        'Extra credits past the allowance are billed with your usage, up to your budget cap.',
                       )
-                    : t(
-                        'A normal review costs 50 credits, and an answer to a question costs 1.',
-                      )}
+                    : budgeting
+                      ? t(
+                          'Reviews stop when the included credits are used, so you are never billed for extra credits.',
+                        )
+                      : t(
+                          'A normal review costs 50 credits, and an answer to a question costs 1.',
+                        )}
           </p>
         </div>
       </div>
