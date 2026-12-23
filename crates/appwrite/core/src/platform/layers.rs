@@ -835,19 +835,23 @@ mod tests {
         let never = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let (broken, broken_sent) = silent(false);
         let (slow, slow_sent) = silent(true);
-        for (endpoint, sent, unknown) in [
-            (refused, never.clone(), false),
-            ("http://php.invalid".to_owned(), never, false),
-            (broken, broken_sent, true),
-            (slow, slow_sent, true),
+        for (endpoint, sent, unknown, held) in [
+            (refused, never.clone(), false, false),
+            ("http://php.invalid".to_owned(), never, false, false),
+            (broken, broken_sent, true, false),
+            (slow, slow_sent, true, true),
         ] {
             let telemetry = MemoryTelemetry::new();
-            let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
-                .waiting(std::time::Duration::from_millis(500))
-                .answering(|method, route| {
+            let mut fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None)).answering(
+                |method, route| {
                     (method == "POST" && route == "/v1/users")
                         .then(|| Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "\"unknown\""))
-                });
+                },
+            );
+            // Only here: a slow name lookup must not count as a request that was sent.
+            if held {
+                fallback = fallback.waiting(std::time::Duration::from_millis(500));
+            }
             let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
             let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
             let response = service.call(request).await.unwrap();
