@@ -1216,6 +1216,7 @@ mod tests {
             let error = Error::new(Kind::Mongo, format!("E11000 duplicate key error collection: orders {index}"));
             let mapped = process_exception(error.with_code(DUPLICATE_KEY));
             assert_eq!((mapped.kind(), mapped.is_marked(Mark::Identifier)), (kind, identifier), "{index}");
+            assert_eq!(mapped.php_class().ends_with("\\Identifier"), identifier, "{index}");
         }
     }
 }

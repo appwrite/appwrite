@@ -483,6 +483,7 @@ mod tests {
             let context = format!("{engine:?}: {}", error.message());
             let mapped = adapter(engine).await.process_exception(error);
             assert_eq!((mapped.kind(), mapped.is_marked(Mark::Identifier)), (kind, identifier), "{context}");
+            assert_eq!(mapped.php_class().ends_with("\\Identifier"), identifier, "{context}");
         }
     }
 
