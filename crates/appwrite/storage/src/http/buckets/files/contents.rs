@@ -95,9 +95,6 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let path = file.string_or_empty(file_attr::PATH);
     let device = crate::device::files(&context.project.id).map_err(storage_error)?;
-    if !device.exists(&path).await.map_err(storage_error)? {
-        return Err(Error::with_message(ErrorType::StorageFileNotFound, format!("File not found in {path}")));
-    }
     let size = int(&file, file_attr::SIZE_ORIGINAL, 0);
 
     let range = range(context, kind, size)?;
@@ -196,16 +193,20 @@ pub(crate) async fn file(
 /// `decompress()`).
 pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
     let size = int(file, file_attr::SIZE_ORIGINAL, 0);
-    match contents(context, device, file, path, size, None).await? {
-        Contents::Whole(bytes) => Ok(bytes),
-        Contents::Streamed { first, mut rest, .. } => {
+    let result = match contents(context, device, file, path, size, None).await {
+        Ok(Contents::Whole(bytes)) => Ok(bytes),
+        Ok(Contents::Streamed { first, mut rest, .. }) => {
             let mut out = first.to_vec();
             while let Some(chunk) = rest.recv().await {
                 out.extend_from_slice(&chunk?);
             }
             Ok(out.into())
         }
-    }
+        Err(err) => Err(err),
+    };
+    result.map_err(|err| {
+        if err.kind == ErrorType::StorageFileNotFound { Error::new(ErrorType::StorageFileNotFound) } else { err }
+    })
 }
 
 /// The bytes `start` to `end` the `Range` header asks for, `None` without
@@ -335,15 +336,16 @@ async fn contents(
     if cipher == Cipher::NAME && algorithm.as_deref() == Some("none") {
         let key = encryption::open_file(context, file)?;
         if let Some((start, end)) = range {
-            let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(storage_error)?;
+            let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(|e| read_error(path, e))?;
             return Ok(Contents::Whole(bytes.into()));
         }
         if size > READ_BUFFER {
-            let path = path.to_owned();
+            let stream_path = path.to_owned();
+            let err_path = path.to_owned();
             let read = move |mut sink: Channel| async move {
-                (key.stream(device.as_ref(), &path, size, &mut sink).await, sink)
+                (key.stream(device.as_ref(), &stream_path, size, &mut sink).await, sink)
             };
-            return stream(size, read, false).await;
+            return stream(size, err_path, read, false).await;
         }
         // Sent from here even when empty, so a zero-byte file never falls through to the stored bytes.
         let stored = read(device.as_ref(), path, 0, None).await?;
@@ -378,9 +380,11 @@ async fn contents(
     }
     // One backend read pins the representation, even if an S3 writer replaces and deletes its
     // path while this response is still being delivered.
-    let path = path.to_owned();
-    let read = move |mut sink: Channel| async move { (device.stream(&path, &mut sink, 0, None, None).await, sink) };
-    stream(size, read, true).await
+    let stream_path = path.to_owned();
+    let err_path = path.to_owned();
+    let read =
+        move |mut sink: Channel| async move { (device.stream(&stream_path, &mut sink, 0, None, None).await, sink) };
+    stream(size, err_path, read, true).await
 }
 
 /// Decrypts and/or decompresses a whole stored file buffer on a blocking thread.
@@ -412,16 +416,16 @@ async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>)
             out.extend_from_slice(&chunk);
             Ok(())
         };
-        device.stream(path, &mut sink, offset, length, None).await.map_err(storage_error)?;
+        device.stream(path, &mut sink, offset, length, None).await.map_err(|e| read_error(path, e))?;
         return Ok(out.into());
     }
     let length = match length {
         None if offset == 0 => {
-            Some(device.file_size(path).await.map_err(storage_error)?).filter(|size| *size > 1 << 20)
+            Some(device.file_size(path).await.map_err(|e| read_error(path, e))?).filter(|size| *size > 1 << 20)
         }
         length => length,
     };
-    let body = device.read(path, offset, length, None, None).await.map_err(storage_error)?;
+    let body = device.read(path, offset, length, None, None).await.map_err(|e| read_error(path, e))?;
     body.bytes().await.map_err(|error| Error::internal(error.to_string()))
 }
 
@@ -467,7 +471,7 @@ impl Sink for Channel {
 /// first chunk: a read that fails before it is the request's error, as PHP
 /// throws before it has sent anything; one that fails later cuts the body
 /// short.
-async fn stream<F, Fut>(size: i64, read: F, captured: bool) -> Result<Contents>
+async fn stream<F, Fut>(size: i64, path: String, read: F, captured: bool) -> Result<Contents>
 where
     F: FnOnce(Channel) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = (utopia_storage::Result<()>, Channel)> + Send + 'static,
@@ -479,7 +483,7 @@ where
         let error = match result {
             Ok(()) if channel.captured && channel.remaining != 0 => Some(Error::internal("Incomplete file read.")),
             Ok(()) => None,
-            Err(error) => Some(storage_error(error)),
+            Err(error) => Some(read_error(&path, error)),
         };
         if let Some(error) = error {
             let _ = channel.sender.send(Err(error)).await;
@@ -519,8 +523,18 @@ async fn digest(mut response: Response, contents: Contents) -> Result<Response> 
     Ok(response)
 }
 
-/// After exists() succeeds, PHP's general error handler preserves a 404
-/// from the object read while wrapping the exception as general_unknown.
+/// Maps a missing object directly from the single `GET`/`read` call to `StorageFileNotFound`,
+/// avoiding a separate `HEAD` (`exists()`) round-trip on every file read.
+fn read_error(path: &str, error: utopia_storage::Error) -> Error {
+    match error {
+        utopia_storage::Error::NotFound { .. } => {
+            Error::with_message(ErrorType::StorageFileNotFound, format!("File not found in {path}"))
+        }
+        other => storage_error(other),
+    }
+}
+
+/// Maps storage device errors from non-read operations.
 pub(crate) fn storage_error(error: utopia_storage::Error) -> Error {
     match error {
         utopia_storage::Error::NotFound { message, code: 404 } => {
