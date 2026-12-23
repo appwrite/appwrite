@@ -28,7 +28,7 @@ use crate::validator::queries::narrow::Narrow;
 use crate::validator::query::join::Join as JoinValidator;
 use crate::value::{Array, ArrayKey, Str, Value};
 
-/// The filter that binds a stored value to its document.
+/// The filter that stores a value encrypted.
 const ENCRYPT: &str = "encrypt";
 
 /// Collections by the id (or alias) a join names them with, in order.
@@ -642,17 +642,15 @@ pub(crate) fn encrypted_attribute(collection: &Collection, attributes: &[String]
     None
 }
 
-/// The `alias.$id` of each join whose attributes a select names without its
-/// `$id` or `alias.*`, when an outer join can leave a joined row unmatched,
-/// or when the select names an encrypted attribute of the join: the joined
-/// `$id` tells an unmatched row from a matched one, and is what an encrypted
-/// value decodes with (`outerJoinIdSelections()`).
+/// The `alias.$id` of each outer join a select names attributes of without
+/// its `$id` or `alias.*` (`outerJoinIdSelections()`).
 pub(crate) fn outer_join_id_selections(selects: &[Query], joins: &[Query], joined_collections: &Joined) -> Vec<String> {
     if selects.is_empty() || joined_collections.is_empty() {
         return Vec::new();
     }
-    let outer =
-        joins.iter().any(|j| matches!(j.method(), Method::LeftJoin | Method::RightJoin | Method::FullOuterJoin));
+    if !joins.iter().any(|j| matches!(j.method(), Method::LeftJoin | Method::RightJoin | Method::FullOuterJoin)) {
+        return Vec::new();
+    }
     let mut aliases: Vec<(String, Vec<String>)> = Vec::new();
     for select in selects {
         for value in select.values().values() {
@@ -673,11 +671,7 @@ pub(crate) fn outer_join_id_selections(selects: &[Query], joins: &[Query], joine
     aliases
         .into_iter()
         .filter(|(alias, attributes)| {
-            let Some(definition) = joined(joined_collections, alias) else { return false };
-            if attributes.iter().any(|a| a == document::ID || a == "*") {
-                return false;
-            }
-            outer || encrypted_attribute(definition, attributes, &Vec::new()).is_some()
+            joined(joined_collections, alias).is_some() && !attributes.iter().any(|a| a == document::ID || a == "*")
         })
         .map(|(alias, _)| format!("{alias}.{}", document::ID))
         .collect()

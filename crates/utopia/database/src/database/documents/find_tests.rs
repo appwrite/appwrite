@@ -1501,8 +1501,7 @@ impl crate::database::filters::Filter for Seen {
         _: &crate::Database,
         _: &str,
     ) -> crate::error::Result<Value> {
-        let tenant = document.tenant().map(|t| crate::value::to_text(&t)).unwrap_or_default();
-        self.0.lock().unwrap().push(format!("{}@{tenant}", document.collection()));
+        self.0.lock().unwrap().push(document.collection().to_owned());
         Ok(value)
     }
 
@@ -1542,32 +1541,6 @@ fn aggregate_decodes_groups_under_the_collection_they_are_read_from() {
 
         let mut seen = seen.lock().unwrap().clone();
         seen.sort();
-        assert_eq!(seen, ["other@", "testCol@"]);
-    });
-}
-
-#[test]
-fn aggregate_decodes_groups_under_the_tenant_they_are_read_as() {
-    let _filters = crate::database::fixtures::global_filters();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    crate::Database::add_filter("seen", Arc::new(Seen(seen.clone())));
-    let _restore = super::super::Finally::new(|| crate::database::filters::remove_global_filter("seen"));
-    block_on(async {
-        let any = Role::any();
-        let secret = Attribute::string("secret", 64).with_filters(["seen"]);
-        let main = collection("testCol", vec![secret], Vec::new(), Some(vec![Permission::read(&any)]), true);
-        let adapter = stub(
-            vec![main],
-            &with(&[Capability::Aggregations]),
-            Box::new(|c| {
-                matches!(c, Call::Find { .. })
-                    .then(|| Reply::Documents(vec![doc(vec![("secret", string("mine")), ("cnt", Value::Int(1))])]))
-            }),
-        );
-        let db = uncached(adapter);
-        db.set_shared_tables(true).set_tenant_per_document(true).set_tenant(Value::Int(7));
-        let queries = vec![Query::group_by(["secret"]), Query::count("*", "cnt")];
-        db.skip_validation(db.aggregate("testCol", queries)).await.unwrap();
-        assert_eq!(seen.lock().unwrap().clone(), ["testCol@7"]);
+        assert_eq!(seen, ["other", "testCol"]);
     });
 }

@@ -381,7 +381,7 @@ mod join_condition_columns {
         assert_eq!(v.description(), "Invalid query: Cannot query encrypted attribute: secret");
     }
 
-    /// cloud#9211: an aggregate of an encrypted attribute is computed from ciphertext, so only
+    /// An aggregate of an encrypted attribute is computed from ciphertext, so only
     /// `count` reads one.
     #[test]
     fn encrypted_attribute_cannot_be_aggregated_but_counted() {
@@ -408,7 +408,7 @@ mod join_condition_columns {
         assert!(v.check(&[note(), Query::max("note.body", "")]), "{}", v.description());
     }
 
-    /// cloud#9211: an encrypted value is stored with a random IV, so a group of one would be a
+    /// An encrypted value is stored with a random IV, so a group of one would be a
     /// group of its document: the collection's and a join's are refused, a plain one is not.
     #[test]
     fn encrypted_attribute_cannot_be_grouped_by() {
