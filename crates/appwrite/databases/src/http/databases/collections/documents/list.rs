@@ -189,6 +189,7 @@ pub(crate) async fn list(
     let admitted = match spare.filter(|_| context.fallback_serves()) {
         Some(spare) => {
             let count = |outcome| context.count_list_turn(outcome);
+            let spare = || databases_db.adapter().spare_connections().unwrap_or(spare);
             Some(LISTS.enter(&context.project().id, &parents.table, spare, TURN_WAIT, count).await)
         }
         None => None,
@@ -635,8 +636,8 @@ struct Line {
     turn: Arc<Semaphore>,
     /// Leave to wait, for [`TURN_WAITERS`] at once.
     waiting: Semaphore,
-    /// The last list in flight ended: the one with the turn may have waited for lists admitted
-    /// before the collection was slow.
+    /// A list of the project ended: the one with the turn may have waited for lists admitted
+    /// before the collection was slow, or for the project's [`share`].
     ended: Notify,
 }
 
@@ -692,15 +693,17 @@ fn pressed(spare: Spare) -> bool {
 impl Lists {
     /// Leave for a list as [`Lists::admit`] gives it, or its turn when its collection is slow: at
     /// once while none of the collection's lists runs, else after waiting up to `wait` for it,
-    /// without a connection. `count` is told of a list that `waited` and of one then `served`.
+    /// without a connection. Past the wait it still runs only on a pool that is not [`pressed`].
+    /// `count` is told of a list that `waited` and of one then `served`, or `refused` for its pool.
     async fn enter(
         &self,
         project: &str,
         table: &str,
-        spare: Spare,
+        now: impl Fn() -> Spare,
         wait: Duration,
         count: impl Fn(&'static str),
     ) -> std::result::Result<InFlight<'_>, Refusal> {
+        let spare = now();
         let key = (project.to_owned(), spare.pool);
         let line = self.line(&key, table, Instant::now()).filter(|_| !pressed(spare));
         let Some(line) = line else { return self.admit(project, table, spare) };
@@ -722,6 +725,10 @@ impl Lists {
             }
         };
         let in_flight = utopia_async::timeout(wait, served).await.map_err(|_| Refusal::NoTurn)?;
+        if pressed(now()) {
+            count("refused");
+            return Err(Refusal::TimingOut(Unported::PoolWait));
+        }
         count("served");
         Ok(in_flight)
     }
@@ -810,10 +817,10 @@ impl Lists {
         !before && slow.slow(now)
     }
 
-    /// The last list in flight of `table` ended.
-    fn ended(&self, table: &Table) {
+    /// A list of `key`'s project ended: tells the project's lines.
+    fn ended(&self, key: &Key) {
         let slow = self.slow.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(slow) = slow.get(table) {
+        for (_, slow) in slow.iter().filter(|((project, pool, _), _)| (project, pool) == (&key.0, &key.1)) {
             slow.line.ended.notify_one();
         }
     }
@@ -848,7 +855,6 @@ impl InFlight<'_> {
 impl Drop for InFlight<'_> {
     fn drop(&mut self) {
         let mut lists = self.lists.held.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut ended = false;
         if let Some(held) = lists.get_mut(&self.key) {
             held.lists -= 1;
             if *self.pending.get_mut() {
@@ -858,7 +864,6 @@ impl Drop for InFlight<'_> {
                 *count -= 1;
                 if *count == 0 {
                     held.tables.remove(&self.table);
-                    ended = true;
                 }
             }
             if held.lists == 0 {
@@ -866,9 +871,7 @@ impl Drop for InFlight<'_> {
             }
         }
         drop(lists);
-        if ended {
-            self.lists.ended(&(self.key.0.clone(), self.key.1, self.table.clone()));
-        }
+        self.lists.ended(&self.key);
     }
 }
 
@@ -1208,14 +1211,14 @@ mod tests {
         let lists = slow();
         let counted = Mutex::new(Vec::new());
         let count = |outcome| counted.lock().unwrap().push(outcome);
-        let first = lists.enter("p1", "t1", IDLE, TURN_WAIT, count).await.ok().unwrap();
+        let first = lists.enter("p1", "t1", || IDLE, TURN_WAIT, count).await.ok().unwrap();
         assert!(first.alone());
         for (project, table, pool) in [("p1", "t2", 1), ("p2", "t1", 1), ("p1", "t1", 2)] {
-            let other = lists.enter(project, table, Spare { pool, ..IDLE }, TURN_WAIT, count).await.ok().unwrap();
+            let other = lists.enter(project, table, || Spare { pool, ..IDLE }, TURN_WAIT, count).await.ok().unwrap();
             assert!(!other.alone());
         }
         assert!(counted.lock().unwrap().is_empty());
-        let mut second = std::pin::pin!(lists.enter("p1", "t1", IDLE, TURN_WAIT, count));
+        let mut second = std::pin::pin!(lists.enter("p1", "t1", || IDLE, TURN_WAIT, count));
         assert!(utopia_async::timeout(Duration::from_millis(50), &mut second).await.is_err());
         assert_eq!(*counted.lock().unwrap(), ["waited"]);
         drop(first);
@@ -1232,7 +1235,7 @@ mod tests {
         let mut held: Vec<_> = (0..3).map(|_| lists.admit("p1", "t1", IDLE).ok().unwrap()).collect();
         let timeout = Error::new(ErrorType::DatabaseTimeout);
         assert_eq!([0, 1, 2].map(|list: usize| held[list].answered(&timeout)), [false, false, true]);
-        let mut next = std::pin::pin!(lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {}));
+        let mut next = std::pin::pin!(lists.enter("p1", "t1", || IDLE, TURN_WAIT, |_| {}));
         while let Some(list) = held.pop() {
             assert!(utopia_async::timeout(Duration::from_millis(20), &mut next).await.is_err());
             drop(list);
@@ -1246,17 +1249,17 @@ mod tests {
     async fn a_slow_collection_s_line_is_short() {
         let lists = slow();
         let since = lists.slow.lock().unwrap()[&table("t1")].since;
-        let first = lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {}).await.ok().unwrap();
+        let first = lists.enter("p1", "t1", || IDLE, TURN_WAIT, |_| {}).await.ok().unwrap();
         let mut line: Vec<_> =
-            (0..TURN_WAITERS).map(|_| Box::pin(lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {}))).collect();
+            (0..TURN_WAITERS).map(|_| Box::pin(lists.enter("p1", "t1", || IDLE, TURN_WAIT, |_| {}))).collect();
         for waiting in &mut line {
             assert!(utopia_async::timeout(Duration::from_millis(1), waiting).await.is_err());
         }
-        let refused = lists.enter("p1", "t1", IDLE, TURN_WAIT, |_| {});
+        let refused = lists.enter("p1", "t1", || IDLE, TURN_WAIT, |_| {});
         let refused = utopia_async::timeout(Duration::from_secs(1), refused).await.expect("refused at once");
         assert!(matches!(refused, Err(Refusal::NoTurn)));
         line.pop();
-        let waited = lists.enter("p1", "t1", IDLE, Duration::from_millis(20), |_| {}).await;
+        let waited = lists.enter("p1", "t1", || IDLE, Duration::from_millis(20), |_| {}).await;
         assert!(matches!(waited, Err(Refusal::NoTurn)));
         assert_eq!(lists.slow.lock().unwrap()[&table("t1")].since, since);
         // The first in line leaves before its turn, which goes to the second.
@@ -1274,12 +1277,12 @@ mod tests {
         let busy = Spare { free: 0, waiting: 1, ..IDLE };
         let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t2", busy).ok().unwrap()).collect();
         assert!(matches!(lists.admit("p1", "t2", busy), Err(Refusal::ProjectLists { .. })));
-        let only = lists.enter("p1", "t1", busy, TURN_WAIT, |_| {}).await.ok().unwrap();
+        let only = lists.enter("p1", "t1", || busy, TURN_WAIT, |_| {}).await.ok().unwrap();
         assert!(only.alone());
-        let next = lists.enter("p1", "t1", busy, Duration::from_millis(20), |_| {}).await;
+        let next = lists.enter("p1", "t1", || busy, Duration::from_millis(20), |_| {}).await;
         assert!(matches!(next, Err(Refusal::NoTurn)));
         let pressed = Spare { waiting: 6, longest_wait: SHED_WAIT, ..busy };
-        let next = lists.enter("p1", "t1", pressed, TURN_WAIT, |_| {}).await;
+        let next = lists.enter("p1", "t1", || pressed, TURN_WAIT, |_| {}).await;
         assert!(matches!(next, Err(Refusal::TimingOut(Unported::PoolWait))));
         drop((held, only));
     }
@@ -1296,9 +1299,34 @@ mod tests {
             held.push(list);
         }
         let wait = Duration::from_millis(20);
-        assert!(matches!(lists.enter("p1", "t1", IDLE, wait, |_| {}).await, Err(Refusal::NoTurn)));
+        assert!(matches!(lists.enter("p1", "t1", || IDLE, wait, |_| {}).await, Err(Refusal::NoTurn)));
+        // Another collection's list ends while it waits.
+        let mut next = std::pin::pin!(lists.enter("p1", "t1", || IDLE, TURN_WAIT, |_| {}));
+        assert!(utopia_async::timeout(wait, &mut next).await.is_err());
         held.pop();
-        assert!(lists.enter("p1", "t1", IDLE, wait, |_| {}).await.ok().unwrap().alone());
+        let next = utopia_async::timeout(Duration::from_secs(1), next).await.expect("woken by the free share");
+        assert!(next.ok().unwrap().alone());
+    }
+
+    /// A list that got its turn does not start on a pool that came under pressure while it waited,
+    /// and its turn goes to the next.
+    #[utopia_async::test]
+    async fn a_turn_ends_on_a_pressed_pool() {
+        let lists = slow();
+        let busy = AtomicBool::new(false);
+        let pressed = Spare { free: 0, waiting: 6, longest_wait: SHED_WAIT, ..IDLE };
+        let pool = || if busy.load(Ordering::Relaxed) { pressed } else { IDLE };
+        let counted = Mutex::new(Vec::new());
+        let count = |outcome| counted.lock().unwrap().push(outcome);
+        let first = lists.enter("p1", "t1", pool, TURN_WAIT, count).await.ok().unwrap();
+        let mut next = std::pin::pin!(lists.enter("p1", "t1", pool, TURN_WAIT, count));
+        assert!(utopia_async::timeout(Duration::from_millis(20), &mut next).await.is_err());
+        busy.store(true, Ordering::Relaxed);
+        drop(first);
+        assert!(matches!(next.await, Err(Refusal::TimingOut(Unported::PoolWait))));
+        assert_eq!(*counted.lock().unwrap(), ["waited", "refused"]);
+        busy.store(false, Ordering::Relaxed);
+        assert!(lists.enter("p1", "t1", pool, TURN_WAIT, |_| {}).await.ok().unwrap().alone());
     }
 
     type Read<T> = std::pin::Pin<Box<dyn Future<Output = std::result::Result<T, &'static str>> + Send>>;
