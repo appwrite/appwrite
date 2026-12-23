@@ -91,7 +91,7 @@ final class EncryptionTest extends TestCase
 
         // database_8 is a dedicated engine's, kept outside Appwrite's metadata, and database_9's collection is gone:
         // walking either throws `Collection not found` and ends the run before the project is done
-        new Encryption()->action('true', '', 100, 'documents', $database, fn () => $database, $provisioner, $this->projectKeys);
+        new Encryption()->action('true', '', 100, 'documents', 'current-version', 0, $database, fn () => $database, $provisioner, $this->projectKeys);
 
         $this->assertSame(['projects', 'databases', 'database_7'], $database->cursors);
     }
@@ -157,6 +157,48 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->download($database));
     }
 
+    public function testAnEnvelopeWithANullProjectKeyIsNeverRotated(): void
+    {
+        // Readers treat any projectKey field as a project envelope, so rotation must leave it too
+        $envelope = ['key' => \base64_encode(Cipher::generate()->wrap('first-key')), 'version' => '1', 'projectKey' => null];
+        $file = [
+            'path' => $this->root . '/bucket/photo.png',
+            'openSSLVersion' => '1',
+            'openSSLCipher' => Cipher::NAME,
+            'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
+        ];
+
+        $found = new Encryption()->action('false', '', 100, 'files', 'current-version', 0, $this->bucket($file), fn () => $this->bucket($file), $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        $database = $this->bucket($file);
+        $this->reencrypt($database);
+
+        $this->assertSame(0, $found);
+        $this->assertSame([], $database->stored);
+    }
+
+    public function testAFileWithAMalformedEnvelopeDoesNotStopTheOthers(): void
+    {
+        $cipher = Cipher::generate();
+        $this->device->write($this->root . '/bucket/photo.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
+        $file = ['path' => $this->root . '/bucket/photo.png', 'openSSLVersion' => '1', 'openSSLCipher' => Cipher::NAME];
+        $database = new CursorRecordingDatabase(
+            rows: [
+                'projects' => [new Document(['$id' => 'project', '$sequence' => '1'])],
+                'buckets' => [new Document(['$id' => 'bucket', '$sequence' => '3'])],
+                'bucket_3' => [
+                    new Document(['$id' => 'broken', '$sequence' => '1', 'metadata' => ['encryption' => 'not an envelope'], ...$file]),
+                    new Document(['$id' => 'photo', '$sequence' => '2', 'metadata' => ['encryption' => ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1']], ...$file]),
+                ],
+            ],
+            collections: ['projects', 'buckets', 'bucket_3'],
+        );
+
+        $this->reencrypt($database);
+
+        $this->assertSame(['photo'], \array_keys($database->stored['bucket_3']));
+        $this->assertSame('pixels', $this->download($database));
+    }
+
     public function testAFileDeletedMidRewriteLeavesNoNewObject(): void
     {
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
@@ -211,6 +253,41 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->download($database));
     }
 
+    public function testFilesPauseAfterEveryBatchRewritten(): void
+    {
+        $files = [];
+        foreach (['a', 'b', 'c'] as $sequence => $id) {
+            $cipher = Cipher::generate();
+            $this->device->write($this->root . '/bucket/' . $id . '.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
+            $files[] = new Document([
+                '$id' => $id,
+                '$sequence' => (string) ($sequence + 1),
+                'path' => $this->root . '/bucket/' . $id . '.png',
+                'openSSLVersion' => '1',
+                'openSSLCipher' => Cipher::NAME,
+                'metadata' => ['encryption' => ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1']],
+            ]);
+        }
+        $database = new CursorRecordingDatabase(
+            rows: [
+                'projects' => [new Document(['$id' => 'project', '$sequence' => '1'])],
+                'buckets' => [new Document(['$id' => 'bucket', '$sequence' => '3'])],
+                'bucket_3' => $files,
+            ],
+            collections: ['projects', 'buckets', 'bucket_3'],
+        );
+        $pauses = [];
+
+        new Encryption()->action('true', '', 2, 'files', 'current-version', 250, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device, function (int $milliseconds) use (&$pauses): void {
+            $pauses[] = $milliseconds;
+        });
+
+        // Three files in batches of two: one full batch rewritten, so one wait. The console and the project
+        // share this double, so its files are walked twice
+        $this->assertCount(3, $database->stored['bucket_3']);
+        $this->assertSame([250, 250], $pauses);
+    }
+
     /**
      * @param array<string, mixed> $file
      */
@@ -229,7 +306,7 @@ final class EncryptionTest extends TestCase
     private function reencrypt(CursorRecordingDatabase $database): void
     {
         // The console and the project share this double, so the file is met twice: the second visit must change nothing
-        new Encryption()->action('true', '', 100, 'files', $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        new Encryption()->action('true', '', 100, 'files', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         \putenv('_APP_OPENSSL_KEY_V1');
     }
 
