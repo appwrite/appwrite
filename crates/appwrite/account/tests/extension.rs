@@ -85,13 +85,15 @@ struct Welcoming {
 
 impl Hooks for Welcoming {
     fn responding<'a>(&'a self, context: &'a Context, response: &'a mut Response) -> BoxFuture<'a, ()> {
+        let panics = context.request.header_or_empty("x-panic");
+        assert_ne!(panics, "at once", "the hook panics");
         Box::pin(async move {
             // The client waits for the hook: what it adds late is still sent.
             utopia_async::time::sleep(Duration::from_millis(20)).await;
             let user = context.user.as_ref().map(|user| user.id.clone()).unwrap_or_default();
             self.answered.lock().unwrap().push(format!("{} {user}", context.route.path()));
             response.add("set-cookie", &format!("welcome={user}"));
-            assert!(context.request.header_or_empty("x-panic").is_empty(), "the hook panics");
+            assert_ne!(panics, "at the end", "the hook panics");
         })
     }
 }
@@ -124,9 +126,12 @@ async fn an_edition_adds_to_a_success_before_it_is_sent() {
     assert_eq!(*hooks.answered.lock().unwrap(), ["/v1/account neo"]);
 
     // The write is made when the hook runs: its panic leaves the answer a success.
-    let account = json!({"userId": "trin", "email": "trin@example.com", "password": "correct horse battery"});
-    let signed_up = send_json(&platform, "POST", "/v1/account", &[("x-panic", "1")], Some(&account)).await;
-    assert_eq!((signed_up.status, &signed_up.body["$id"]), (201, &json!("trin")));
+    for (user, panics) in [("trin", "at the end"), ("tank", "at once")] {
+        let email = format!("{user}@example.com");
+        let account = json!({"userId": user, "email": email, "password": "correct horse battery"});
+        let signed_up = send_json(&platform, "POST", "/v1/account", &[("x-panic", panics)], Some(&account)).await;
+        assert_eq!((signed_up.status, &signed_up.body["$id"]), (201, &json!(user)), "{panics}");
+    }
 
     // A dry run in shadow mode does not call it.
     hooks.answered.lock().unwrap().clear();

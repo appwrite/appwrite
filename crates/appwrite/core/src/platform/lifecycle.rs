@@ -338,7 +338,8 @@ async fn responding(context: &Context, result: Result<Response>) -> Result<Respo
     let mut response = result?;
     let answered = context.route.has_group(Group::Api) && context.sent.is_none() && !context.failed;
     if answered && response.status().as_u16() < 400 && !context.state.is_shadow() {
-        let hook = context.state.hooks.responding(context, &mut response);
+        // Called inside the guard: a hook can panic before it returns its future.
+        let hook = async { context.state.hooks.responding(context, &mut response).await };
         if let Err(panic) = AssertUnwindSafe(hook).catch_unwind().await {
             tracing::error!(error = %panicked(panic.as_ref()).message, "A hook before the response panicked");
         }
