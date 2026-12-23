@@ -195,14 +195,14 @@ impl Provider for Apple {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use p256::ecdsa::signature::Verifier as _;
     use p256::pkcs8::EncodePrivateKey as _;
 
     use super::*;
 
     /// A throwaway P-256 key made in the test, wrapped as the PEM of an Apple `.p8` file.
-    fn p8() -> (p256::ecdsa::SigningKey, String) {
+    pub(in crate::oauth2) fn p8() -> (p256::ecdsa::SigningKey, String) {
         let key = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
         let der = key.to_pkcs8_der().unwrap();
         let body = php_std::encoding::base64_encode(der.as_bytes());

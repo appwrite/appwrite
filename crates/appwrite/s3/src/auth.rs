@@ -10,6 +10,7 @@ use utopia_http::Request;
 
 use appwrite_core::auth::{ApiKey, Owners, roles};
 use appwrite_core::database::Project;
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project::Key;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -24,7 +25,8 @@ const AUTH_QUERY_PARAMS: [&str; 6] =
 /// Verifies AWS Signature V4 (header or presigned query) against `project`'s API keys
 /// and returns the matching key document.
 ///
-/// The AWS access key ID is the Appwrite project ID; the AWS secret is an Appwrite API key secret.
+/// The AWS access key ID is the Appwrite project ID, or `<projectId>/<environmentId>` for an
+/// environment of the project; the AWS secret is an Appwrite API key secret.
 pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) -> Result<Key> {
     let authorization = request.header_line_or("authorization", "");
     let query_auth = query_authentication(request)?;
@@ -66,20 +68,25 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
         (credential, signed_headers, signature, date, None, false)
     };
 
-    if credential.len() != 5
+    // The scope is the last four parts: the access key of an environment has a slash of its own.
+    let (access_key, credential) = credential.split_at(credential.len().saturating_sub(4));
+    let access_key = access_key.join("/");
+
+    if credential.len() != 4
+        || credential[0].is_empty()
         || credential[1].is_empty()
-        || credential[2].is_empty()
-        || credential[3] != "s3"
-        || credential[4] != "aws4_request"
+        || credential[2] != "s3"
+        || credential[3] != "aws4_request"
     {
         return Err(Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 credential scope."));
     }
 
-    let project_id = &credential[0];
-    if project_id.is_empty() {
+    if access_key.is_empty() {
         return Err(Error::with_message(ErrorType::UserUnauthorized, "Missing AWS credential project ID."));
     }
-    if project_id != &project.id {
+    let parent_id = project.document.string("parentId").unwrap_or_default();
+    let environment_id = project.document.string("environmentId").unwrap_or_default();
+    if access_key != project.id && (parent_id.is_empty() || access_key != format!("{parent_id}/{environment_id}")) {
         return Err(Error::with_message(
             ErrorType::UserUnauthorized,
             "AWS credential project ID does not belong to the selected project.",
@@ -103,12 +110,12 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
     verify_signed_amz_headers(request, &normalized_signed_headers)?;
 
     if presigned {
-        validate_presigned_date(&date, &credential[1], expires.as_deref().unwrap_or(""))?;
+        validate_presigned_date(&date, &credential[0], expires.as_deref().unwrap_or(""))?;
     } else {
-        validate_date(&date, &credential[1])?;
+        validate_date(&date, &credential[0])?;
     }
 
-    let scope = format!("{}/{}/{}/{}", credential[1], credential[2], credential[3], credential[4]);
+    let scope = credential.join("/");
     let mut methods = vec![request.method().to_ascii_uppercase()];
     // Fastly may rewrite HeadObject/HeadBucket to GET while forwarding the
     // HEAD signature. Only retry HEAD when the SDK named that operation, so
@@ -127,7 +134,7 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
             if key.secret.is_empty() {
                 continue;
             }
-            let signing_key = signing_key(&key.secret, &credential[1], &credential[2], &credential[3]);
+            let signing_key = signing_key(&key.secret, &credential[0], &credential[1], &credential[2]);
             let expected = hmac_hex(&signing_key, string_to_sign.as_bytes());
             if !constant_time_eq(expected.as_bytes(), signature.as_bytes()) {
                 continue;
@@ -177,11 +184,17 @@ fn verify_payload(request: &Request, presigned: bool) -> Result<()> {
     if presigned {
         return Ok(());
     }
-    let expected = request.header_line_or("x-amz-content-sha256", "").to_ascii_lowercase();
-    if expected.is_empty() || expected == "unsigned-payload" || expected.starts_with("streaming-") {
+    let expected = request.header_line_or("x-amz-content-sha256", "").trim().to_ascii_lowercase();
+    if expected.is_empty() || expected == "unsigned-payload" || expected == "streaming-unsigned-payload-trailer" {
         return Ok(());
     }
-    let actual = hex::encode(Sha256::digest(request.raw_payload()));
+    if expected.starts_with("streaming-") {
+        return Err(Error::with_message(
+            ErrorType::GeneralArgumentInvalid,
+            "Signed aws-chunked payloads are not supported.",
+        ));
+    }
+    let actual = hex::encode(Sha256::digest(request.body().as_ref()));
     if !is_lower_hex_64(&expected) || !constant_time_eq(expected.as_bytes(), actual.as_bytes()) {
         return Err(Error::with_message(
             ErrorType::UserUnauthorized,
@@ -329,12 +342,13 @@ fn query_authentication(request: &Request) -> Result<Option<HashMap<String, Stri
 }
 
 fn operation(request: &Request) -> String {
+    let mut op = String::new();
     for (name, value) in query_pairs(request) {
         if name == "x-id" {
-            return value;
+            op = value;
         }
     }
-    String::new()
+    op
 }
 
 fn canonical_request(request: &Request, signed_headers: &[String], presigned: bool, method: &str) -> String {
@@ -367,7 +381,7 @@ fn canonical_request(request: &Request, signed_headers: &[String], presigned: bo
         "UNSIGNED-PAYLOAD".to_owned()
     } else {
         let header = request.header_line_or("x-amz-content-sha256", "");
-        if header.is_empty() { hex::encode(Sha256::digest(request.raw_payload())) } else { header }
+        if header.is_empty() { hex::encode(Sha256::digest(request.body().as_ref())) } else { header }
     };
 
     format!(
@@ -565,10 +579,10 @@ mod tests {
         Request::from_http(&parts, Bytes::copy_from_slice(body), None)
     }
 
-    fn presigned_request(method: &str, uri: &str, secret: &str, date: &str, expires: i64) -> Request {
+    fn presigned_request(access_key: &str, method: &str, uri: &str, secret: &str, date: &str, expires: i64) -> Request {
         let short_date = &date[..8];
         let scope = format!("{short_date}/us-east-1/s3/aws4_request");
-        let cred = format!("project-test/{scope}");
+        let cred = format!("{access_key}/{scope}");
         let expires_str = expires.to_string();
         let params = [
             ("X-Amz-Algorithm", "AWS4-HMAC-SHA256"),
@@ -624,8 +638,46 @@ mod tests {
         );
         assert_eq!(verify(&unsigned, &project, &["files.read"]).unwrap().id, "key-test");
 
-        let pre = presigned_request("PUT", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
+        let pre = presigned_request("project-test", "PUT", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
         assert_eq!(verify(&pre, &project, &["files.write"]).unwrap().id, "key-test");
+    }
+
+    #[test]
+    fn matches_the_access_key_to_the_project_or_environment() {
+        let secret = "test-api-key-secret";
+        let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
+        let mut environment = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
+        environment.id = "environment-test".into();
+        environment.document.put("parentId", "project-test".into());
+        environment.document.put("environmentId", "staging".into());
+
+        for (access_key, resolved, accepted) in [
+            ("project-test/staging", &environment, true),
+            ("project-test/staging", &project, false),
+            ("project-test", &environment, false),
+            ("project-test/other", &environment, false),
+        ] {
+            // The access key is not part of what a header signature covers.
+            let signed = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", None, &[]);
+            let mut builder = http::Request::builder().method("GET").uri("/v1/s3/bucket/object.txt");
+            for (name, values) in signed.headers().iter() {
+                for v in values {
+                    builder = builder
+                        .header(name, v.replace("Credential=project-test/", &format!("Credential={access_key}/")));
+                }
+            }
+            let (parts, ()) = builder.body(()).unwrap().into_parts();
+            let header = Request::from_http(&parts, Bytes::new(), None);
+            assert_eq!(verify(&header, resolved, &["files.read"]).is_ok(), accepted, "{access_key} in {}", resolved.id);
+
+            let presigned = presigned_request(access_key, "GET", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
+            assert_eq!(
+                verify(&presigned, resolved, &["files.read"]).is_ok(),
+                accepted,
+                "presigned {access_key} in {}",
+                resolved.id
+            );
+        }
     }
 
     #[test]
@@ -681,7 +733,7 @@ mod tests {
         let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
 
         // Expired presigned URL.
-        let expired = presigned_request("GET", "/v1/s3/bucket/object.txt", secret, &amz_now(-120), 60);
+        let expired = presigned_request("project-test", "GET", "/v1/s3/bucket/object.txt", secret, &amz_now(-120), 60);
         assert!(verify(&expired, &project, &["files.read"]).is_err());
 
         // Missing scope.
@@ -723,5 +775,48 @@ mod tests {
         let utf8_date = "20260101T0000\u{00E9}Z";
         assert_eq!(utf8_date.len(), 16);
         assert!(parse_amz_timestamp(utf8_date).is_err());
+
+        // Signed aws-chunked streaming payloads (anything other than STREAMING-UNSIGNED-PAYLOAD-TRAILER)
+        // must be rejected rather than silently accepted.
+        let streaming_ecdsa = signed_request(
+            "PUT",
+            "/v1/s3/bucket/object.txt",
+            b"body",
+            secret,
+            Some("STREAMING-AWS4-ECDSA-P256-SHA256-PAYLOAD"),
+            "",
+            None,
+            &[],
+        );
+        let err = verify(&streaming_ecdsa, &project, &["files.read"]).unwrap_err();
+        assert_eq!(err.kind, ErrorType::GeneralArgumentInvalid);
+
+        // Single-byte `"0"` payload must hash `"0"` (not empty string).
+        let zero_req = signed_request("PUT", "/v1/s3/bucket/zero.txt", b"0", secret, None, "", None, &[]);
+        assert_eq!(verify(&zero_req, &project, &["files.read"]).unwrap().id, "key-test");
+
+        // Duplicate `x-id` query parameters must resolve to the LAST value (matching `base::parse_query_map`),
+        // so a HEAD signature cannot be replayed as GET via `?x-id=HeadObject&x-id=GetObject`.
+        let head_dup = signed_request(
+            "HEAD",
+            "/v1/s3/bucket/object.txt",
+            b"",
+            secret,
+            None,
+            "x-id=GetObject&x-id=HeadObject",
+            None,
+            &[],
+        );
+        let mut builder =
+            http::Request::builder().method("GET").uri("/v1/s3/bucket/object.txt?x-id=HeadObject&x-id=GetObject");
+        for (name, values) in head_dup.headers().iter() {
+            for v in values {
+                builder = builder.header(name, v.as_str());
+            }
+        }
+        let (parts, ()) = builder.body(()).unwrap().into_parts();
+        let replayed_dup = Request::from_http(&parts, Bytes::new(), None);
+        assert_eq!(operation(&replayed_dup), "GetObject");
+        assert!(verify(&replayed_dup, &project, &["files.read"]).is_err());
     }
 }

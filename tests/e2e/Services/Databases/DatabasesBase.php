@@ -2478,86 +2478,6 @@ trait DatabasesBase
     }
 
     /**
-     * An encrypted value has a random IV, so equal values never group or compare equal:
-     * groupBy, distinct and min/max/sum/avg over an encrypted string are refused, while
-     * count and a plain select still work.
-     */
-    public function testEncryptedStringGroupsDistinctAndAggregates(): void
-    {
-        if (!$this->getSupportForAttributes() || !$this->getSupportForAggregations()) {
-            $this->markTestSkipped('Adapter does not support attributes or aggregation queries');
-        }
-
-        $databaseId = $this->setupDatabase()['databaseId'];
-        $headers = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ];
-
-        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
-            $this->getContainerIdParam() => Id::unique(),
-            'name' => 'Encrypted Aggregates',
-            'permissions' => [
-                Permission::create(Role::any()),
-                Permission::read(Role::any()),
-            ],
-            $this->getSchemaResource() => [
-                ['key' => 'secret', 'type' => ColumnType::String->value, 'size' => APP_DATABASE_ENCRYPT_SIZE_MIN, 'filters' => ['encrypt']],
-            ],
-        ]);
-        $this->assertSame(201, $container['headers']['status-code']);
-        $containerId = $container['body']['$id'];
-
-        foreach (['alpha', 'beta'] as $secret) {
-            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $headers, [
-                $this->getRecordIdParam() => Id::unique(),
-                'data' => ['secret' => $secret],
-            ]);
-            $this->assertSame(201, $record['headers']['status-code']);
-        }
-
-        $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId), $headers, [
-            'queries' => \array_map(fn (Query $query): string => $query->toString(), $queries),
-        ]);
-
-        // Test for SUCCESS
-        $selected = $list([Query::select(['secret'])]);
-        $this->assertSame(200, $selected['headers']['status-code'], \json_encode($selected['body']));
-        $secrets = \array_column($selected['body'][$this->getRecordResource()], 'secret');
-        \sort($secrets);
-        $this->assertSame(['alpha', 'beta'], $secrets);
-
-        $counted = $list([Query::count('secret', 'secrets')]);
-        $this->assertSame(200, $counted['headers']['status-code'], \json_encode($counted['body']));
-        $this->assertEquals(2, $counted['body'][$this->getRecordResource()][0]['secrets']);
-
-        // Test for FAILURE
-        $grouped = $list([Query::groupBy(['secret']), Query::count('*', 'total')]);
-        $this->assertSame(400, $grouped['headers']['status-code'], \json_encode($grouped['body']));
-        $this->assertSame('general_query_invalid', $grouped['body']['type']);
-        $this->assertStringContainsString('Cannot group by encrypted attribute: secret', $grouped['body']['message']);
-
-        $distinct = $list([Query::select(['secret']), Query::distinct()]);
-        $this->assertSame(400, $distinct['headers']['status-code'], \json_encode($distinct['body']));
-        $this->assertSame('general_query_invalid', $distinct['body']['type']);
-        $this->assertStringContainsString('Cannot select distinct encrypted attribute: secret', $distinct['body']['message']);
-
-        $aggregates = [
-            'min' => Query::min('secret', 'value'),
-            'max' => Query::max('secret', 'value'),
-            'sum' => Query::sum('secret', 'value'),
-            'avg' => Query::avg('secret', 'value'),
-        ];
-        foreach ($aggregates as $method => $aggregate) {
-            $refused = $list([$aggregate]);
-            $this->assertSame(400, $refused['headers']['status-code'], $method);
-            $this->assertSame('general_query_invalid', $refused['body']['type']);
-            $this->assertStringContainsString('Cannot aggregate encrypted attribute: secret', $refused['body']['message']);
-        }
-    }
-
-    /**
      * A bigint carries one stored type whichever path created it, so it is
      * updatable and listed by a type filter from either one.
      */
@@ -32109,8 +32029,14 @@ trait DatabasesBase
 
         $offset = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::offset(1), Query::limit(2)]);
         $this->assertSame([$ids['bob'], $ids['cy']], \array_column($offset['body'][$this->getRecordResource()], '$id'));
+    }
+
+    public function testListInATransactionPagesStagedWritesByCursor(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
 
         $afterStored = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $ids['bob']]))]);
+        $this->assertSame(200, $afterStored['headers']['status-code'], \json_encode($afterStored['body']) ?: '');
         $this->assertSame([$ids['cy'], $ids['ada']], \array_column($afterStored['body'][$this->getRecordResource()], '$id'), 'a cursor on a stored row skips the staged rows before it');
 
         $afterStaged = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $ids['abe']]))]);

@@ -65,6 +65,7 @@
     "generate:docs-exports": "bun run scripts/generate-docs-exports.ts",
     "generate:github-stars": "bun run scripts/generate-github-stars.ts",
     "generate:routes": "tsr generate",
+    "generate:runtime-docs": "bun run scripts/generate-runtime-docs.ts",
     "generate:sitemap": "bun run scripts/generate-sitemap.ts",
     "generate:specs": "bun run scripts/generate-specs.ts",
     "i18n:audit:he": "bun run scripts/i18n-audit-he.ts",
@@ -117,8 +118,8 @@
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "9.6.1",
     "@renoun/screenshot": "^0.3.3",
-    "@sentry/bun": "10.55.0",
-    "@sentry/tanstackstart-react": "^10.40.0",
+    "@sentry/bun": "^10.78.2",
+    "@sentry/tanstackstart-react": "^10.78.2",
     "@stripe/stripe-js": "^4.8.0",
     "@tailwindcss/vite": "^4.0.6",
     "@tanstack/react-query": "^5.90.2",
@@ -188,7 +189,9 @@
     "ip-address": "^10.7.4",
     "seroval": "^1.6.11",
     "seroval-plugins": "^1.6.11",
-    "tar": "^8.0.2"
+    "tar": "^8.0.2",
+    "domutils": "^4.1.2",
+    "es-toolkit": "^1.53.1"
   },
   "pnpm": {
     "overrides": {
@@ -202,7 +205,9 @@
       "ip-address": "^10.7.4",
       "seroval": "^1.6.11",
       "seroval-plugins": "^1.6.11",
-      "tar": "^8.0.2"
+      "tar": "^8.0.2",
+      "domutils": "^4.1.2",
+      "es-toolkit": "^1.53.1"
     }
   },
   "devDependencies": {

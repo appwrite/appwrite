@@ -1,0 +1,16 @@
+[package]
+name = "appwrite-ping"
+description = "Appwrite Ping service and its SDK route declaration."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+utopia-database.workspace = true
+utopia-http.workspace = true
+
+[lints]
+workspace = true

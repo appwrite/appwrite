@@ -100,7 +100,7 @@ final class Keys
      * The key version a value written for a project encrypts with: the owning
      * project's `encryptionKeyVersion`, or 1 for the console, which has no
      * projects row. Only reads: a project gets its key when it is created, or
-     * from `bin/encryption --only=keys` if it was made before project keys.
+     * from `migrate` if it was made before project keys.
      *
      * @param string $project the internal id of the project that owns the row, from Owner::getProject()
      * @param Database|null $database the handle the row is written through; a project's carries its version

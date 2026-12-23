@@ -17,6 +17,8 @@ mod github;
 mod google;
 mod microsoft;
 mod mock;
+#[cfg(test)]
+mod requests;
 
 use std::sync::{Arc, OnceLock};
 

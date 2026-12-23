@@ -163,7 +163,7 @@ pub(crate) fn token_mail(context: &ActionContext<'_>, input: TokenMail<'_>) -> R
     variables.insert("agentOs".into(), Json::String(detected.os_name.clone()));
     variables.insert("phrase".into(), Json::String(input.phrase.to_owned()));
     variables.insert("team".into(), Json::String(String::new()));
-    let platform = &context.config().platform;
+    let platform = &context.mail_platform();
     let branded = input.branded_base && input.base == mail::BRANDED;
     if branded {
         mail::branded_variables(platform, &mut variables);

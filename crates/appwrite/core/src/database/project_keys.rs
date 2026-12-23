@@ -80,7 +80,7 @@ pub const VERSION: &str = "encryptionKeyVersion";
 
 /// The key version `database` records for `project`, when it is that project's database and the
 /// project has a key: `Keys::current()`'s answer, without reading the `projects` row again. A
-/// version 0 is not one: the project's first key is created and recorded by `current`.
+/// version 0 is not used: the project may have been given its key since, so `current` reads the row.
 fn recorded(database: &Database, project: &str) -> Option<u64> {
     let metadata = database.metadata();
     let get = |key: &str| metadata.iter().find(|(k, _)| k == key).map(|(_, v)| v);
@@ -124,59 +124,34 @@ struct Stored {
     key: String,
 }
 
-/// `Project\Cipher::encrypt()` of `plain` with `iv` and version `version` of `project`'s `key`,
-/// bound to `collection`, `attribute` and row `id`: the exact JSON PHP stores.
-#[allow(clippy::too_many_arguments)]
-fn seal(
-    key: &[u8; 32],
-    iv: &[u8; 12],
-    plain: &[u8],
-    project: &str,
-    collection: &str,
-    attribute: &str,
-    id: &str,
-    version: u64,
-) -> String {
-    let aad = aad(project, collection, attribute, id);
-    let (data, iv, tag) = crypto::seal_with_project_key_iv(key, iv, plain, aad.as_bytes());
+/// `Project\Cipher::encrypt()` of `plain` with `iv` and version `version` of `project`'s `key`:
+/// the exact JSON PHP stores.
+fn seal(key: &[u8; 32], iv: &[u8; 12], plain: &[u8], project: &str, version: u64) -> String {
+    let (data, iv, tag) = crypto::seal_with_project_key_iv(key, iv, plain);
     let stored = Stored { data, iv: hex::encode(iv), tag: hex::encode(tag), key: format!("{project}:{version}") };
     // Only ASCII strings: serde's JSON is `json_encode()`'s with `JSON_UNESCAPED_SLASHES`.
     serde_json::to_string(&stored).expect("strings serialize")
 }
 
-/// The `encrypt` filter's encode: `Project\Cipher::encrypt()` of `plain`, the value of `attribute`
-/// of `collection` in `document`, written through `database`, with the current key of the
+/// The `encrypt` filter's encode: `Project\Cipher::encrypt()` of `plain`, a value
+/// of `document`, written through `database`, with the current key of the
 /// project that owns it. Fails, writing nothing, when the project cannot be told or has no
 /// usable key; never falls back to the server key.
-pub async fn encrypt(
-    plain: &[u8],
-    database: &Database,
-    document: &Document,
-    attribute: &str,
-    collection: &str,
-) -> Result<String, String> {
+pub async fn encrypt(plain: &[u8], database: &Database, document: &Document) -> Result<String, String> {
     let (namespace, opened) = platform()?;
     // A platform row reads its key and owner on the caller's handle, which may hold the pool's only connection.
     let on_platform = super::is_platform(database, &opened).await;
     let platform = if on_platform { database.clone() } else { opened };
-    let collection = if collection.is_empty() { document.collection() } else { collection };
-
-    if namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
-        return Err(
-            "An encrypted value needs a platform namespace, a collection and an attribute to find its project."
-                .to_owned(),
-        );
+    if namespace.is_empty() {
+        return Err("An encrypted value needs a platform namespace to find its project.".to_owned());
     }
+    // Empty for a bulk update, whose one document stands for every row: enough in a project's
+    // database, refused in the platform's.
+    let collection = document.collection();
     let project = super::get_project(database, on_platform, collection, document).await?;
     if project.is_empty() {
         return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
-    // A value is bound to its row: a write that did not carry the row's `$id` fails closed.
-    let id = document.id();
-    if id.is_empty() {
-        return Err("An encrypted value needs its project, collection, attribute and row $id.".to_owned());
-    }
-
     // The project's own row carries the version it is written with.
     let own = Some(version(document)).filter(|version| collection == "projects" && *version > 0);
     let recorded = recorded(database, &project).or(own);
@@ -189,7 +164,7 @@ pub async fn encrypt(
     })
     .await?;
     let iv = <[u8; 12]>::try_from(utopia_auth::random_bytes(12).as_slice()).map_err(|_| "IV is not 12 bytes.")?;
-    Ok(seal(&key, &iv, plain, &project, collection, attribute, id, version))
+    Ok(seal(&key, &iv, plain, &project, version))
 }
 
 /// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
@@ -231,7 +206,7 @@ async fn current(platform: &Database, project: &str) -> Result<u64, String> {
 }
 
 /// `Project\Keys::create()`, unless the version exists already: a version is never replaced.
-/// What project creation and the V25 migration run; never run by a write.
+/// Never run by a write: PHP makes keys on project creation and in the V25 migration, tests make theirs here.
 pub async fn create(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
     // 0 means the project has no key; the stored `version` is an `i64`.
     let stored = i64::try_from(version)
@@ -266,14 +241,12 @@ pub async fn create(platform: &Database, project: &str, project_id: &str, versio
 /// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
 /// `database`: the exact bytes of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the value carries other fields, the key is another project's,
-/// its row is missing or does not unwrap, or the value was encrypted for another project,
-/// collection, attribute or row.
+/// its row is missing or does not unwrap, or the value does not open under that key.
 pub async fn decrypt(
     fields: &Map<String, Value>,
     database: &Database,
     document: &Document,
     attribute: &str,
-    collection: &str,
 ) -> Result<Vec<u8>, String> {
     let platform = PLATFORM
         .read()
@@ -282,7 +255,7 @@ pub async fn decrypt(
         .ok_or_else(|| "Project keys are not readable: no platform database.".to_owned())?;
 
     // What `Owner::getProject()` and `Cipher::assertStoredAt()` refuse.
-    let collection = if collection.is_empty() { document.collection() } else { collection };
+    let collection = document.collection();
     if platform.namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(
             "An encrypted value needs a platform namespace, a collection and an attribute to find its project."
@@ -296,12 +269,6 @@ pub async fn decrypt(
     if project.is_empty() {
         return Err(format!("No owning project for encrypted values of collection '{collection}'."));
     }
-    // A value is bound to its row: a read that did not carry the row's `$id` fails closed.
-    let id = document.id();
-    if id.is_empty() {
-        return Err("An encrypted value needs its project, collection, attribute and row $id.".to_owned());
-    }
-
     let name = format!("{collection}.{attribute}");
     let Some((key_project, key_version)) =
         fields.get("key").and_then(Value::as_str).and_then(|key| key.rsplit_once(':'))
@@ -332,15 +299,8 @@ pub async fn decrypt(
 
     let platform = if on_platform { database } else { &opened };
     let key = on_request_connection(platform, database, key(platform, &project, version)).await?;
-    let aad = aad(&project, collection, attribute, id);
-    crypto::open_with_project_key(&key, data, &iv, &tag, aad.as_bytes())
+    crypto::open_with_project_key(&key, data, &iv, &tag)
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
-}
-
-/// `Project\Cipher::aad()`: what a value is bound to, its project, collection, attribute and
-/// row `$id`.
-pub fn aad(project: &str, collection: &str, attribute: &str, id: &str) -> String {
-    format!("appwrite/1|{project}|{collection}|{attribute}|{id}")
 }
 
 /// `Project\Cipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
@@ -353,7 +313,6 @@ fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
 /// project `project_internal_id`.
 async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
-    // Read each time, never kept in process memory (rfc#49): a kept row would outlive a re-wrap.
     let stored = platform
         .authorization()
         .skip(platform.get_document("projectKeys", &id, vec![], false))
@@ -380,7 +339,7 @@ mod tests {
 
     const VECTORS: &str = include_str!("../../../../../tests/resources/encryption/project-key-vectors.json");
 
-    /// For the key, IV, plain text and slot PHP used, the stored JSON is PHP's, byte for byte:
+    /// For the key, IV, and plain text PHP used, the stored JSON is PHP's, byte for byte:
     /// the same fields, in the same order, with the same encoding.
     #[test]
     fn stores_every_php_vector_byte_for_byte() {
@@ -399,16 +358,7 @@ mod tests {
                 .unwrap();
             let key: [u8; 32] = hex::decode(row["key"].as_str().unwrap()).unwrap().try_into().unwrap();
             let iv: [u8; 12] = hex::decode(text("iv")).unwrap().try_into().unwrap();
-            let stored = seal(
-                &key,
-                &iv,
-                text("plaintext").as_bytes(),
-                text("projectInternalId"),
-                text("collection"),
-                text("attribute"),
-                text("id"),
-                version,
-            );
+            let stored = seal(&key, &iv, text("plaintext").as_bytes(), text("projectInternalId"), version);
             assert_eq!(stored, php, "{}", text("name"));
         }
     }
@@ -418,17 +368,10 @@ mod tests {
     fn seals_bytes_as_they_are() {
         let key = [7u8; 32];
         let iv = [9u8; 12];
-        let stored: Value =
-            serde_json::from_str(&seal(&key, &iv, b"caf\xe9", "42", "users", "secret", "row", 1)).unwrap();
+        let stored: Value = serde_json::from_str(&seal(&key, &iv, b"caf\xe9", "42", 1)).unwrap();
         let fields: Map<String, Value> = stored.as_object().unwrap().clone();
         let tag: [u8; 16] = hex::decode(fields["tag"].as_str().unwrap()).unwrap().try_into().unwrap();
-        let plain = crypto::open_with_project_key(
-            &key,
-            fields["data"].as_str().unwrap(),
-            &iv,
-            &tag,
-            b"appwrite/1|42|users|secret|row",
-        );
+        let plain = crypto::open_with_project_key(&key, fields["data"].as_str().unwrap(), &iv, &tag);
         assert_eq!(plain.as_deref(), Some(&b"caf\xe9"[..]));
     }
 

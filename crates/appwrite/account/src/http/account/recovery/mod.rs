@@ -8,6 +8,7 @@ use utopia_database::{Document, Query, Value};
 use utopia_http::Response;
 
 use appwrite_core::Result;
+use appwrite_core::bus::events::EmailVerified;
 use appwrite_core::database::documents::{self, Attributes, Token, User};
 use appwrite_core::database::unique_id;
 use appwrite_core::platform::ActionContext;
@@ -219,6 +220,10 @@ pub(crate) async fn reset(
         crate::changes::invalidate_authentication(&db, &fresh, None).await?;
     }
     db.purge_cached_document("users", &fresh.id).await?;
+    if claimed {
+        // The recovery verified the address it claimed the account with.
+        context.dispatch(&EmailVerified { user: fresh.clone() }).await;
+    }
     context.mqtt_revoke(&fresh.id).await;
     if claimed {
         // Before the request's own event, which would reach the registrant with the claimant's data.

@@ -60,6 +60,15 @@ pub struct Config {
     /// Lock Redis DSN (`_APP_CONNECTIONS_LOCKS`, e.g. `lock=redis://locks:6379?readTimeout=0.5&connectTimeout=0.5`).
     #[key(env = "_APP_CONNECTIONS_LOCKS", path = "locks.dsn")]
     pub locks: Option<Secret<String>>,
+    /// Database cache DSN (`_APP_CONNECTIONS_CACHE`, e.g. `cache=redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5`).
+    #[key(env = "_APP_CONNECTIONS_CACHE", path = "cache.dsn")]
+    pub cache: Option<Secret<String>>,
+    /// Shared cache serialization codec (`_APP_CACHE_CODEC`, default `igbinary`).
+    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec", default = "")]
+    pub cache_codec: String,
+    /// Shared cache key prefix (`_APP_CACHE_NAMESPACE`, default `""`).
+    #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace", default = "")]
+    pub cache_namespace: String,
     /// Per-queue connection name or DSN (`_APP_CONNECTIONS_QUEUE_ALERTS`).
     #[key(env = "_APP_CONNECTIONS_QUEUE_ALERTS", path = "queue.dsn")]
     pub queue: Option<Secret<String>>,
@@ -90,6 +99,7 @@ impl Config {
 
         let _ = config.queue_dsn()?;
         let _ = config.lock_redis()?;
+        let _ = config.cache_codec()?;
 
         Ok(config)
     }
@@ -154,6 +164,23 @@ impl Config {
             .unwrap_or_else(|| self.fallback_redis_dsn());
 
         utopia_schedule::RedisConfig::parse(&raw).map_err(|err| err.to_string())
+    }
+
+    /// Database cache DSN from `_APP_CONNECTIONS_CACHE` (`None` when unset or empty).
+    pub fn cache_dsn(&self) -> Option<String> {
+        let raw = self.cache.as_ref().map(|value| value.expose().trim()).filter(|value| !value.is_empty())?;
+        let dsn = utopia_dsn::list::named(raw, "cache");
+        (!dsn.is_empty()).then(|| dsn.to_owned())
+    }
+
+    /// Cache writer codec from `_APP_CACHE_CODEC` (defaults to `igbinary`).
+    pub fn cache_codec(&self) -> Result<utopia_cache::AnyCodec, String> {
+        utopia_cache::AnyCodec::named(&self.cache_codec)
+    }
+
+    /// Optional cache key namespace from `_APP_CACHE_NAMESPACE`.
+    pub fn cache_namespace(&self) -> &str {
+        self.cache_namespace.trim()
     }
 
     /// Resolves the queue DSN for `v1-alerts`:
@@ -281,6 +308,29 @@ mod tests {
         assert_eq!(cfg.queue_dsn().unwrap(), "nats://nats:4222?replicas=3");
         assert_eq!(cfg.console_db_dsn(), "mysql://u:p@db:3306/appwrite");
         assert_eq!(cfg.platform_namespace_or(DEFAULT_PLATFORM_NAMESPACE), "custom_ns");
+    }
+
+    #[test]
+    fn resolves_cache_dsn_codec_and_namespace() {
+        assert_eq!(from_env(&[]).cache_dsn(), None);
+        assert_eq!(from_env(&[]).cache_codec().unwrap(), utopia_cache::AnyCodec::Igbinary);
+        assert_eq!(from_env(&[]).cache_namespace(), "");
+
+        let cfg = from_env(&[
+            (
+                "_APP_CONNECTIONS_CACHE",
+                "other=redis://a:6379,cache=redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5",
+            ),
+            ("_APP_CACHE_CODEC", "msgpack"),
+            ("_APP_CACHE_NAMESPACE", " v2: "),
+        ]);
+        assert_eq!(
+            cfg.cache_dsn().as_deref(),
+            Some("redis-multiplexing://cache:6379?readTimeout=0.1&connectTimeout=0.5")
+        );
+        assert_eq!(cfg.cache_codec().unwrap(), utopia_cache::AnyCodec::MessagePack);
+        assert_eq!(cfg.cache_namespace(), "v2:");
+        assert!(from_env(&[("_APP_CACHE_CODEC", "bogus")]).cache_codec().is_err());
     }
 
     #[test]

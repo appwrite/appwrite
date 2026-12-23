@@ -2,10 +2,13 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
+use time::OffsetDateTime;
+use tokio::time::Instant;
 use utopia_schedule::{At, Claim, Clock, Cron, Error, MemoryStore, Occurrence, Options, Scheduler, Shifted, Store};
 use utopia_telemetry::{Kind, MemoryTelemetry};
 
@@ -53,6 +56,45 @@ async fn a_restart_on_shared_state_backfills_the_gap() {
     replacement.reconcile(false).await.unwrap();
 
     assert_eq!(dues(&replacement.tick().await.unwrap()), ["03:01:00", "03:02:00", "03:03:00"]);
+}
+
+#[tokio::test]
+async fn a_replacement_whose_first_load_fails_still_sends_the_gap_once() {
+    let clock = clock("2026-12-22 10:49:53");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", cron("* * * * *"))]));
+    let mut first = build(&table, &store, &clock, "first", options(1, 0));
+    first.reconcile(false).await.unwrap();
+    step(&mut first).await;
+
+    // The replacement starts after a due moment, and the source answers only its third listing.
+    clock.advance(secs(67));
+    table.broken.store(true, Ordering::Relaxed);
+    let listings = AtomicUsize::new(0);
+    table.before_snapshot(move |table| {
+        if listings.fetch_add(1, Ordering::Relaxed) == 2 {
+            table.broken.store(false, Ordering::Relaxed);
+        }
+    });
+    let mut replacement = build(&table, &store, &clock, "replacement", options(1, 0)).on_error(|_, _| ());
+
+    let stop = stopper();
+    let mut delivered = Vec::new();
+    replacement
+        .run(
+            async |batch| {
+                delivered.extend(dues(&batch));
+                if delivered.len() == 3 {
+                    stop.notify_one();
+                }
+                Ok(())
+            },
+            stop.notified(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(delivered, ["10:50:00", "10:51:00", "10:52:00"]);
 }
 
 #[tokio::test]
@@ -263,6 +305,57 @@ async fn a_deposed_leaders_commit_is_fenced() {
         [1.0],
         "losing the claim mid-tick must be visible, not silent"
     );
+}
+
+/// Tokio's paused time read as wall-clock time, so loops running side by side share it.
+struct PausedClock(OffsetDateTime, Instant);
+
+impl Clock for PausedClock {
+    fn now(&self) -> OffsetDateTime {
+        self.0 + self.1.elapsed()
+    }
+
+    fn sleep(&self, duration: Duration) -> impl Future<Output = ()> + Send {
+        tokio::time::sleep(duration)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn replicas_overlapping_in_a_rollout_send_a_slow_batch_once() {
+    // A minute's batch takes 45 seconds to send on a claim of 3. Unrenewed, the second replica
+    // took it over and sent the batch again, then the first did, until one of them stopped.
+    let clock = Arc::new(PausedClock(at("2026-08-18 03:00:30"), Instant::now()));
+    let store = Arc::new(MemoryStore::new());
+    let ids: Vec<String> = (0..275).map(|id| format!("fn{id:03}")).collect();
+    let table = Table::new(ids.iter().map(|id| row(id, "1", cron("* * * * *"))).collect());
+    let sent: Seen<(String, &str)> = Seen::default();
+
+    let replica = |token: &'static str, starts: u64, stops: u64| {
+        let options = Options { token: Some(token.into()), ..Options::default() };
+        let mut scheduler = Scheduler::new(table.clone(), store.clone(), clock.clone(), options).unwrap();
+        let sent = sent.clone();
+        async move {
+            tokio::time::sleep(secs(starts)).await;
+            let send = async |batch: Vec<Occurrence<String>>| {
+                for occurrence in batch {
+                    tokio::time::sleep(Duration::from_millis(165)).await;
+                    sent.lock().unwrap().push((occurrence.key(), token));
+                }
+                Ok(())
+            };
+            scheduler.run(send, tokio::time::sleep(secs(stops - starts))).await.unwrap();
+        }
+    };
+    // The second starts, and the first is told to stop, while the 03:01 batch is being sent.
+    tokio::join!(replica("first", 0, 40), replica("second", 35, 100));
+
+    let sent = sent.lock().unwrap();
+    let minute = |due: &str, token| -> Vec<(String, &str)> {
+        let due = at(due);
+        ids.iter().map(|id| (Occurrence::new(id.as_str(), due, "").key(), token)).collect()
+    };
+    let expected = [minute("2026-08-18 03:01:00", "first"), minute("2026-08-18 03:02:00", "second")].concat();
+    assert_eq!(*sent, expected);
 }
 
 #[tokio::test]

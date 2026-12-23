@@ -526,6 +526,10 @@ impl Adapter for Overlay {
     fn supports(&self, capability: Capability) -> bool {
         self.inner.supports(capability)
     }
+    /// Each dry run reads its own buffer first, over a cache other runs use too.
+    fn shares_reads(&self) -> bool {
+        false
+    }
     fn limits(&self) -> Arc<Limits> {
         self.inner.limits()
     }
@@ -858,6 +862,8 @@ impl Adapter for Overlay {
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         self.scope()?;
+        // Never for update: the rows are not written, and are not locked.
+        let options = Find { for_update: false, ..options };
         let (held, buffered) = self.buffer.of(collection.id());
         if held.is_empty() {
             return self.inner.find(collection, queries, options).await;
@@ -1195,6 +1201,34 @@ mod tests {
         assert!(matches!(written.get("visits"), Some(Value::Int(42))));
         let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
         assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[utopia_async::test]
+    async fn an_upsert_locks_no_row_of_the_adapter_under_it() {
+        use crate::adapter::sql::driver::Config;
+        use crate::adapter::sql::{Engine, Sql};
+        let sqlite = Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap();
+        let spy = crate::database::spy::Spy::new(Arc::new(sqlite));
+        let (_live, dry, _buffer) = databases_over(spy.clone()).await;
+        let locked = Arc::new(Mutex::new(Vec::new()));
+        let recorded = locked.clone();
+        spy.intercept(move |seen| {
+            if seen.method == "find" && seen.for_update {
+                recorded.lock().unwrap().push(seen.method.to_owned());
+            }
+            Ok(())
+        });
+        let skip = dry.authorization();
+        for (id, name) in [("ada", "Countess"), ("bob", "Robert")] {
+            let mut person = Document::default();
+            person.put("$id", Value::from(id)).put("name", Value::from(name));
+            person.put("email", Value::from(format!("{id}@example.com").as_str()));
+            let upserted = skip.skip(dry.upsert_document("people", person)).await.unwrap();
+            assert_eq!(upserted.get("name"), Some(&Value::from(name)));
+        }
+        assert!(spy.count("find") > 0, "the upserts read the adapter under the overlay");
+        assert!(locked.lock().unwrap().is_empty(), "a dry run locked rows of the adapter under it");
     }
 
     #[utopia_async::test]

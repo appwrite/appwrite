@@ -12,6 +12,7 @@ use appwrite_core::database::{LIMIT_COUNT, collections, filters};
 use appwrite_core::platform::params::{Bool, QueryList, Text};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::UserListModel;
+use appwrite_core::searches::searches;
 use appwrite_core::share::Share;
 use appwrite_core::{ok, params};
 
@@ -57,27 +58,27 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     // project's share have both to spare. A search reads its matches for each, so it keeps to one.
     let second = share
         .as_ref()
-        .filter(|_| include_total && search.is_empty() && has_room(&db))
+        .filter(|_| include_total && search.is_empty() && !searches(&queries) && has_room(&db))
         .and_then(|share| share.another())
         .map(Arc::new);
-    let page = find::<User>(&db, "users", queries.clone(), Some(skipped.clone()));
-    let total = async |share: Option<&Arc<Share>>| {
-        if !include_total {
-            return Ok(0);
-        }
-        let (db, skipped) = (db.clone(), skipped.clone());
-        let count = async move {
-            db.skip_filters(Some(skipped.as_slice()), db.count("users", queries, Some(LIMIT_COUNT))).await
-        };
-        run(share, count).await
-    };
     // The page's error comes first either way, as in PHP.
     let (mut users, total) = match &second {
         Some(second) => {
-            let (users, total) = utopia_async::join!(run(share.as_ref(), page), total(Some(second)));
+            let page = find::<User>(&db, "users", queries.clone(), Some(skipped.clone()));
+            let db = db.clone();
+            let count = async move {
+                db.skip_filters(Some(skipped.as_slice()), db.count("users", queries, Some(LIMIT_COUNT))).await
+            };
+            let (users, total) = utopia_async::join!(run(share.as_ref(), page), run(Some(second), count));
             (users?, total?)
         }
-        None => (run(share.as_ref(), page).await?, total(share.as_ref()).await?),
+        None => {
+            let search = context.search(&db, "users", queries, include_total);
+            let db = db.clone();
+            let read = async move { db.skip_filters(Some(skipped.as_slice()), search).await };
+            let (page, total) = run(share.as_ref(), read).await?;
+            (documents::all(&page), total)
+        }
     };
     drop(second);
     if !users.is_empty() {

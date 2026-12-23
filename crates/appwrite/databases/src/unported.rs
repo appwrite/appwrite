@@ -10,8 +10,8 @@ use appwrite_core::unported::Reason;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
     /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
-    /// does not replay, a staged write of a collection with relationships, a staged upsert, or a batch staging an upsert,
-    /// increment or decrement.
+    /// does not replay, a staged write of a collection with relationships, or a staged increment
+    /// or decrement of its own route.
     Transaction,
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.

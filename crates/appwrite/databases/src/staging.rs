@@ -211,9 +211,12 @@ async fn stage_inner(
         })
         .await?;
     // The increment purges the cache before COMMIT, so a concurrent read can cache the old count
-    // again. A shadow cannot purge, and wrote nothing.
-    if !context.shadow() {
-        db.purge_cached_document("transactions", id).await?;
+    // again. A shadow cannot purge, and wrote nothing. The operations are staged, so a failure is
+    // logged, not answered.
+    if !context.shadow()
+        && let Err(error) = db.purge_cached_document("transactions", id).await
+    {
+        tracing::warn!(error = %error, "Failed to purge a transaction after staging its operations");
     }
     if !pending(&current) {
         return Err(Error::new(ErrorType::TransactionNotReady));

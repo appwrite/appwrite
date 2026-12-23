@@ -85,7 +85,7 @@ impl Drop for Receipt {
 }
 
 // Domain-separated, length-framed and stable across Cloud replicas. No unkeyed fallback.
-fn correlation(secret: &str, project: &str, table: &str, id: &str) -> Option<String> {
+pub(crate) fn correlation(secret: &str, project: &str, table: &str, id: &str) -> Option<String> {
     if secret.is_empty() || project.is_empty() || table.is_empty() || id.is_empty() {
         return None;
     }

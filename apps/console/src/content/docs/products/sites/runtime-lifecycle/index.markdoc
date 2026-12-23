@@ -1,0 +1,53 @@
+---
+layout: article
+title: Runtime lifecycle
+description: How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.
+---
+
+Each site builds on a runtime version, such as `node-22` or `bun-1.3`, which packages one version of a language with an operating system and its libraries. Server-side rendered (SSR) sites also run on it. After the language version's end of life (EOL), it stops getting security fixes, and Appwrite retires the runtime in stages. Every stage is announced ahead of time, so you can upgrade when it suits you.
+
+Sites that only serve static files use the `static-1` runtime, which has no language and no end of life, so it isn't retired this way.
+
+[Runtimes](/docs/products/sites/runtimes) lists the versions available for Sites and the dates of each. Sites and Functions share the same runtimes and the same lifecycle.
+
+# Stages {% #stages %}
+
+{% partial file="runtime-lifecycle-stages.md" /%}
+
+# Framework defaults {% #frameworks %}
+
+Each framework builds on a default runtime version, which you can change in the site's **Settings**. The table shows each framework's default and when it reaches end of life. [Runtimes](/docs/products/sites/runtimes) lists the dates of every version available for Sites.
+
+{% partial file="runtimes-frameworks.md" /%}
+
+# Notifications {% #notifications %}
+
+Before a version is frozen, and again before it's migrated, the owners of every affected project get an email and a notification in the Console.
+
+# Find a site's build runtime {% #find-runtime %}
+
+In the Console, a site's build runtime is shown in its **Settings**. With the [Appwrite CLI](/docs/tooling/command-line/installation), run `appwrite sites list` and check the `buildRuntime` of each site.
+
+# Upgrade before the migration {% #upgrade %}
+
+Migration is a fallback. If you upgrade yourself, you pick the version, you can test it first, and you decide when the change goes live.
+
+1. Test your site on the new version. Create a second site from the same repository, or use a separate project, and deploy it on the new runtime.
+2. Switch the build runtime in the original site's **Settings**.
+3. Create a new deployment, so your site is built on the new version.
+
+{% info title="The build runtime belongs to the site, not the deployment" %}
+Switching the build runtime takes effect immediately, including for an SSR site's active deployment that was built on the old version. That's why step 3 matters. The same applies the other way: activating an older deployment, or [rolling back](/docs/products/sites/instant-rollbacks), serves it on the current runtime, not the one it was built with.
+{% /info %}
+
+If a build fails on the new version, the [deployment logs](/docs/products/sites/deployments) show why. Most failures come from dependencies that don't support the new language version yet. Update them, then deploy again.
+
+A migration works the same way. Appwrite doesn't switch back if the rebuild fails, so check the logs, fix the cause, and redeploy.
+
+# Self-hosted {% #self-hosted %}
+
+Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date. You choose which runtimes are enabled with the `_APP_SITES_RUNTIMES` [environment variable](/docs/advanced/self-hosting/configuration/environment-variables).
+
+{% arrow_link href="/docs/products/sites/frameworks" %}
+See the supported frameworks
+{% /arrow_link %}

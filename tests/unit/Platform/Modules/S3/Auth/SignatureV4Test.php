@@ -7,6 +7,7 @@ namespace Tests\Unit\Platform\Modules\S3\Auth;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Platform\Modules\S3\Auth\SignatureV4;
 use Appwrite\Utopia\Database\Documents\User;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Swoole\Http\Request as SwooleRequest;
 use Utopia\Database\Document;
@@ -371,6 +372,55 @@ final class SignatureV4Test extends TestCase
         );
     }
 
+    public function testVerifiesEnvironmentAccessKey(): void
+    {
+        $secret = 'test-api-key-secret';
+        $environment = $this->environment($secret, ['files.read']);
+        $requests = [
+            $this->signedRequest('GET', '/v1/s3/bucket/object.txt', '', $secret, accessKey: 'project-test/staging'),
+            $this->presignedRequestAt('GET', '/v1/s3/bucket/object.txt', $secret, \gmdate('Ymd\THis\Z'), 60, 'project-test/staging'),
+        ];
+
+        foreach ($requests as $request) {
+            $key = (new SignatureV4())->verify($request, $environment, new Document(), new User(), ['files.read']);
+
+            $this->assertSame('key-test', $key->getId());
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function mismatchedAccessKeys(): array
+    {
+        return [
+            'environment key in production' => ['project-test/staging', false],
+            'project key in an environment' => ['project-test', true],
+            'key of another environment' => ['project-test/other', true],
+        ];
+    }
+
+    #[DataProvider('mismatchedAccessKeys')]
+    public function testRejectsMismatchedAccessKey(string $accessKey, bool $inEnvironment): void
+    {
+        $secret = 'test-api-key-secret';
+        $project = $inEnvironment ? $this->environment($secret, ['files.read']) : $this->project($secret, ['files.read']);
+        $request = $this->signedRequest('GET', '/v1/s3/bucket/object.txt', '', $secret, accessKey: $accessKey);
+
+        $this->expectException(AppwriteException::class);
+        $this->expectExceptionMessage('AWS credential project ID does not belong to the selected project.');
+
+        (new SignatureV4())->verify($request, $project, new Document(), new User(), ['files.read']);
+    }
+
+    private function environment(string $secret, array $scopes): Document
+    {
+        return $this->project($secret, $scopes)
+            ->setAttribute('$id', 'environment-test')
+            ->setAttribute('parentId', 'project-test')
+            ->setAttribute('environmentId', 'staging');
+    }
+
     private function project(string $secret, array $scopes): Document
     {
         return new Document([
@@ -387,13 +437,13 @@ final class SignatureV4Test extends TestCase
         ]);
     }
 
-    private function presignedRequestAt(string $method, string $uri, string $secret, string $date, int $expires): TestRequest
+    private function presignedRequestAt(string $method, string $uri, string $secret, string $date, int $expires, string $accessKey = 'project-test'): TestRequest
     {
         $shortDate = \substr($date, 0, 8);
         $scope = "{$shortDate}/us-east-1/s3/aws4_request";
         $parameters = [
             'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256',
-            'X-Amz-Credential' => 'project-test/' . $scope,
+            'X-Amz-Credential' => $accessKey . '/' . $scope,
             'X-Amz-Date' => $date,
             'X-Amz-Expires' => (string) $expires,
             'X-Amz-SignedHeaders' => 'host',
@@ -419,7 +469,7 @@ final class SignatureV4Test extends TestCase
         return new TestRequest($method, $uri . '?' . $query, ['host' => 'cloud.appwrite.test'], '', $query);
     }
 
-    private function signedRequest(string $method, string $uri, string $body, string $secret, ?string $payloadHash = null, string $query = '', ?string $date = null, array $additionalHeaders = []): TestRequest
+    private function signedRequest(string $method, string $uri, string $body, string $secret, ?string $payloadHash = null, string $query = '', ?string $date = null, array $additionalHeaders = [], string $accessKey = 'project-test'): TestRequest
     {
         $date ??= \gmdate('Ymd\THis\Z');
         $shortDate = \substr($date, 0, 8);
@@ -450,7 +500,7 @@ final class SignatureV4Test extends TestCase
         $stringToSign = "AWS4-HMAC-SHA256\n{$date}\n{$scope}\n" . \hash('sha256', $canonicalRequest);
         $signature = \hash_hmac('sha256', $stringToSign, $this->signingKey($secret, $shortDate, $region, $service));
 
-        $headers['authorization'] = "AWS4-HMAC-SHA256 Credential=project-test/{$scope}, SignedHeaders={$signedHeaders}, Signature={$signature}";
+        $headers['authorization'] = "AWS4-HMAC-SHA256 Credential={$accessKey}/{$scope}, SignedHeaders={$signedHeaders}, Signature={$signature}";
 
         return new TestRequest($method, $query === '' ? $uri : $uri . '?' . $query, $headers, $body, $query);
     }

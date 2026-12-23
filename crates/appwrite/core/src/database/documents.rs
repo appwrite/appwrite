@@ -1192,6 +1192,8 @@ impl User {
         )
         .await?;
         let mut voided = Document::default();
+        // The console's encrypt filter tells the owner of the secret by the collection.
+        voided.put("$collection", "memberships".into());
         voided.put("secret", "".into());
         db.update_documents(
             "memberships",

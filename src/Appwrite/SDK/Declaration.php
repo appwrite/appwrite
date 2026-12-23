@@ -12,10 +12,16 @@ use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Queries\Buckets;
+use Appwrite\Utopia\Database\Validator\Queries\Continents;
+use Appwrite\Utopia\Database\Validator\Queries\Countries;
+use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
+use Appwrite\Utopia\Database\Validator\Queries\Languages;
+use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
+use Appwrite\Utopia\Database\Validator\Queries\Phones;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
 use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
@@ -99,6 +105,12 @@ final class Declaration
             'Targets' => new Targets(),
             'Identities' => new Identities(),
             'Memberships' => new Memberships(),
+            'LocaleCodesQueries' => new LocaleCodes(),
+            'ContinentsQueries' => new Continents(),
+            'CountriesQueries' => new Countries(),
+            'PhonesQueries' => new Phones(),
+            'CurrenciesQueries' => new Currencies(),
+            'LanguagesQueries' => new Languages(),
             'Buckets' => new Buckets(),
             'Files' => new Files(),
             'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),

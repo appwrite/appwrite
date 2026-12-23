@@ -154,7 +154,7 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &key);
 
     for attempt in 0..=1 {
-        let (file, local_body) = with_lock(context, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+        let (file, local_body) = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
             let file = get_object(&db, &bucket_doc, &key).await?;
             let path = file.string_or_empty(file_attr::PATH);
             let size = int_attr(&file, file_attr::SIZE_ORIGINAL, 0);

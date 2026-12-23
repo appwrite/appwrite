@@ -22,6 +22,27 @@ use super::super::Sql;
 /// The selections `alias.*` makes under each join alias, in order.
 pub(crate) type JoinSelections = Vec<(String, Vec<String>)>;
 
+/// The selections, each once, with each `alias.*` as the columns
+/// `join_selections` lists under the alias.
+fn expand_selections(selections: &[String], join_selections: &JoinSelections) -> Vec<String> {
+    let mut expanded: Vec<String> = Vec::new();
+    for selection in selections {
+        let joined =
+            selection.strip_suffix(".*").and_then(|prefix| join_selections.iter().find(|(alias, _)| alias == prefix));
+        match joined {
+            Some((_, columns)) => expanded.extend(columns.iter().cloned()),
+            None => expanded.push(selection.clone()),
+        }
+    }
+    let mut unique: Vec<String> = Vec::new();
+    for selection in expanded {
+        if !unique.contains(&selection) {
+            unique.push(selection);
+        }
+    }
+    unique
+}
+
 impl Sql {
     /// `applySelectionProjection()`: the selections as columns, internal
     /// attributes by their columns, each `alias.*` expanded to the columns
@@ -34,23 +55,7 @@ impl Sql {
         join_aliases: &[String],
         join_selections: &JoinSelections,
     ) {
-        let mut expanded: Vec<String> = Vec::new();
-        for selection in selections {
-            let joined = selection
-                .strip_suffix(".*")
-                .and_then(|prefix| join_selections.iter().find(|(alias, _)| alias == prefix));
-            match joined {
-                Some((_, columns)) => expanded.extend(columns.iter().cloned()),
-                None => expanded.push(selection.clone()),
-            }
-        }
-        let mut unique: Vec<String> = Vec::new();
-        for selection in expanded {
-            if !unique.contains(&selection) {
-                unique.push(selection);
-            }
-        }
-
+        let unique = expand_selections(selections, join_selections);
         let mut simple = Vec::new();
         for column in self.map_selections_to_columns(&unique, include_internal, join_aliases) {
             if column.contains(" AS ") {
@@ -61,6 +66,56 @@ impl Sql {
         }
         if !simple.is_empty() {
             builder.select(simple);
+        }
+    }
+
+    /// The hidden `$id` columns a distinct read of encrypted attributes
+    /// carries ([`crate::database::DISTINCT_ROW_IDS`]): the least id of the
+    /// rows that select the same, so every one of them has it and they stay
+    /// one row. An encrypted value is stored with an IV of its own, which
+    /// leaves one row to take the id of. Rows with nothing encrypted (a null,
+    /// an empty list) are not told apart, so theirs is null, in both halves
+    /// of an emulated full outer join.
+    pub(crate) fn apply_distinct_row_ids(
+        &self,
+        builder: &mut SqlBuilder,
+        collection: &Collection,
+        selections: &[String],
+        joins: &[JoinAlias],
+        alias: &str,
+    ) {
+        let Some(Value::Array(ids)) = collection.get(crate::database::DISTINCT_ROW_IDS) else { return };
+        let join_aliases = aliases_of(joins);
+        let expressions = |selections: &[String]| -> Vec<String> {
+            self.map_selections_to_columns(selections, false, &join_aliases)
+                .iter()
+                .map(|column| match column.split_once(" AS ") {
+                    Some((expression, _)) => expression.to_owned(),
+                    None => format!("{}.{}", self.quote(alias), self.quote(column)),
+                })
+                .collect()
+        };
+        let selected = expand_selections(selections, &self.join_wildcard_selections(collection, joins));
+        let rows = expressions(&selected).join(", ");
+        for (column, entry) in ids.iter() {
+            let Value::Array(entry) = entry else { continue };
+            let mut entry = entry.values().map(crate::value::to_text);
+            let source = entry.next().filter(|source| !source.is_empty()).unwrap_or_else(|| alias.to_owned());
+            let encrypted: Vec<String> = entry.collect();
+            let text = if self.engine.is_mariadb_family() { "CHAR" } else { "TEXT" };
+            let missing: Vec<String> = expressions(&encrypted)
+                .iter()
+                .map(|column| format!("({column} IS NULL OR CAST({column} AS {text}) IN ('', '[]'))"))
+                .collect();
+            let missing = missing.join(" AND ");
+            let id = format!("{}.{}", self.quote(&source), self.quote(storage::UID));
+            builder.select_raw(
+                &format!(
+                    "CASE WHEN {missing} THEN NULL ELSE MIN({id}) OVER (PARTITION BY {rows}) END AS {}",
+                    self.quote(&super::key_text(column))
+                ),
+                Vec::new(),
+            );
         }
     }
 
@@ -312,7 +367,7 @@ impl Sql {
 /// no scalar: a list or object in the first string function that reads it
 /// (`str_ends_with()` in `applySelectionProjection()` for `find()`, given
 /// as `first`, else `strpos()` in `mapSelectionsToColumns()`), and `null`
-/// in `filter()` (`Adapter/SQL.php` line 4275 at feat-encryption-g2), unless `find()`'s
+/// in `filter()` (`Adapter/SQL.php` line 4330 at 10.5.6), unless `find()`'s
 /// `array_unique()` dropped it as a repeat of an earlier text.
 pub(crate) fn php_selections(
     values: &[utopia_query::Value],
@@ -350,7 +405,7 @@ pub(crate) fn php_selections(
         if matches!(v, Q::Null) && !duplicate {
             return Err(Error::new(
                 Kind::TypeError,
-                "Utopia\\Database\\Adapter::filter(): Argument #1 ($value) must be of type string, null given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 4275",
+                "Utopia\\Database\\Adapter::filter(): Argument #1 ($value) must be of type string, null given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 4330",
             ));
         }
     }

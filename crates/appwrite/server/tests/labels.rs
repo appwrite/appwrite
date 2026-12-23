@@ -43,6 +43,9 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("DELETE", "/v1/s3", "usage.resource"),
 ];
 
+/// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
+const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -228,6 +231,9 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
+        // A comment on its own line may stand between the methods of a label's list.
+        let code: Vec<&str> = source.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+        let source = code.join("\n");
         // S3 actions (`Get`, `Create`, `Delete`) inherit their path, alias and labels from `Base.php`.
         let effective = if source.contains("extends Base")
             && file.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("S3")
@@ -450,6 +456,9 @@ fn every_rust_route_keeps_its_php_labels() {
     let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
     for route in modules.flat_map(|(module, _)| module.rust_routes()) {
         let method = route.method().as_str();
+        if CONTROLLERS.contains(&(method, route.path())) {
+            continue;
+        }
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
         let [action] = matches[..] else {

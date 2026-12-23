@@ -237,6 +237,18 @@ async fn connect(
     namespace: &str,
     queue_name: &str,
 ) -> Result<(PlatformFunctionStore, RedisStore, UtopiaFunctionQueue), Failure> {
+    let cache = match config.cache_dsn() {
+        Some(dsn) => {
+            let codec = config.cache_codec().map_err(|err| Failure::new("process.start", err))?;
+            let connected = utopia_cache::connect(&dsn, codec)
+                .await
+                .map_err(|err| Failure::new("process.start", format!("Failed to connect cache: {err}")))?;
+            let ns = config.cache_namespace();
+            if ns.is_empty() { connected } else { connected.with_namespace(ns) }
+        }
+        None => utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)),
+    };
+
     let project_dsns = config.project_db_dsns();
     let store = PlatformFunctionStore::connect(
         console_dsn,
@@ -244,6 +256,7 @@ async fn connect(
         &project_dsns,
         config.shared_tables(),
         config.migration_mapping(),
+        Arc::new(cache),
     )
     .await
     .map_err(|err| Failure::new("process.start", err))?;
