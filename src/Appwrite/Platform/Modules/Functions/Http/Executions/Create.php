@@ -535,15 +535,18 @@ class Create extends Base
         $execution->setAttribute('responseBody', $executionResponse['body'] ?? '');
         $execution->setAttribute('responseHeaders', $headers);
 
-        // JSON unless multipart is asked for, so output it cannot carry is refused the same way for every client.
-        $response->setContentType(Response::CONTENT_TYPE_JSON);
-        $acceptTypes = \explode(', ', $request->getHeaderLine('accept'));
-        foreach ($acceptTypes as $acceptType) {
-            if (\str_starts_with($acceptType, 'application/json') || \str_starts_with($acceptType, 'application/*')) {
-                break;
-            } elseif (\str_starts_with($acceptType, 'multipart/form-data') || \str_starts_with($acceptType, 'multipart/*')) {
-                $response->setContentType(Response::CONTENT_TYPE_MULTIPART);
-                break;
+        // GraphQL collects the answer itself, so nothing may be sent here. For the others it is JSON unless
+        // multipart is asked for, so output it cannot carry is refused the same way for every client.
+        if ($response->getContentType() !== Response::CONTENT_TYPE_NULL) {
+            $response->setContentType(Response::CONTENT_TYPE_JSON);
+            $acceptTypes = \explode(', ', $request->getHeaderLine('accept'));
+            foreach ($acceptTypes as $acceptType) {
+                if (\str_starts_with($acceptType, 'application/json') || \str_starts_with($acceptType, 'application/*')) {
+                    break;
+                } elseif (\str_starts_with($acceptType, 'multipart/form-data') || \str_starts_with($acceptType, 'multipart/*')) {
+                    $response->setContentType(Response::CONTENT_TYPE_MULTIPART);
+                    break;
+                }
             }
         }
 
