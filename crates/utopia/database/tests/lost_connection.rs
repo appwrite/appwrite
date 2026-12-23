@@ -68,7 +68,7 @@ async fn check(config: Config, code: (&str, Option<i64>), message: &str) {
     connection.rollback().await.unwrap();
 
     // Closed because its caller stopped waiting (PostgreSQL's stays open).
-    assert!(utopia_async::timeout(Duration::from_millis(100), connection.query(sleep, &[])).await.is_err());
+    assert!(utopia_async::timeout(Duration::from_millis(1200), connection.query(sleep, &[])).await.is_err());
     if config.driver == Driver::Mysql {
         connection.query("SELECT 1", &[]).await.unwrap();
         let lost = log.lost();

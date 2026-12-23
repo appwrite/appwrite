@@ -545,12 +545,22 @@ pub struct Connection {
     renewal: Option<Renewal>,
     /// The earliest the connection is renewed again.
     renewable_at: Instant,
-    /// When the last statement ended, or the connection was opened.
+    /// When the last statement ended ([`Using`]), or the connection was opened.
     used_at: Instant,
 }
 
 /// How often a connection is renewed at most.
 const RENEWAL_INTERVAL: Duration = Duration::from_secs(60);
+
+/// A statement running on a connection. Dropped when it ends, also because its caller stopped
+/// waiting, it notes the time ([`Connection::used_at`]).
+struct Using<'a>(&'a mut Instant);
+
+impl Drop for Using<'_> {
+    fn drop(&mut self) {
+        *self.0 = Instant::now();
+    }
+}
 
 /// A connection opening in the background, with the session it replays.
 struct Renewal {
@@ -631,10 +641,11 @@ impl Connection {
         let bound = phase::timed(phase::SQL_BIND, || placeholders::bind(sql, driver.dialect(), params, standard))?;
         let Some((text, values)) = bound else { return Ok(Rows::default()) };
         let started = Instant::now();
+        let idle = started.saturating_duration_since(self.used_at);
+        let using = Using(&mut self.used_at);
         let rows = self.link.query(driver, &text, values).await;
-        let ended = Instant::now();
-        phase::record(phase::SQL_QUERY, ended.duration_since(started));
-        let idle = started.saturating_duration_since(std::mem::replace(&mut self.used_at, ended));
+        drop(using);
+        phase::record(phase::SQL_QUERY, started.elapsed());
         match rows {
             Err(e) if crate::connection::is_lost(&e) => {
                 if crate::database::readback::WRITER_READBACK.try_with(|_| ()).is_ok() {
@@ -675,8 +686,9 @@ impl Connection {
         self.guard(sql)?;
         let driver = self.config.driver;
         let idle = self.used_at.elapsed();
+        let using = Using(&mut self.used_at);
         let changed = self.link.batch(driver, sql).await;
-        self.used_at = Instant::now();
+        drop(using);
         match changed {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
@@ -732,8 +744,9 @@ impl Connection {
         };
         let driver = self.config.driver;
         let idle = self.used_at.elapsed();
+        let using = Using(&mut self.used_at);
         let changed = self.link.batch(driver, sql).await;
-        self.used_at = Instant::now();
+        drop(using);
         match changed {
             Ok(_) => Ok(()),
             Err(e) if crate::connection::is_lost(&e) => {
