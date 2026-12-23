@@ -35,6 +35,29 @@ function date(value: string | null | undefined): Date | null {
 }
 
 /**
+ * The stage a runtime version is in at `now`. The server computes `stage`
+ * when the list is fetched, so the dates decide, letting a page left open
+ * cross a stage date. Without dates, the server's stage stands.
+ */
+export function stageAt(
+  runtime: RuntimeWithLifecycle,
+  now: Date,
+): string | undefined {
+  const dates: [string, string | null | undefined][] = [
+    ['deprecated', runtime.deprecatedAt],
+    ['frozen', runtime.frozenAt],
+    ['migrated', runtime.migratedAt],
+    ['removed', runtime.removedAt],
+  ]
+  if (dates.every(([, value]) => !value)) return runtime.stage
+  return dates.reduce(
+    (stage, [next, value]) =>
+      value && new Date(value).getTime() <= now.getTime() ? next : stage,
+    'supported',
+  )
+}
+
+/**
  * The banner a resource on `runtime` gets at `now`: a notice from
  * {@link NOTICE_DAYS} days before end of life, a warning while it is
  * deprecated, and an error once builds on it are refused.
@@ -46,7 +69,7 @@ export function lifecycleBanner(
   if (!runtime?.stage) return null
   const replacement = runtime.replacement ?? null
 
-  switch (runtime.stage) {
+  switch (stageAt(runtime, now)) {
     case 'supported': {
       const deprecatedAt = date(runtime.deprecatedAt)
       if (

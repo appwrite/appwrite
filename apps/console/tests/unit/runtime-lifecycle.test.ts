@@ -53,6 +53,30 @@ describe('lifecycleBanner', () => {
     })
   })
 
+  test('follows the dates past the stage the server computed', () => {
+    // Fetched while supported, then left open past the freeze date.
+    expect(
+      lifecycleBanner(
+        runtime({ stage: 'supported', ...node22 }),
+        day('2027-07-01'),
+      ),
+    ).toEqual({
+      kind: 'frozen',
+      migratedAt: day('2027-08-31'),
+      replacement: 'node-26',
+    })
+    expect(
+      lifecycleBanner(
+        runtime({ stage: 'supported', ...node22 }),
+        day('2027-05-01'),
+      ),
+    ).toEqual({
+      kind: 'deprecated',
+      frozenAt: day('2027-06-30'),
+      replacement: 'node-26',
+    })
+  })
+
   test('errors once frozen, migrated or removed', () => {
     for (const stage of ['frozen', 'migrated', 'removed'])
       expect(
