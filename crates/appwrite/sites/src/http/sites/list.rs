@@ -44,7 +44,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
     queries.search(&search);
 
-    let (sites, total) = appwrite_compute::listing::page(&db, "sites", "Site", queries, total).await?;
+    let (sites, total) = appwrite_compute::listing::page(context, &db, "sites", "Site", queries, total).await?;
 
     model::render_list(context.render(), &SITE, total, &sites, context.site_attributes(), &[])
 }

@@ -449,10 +449,12 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
+    // PHP runs these by the order of the route's groups, which name `auth` before `session` and
+    // `recentSession`: a method that is off is refused before the caller's session is looked at.
+    auth_methods::auth_methods(context).await?;
     session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
-    auth_methods::auth_methods(context).await?;
     Ok(())
 }
 

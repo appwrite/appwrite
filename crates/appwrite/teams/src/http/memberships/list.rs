@@ -45,7 +45,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     queries.push(Membership::for_team(&team));
     let db = context.db()?;
     queries.resolve_cursor::<Membership>(&db, "memberships", "Membership", |_| true).await?;
-    let (memberships, total) = queries.find_page::<Membership>(&db, "memberships", params.total).await?;
+    let (memberships, total) = context.search_page::<Membership>(&db, "memberships", queries, params.total).await?;
     let memberships: Vec<Membership> = memberships.into_iter().filter(Membership::names_user).collect();
 
     let privacy = Privacy::of(context);

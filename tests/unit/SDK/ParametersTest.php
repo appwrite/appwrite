@@ -175,7 +175,7 @@ final class ParametersTest extends TestCase
      */
     public static function rustOnly(string $name): bool
     {
-        return \str_starts_with($name, 'users.') || \str_starts_with($name, 'storage.') || \str_starts_with($name, 'teams.');
+        return \str_starts_with($name, 'users.') || \str_starts_with($name, 'storage.') || \str_starts_with($name, 'teams.') || \str_starts_with($name, 'locale.');
     }
 
     /**

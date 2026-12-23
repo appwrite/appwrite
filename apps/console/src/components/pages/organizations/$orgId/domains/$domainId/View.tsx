@@ -43,6 +43,7 @@ import {
   isProviderForwarding,
   type TransferredDomain,
 } from '@/lib/domains/delegation'
+import type { DnssecDomain } from '@/lib/domains/dnssec'
 import { DelegationBanner } from './DelegationBanner'
 import { RegistrantVerificationBanner } from './RegistrantVerificationBanner'
 import { ReviewRecords } from './ReviewRecords'
@@ -121,6 +122,7 @@ import {
 } from './AddPresetDialog'
 import { RetryVerification } from '../RetryVerification'
 import { DnsRecordContextMenu } from '../_components/DnsRecordContextMenu'
+import { DomainDnssecCard } from '../_components/DomainDnssecCard'
 import { DomainPrivacyCard } from '../_components/DomainPrivacyCard'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -240,7 +242,7 @@ export function View({ initialData }: ViewProps = {}) {
 
   // Fetch domain data (use initialData on first paint so no "Domain not found" / "Loading DNS records" flash)
   const { data: domainFromHook, isLoading: domainLoading } = useDomain(domainId)
-  const domain: TransferredDomain | undefined =
+  const domain: (TransferredDomain & DnssecDomain) | undefined =
     domainFromHook ?? initialData?.domain
   const delegation = domain?.delegation
 
@@ -1772,6 +1774,17 @@ export function View({ initialData }: ViewProps = {}) {
               {canManageAutoRenewal && !transferInProgress && (
                 <DomainPrivacyCard key={domainId} domainId={domainId} />
               )}
+
+              {/* An API without DNSSEC doesn't send the attribute */}
+              {features.dnssec &&
+                domain?.dnssec !== undefined &&
+                canManageAutoRenewal &&
+                !transferInProgress && (
+                  <DomainDnssecCard
+                    key={`dnssec-${domainId}`}
+                    domain={domain}
+                  />
+                )}
 
               {/* Transfer Domain Section (cloud multi-tenancy only) */}
               {domain && supportsMultiTenancy && (

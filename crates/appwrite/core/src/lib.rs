@@ -22,6 +22,7 @@
 //! | [`platform`]  | `Appwrite\Platform`: modules, routes, request lifecycle   |
 //! | [`process`]   | (Rust only) the process an API binary runs in: setup, runtime, server, exit |
 //! | [`profiling`] | (Rust only) CPU profiles to Pyroscope, `_APP_RUST_PROFILING_URL` |
+//! | [`searches`]  | `Appwrite\Database\Searches`: searches in Appwrite's own lists |
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
 //! | [`span`]      | `app/init/span.php`: server errors to Sentry, `_APP_LOGGING_CONFIG` |
@@ -55,6 +56,7 @@ pub mod profiling;
 pub mod queue;
 pub mod request;
 pub mod response;
+pub mod searches;
 pub mod shadow;
 pub mod share;
 pub mod span;

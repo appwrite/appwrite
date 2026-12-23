@@ -101,7 +101,7 @@ async fn session_alert(context: &mut Context, event: &SessionCreated) -> Result<
     variables.insert("device".into(), Json::String(client));
     variables.insert("ipAddress".into(), session.ip.clone().map(Json::String).unwrap_or(Json::Null));
     variables.insert("country".into(), Json::String(country));
-    let platform = context.state.config.platform.clone();
+    let platform = mail::platform(context);
     if branded {
         mail::branded_variables(&platform, &mut variables);
     }

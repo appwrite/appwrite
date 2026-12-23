@@ -346,6 +346,24 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Failed to update WHOIS privacy': 'WHOIS プライバシーの更新に失敗しました',
   'Could not load this setting. Try again later.':
     'この設定を読み込めませんでした。後でもう一度お試しください。',
+  'Turning it on takes a few hours. Your domain keeps working.':
+    '有効になるまで数時間かかります。その間もドメインは利用できます。',
+  'Turning on': '有効化中',
+  'This takes a few hours. Your domain keeps working.':
+    '数時間かかります。その間もドメインは利用できます。',
+  'Turn it off before you delete this domain, transfer it out or change its nameservers. Turning it off takes at least a day.':
+    'ドメインの削除、他社への移管、ネームサーバーの変更を行う前に無効にしてください。無効になるまで 1 日以上かかります。',
+  'Turning off': '無効化中',
+  "This can take a day or more. Until it is off, you can't delete this domain, transfer it out or change its nameservers.":
+    '1 日以上かかることがあります。無効になるまで、ドメインの削除、他社への移管、ネームサーバーの変更はできません。',
+  'DNSSEC is turning on': 'DNSSEC を有効にしています',
+  'DNSSEC is turning off': 'DNSSEC を無効にしています',
+  'Failed to update DNSSEC': 'DNSSEC の更新に失敗しました',
+  "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
+    'このドメインの DNS レコードに署名し、偽造された DNS 応答を検出して拒否できるようにします。',
+  'Enable DNSSEC': 'DNSSEC を有効化',
+  'Available when this domain uses Appwrite nameservers.':
+    'このドメインが Appwrite のネームサーバーを使用している場合に利用できます。',
   'WHOIS privacy': 'WHOIS プライバシー',
   'WHOIS privacy has been disabled': 'WHOIS プライバシーを無効にしました',
   'WHOIS privacy has been enabled': 'WHOIS プライバシーを有効にしました',

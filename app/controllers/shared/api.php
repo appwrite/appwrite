@@ -149,6 +149,9 @@ Http::init()
         // Step 4: Get scopes for the role
         $scopes = $roles[$role]['scopes'];
 
+        // An API key replaces the user below, so note first whether the request is signed in as one
+        $isSignedIn = ! $user->isEmpty();
+
         // Step 5: API Key Authentication
         if ($request->getHeaderLine('x-appwrite-key') !== '' && $apiKey === null) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
@@ -544,6 +547,18 @@ Http::init()
                 if ($impersonation === 'deny' || ($isAccountWrite && $impersonation !== 'allow')) {
                     throw new Exception(Exception::USER_IMPERSONATION_READ_ONLY);
                 }
+            }
+
+            // Account changes are refused in admin mode on a project, unless the route's label allows them.
+            if (
+                $isSignedIn
+                && $project->getId() !== 'console'
+                && $mode === APP_MODE_ADMIN
+                && $namespace === 'account'
+                && $route->getMethod() !== Request::METHOD_GET
+                && $route->getLabel('adminMode', null) !== 'allow'
+            ) {
+                throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Admin mode is not allowed for account changes');
             }
 
             // DocumentsDB runs only on MongoDB and VectorsDB only on PostgreSQL, while an

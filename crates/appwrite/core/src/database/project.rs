@@ -421,9 +421,11 @@ impl Project {
     }
 
     /// The project in queue messages (PHP's `ProjectContext::toArray()`):
-    /// its main fields, the empty ones left out.
+    /// its main fields, the ones that name an environment and its readers, the empty ones left out.
     pub fn message_payload(&self) -> Value {
         let created = self.created_at.map(|d| d.format_tz()).unwrap_or_default();
+        let parent_id = self.document.string_or_empty("parentId");
+        let environment_id = self.document.string_or_empty("environmentId");
         let fields = [
             ("$id", self.id.as_str()),
             ("$sequence", self.sequence.as_str()),
@@ -432,14 +434,20 @@ impl Project {
             ("$createdAt", created.as_str()),
             ("region", self.region.as_str()),
             ("database", self.database.as_str()),
+            ("parentInternalId", self.parent_internal_id.as_deref().unwrap_or("")),
+            ("parentId", parent_id.as_str()),
+            ("environmentId", environment_id.as_str()),
         ];
-        Value::Object(
-            fields
-                .into_iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
-                .collect(),
-        )
+        let mut payload: Map<String, Value> = fields
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
+            .collect();
+        let readers = self.read_roles();
+        if !readers.is_empty() {
+            payload.insert("readPermissions".to_owned(), readers.into());
+        }
+        Value::Object(payload)
     }
 
     /// The project in usage messages.

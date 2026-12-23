@@ -85,55 +85,51 @@ final class EncryptionTest extends TestCase
         ];
         $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
 
-        $this->assertSame('pixels', $this->read($file, $this->bucket('3'), $project));
+        $this->assertSame('pixels', $this->read($file, $project));
         $this->assertTrue($this->row('7-1')->isEmpty(), 'Reading a file wrapped by the master key creates no project key');
     }
 
     public function testAKeyWrappedByTheProjectKeyDecrypts(): void
     {
         $project = $this->project('7');
-        $bucket = $this->bucket('3');
-        [$envelope, $cipher] = $this->wrap($project, $bucket, 'photo');
+        [$envelope, $cipher] = $this->wrap($project);
         $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
 
-        $this->assertSame('pixels', $this->read($file, $bucket, $project));
+        $this->assertSame('pixels', $this->read($file, $project));
     }
 
-    public function testAKeyCopiedToAnotherBucketDoesNotUnwrap(): void
+    /**
+     * A file key is wrapped with no bound context: the same envelope opens for any file of its project.
+     */
+    public function testAKeyMovedToAnotherFileOfItsProjectUnwraps(): void
     {
         $project = $this->project('7');
-        [$envelope] = $this->wrap($project, $this->bucket('3'), 'photo');
+        [$envelope, $cipher] = $this->wrap($project);
+        $file = $this->store($this->file('photo', $envelope), $cipher, 'pixels');
 
-        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
-    }
+        $moved = Encryption::cipher($envelope, $this->projectKeys, $project, 'other');
 
-    public function testAKeyCopiedToAnotherFileDoesNotUnwrap(): void
-    {
-        $project = $this->project('7');
-        [$envelope] = $this->wrap($project, $this->bucket('3'), 'photo');
-
-        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('3'), 'other');
+        $this->assertSame('pixels', $moved->decrypt((string) $this->device->read($file->getAttribute('path')), 0, true));
     }
 
     public function testAKeyCopiedToAnotherProjectDoesNotUnwrap(): void
     {
-        [$envelope] = $this->wrap($this->project('7'), $this->bucket('3'), 'photo');
+        [$envelope] = $this->wrap($this->project('7'));
         $other = $this->project('8');
         $this->projectKeys->create($other, 1);
 
-        $this->assertDoesNotUnwrap($envelope, $other, $this->bucket('3'), 'photo');
+        $this->assertDoesNotUnwrap($envelope, $other, 'photo');
         // Naming the other project's key does not help: the key it was wrapped with is project 7's
-        $this->assertDoesNotUnwrap(['projectKey' => '8:1'] + $envelope, $other, $this->bucket('3'), 'photo');
+        $this->assertDoesNotUnwrap(['projectKey' => '8:1'] + $envelope, $other, 'photo');
     }
 
     public function testAnEnvelopeWithOtherFieldsDoesNotUnwrap(): void
     {
         $project = $this->project('7');
-        $bucket = $this->bucket('3');
-        [$envelope] = $this->wrap($project, $bucket, 'photo');
+        [$envelope] = $this->wrap($project);
 
-        $this->assertDoesNotUnwrap($envelope + ['method' => 'aes-256-gcm'], $project, $bucket, 'photo');
-        $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, $bucket, 'photo');
+        $this->assertDoesNotUnwrap($envelope + ['method' => 'aes-256-gcm'], $project, 'photo');
+        $this->assertDoesNotUnwrap($envelope + ['version' => '1'], $project, 'photo');
     }
 
     public function testAnEnvelopeWithAnyProjectKeyFieldNeverFallsBackToTheMasterKey(): void
@@ -143,20 +139,19 @@ final class EncryptionTest extends TestCase
 
         // As Rust does: a projectKey field, whatever its value, is a project envelope
         foreach ([null, '', 7, ['7', '1']] as $projectKey) {
-            $this->assertDoesNotUnwrap(['key' => $legacy['key'], 'projectKey' => $projectKey], $project, $this->bucket('3'), 'photo');
-            $this->assertDoesNotUnwrap($legacy + ['projectKey' => $projectKey], $project, $this->bucket('3'), 'photo');
+            $this->assertDoesNotUnwrap(['key' => $legacy['key'], 'projectKey' => $projectKey], $project, 'photo');
+            $this->assertDoesNotUnwrap($legacy + ['projectKey' => $projectKey], $project, 'photo');
         }
     }
 
     public function testRangesAndStreamsReadNewFilesSegmentBySegment(): void
     {
         $project = $this->project('7');
-        $bucket = $this->bucket('3');
-        [$envelope, $cipher] = $this->wrap($project, $bucket, 'video');
+        [$envelope, $cipher] = $this->wrap($project);
         // Three segments, the last one partial
         $plain = \random_bytes(Cipher::SEGMENT * 2 + 100);
         $file = $this->store($this->file('video', $envelope), $cipher, $plain);
-        $encryption = new Encryption($file, $bucket, $project, $this->projectKeys);
+        $encryption = new Encryption($file, $project, $this->projectKeys);
 
         $this->assertTrue($encryption->isSegmented());
         $this->assertSame(\substr($plain, Cipher::SEGMENT - 10, 20), $encryption->range($this->device, Cipher::SEGMENT - 10, Cipher::SEGMENT + 9));
@@ -171,22 +166,22 @@ final class EncryptionTest extends TestCase
     /**
      * @param array<string, mixed> $envelope
      */
-    private function assertDoesNotUnwrap(array $envelope, Document $project, Document $bucket, string $fileId): void
+    private function assertDoesNotUnwrap(array $envelope, Document $project, string $fileId): void
     {
         try {
-            Encryption::cipher($envelope, $this->projectKeys, $project, $bucket, $fileId);
-            $this->fail('The file key unwrapped outside the file it was created for');
+            Encryption::cipher($envelope, $this->projectKeys, $project, $fileId);
+            $this->fail('The file key unwrapped outside the project it was created for');
         } catch (Exception $error) {
             $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
         }
     }
 
     /**
-     * A file key wrapped by version 1 of the project's key, in the stored format: the envelope and the key.
+     * A file key wrapped by version 1 of the project's key with no additional authenticated data, in the stored format: the envelope and the key.
      *
      * @return array{array<string, string>, Cipher}
      */
-    private function wrap(Document $project, Document $bucket, string $fileId): array
+    private function wrap(Document $project): array
     {
         if ($this->row($project->getSequence() . '-1')->isEmpty()) {
             $this->projectKeys->create($project, 1);
@@ -194,8 +189,7 @@ final class EncryptionTest extends TestCase
         $key = \random_bytes(32);
         $iv = \random_bytes(12);
         $tag = '';
-        $aad = 'appwrite/file-key/1|' . $project->getSequence() . '|' . $bucket->getSequence() . '|' . $fileId;
-        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($project, 1), OPENSSL_RAW_DATA, $iv, $tag, $aad, 16);
+        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($project, 1), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
 
         return [
             ['key' => \base64_encode($iv . $wrapped . $tag), 'projectKey' => $project->getSequence() . ':1'],
@@ -211,11 +205,6 @@ final class EncryptionTest extends TestCase
         ])));
 
         return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'encryptionKeyVersion' => 0]);
-    }
-
-    private function bucket(string $sequence): Document
-    {
-        return new Document(['$id' => 'bucket' . $sequence, '$sequence' => $sequence]);
     }
 
     /**
@@ -241,9 +230,9 @@ final class EncryptionTest extends TestCase
         return $file->setAttribute('sizeOriginal', \strlen($plain));
     }
 
-    private function read(Document $file, Document $bucket, Document $project): string
+    private function read(Document $file, Document $project): string
     {
-        return new Encryption($file, $bucket, $project, $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
+        return new Encryption($file, $project, $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
     }
 
     private function row(string $id): Document

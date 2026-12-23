@@ -246,6 +246,9 @@ pub struct Labels {
     /// `integrity`: `false` serves a client without an integrity token, for the routes that
     /// create one.
     pub integrity: bool,
+    /// `adminMode` = `allow`: a console user in admin mode on a project may call this account
+    /// write; without it, the write is refused.
+    pub admin_mode: bool,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -294,6 +297,7 @@ impl Labels {
         session_allow_active: false,
         impersonation: None,
         integrity: true,
+        admin_mode: false,
         error_page: false,
         any_origin: false,
         cache: false,
@@ -799,6 +803,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
     /// configures its own: every project allows them as origins, and they get no certificate.
     fn platform_hostnames(&self) -> Option<Vec<String>> {
+        None
+    }
+
+    /// The platform the request's mail is sent for (`$platform`), whose name, logo and links it
+    /// carries, in place of CE's (`app/config/platform.php`).
+    fn mail_platform(&self, _context: &Context) -> Option<Value> {
         None
     }
 
