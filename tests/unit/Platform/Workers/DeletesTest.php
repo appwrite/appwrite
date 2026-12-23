@@ -544,6 +544,35 @@ final class DeletesTest extends TestCase
         $this->assertTrue($this->database->getDocument($collection, 'failing')->isEmpty(), 'the last attempt removes the row');
     }
 
+    public function testAnExpiredCommittingTransactionIsRemoved(): void
+    {
+        $this->createIdleUploads([]);
+        foreach (['expired' => -60, 'open' => 60] as $id => $seconds) {
+            $transaction = $this->database->createDocument('transactions', new Document([
+                '$id' => $id,
+                'status' => 'committing',
+                'operations' => 1,
+                'expiresAt' => DateTime::addSeconds(new \DateTime(), $seconds),
+            ]));
+            $this->database->createDocument('transactionLogs', new Document([
+                '$id' => $id,
+                'transactionInternalId' => $transaction->getSequence(),
+                'databaseInternalId' => '1',
+                'collectionInternalId' => '1',
+                'documentId' => 'document',
+                'action' => 'update',
+                'data' => ['title' => 'Staged'],
+            ]));
+        }
+
+        $this->runMaintenance($this->createStub(Device::class));
+
+        foreach (['transactions', 'transactionLogs'] as $id) {
+            $left = \array_map(static fn (Document $document): string => $document->getId(), $this->database->find($id));
+            $this->assertSame(['open'], $left, $id);
+        }
+    }
+
     public function testUploadCleanupStopsOnceItsLeaseIsLost(): void
     {
         if (!\class_exists(\Redis::class)) {

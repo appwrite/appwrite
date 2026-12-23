@@ -198,8 +198,10 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(context.refuse(Unported::OAuth2Provider));
     }
     let provider_name = definition.name;
-    let secret = super::secret_text(&super::decrypt_secret(&app_secret))?;
-    let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, Map::new(), &[]) else {
+    let secret = super::decrypt_secret(&app_secret).map(|secret| super::secret_text(&secret)).transpose()?;
+    let Some(mut adapter) =
+        oauth2::adapter(&provider, &app_id, secret.as_deref().unwrap_or_default(), &callback, Map::new(), &[])
+    else {
         return Err(context.refuse(Unported::OAuth2Provider));
     };
 
@@ -310,6 +312,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
                 "Missing OAuth2 code. Please contact the Appwrite team for additional support.",
             ),
         ));
+    }
+    if secret.is_none() {
+        return Err(failing.fail(context, super::unreadable_secret()));
     }
 
     adapter.set_device_id(&device_id);

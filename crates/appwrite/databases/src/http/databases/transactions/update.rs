@@ -155,7 +155,11 @@ pub(crate) async fn update(
                         replayed = Some(());
                     }
                     Err(failure) => {
-                        let _ = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+                        // A transaction whose commit result is unknown keeps the status `committing`.
+                        if !failure.unconfirmed() {
+                            let failed = db.update_document("transactions", id, status("failed"));
+                            let _ = db.authorization().skip(failed).await;
+                        }
                         return Err(replay::refusal(api, failure));
                     }
                 }
