@@ -97,6 +97,56 @@ final class RuntimeStagesTest extends TestCase
         }
     }
 
+    public function testLoadIsEmptyUnlessEnabled(): void
+    {
+        $file = $this->schedule();
+
+        foreach (['', 'disabled'] as $mode) {
+            $this->assertSame(RuntimeStages::SUPPORTED, RuntimeStages::load($mode, $file, '')->stage('node-16.0', self::at('2030-01-01')));
+        }
+        $this->assertSame(RuntimeStages::MIGRATED, RuntimeStages::load('enabled', $file, '')->stage('node-16.0', self::at('2030-01-01')));
+    }
+
+    public function testOverridesReplaceTheFilesEntryForAVersion(): void
+    {
+        $stages = RuntimeStages::load('enabled', $this->schedule(), '{"node-22": {"deprecatedAt": "2027-01-01", "frozenAt": "2027-01-15"}, "python-3.9": {}}');
+
+        $this->assertSame(RuntimeStages::FROZEN, $stages->stage('node-22', self::at('2027-01-15')));
+        // An empty override takes a version off the schedule.
+        $this->assertSame(RuntimeStages::SUPPORTED, $stages->stage('python-3.9', self::at('2030-01-01')));
+        $this->assertSame('node-26', $stages->replacement('node-16.0'));
+    }
+
+    public function testLoadRefusesAnUnknownModeAndAMissingFile(): void
+    {
+        foreach ([['enable', $this->schedule()], ['enabled', '/nonexistent/runtime-stages.json']] as [$mode, $file]) {
+            try {
+                RuntimeStages::load($mode, $file, '');
+                $this->fail("Loading with {$mode} and {$file} succeeded.");
+            } catch (\InvalidArgumentException $error) {
+                $this->assertStringContainsString('_APP_COMPUTE_RUNTIME_STAGES', $error->getMessage());
+            }
+        }
+    }
+
+    public function testShippedScheduleIsValid(): void
+    {
+        $file = __DIR__ . '/../../../app/config/runtime-stages.json';
+        if (!\is_file($file)) {
+            $this->markTestSkipped('app/config/runtime-stages.json is generated with the docs and not present yet.');
+        }
+
+        $this->assertSame(RuntimeStages::SUPPORTED, RuntimeStages::load('enabled', $file, '')->stage('node-26', self::at('2027-01-01')));
+    }
+
+    private function schedule(): string
+    {
+        $file = \tempnam(\sys_get_temp_dir(), 'runtime-stages');
+        \file_put_contents($file, self::SCHEDULE);
+
+        return $file;
+    }
+
     /**
      * @return array<string, array{string}>
      */

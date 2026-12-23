@@ -1466,7 +1466,16 @@
             },
             {
                 "name": "_APP_COMPUTE_RUNTIME_STAGES",
-                "description": "Lifecycle schedule of runtime versions, as a JSON object keyed by runtime version. Each entry can set \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version. From its deprecation date a version can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. Versions without an entry stay supported. Example: {\"node-16.0\": {\"deprecatedAt\": \"2026-12-22\", \"frozenAt\": \"2027-02-01\", \"replacement\": \"node-26\"}}. Empty by default.",
+                "description": "Enforces the runtime lifecycle schedule that ships with Appwrite (app/config/runtime-stages.json), when set to 'enabled'. From a version's deprecation date it can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. The default value is 'disabled'.",
+                "introduction": "2.9.0",
+                "default": "disabled",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES",
+                "description": "Replaces the lifecycle schedule of individual runtime versions, as a JSON object keyed by runtime version with \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version, for example to freeze a version early. Applies only when _APP_COMPUTE_RUNTIME_STAGES is 'enabled'. Empty by default.",
                 "introduction": "2.9.0",
                 "default": "",
                 "required": false,
