@@ -25,7 +25,7 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
 | `bin/monorepo split <name> --dry-run` | Synthesize the mirror history and print its head without pushing |
 | `bin/monorepo release <name> <version>` | Tag `<name>/<version>` and push it; CI mirrors the tag and publishes the release |
 | `cargo test -p appwrite-<service>` | Rust tests for one API module, on the host: SQLite files and fakes, no containers |
-| `cargo test -p appwrite-<service> --test spec` | Check a module's Rust routes against the PHP actions they port |
+| `cargo test -p appwrite-<service> --test spec` | Check a module's Rust routes against the PHP actions they port; coverage differs by crate, see [Rust](#rust) |
 | `cargo fmt --all` | Format the Rust workspace |
 | `cargo clippy -p <crate> --all-targets --all-features -- -D warnings` | Lint one crate the way CI does |
 | `docker compose up -d --build appwrite-rust` | Rebuild and restart the Rust API after a change under `crates/` |
@@ -80,7 +80,7 @@ The Rust API (`appwrite-rust`, built by `Dockerfile.rust`) runs next to the PHP 
 
 - One crate per module: `crates/appwrite/<service>` is the package `appwrite-<service>`. A route is one file under `src/http/`, named after the PHP action it ports (`functions/get.rs` for `Functions/Get.php`).
 - A module crate's `tests/` drive its routes through an in-process platform over SQLite files and fakes (`tests/support/mod.rs`). Start there: they need no stack.
-- `tests/spec.rs`, in the crates that have one, compares each route's method, path, SDK name, scopes, labels and params with the PHP action. Run it after you change either side.
+- `tests/spec.rs` checks Rust against the PHP source, and its coverage differs by crate: every route's method, path, SDK name, scopes, labels and params in `databases`, `functions`, `messaging` and `sites`; only the OAuth2 and mock routes in `account`; only the query schemas in `storage`. The other crates have none. Read the file's header before you rely on it.
 - An e2e test reaches Rust through Traefik. The response header `X-Appwrite-Backend: rust` only says Traefik sent the request to Rust, which may have handed it to PHP, so a passing e2e test does not prove the Rust route served it. The module crate's tests do.
 - `crates/utopia/<name>` is the Rust port of `packages/<name>` or `utopia-php/<name>`. `bin/compat` (run it with no arguments for its commands) checks the two against each other.
 - Lint policy is in the root `Cargo.toml`. Silence one occurrence with `#[expect(lint, reason = "...")]`, never `#[allow]`.
