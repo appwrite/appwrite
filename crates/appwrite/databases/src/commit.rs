@@ -311,12 +311,18 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
     Ok(Some(Plan { database, collections: collections.into_iter().map(|(_, parents)| parents).collect(), operations }))
 }
 
-/// Why [`plan`] declines `logs`: staged updates or upserts that set permissions, as the row routes
-/// stage a user's upsert, are told apart.
+/// Why [`plan`] declines `logs`: staged updates or upserts that set permissions, single or in bulk,
+/// are told apart.
 pub(crate) fn refused(logs: &[Document]) -> Unported {
+    let sets = |row: Array| row.get_str("$permissions").is_some();
     let permissions = |log: &Document| {
-        matches!(text(log.get("action")).as_str(), "update" | "upsert")
-            && log.get("data").and_then(fields).is_some_and(|data| data.get_str("$permissions").is_some())
+        let Some(data) = log.get("data").and_then(fields) else { return false };
+        match text(log.get("action")).as_str() {
+            "update" | "upsert" => sets(data),
+            "bulkUpsert" => data.values().filter_map(fields).any(sets),
+            "bulkUpdate" => data.get_str("data").and_then(fields).is_some_and(sets),
+            _ => false,
+        }
     };
     if logs.iter().any(permissions) { Unported::TransactionPermissions } else { Unported::Transaction }
 }

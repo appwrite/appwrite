@@ -2684,7 +2684,8 @@ async fn bulk_upserts_check_independent_rows_and_keep_dependent_fields() {
         .await;
         let path = format!("{}/{id}", TRANSACTIONS[0]);
         let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-        assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+        let reason = if id == "grants" { "transactionPermissions" } else { "transaction" };
+        assert_eq!(declined.headers["x-appwrite-unported-reason"], reason, "{id}");
         assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "Changed");
     }
@@ -2781,7 +2782,8 @@ async fn check_filtered_write(test: &str, action: &str) {
             stage(&stack, id, "pending", &[], &[(action, None, json!({"queries":[filter],"data":patch}))]).await;
             let path = format!("{}/{id}", TRANSACTIONS[0]);
             let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-            assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+            let reason = if id == "grants" { "transactionPermissions" } else { "transaction" };
+            assert_eq!(declined.headers["x-appwrite-unported-reason"], reason, "{id}");
             assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
         }
     }

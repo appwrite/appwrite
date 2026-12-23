@@ -55,8 +55,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     update(context, Api::Collections, &params.transaction_id, params.commit, params.rollback).await
 }
 
-/// The pauses in seconds before each further try to store `failed`.
-const FAILED_RETRIES: [u64; 5] = [1, 2, 4, 8, 16];
+/// The pauses in seconds before each further try to store `failed`. The last one does not double:
+/// the last try has to start within the 30 seconds a stopping server waits by default.
+const FAILED_RETRIES: [u64; 5] = [1, 2, 4, 8, 8];
 
 /// Counts the states of a commit. `None` for a dry run, which commits nothing.
 #[derive(Clone)]
