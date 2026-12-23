@@ -116,7 +116,8 @@ final class RuntimeStagesTest extends TestCase
         $this->assertSame('node-24', $stages->pick('node-22', $catalog, ['node-22', 'node-24', 'bun-1.3'], $deprecated));
         // Nothing of the same runtime can be picked: the default stays, and creating the site is refused.
         $this->assertSame('node-22', $stages->pick('node-22', $catalog, ['node-22', 'bun-1.3'], $deprecated));
-||||||| bcbaff26d9
+    }
+
     public function testLoadIsEmptyUnlessEnabled(): void
     {
         $file = $this->schedule();
