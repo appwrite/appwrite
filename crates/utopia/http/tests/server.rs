@@ -578,31 +578,45 @@ async fn a_handler_that_panics_is_a_500() {
     server.await.unwrap().unwrap();
 }
 
-/// The same Swoole requests as SwooleRequestTest::testSizeCountsRequestHeaders.
-#[test]
-fn request_size_matches_php() {
-    let common = [("Host", "localhost"), ("Content-Type", "application/json"), ("Content-Length", "2")];
+/// The same raw requests as SwooleRequestTest::testSizeCountsRequestHeaders.
+#[utopia_async::test(threads = 2)]
+async fn request_size_matches_php() {
+    let mut http = Http::new("UTC");
+    let _ = http.post("/size").unwrap().inject("response").action(async |s| {
+        let size = s.request.size().to_string();
+        s.response.send(size.as_bytes());
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(http)), ServerOptions::default(), async {
+        let _ = stopped.await;
+    }));
+
     let cases = [
-        ("guest", &[][..], 66),
-        ("session", &[("Cookie", "a_session_p=abc%2Fdef; theme=dark")], 108),
-        ("key", &[("X-Appwrite-Key", "fixture")], 90),
-        ("repeated cookies", &[("Cookie", "a=b"), ("cookie", "c=d")], 83),
-        ("empty cookie", &[("Cookie", "")], 75),
-        (
-            "other headers",
-            &[("X-Test", "first"), ("X-Test", "second"), ("User-Agent", "agent"), ("User-Agent", "test")],
-            105,
-        ),
+        ("guest", &[][..], "application/json", "{}", 84),
+        ("session", &["Cookie: a_session_p=abc%2Fdef; theme=dark"], "application/json", "{}", 126),
+        ("key", &["X-Appwrite-Key: fixture"], "application/json", "{}", 108),
+        ("repeated cookies", &["Cookie: a=b", "cookie: c=d"], "application/json", "{}", 101),
+        ("empty cookie", &["Cookie:"], "application/json", "{}", 93),
+        ("repeated header", &["X-Test: first", "X-Test: second"], "application/json", "{}", 106),
+        ("repeated user agent", &["User-Agent: agent", "User-Agent: test"], "application/json", "{}", 101),
+        ("padded value", &["X-Test:   a b"], "application/json", "{}", 96),
+        ("body of 0", &[], "text/plain", "0", 76),
+        ("form", &[], "application/x-www-form-urlencoded", "a=1&b=2", 106),
     ];
-    for (name, extra, php) in cases {
-        let request = Request::new(
-            "POST",
-            "/",
-            common.into_iter().chain(extra.iter().copied()),
-            bytes::Bytes::from_static(b"{}"),
+    for (name, headers, content_type, body, php) in cases {
+        let headers: String = headers.iter().map(|header| format!("{header}\r\n")).collect();
+        let raw = format!(
+            "POST /size HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{headers}Content-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len(),
         );
-        assert_eq!(request.size(), php, "{name}");
+        let answer = request(port, raw).await;
+        assert!(answer.ends_with(&format!("\r\n\r\n{php}")), "{name}: {answer}");
     }
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
 }
 
 #[utopia_async::test(threads = 2)]

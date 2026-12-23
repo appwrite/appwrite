@@ -159,6 +159,7 @@ class Upsert extends Action
         // Without permissions, an existing document keeps the ones its stored row holds when the upsert writes it
         // (update scenario) and a new one gets the default ones (create scenario)
         $oldDocument = new Document();
+        $defaultPermissions = [];
         if (\is_null($permissions)) {
             if ($transactionId !== null) {
                 // Use transaction-aware document retrieval to see changes from same transaction
@@ -167,12 +168,13 @@ class Upsert extends Action
                 $oldDocument = $authorization->skip(fn () => $dbForDatabases->getDocument($collectionTableId, $documentId));
             }
             if ($oldDocument->isEmpty()) {
-                $permissions = [];
                 if (!empty($user->getId())) {
                     foreach ($allowedPermissions as $permission) {
-                        $permissions[] = (new Permission($permission->value, 'user', $user->getId()))->toString();
+                        $defaultPermissions[] = (new Permission($permission->value, 'user', $user->getId()))->toString();
                     }
                 }
+                // Empty ones are not staged: a new document has none either way
+                $permissions = $transactionId !== null && $defaultPermissions === [] ? null : $defaultPermissions;
             }
         }
 
@@ -260,6 +262,8 @@ class Upsert extends Action
                 'documentId' => $documentId,
                 'action' => 'upsert',
                 'data' => $data,
+                // Marks the permissions in the data as the default ones, which are for a new document
+                '$permissions' => $defaultPermissions,
             ]);
 
             $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);

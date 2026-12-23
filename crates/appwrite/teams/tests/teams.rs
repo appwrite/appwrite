@@ -428,6 +428,12 @@ async fn team_updates_check_access_and_replace_only_the_requested_fields() {
         assert_eq!(result.body, json!({"flags":[true,false]}));
         assert_eq!(get(&platform, prefs, &[ADA]).await.body, result.body);
     }
+    let nested = r#"{"prefs":{"panel":{},"order":[],"deep":{"inner":{}}}}"#;
+    let result = send_body(&platform, "PUT", prefs, &owner, nested.into()).await;
+    assert_eq!(result.status, 200);
+    assert_eq!(result.body, json!({"panel":{},"order":[],"deep":{"inner":{}}}));
+    let restored = send_body(&platform, "PUT", prefs, &owner, replace.into()).await;
+    assert_eq!(restored.status, 200);
     let invalid = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{"$id":42}}"#.into()).await;
     assert_eq!(invalid.refusal(), (400, "document_invalid_structure"));
     assert_eq!(get(&platform, prefs, &[ADA]).await.body, json!({"flags":[true,false]}));

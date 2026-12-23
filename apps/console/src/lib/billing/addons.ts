@@ -12,15 +12,18 @@ export const ADDON_KEY_SSO = 'sso'
  * organization add-on. It does not cover the projects' `sso` add-on.
  */
 export const ADDON_KEY_SSO_ORG = 'ssoOrg'
+/** DNSSEC for one domain, a yearly add-on of the domain. */
+export const ADDON_KEY_DOMAIN_PROTECTION = 'domainProtection'
 
 /**
  * The add-ons a plan's `supportedAddons` names. The pinned Console SDK does not
- * know `sso` and `ssoOrg` yet.
+ * know `sso`, `ssoOrg` and `domainProtection` yet.
  */
 export type SupportedAddonKey =
   | keyof Models.BillingPlanSupportedAddons
   | typeof ADDON_KEY_SSO
   | typeof ADDON_KEY_SSO_ORG
+  | typeof ADDON_KEY_DOMAIN_PROTECTION
 
 /**
  * `$id` of the plan of a self-hosted installation. `fetchOrganizationPlan` also

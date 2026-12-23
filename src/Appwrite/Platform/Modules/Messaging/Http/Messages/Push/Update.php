@@ -42,14 +42,18 @@ class Update extends Action
     }
 
     /**
-     * Convert a request JSON object to the associative shape messages expect while
+     * Convert a request JSON object, decoded or still text, to the associative shape messages expect while
      * retaining empty objects at any nested depth. Returns null untouched so the
      * caller can distinguish "not provided" from an explicit empty object.
      */
-    private function normalizeJsonObject(null|array|\stdClass $data): ?array
+    private function normalizeJsonObject(null|array|string|\stdClass $data): ?array
     {
         if (\is_null($data)) {
             return null;
+        }
+
+        if (\is_string($data)) {
+            $data = \json_decode($data, flags: JSON_THROW_ON_ERROR);
         }
 
         $normalizeValue = function (mixed $value) use (&$normalizeValue): mixed {
@@ -132,7 +136,7 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
+    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|string|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
     {
         $data = $this->normalizeJsonObject($data);
 

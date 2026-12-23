@@ -210,6 +210,7 @@ dependencies = [
  "sha2 0.10.9",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-client",
@@ -415,6 +416,7 @@ name = "appwrite-messaging"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "async-trait",
  "bytes",
  "futures-util",
  "http-body-util",
@@ -460,6 +462,7 @@ dependencies = [
  "serde_json",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-validators",
 ]
 
@@ -6221,6 +6224,7 @@ dependencies = [
 name = "utopia-dns"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "bytes",
  "futures-util",
  "getrandom 0.3.4",
