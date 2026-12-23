@@ -808,7 +808,8 @@ impl Database {
             keep_permissions = stored == given;
         }
 
-        let changed = !extracted.operators.is_empty()
+        let changed = old.is_empty()
+            || !extracted.operators.is_empty()
             || upsert.increase.is_some_and(|increase| !increase.is_empty())
             || !keep_permissions
             || changes_stored(old, &updates, upsert);
