@@ -107,8 +107,8 @@ async fn an_edition_picks_the_platform_a_mail_is_sent_for() {
     for headers in [vec![console, ("x-appwrite-platform", "Brand")], vec![console]] {
         let answer = send_json(&served, "POST", "/v1/account/recovery", &headers, Some(&body)).await;
         assert_eq!(answer.status, 201, "{}", answer.body);
+        support::settle().await;
     }
-    support::settle().await;
     let mails = messages(&sent, "LPUSH", "utopia-queue.queue.v1-mails");
     let mails: Vec<&Json> = mails.iter().map(|job| &job["payload"]).collect();
     assert_eq!(mails.len(), 2, "{mails:?}");
