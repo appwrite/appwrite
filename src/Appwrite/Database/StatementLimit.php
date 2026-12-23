@@ -18,13 +18,22 @@ final readonly class StatementLimit implements Transform
     #[\Override]
     public function transform(Event $event, string $query): string
     {
-        $limit = \sprintf(
-            '/*M!100100 SET STATEMENT max_statement_time=%s FOR */ SELECT /*+ MAX_EXECUTION_TIME(%d) */',
+        // The database's comments come first
+        $statement = \ltrim($query);
+        while (\str_starts_with($statement, '/*') && ($end = \strpos($statement, '*/', 2)) !== false) {
+            $statement = \ltrim(\substr($statement, $end + 2));
+        }
+
+        if (\strcasecmp(\substr($statement, 0, 6), 'SELECT') !== 0) {
+            return $query;
+        }
+
+        return \sprintf(
+            '%s/*M!100100 SET STATEMENT max_statement_time=%s FOR */ SELECT /*+ MAX_EXECUTION_TIME(%d) */%s',
+            \substr($query, 0, \strlen($query) - \strlen($statement)),
             $this->milliseconds / 1000,
             $this->milliseconds,
+            \substr($statement, 6),
         );
-
-        // The database's comments come first
-        return \preg_replace('~\A(?>\s*/\*.*?\*/)*+\s*+\KSELECT\b~is', $limit, $query, 1) ?? $query;
     }
 }
