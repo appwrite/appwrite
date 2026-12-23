@@ -1854,6 +1854,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'DNSSEC',
+                'DNSSEC card in the settings of a domain registered with Appwrite.',
+                'dnssec',
+                profileId,
+                features.dnssec,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Database PITR restore',
                 'Restore PITR button on backups and the restore card in dedicated DB PITR settings.',
                 'databasePitrRestore',
@@ -2111,6 +2119,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.partnersDocs,
     features.agent,
     features.gitInstallationReuse,
+    features.dnssec,
     features.init,
     endpointPreset,
     endpointEffectiveUrl,

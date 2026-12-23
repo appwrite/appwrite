@@ -581,6 +581,24 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Failed to update WHOIS privacy': 'עדכון פרטיות WHOIS נכשל',
   'Could not load this setting. Try again later.':
     'לא ניתן לטעון את ההגדרה. נסו שוב מאוחר יותר.',
+  'Turning it on takes a few hours. Your domain keeps working.':
+    'ההפעלה אורכת כמה שעות. הדומיין ממשיך לפעול.',
+  'Turning on': 'בתהליך הפעלה',
+  'This takes a few hours. Your domain keeps working.':
+    'זה אורך כמה שעות. הדומיין ממשיך לפעול.',
+  'Turn it off before you delete this domain, transfer it out or change its nameservers. Turning it off takes at least a day.':
+    'יש להשבית לפני מחיקת הדומיין, העברתו לרשם אחר או שינוי שרתי השמות. ההשבתה אורכת יום לפחות.',
+  'Turning off': 'בתהליך השבתה',
+  "This can take a day or more. Until it is off, you can't delete this domain, transfer it out or change its nameservers.":
+    'זה עשוי לארוך יום או יותר. עד להשבתה לא ניתן למחוק את הדומיין, להעביר אותו לרשם אחר או לשנות את שרתי השמות.',
+  'DNSSEC is turning on': 'DNSSEC בתהליך הפעלה',
+  'DNSSEC is turning off': 'DNSSEC בתהליך השבתה',
+  'Failed to update DNSSEC': 'עדכון DNSSEC נכשל',
+  "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
+    'חתימה על רשומות ה-DNS של הדומיין, כדי שניתן יהיה לזהות ולדחות תשובות DNS מזויפות.',
+  'Enable DNSSEC': 'הפעלת DNSSEC',
+  'Available when this domain uses Appwrite nameservers.':
+    'זמין כשהדומיין משתמש בשרתי השמות של Appwrite.',
   'WHOIS privacy': 'פרטיות WHOIS',
   'WHOIS privacy has been disabled': 'פרטיות WHOIS הושבתה',
   'WHOIS privacy has been enabled': 'פרטיות WHOIS הופעלה',
