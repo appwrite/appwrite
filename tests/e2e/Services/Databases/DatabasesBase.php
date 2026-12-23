@@ -27452,6 +27452,62 @@ trait DatabasesBase
         $this->assertEquals(75, $response['body']['counter']);
     }
 
+    public function testUpsertStoresANewDocumentWhoseValuesAreAllEmpty(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Empty values',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), $headers, [
+                'key' => 'note',
+                'size' => 32,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $upserted = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'empty'), $headers, [
+            'data' => ['note' => null],
+        ]);
+        $this->assertEquals(200, $upserted['headers']['status-code']);
+        $this->assertEquals('empty', $upserted['body']['$id']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'staged'), $headers, [
+            'data' => ['note' => null],
+            'transactionId' => $transactionId,
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, [
+            'commit' => true,
+        ]);
+        $this->assertEquals(200, $committed['headers']['status-code']);
+
+        foreach (['empty', 'staged'] as $documentId) {
+            $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $stored['headers']['status-code'], $documentId);
+            $this->assertEquals($documentId, $stored['body']['$id']);
+            $this->assertNull($stored['body']['note'] ?? null);
+        }
+    }
+
     /**
      * Test deleteDocument with transactionId via normal route
      */
