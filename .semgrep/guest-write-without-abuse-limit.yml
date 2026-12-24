@@ -62,5 +62,5 @@ rules:
                   - pattern: $ROUTE->callback(...)
                   - pattern: $ROUTE->action(...)
               - pattern-not-regex: ->callback\(\$this->action\(\.\.\.\)\)
-      # OAuth2 form_post callbacks that inject only the request and response, so can only redirect.
-      - pattern-not-regex: (?s)setHttpPath\(\s*['"]/v1/account/sessions/oauth2/callback/(?:(?!->inject\(\s*['"](?!request['"]|response['"])).)*?->callback\(
+      # OAuth2 form_post callbacks whose action() is injected only the request and response, so can only redirect.
+      - pattern-not-regex: (?s)\$this(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?setHttpPath\(\s*['"]/v1/account/sessions/oauth2/callback/(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?->callback\(\$this->action\(\.\.\.\)\)
