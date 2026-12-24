@@ -47,6 +47,14 @@ pub const TOKEN_EXPIRATION_OTP: i64 = 900;
 /// `TOKEN_LENGTH_MAGIC_URL`.
 pub const TOKEN_LENGTH_MAGIC_URL: i64 = 64;
 
+/// The name a log gives the hash a user's row names: one of the registered ones, else `other`.
+pub fn hash_kind(name: &str) -> &'static str {
+    ["argon2", "bcrypt", "scrypt", "scryptMod", "sha", "md5", "phpass"]
+        .into_iter()
+        .find(|known| *known == name)
+        .unwrap_or("other")
+}
+
 /// The memory a password hash of [`proof`] needs, in KiB.
 const PROOF_MEMORY: u32 = 7168;
 
@@ -173,9 +181,20 @@ pub async fn verify_password(
     password: String,
     stored: String,
 ) -> Result<bool> {
+    Ok(check_password(kind, options, password, stored).await?.unwrap_or(false))
+}
+
+/// [`verify_password`], `None` when the check itself failed: the row's options or costs cannot
+/// hash a password.
+pub async fn check_password(
+    kind: String,
+    options: serde_json::Value,
+    password: String,
+    stored: String,
+) -> Result<Option<bool>> {
     let hash = user_hash(&kind, &options)?;
     let need = memory_of(hash.as_ref(), &stored);
-    HASHING.run(need, move || hash.verify(password.as_bytes(), stored.as_bytes()).unwrap_or(false)).await
+    HASHING.run(need, move || hash.verify(password.as_bytes(), stored.as_bytes()).ok()).await
 }
 
 /// `!(new PasswordHistory($history, $hash))->isValid($password)`: one of the non-empty `history`
@@ -372,6 +391,13 @@ mod tests {
         let free = hashing.run(u32::MAX, move || budget.available_permits()).await.unwrap();
         assert_eq!(free, 0);
         assert_eq!(hashing.heavy.memory.available_permits(), HEAVY_MEMORY as usize);
+    }
+
+    #[test]
+    fn a_log_names_only_registered_hashes() {
+        assert_eq!(hash_kind("scryptMod"), "scryptMod");
+        assert_eq!(hash_kind("plaintext"), "other");
+        assert_eq!(hash_kind(""), "other");
     }
 
     #[test]
