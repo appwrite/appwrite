@@ -120,11 +120,11 @@ Every part has the same commands, `clean <library> <from> <to>` and `time <libra
 ```sh
 benchmark=target/release/utopia-svg-benchmark
 
-# Attacks. Needs Playwright.
+# Attacks. Needs Playwright: npm install --no-save playwright && npx playwright install chromium
 $benchmark clean svg-hush ../tests/attacks work/svg-hush
 node browser.cjs work/svg-hush
 
-# Speed.
+# Speed. The second needs Playwright, too.
 $benchmark time utopia-svg drawings
 (cd javascript && node chromium.js ../drawings)
 
