@@ -292,7 +292,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             if context.sent.is_some() {
                 return Ok(Response::new());
             }
-            let super::Serve::Rust(action) = context.route.action() else {
+            let (super::Serve::Rust(action) | super::Serve::Ready(action)) = context.route.action() else {
                 return Err(crate::Error::internal("PHP route in Rust router"));
             };
             action(&mut context).await

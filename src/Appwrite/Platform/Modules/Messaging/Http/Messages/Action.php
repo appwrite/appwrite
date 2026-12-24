@@ -62,6 +62,10 @@ class Action extends UtopiaAction
         return $dbForProject->withTransaction(function () use ($dbForProject, $message): Document {
             $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
 
+            if ($current->isEmpty()) {
+                throw new Exception(Exception::MESSAGE_NOT_FOUND);
+            }
+
             match ($current->getAttribute('status')) {
                 MessageStatus::PROCESSING => throw new Exception(Exception::MESSAGE_ALREADY_PROCESSING),
                 MessageStatus::SENT => throw new Exception(Exception::MESSAGE_ALREADY_SENT),

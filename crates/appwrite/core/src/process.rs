@@ -171,10 +171,23 @@ pub(crate) fn options(shadow: bool) -> ServerOptions {
     )
 }
 
-/// Serves `service` on the port of `state`'s configuration until the process is told to stop
-/// (`SIGTERM` or Ctrl-C), then lets the requests in flight and the work done after their answers
-/// ([`crate::jobs`]) finish.
+/// [`serve_until`] the process is told to stop (`SIGTERM` or Ctrl-C).
 pub async fn serve<A>(state: &State, service: A) -> std::io::Result<()>
+where
+    A: Service<Request, Error = Infallible> + Clone + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
+{
+    serve_until(state, service, shutdown_signal()).await
+}
+
+/// Serves `service` on the port of `state`'s configuration until `stop`, then lets the requests in
+/// flight and the work done after their answers ([`crate::jobs`]) finish.
+pub async fn serve_until<A>(
+    state: &State,
+    service: A,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()>
 where
     A: Service<Request, Error = Infallible> + Clone + Send + 'static,
     A::Response: Into<http::Response<Body>>,
@@ -183,7 +196,7 @@ where
     let addr = SocketAddr::from(([0, 0, 0, 0], state.config.port));
     let options = options(state.shadow.is_some());
     let grace = options.shutdown_grace;
-    finishing(&state.jobs, grace, shutdown_signal(), |stop| utopia_http::serve(addr, service, options, stop)).await
+    finishing(&state.jobs, grace, stop, |stop| utopia_http::serve(addr, service, options, stop)).await
 }
 
 /// Runs the server `serve` makes until `stop`, then waits for `jobs`. The server's own wait and
