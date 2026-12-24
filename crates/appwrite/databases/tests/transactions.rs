@@ -2602,7 +2602,8 @@ fn checks(telemetry: &MemoryTelemetry) -> Vec<String> {
 }
 
 /// An answer waits for its commit's events for a limited time, and a failure to publish them does
-/// not change it. The check of the row does not wait for them. What is still being sent counts as the process's work, and is measured to its end.
+/// not change it. The check of the row does not wait for them. What is still being sent counts as
+/// the process's work, and is measured to its end.
 #[utopia_async::test]
 async fn a_commit_answers_when_its_events_cannot_be_published() {
     for (test, fault, result) in [
