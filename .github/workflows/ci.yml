@@ -1360,6 +1360,7 @@ jobs:
             app/config/scopes
             app/config/locale
             app/config/storage/logos
+            app/config/templates
             docs/references
 
       - name: Choose the Rust profile
