@@ -166,17 +166,7 @@ pub(crate) async fn update(
                         let created = operation.and_then(|operation| plan.created(operation));
                         let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
                         readback = Some((check, slot, done.snapshot.take()));
-                        let writes = done.writes;
-                        context.events().batch = replay::emissions(&target, api, &plan, done).await;
-                        let sequence = sequence_text(&plan.database);
-                        context.resource_metric(
-                            write::METRIC_WRITES,
-                            writes,
-                            "database",
-                            plan.database.id(),
-                            &sequence,
-                        );
-                        replayed = Some(());
+                        replayed = Some((target, plan, done));
                     }
                     Err(failure) => {
                         // A transaction whose commit result is unknown keeps the status `committing`.
@@ -210,6 +200,13 @@ pub(crate) async fn update(
                 }
                 Err(_) => utopia_async::sleep(Duration::from_millis(100 * attempt)).await,
             }
+        }
+        // After the status, as in `Update.php`: the events read their rows one by one.
+        if let Some((target, plan, done)) = replayed {
+            let writes = done.writes;
+            context.events().batch = replay::emissions(&target, api, &plan, done).await;
+            let sequence = sequence_text(&plan.database);
+            context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
         }
         match stored {
             Some(done) if !done.is_empty() => done,

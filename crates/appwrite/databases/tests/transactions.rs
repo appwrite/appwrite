@@ -2357,6 +2357,103 @@ async fn a_commit_without_a_connection_ends_failed() {
     remove_databases("tx-no-connection");
 }
 
+/// An edition that notes the stored status of transaction `n` while the row `n` is read.
+struct StatusDuringRead {
+    db: utopia_database::Database,
+    statuses: std::sync::Mutex<Vec<(String, String)>>,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for StatusDuringRead {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentRead { document, .. } = event
+            && ["n1", "n2"].contains(&document.id())
+        {
+            let read = self.db.get_document("transactions", document.id(), Vec::new(), false);
+            let transaction = self.db.authorization().skip(read).await?;
+            let status = transaction.get("status").map(utopia_database::value::to_text).unwrap_or_default();
+            self.statuses.lock().unwrap().push((document.id().to_owned(), status));
+        }
+        Ok(())
+    }
+}
+
+struct WatchedReads(Arc<StatusDuringRead>);
+
+impl appwrite_core::platform::Hooks for WatchedReads {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+            }
+            Ok(opened)
+        })
+    }
+}
+
+/// A commit stores its status before it prepares its events. When the status cannot be stored, the
+/// events and the usage are sent all the same.
+#[utopia_async::test]
+async fn a_commit_stores_its_status_before_it_prepares_its_events() {
+    let mut pools = pools_of("tx-status-first", 1).await;
+    let project = Arc::new(probe::Probe::new("project"));
+    let pooled = Pooled(project.clone());
+    let connect = move || {
+        let pooled = pooled.clone();
+        async move { Ok::<_, utopia_database::Error>(pooled) }
+    };
+    let pool = utopia_pools::Pool::new(utopia_pools::Channel::new(), "database_db_main", 1, connect, 1.0).unwrap();
+    pools.insert("database_db_main".into(), Connections { pool });
+    let seeded = support::seed(&pools).await;
+    let reads = Arc::new(StatusDuringRead { db: seeded.db.clone(), statuses: Default::default() });
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(Default::default(), sent.clone());
+    let (platform, telemetry) = metered(&pools, redis, Arc::new(WatchedReads(reads.clone()))).await;
+    let stack = Stack { platform, seeded, sent };
+    transaction_collections(&stack.seeded.db).await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for (id, during, after) in [("n1", "committed", "committed"), ("n2", "committing", "committing")] {
+        stage(&stack, id, "pending", &[], &[("create", Some(id), json!({"$id": id, "title": "Staged"}))]).await;
+        if during == "committing" {
+            // Once the claim and the row are stored, each of the three tries to store the status
+            // fails, and each is a transaction the library tries three times.
+            let (claim, row) = (project.clone(), project.clone());
+            project.pause_next_commit(move || {
+                Box::pin(async move {
+                    claim.pause_next_commit(move || {
+                        Box::pin(async move {
+                            let lost = || utopia_database::Error::transaction("the connection was lost");
+                            row.fail_commits((0..9).map(|_| lost()).collect());
+                        })
+                    });
+                })
+            });
+        }
+        let target = format!("{}/{id}", TRANSACTIONS[0]);
+        let committed = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!((committed.status, &committed.body["status"]), (200, &json!("committed")), "{}", committed.raw);
+        assert_eq!(std::mem::take(&mut *reads.statuses.lock().unwrap()), [(id.to_owned(), during.to_owned())]);
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], after, "{id}");
+
+        let usage = stack.usage().await;
+        assert!(usage.iter().any(|metric| metric.0 == "databases.operations.writes" && metric.1 == 1), "{usage:?}");
+        let published = messages(&stack.sent, "PUBLISH", "realtime");
+        assert_eq!(published.len(), 1, "{published:?}");
+        let event = format!("databases.legacy.collections.books.documents.{id}.create");
+        assert_eq!(published[0]["data"]["events"][0], event);
+        stack.sent.lock().unwrap().clear();
+    }
+    assert_eq!(commit_states(&telemetry), ["claimed", "committed", "claimed"]);
+    remove_databases("tx-status-first");
+}
+
 /// The writer can commit without reading the document. Only the reader gets the realtime event.
 #[utopia_async::test]
 async fn a_write_only_commit_publishes_to_the_reader() {
