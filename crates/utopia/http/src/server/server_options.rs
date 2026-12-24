@@ -16,6 +16,7 @@ pub struct ServerOptions {
     pub header_read_timeout: Duration,
     /// Time a kept connection may wait for its next request. Keep it above
     /// the idle time of a proxy in front, so the proxy closes first.
+    /// An idle time below [`Self::header_read_timeout`] counts as that time.
     pub idle_timeout: Duration,
     /// Time allowed for in-flight connections after a shutdown signal (`max_wait_time`).
     pub shutdown_grace: Duration,
