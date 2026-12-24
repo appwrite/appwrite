@@ -326,6 +326,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
         log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
+        password: context.extensions.remove::<crate::telemetry::PasswordCheck>(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()

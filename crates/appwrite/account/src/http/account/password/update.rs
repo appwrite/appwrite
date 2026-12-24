@@ -51,7 +51,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
-    check_current(&user, &old_password).await?;
+    check_current(context, &user, &old_password).await?;
 
     let new_password = proofs::hash_password(password.clone()).await?;
     let limit = context.project().auth_int("passwordHistory", 0);
@@ -59,7 +59,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| json!({}));
-        if proofs::in_history(kind, options, password.clone(), user.history_strings()).await? {
+        if proofs::in_history(proofs::user_hash(&kind, &options)?, password.clone(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
     }

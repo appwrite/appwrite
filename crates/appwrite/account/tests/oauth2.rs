@@ -230,6 +230,18 @@ async fn the_session_limit_applies_to_a_sign_in() {
     assert_eq!(query(location(&answer))["userId"], json!("u1"), "{}", answer.body);
     assert_eq!(sessions(&stack, "u1").await.len(), 2);
 
+    // More sessions than one query can name.
+    let user = stack.db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+    let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let many = (0..600).map(|number| support::session(&format!("many{number}"), "u1", &sequence, &[])).collect();
+    assert_eq!(stack.db.create_documents("sessions", many, 1_000, None).await.unwrap(), 600);
+    assert_eq!(sign_in(&stack.platform, SESSION, &[]).await.status, 301);
+    let mut tries = 0;
+    while sessions(&stack, "u1").await.len() > 1 {
+        tries += 1;
+        assert!(tries < 50, "sessions beyond the limit are left");
+    }
+
     let mut last = String::new();
     for _ in 0..2 {
         let answer = sign_in(&stack.platform, SESSION, &[]).await;
@@ -261,6 +273,20 @@ async fn the_session_limit_applies_to_a_sign_in() {
     }
     let user = stack.db.find_one("users", vec![Query::equal("email", ["useroauth@localhost.test"])]).await.unwrap();
     assert_eq!(sessions(&stack, user.id()).await.len(), 10, "the default limit");
+    // Sign-ins at the same moment share a cleanup, and the last of them still ends at the limit.
+    let before = sessions(&stack, user.id()).await;
+    let tasks: Vec<_> = (0..12)
+        .map(|_| {
+            let platform = stack.platform.clone();
+            utopia_async::spawn(async move { sign_in(&platform, SESSION, &[]).await.status })
+        })
+        .collect();
+    for task in tasks {
+        assert_eq!(task.await.unwrap(), 301);
+    }
+    let left = sessions(&stack, user.id()).await;
+    assert_eq!(left.len(), 10, "{left:?}");
+    assert!(left.iter().all(|session| !before.contains(session)), "the oldest sessions go first");
     remove_databases("oauth2_session_default");
 }
 
@@ -652,6 +678,55 @@ async fn only_an_incomplete_console_provider_uses_the_php_fallback() {
     }
     server.join().unwrap();
     remove_databases("oauth2_console_config");
+}
+
+/// A sign-in callback whose answer was lost is not called safe to repeat, as a read is: its code
+/// works once. Where PHP was never reached, nothing happened, and both are.
+#[utopia_async::test]
+async fn a_lost_callback_is_not_answered_as_a_read() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    let stack = stack("oauth2_lost", "{}").await;
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", silent.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in silent.incoming() {
+            let _ = stream.unwrap().read(&mut [0u8; 4096]);
+        }
+    });
+    let closed = format!("http://{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap());
+    let refused = (405, "general_not_implemented");
+    let unavailable = (503, "general_service_unavailable");
+    // The page for a path Rust has no route for.
+    let unrouted = (404, "");
+    for (endpoint, effect, unknown) in [(endpoint, refused, unrouted), (closed, unavailable, unavailable)] {
+        let platform = platform_configured(
+            &stack.pools,
+            stack.cache.clone(),
+            support::fake_redis(Commands::default()),
+            None,
+            "self-hosted",
+            Arc::new(DefaultHooks),
+            |config| {
+                config.fallback = Some(endpoint);
+                config.routes_disabled = vec!["account".to_owned()];
+            },
+        )
+        .await
+        .module(&appwrite_account::Account);
+        for (method, target, expected) in [
+            ("GET", "/v1/account", unavailable),
+            ("GET", "/v1/account/sessions/oauth2/callback/github/p1?code=c", effect),
+            ("GET", "/v1/account/sessions/oauth2/github/redirect?code=c", effect),
+            ("GET", "/v1/a-path-only-php-knows", unknown),
+            ("POST", "/v1/account", effect),
+        ] {
+            let answer = support::send(&platform, method, target, &[]).await;
+            assert_eq!(support::refused(&answer), expected, "{method} {target}");
+        }
+    }
+    remove_databases("oauth2_lost");
 }
 
 /// Keeps each request's method, path and user for its shutdown hook, which moves them to `finished`.
