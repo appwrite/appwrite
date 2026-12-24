@@ -24,6 +24,7 @@ use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Appwrite\Messaging\Adapter\Fakes\RecordingPubSub;
+use Tests\Unit\Locking\FakeLocks;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -591,7 +592,7 @@ final class DeletesTest extends TestCase
         $redis->method('eval')->willReturnOnConsecutiveCalls(1, 0);
         $lock = (new Distributed($redis, 'upload'))->adopt('token');
 
-        $this->runMaintenance($device, fn (string $key, int $ttl, callable $callback) => $callback($lock));
+        $this->runMaintenance($device, new FakeLocks(fn (string $key, int $ttl, callable $callback) => $callback($lock)));
 
         $this->assertFalse($this->database->getDocument($collection, 'failing')->isEmpty(), 'a resumed upload keeps its row and bytes');
     }
