@@ -443,14 +443,34 @@ impl Context {
         name: &str,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
+        self.aliased_queries(name, validator, &[])
+    }
+
+    /// [`Self::named_queries`] for a list whose `aliases` name stored attributes. PHP validates
+    /// the text with every quoted alias replaced, then renames only the attribute each query
+    /// names itself, not those nested in it.
+    pub(super) fn aliased_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+        aliases: &[(&str, &str)],
+    ) -> Result<Vec<Query>> {
         let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
             return Ok(Vec::new());
         }
+        let mut stored = value.clone();
+        for query in stored.as_array_mut().into_iter().flatten() {
+            if let Value::String(text) = query {
+                for (alias, attribute) in aliases {
+                    *text = text.replace(&format!("\"{alias}\""), &format!("\"{attribute}\""));
+                }
+            }
+        }
         let value = utopia_database::Value::from_json(value);
-        if !validator.is_valid(&value) {
+        if !validator.is_valid(&utopia_database::Value::from_json(&stored)) {
             return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
@@ -459,8 +479,12 @@ impl Context {
         items
             .values()
             .map(|q| {
-                Query::parse(&utopia_database::value::to_text(q), false)
-                    .map_err(|e| Error::with_message(crate::ErrorType::GeneralQueryInvalid, e.message().to_owned()))
+                let mut query = Query::parse(&utopia_database::value::to_text(q), false)
+                    .map_err(|e| Error::with_message(crate::ErrorType::GeneralQueryInvalid, e.message().to_owned()))?;
+                if let Some((_, attribute)) = aliases.iter().find(|(alias, _)| *alias == query.attribute()) {
+                    query.set_attribute(*attribute);
+                }
+                Ok(query)
             })
             .collect()
     }

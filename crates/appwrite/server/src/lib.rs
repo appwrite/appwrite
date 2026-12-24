@@ -59,7 +59,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_storage::Storage, Routing::Live(4)),
     (&PhpService("vcs", http::vcs::ROUTES), Routing::Php),
     (&appwrite_vcs::Vcs, Routing::Shadow(19)),
-    (&PhpService("webhooks", http::webhooks::ROUTES), Routing::Php),
+    (&appwrite_webhooks::Webhooks, Routing::Shadow(21)),
     (&PhpService("migrations", http::migrations::ROUTES), Routing::Php),
     (&PhpService("organization", http::organization::ROUTES), Routing::Php),
     (&PhpService("project", http::project::ROUTES), Routing::Php),

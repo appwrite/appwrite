@@ -14,4 +14,3 @@ pub mod tokens;
 pub mod usage;
 pub mod vcs;
 pub mod videos;
-pub mod webhooks;

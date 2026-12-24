@@ -102,6 +102,7 @@ appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
 appwrite-vcs = { path = "crates/appwrite/vcs" }
+appwrite-webhooks = { path = "crates/appwrite/webhooks" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.2", default-features = false }
 utopia-abuse = { default-features = false, path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.1" }

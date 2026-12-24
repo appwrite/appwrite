@@ -110,6 +110,20 @@ pub const RULES: Schema = Schema {
     ],
 };
 
+/// `Queries\Webhooks` on the platform database, under the stored names.
+pub const WEBHOOKS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("url", STRING, false),
+        ("httpUser", STRING, false),
+        ("security", BOOLEAN, false),
+        ("events", STRING, true),
+        ("enabled", BOOLEAN, false),
+        ("logs", STRING, false),
+        ("attempts", INTEGER, false),
+    ],
+};
+
 /// `Queries\ReviewLearnings` on the project database.
 pub const REVIEW_LEARNINGS: Schema =
     Schema { attributes: &[("repositoryId", STRING, false), ("author", STRING, false)] };
