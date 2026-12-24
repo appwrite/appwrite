@@ -90,7 +90,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         (None, None) => None,
     };
 
-    // Only an empty text that was sent does: "0" is a channel.
+    // Only an empty text that is sent clears it: "0" is a channel.
     let clears_channel = channel_id.as_deref() == Some("");
     let text = |text: Option<String>| text.map(|text| Value::from(text.as_str()));
     let sent = [
