@@ -47,7 +47,6 @@ class Create extends Action
             ->groups(['api', 'vcs'])
             ->label('scope', 'public')
             ->inject('vcsFactory')
-            ->inject('vcsWebhookSecret')
             ->inject('installationTokens')
             ->inject('request')
             ->inject('response')
@@ -63,7 +62,6 @@ class Create extends Action
 
     public function action(
         VcsFactory $vcsFactory,
-        callable $vcsWebhookSecret,
         InstallationTokens $installationTokens,
         Request $request,
         Response $response,
@@ -82,7 +80,7 @@ class Create extends Action
 
         $payload = $request->getRawPayload();
         $signature = $request->getHeaderLine($vcs->getSignatureHeaderName(), '');
-        $secretKey = $vcsWebhookSecret('gitea');
+        $secretKey = $vcsFactory->getWebhookSecret('gitea');
 
         $valid = !empty($secretKey) && $vcs->validateWebhookEvent($payload, $signature, $secretKey);
         Span::add('vcs.gitea.event.signature.valid', $valid);

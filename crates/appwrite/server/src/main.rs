@@ -321,6 +321,28 @@ mod tests {
         assert!(count > 0);
     }
 
+    /// `Platform::module` keeps a module's PHP paths without params from its Rust routes. Any other
+    /// PHP path a Rust route also matches would be answered by Rust.
+    #[test]
+    fn no_rust_route_takes_a_php_path() {
+        let catches = |rust: &str, php: &str| {
+            let (rust, php): (Vec<_>, Vec<_>) = (rust.split('/').collect(), php.split('/').collect());
+            rust.len() == php.len() && rust.iter().zip(&php).all(|(rust, php)| rust.starts_with(':') || rust == php)
+        };
+        let rust = super::routes(super::runtime_modules().map(|(module, _)| module));
+        assert!(catches("/v1/sites/:siteId", "/v1/sites/frameworks"));
+        for (module, routing) in MODULES {
+            for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+                for php in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                    let method = route.method().to_string();
+                    let kept = *routing != Routing::Php && !php.contains(':');
+                    let taken = rust.iter().find(|(m, path)| !kept && *m == method && catches(path, php));
+                    assert!(taken.is_none(), "{method} {php} is PHP's, but Rust's {taken:?} matches it");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_routes_command_lists_every_module_s_routes() {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));

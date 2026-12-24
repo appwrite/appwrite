@@ -420,6 +420,10 @@ const explainers = {
         issue: `${capital(routeOrPlace(f))} declares a separate ${code('search')} param.`,
         fix: `Drop it; callers pass ${code('Query.search()')} in the ${code('queries')} param.`,
     }),
+    'callable-injection': (f) => ({
+        issue: `${capital(routeOrPlace(f))} takes an injected callable, ${code(f.snippet)}.`,
+        fix: `Inject the object it wraps (register a factory or domain class in ${code('app/init/resources.php')}) and call its method.`,
+    }),
     'guest-write-without-abuse-limit': (f) => {
         const route = f.route;
         const inApi = route?.groups.includes('api');
