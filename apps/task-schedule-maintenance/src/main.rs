@@ -2,11 +2,10 @@
 //! publishes the slot that falls due to the maintenance queue, where the maintenance worker
 //! sweeps that slot's projects.
 //!
-//! Replicas share one claim in Redis, the one the PHP `schedule-maintenance` task keeps for the
-//! cohort, so one of them publishes and the others stand by, PHP ones included. A replica that
-//! takes over resumes at the watermark its predecessor committed, and a slot missed while none
-//! could publish is caught up for a whole cycle. The queue is NATS JetStream or Redis, wherever
-//! the install publishes it.
+//! Replicas share one claim in Redis, so one of them publishes and the others stand by. A replica
+//! that takes over resumes at the watermark its predecessor committed, and a slot missed while
+//! none could publish is caught up for a whole cycle. The queue is NATS JetStream or Redis,
+//! wherever the install publishes it.
 //!
 //! Configuration is [`config::Config`]: the environment, over the YAML file named as the first
 //! argument, if there is one. A value that is not valid stops the scheduler at its start.
@@ -33,7 +32,8 @@ use crate::dispatch::{Cycle, Dispatcher, Slots};
 
 /// What the process is called: its metrics' `service.name`.
 const SERVICE: &str = "schedule-maintenance";
-/// The claim's key before the region, as `ScheduleMaintenance::KEY` names the inactive cohort's.
+/// The claim's key before the region. The PHP `schedule-maintenance` task keeps the active cohort's
+/// under `schedule-maintenance-active-`.
 const KEY: &str = "schedule-maintenance-";
 /// How long a crashed leader holds the claim: a stopped one releases it. Well above a tick and a
 /// catch-up burst.
