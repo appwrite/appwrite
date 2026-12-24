@@ -252,12 +252,12 @@
     "emails.otpVerification.preview": "Gebruik code {{otp}} om uw e-mailadres voor {{project}} te verifiëren. Verloopt over 15 minuten.",
     "emails.otpVerification.heading": "Verifieer uw e-mailadres voor {{project}}",
     "emails.otpVerification.hello": "Hallo {{user}},",
-    "emails.otpVerification.description": "Voer de volgende code in om het e-mailadres van uw {{b}}{{project}}{{/b}} account te verifiëren. Deze code verloopt over 15 minuten.",
+    "emails.otpVerification.description": "Voer de volgende code in om het e-mailadres van uw {{b}}{{project}}{{/b}}-account te verifiëren. Deze code verloopt over 15 minuten.",
     "emails.otpVerification.clientInfo": "Deze verificatie is aangevraagd met {{b}}{{agentClient}}{{/b}} op {{b}}{{agentDevice}}{{/b}} {{b}}{{agentOs}}{{/b}}. Als u deze verificatie niet heeft aangevraagd, kunt u deze e-mail veilig negeren.",
     "emails.otpVerification.clientInfoUnknown": "Als u deze verificatie niet heeft aangevraagd, kunt u deze e-mail veilig negeren.",
     "emails.otpVerification.securityPhrase": "De beveiligingszin voor deze e-mail is {{b}}{{phrase}}{{/b}}. U kunt deze e-mail vertrouwen als deze zin overeenkomt met de zin die wordt getoond tijdens de verificatie.",
     "emails.otpVerification.thanks": "Bedankt,",
-    "emails.otpVerification.signature": "{{project}} team",
+    "emails.otpVerification.signature": "Het team van {{project}}",
     "emails.otpRecovery.subject": "Wachtwoord opnieuw instellen voor {{project}}",
     "emails.otpRecovery.preview": "Gebruik code {{otp}} om uw wachtwoord voor {{project}} opnieuw in te stellen. Verloopt over 15 minuten.",
     "emails.otpRecovery.heading": "Stel uw wachtwoord voor {{project}} opnieuw in",
@@ -265,9 +265,9 @@
     "emails.otpRecovery.description": "Voer de volgende code in om uw wachtwoord voor {{b}}{{project}}{{/b}} opnieuw in te stellen. Deze code verloopt over 15 minuten.",
     "emails.otpRecovery.clientInfo": "Dit verzoek is gedaan met {{b}}{{agentClient}}{{/b}} op {{b}}{{agentDevice}}{{/b}} {{b}}{{agentOs}}{{/b}}. Als u niet heeft gevraagd om uw wachtwoord opnieuw in te stellen, kunt u deze e-mail veilig negeren.",
     "emails.otpRecovery.clientInfoUnknown": "Als u niet heeft gevraagd om uw wachtwoord opnieuw in te stellen, kunt u deze e-mail veilig negeren.",
-    "emails.otpRecovery.securityPhrase": "De beveiligingszin voor deze e-mail is {{b}}{{phrase}}{{/b}}. U kunt deze e-mail vertrouwen als deze zin overeenkomt met de zin die wordt getoond tijdens het opnieuw instellen.",
+    "emails.otpRecovery.securityPhrase": "De beveiligingszin voor deze e-mail is {{b}}{{phrase}}{{/b}}. U kunt deze e-mail vertrouwen als deze zin overeenkomt met de zin die wordt getoond tijdens het opnieuw instellen van uw wachtwoord.",
     "emails.otpRecovery.thanks": "Bedankt,",
-    "emails.otpRecovery.signature": "{{project}} team",
+    "emails.otpRecovery.signature": "Het team van {{project}}",
     "emails.mfaChallenge.subject": "Verificatiecode voor {{project}}",
     "emails.mfaChallenge.preview": "Gebruik code {{otp}} voor verificatie in twee stappen bij {{project}}. Verloopt over 1 uur.",
     "emails.mfaChallenge.heading": "Voltooi de verificatie in twee stappen om {{project}} te gebruiken",
@@ -276,5 +276,5 @@
     "emails.mfaChallenge.clientInfo": "Deze verificatiecode is aangevraagd met {{b}}{{agentClient}}{{/b}} op {{b}}{{agentDevice}}{{/b}} {{b}}{{agentOs}}{{/b}}. Als u de verificatiecode niet heeft aangevraagd, kunt u deze e-mail veilig negeren.",
     "emails.mfaChallenge.clientInfoUnknown": "Als u de verificatiecode niet heeft aangevraagd, kunt u deze e-mail veilig negeren.",
     "emails.mfaChallenge.thanks": "Bedankt,",
-    "emails.mfaChallenge.signature": "{{project}} team"
+    "emails.mfaChallenge.signature": "Het team van {{project}}"
 }
