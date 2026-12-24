@@ -245,6 +245,7 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "futures-util",
  "serde",
  "serde_json",
  "utopia-database",

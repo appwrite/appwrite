@@ -454,6 +454,8 @@ pub struct Config {
     /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
     /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
     pub executions_dsn: String,
+    /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
+    pub executions_retention: i64,
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -723,6 +725,9 @@ impl Config {
             functions_fallback_domains: domain_list(&env_or("_APP_DOMAIN_FUNCTIONS_FALLBACK", "")),
             router_protection: env_or("_APP_OPTIONS_ROUTER_PROTECTION", "disabled") == "enabled",
             executions_dsn: executions_dsn(),
+            executions_retention: php_std::format::str_to_int(
+                env_or("_APP_MAINTENANCE_RETENTION_EXECUTION", "1209600").as_bytes(),
+            ),
             domain,
             console_domain,
         }

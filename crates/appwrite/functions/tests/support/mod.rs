@@ -399,6 +399,9 @@ async fn project_collections(db: &Database) {
         Attribute::string("runtime", 128),
         Attribute::string("deploymentId", 64),
         Attribute::string("deploymentInternalId", 64),
+        Attribute::datetime("deploymentCreatedAt"),
+        Attribute::string("scheduleId", 64),
+        Attribute::integer("interval"),
         Attribute::string("execute", 128).array(true),
         Attribute::string("events", 256).array(true),
         Attribute::string("scopes", 128).array(true),
@@ -514,8 +517,22 @@ pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) 
         Attribute::string("type", 64),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
+        Attribute::string("status", 64),
+        Attribute::string("trigger", 64),
+        Attribute::string("deploymentId", 64),
+        Attribute::string("deploymentInternalId", 64),
+        Attribute::string("deploymentResourceType", 64),
+        Attribute::string("deploymentResourceInternalId", 64),
+        Attribute::string("deploymentVcsProviderBranch", 64),
     ];
     platform.create_collection(collection("rules", rules)).await.unwrap();
+    let schedules = vec![
+        Attribute::string("schedule", 128),
+        Attribute::integer("interval"),
+        Attribute::datetime("resourceUpdatedAt"),
+        Attribute::boolean("active"),
+    ];
+    platform.create_collection(collection("schedules", schedules)).await.unwrap();
     let mut fields = vec![
         ("name", Value::from("Functions")),
         ("database", Value::from("database_db_main")),
@@ -566,11 +583,13 @@ pub async fn seed_with_admin(pools: &HashMap<String, Connections>, admin: bool) 
         ("events", strings(&[])),
         ("scopes", strings(&["users.read"])),
         ("schedule", Value::from("")),
+        ("scheduleId", Value::from("sc1")),
         ("timeout", Value::Int(30)),
         ("entrypoint", Value::from("index.js")),
         ("commands", Value::from("npm install")),
         ("search", Value::from("fn1 Hello")),
     ];
+    platform.create_document("schedules", document("sc1", &[], &[("active", true.into())])).await.unwrap();
     let fn1 = sequence(&db.create_document("functions", document("fn1", &[], &hello)).await.unwrap());
     let off = [
         ("name", Value::from("Off")),
