@@ -180,6 +180,7 @@ Projects:
   - 'src/Appwrite/Platform/Workers/Certificates.php'
   - 'src/Appwrite/Certificates/**'
   - 'src/Appwrite/Maintenance/**'
+  - 'apps/task-schedule-maintenance/**'
   - 'src/Appwrite/Platform/Tasks/ScheduleMaintenance.php'
   - 'src/Appwrite/Platform/Tasks/Schedule.php'
   - 'src/Appwrite/Schedule/Source/{Database,Maintenance,MaintenanceProjects}.php'
