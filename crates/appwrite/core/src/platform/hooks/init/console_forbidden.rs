@@ -1,8 +1,8 @@
 //! Project services refuse the console (PHP: `app/controllers/general.php`,
 //! the init hook of the `database`, `functions`, `sites` and `messaging`
-//! groups; hooks.json `console-forbidden`), and so does the `project` group
-//! (PHP: `Modules/Project/Http/Init.php`). The `projects` group refuses
-//! everything else (PHP: `Modules/Projects/Http/Init.php`).
+//! groups; hooks.json `console-forbidden`), and so do the `project`, `webhooks`
+//! and `alerts` groups. The `projects` and `escalations` groups refuse
+//! everything else (PHP: each module's `Http/Init.php`).
 
 use crate::Result;
 use crate::database::Project;
@@ -35,16 +35,22 @@ fn refuse_console(groups: &[Group], project_id: &str, header: &str) -> Result<()
     Err(Error::with_message(ErrorType::GeneralAccessForbidden, message))
 }
 
-/// The init hooks of the `projects` group, whose routes manage projects from the console and
-/// answer only in its context, and of the `project` group, whose routes never answer there.
+/// Groups whose routes act on the console's own data.
+const CONSOLE_ONLY: &[Group] = &[Group::Projects, Group::Escalations];
+
+/// Groups whose routes act on one project, which the console is not.
+const PROJECT_ONLY: &[Group] = &[Group::Project, Group::Webhooks, Group::Alerts];
+
+/// The modules' own init hooks: a route answers in the console's context alone, or in any
+/// project's but the console's. `auth` has already refused a project that does not exist.
 pub(in crate::platform) fn project_context(context: &Context) -> Result<()> {
     refuse_project(context.route.groups(), &context.project.id)
 }
 
 /// [`project_context`] for a route's groups and the project.
 fn refuse_project(groups: &[Group], project_id: &str) -> Result<()> {
-    let other = if project_id == Project::CONSOLE { Group::Project } else { Group::Projects };
-    if groups.contains(&other) {
+    let refused = if project_id == Project::CONSOLE { PROJECT_ONLY } else { CONSOLE_ONLY };
+    if groups.iter().any(|group| refused.contains(group)) {
         return Err(Error::new(ErrorType::GeneralAccessForbidden));
     }
     Ok(())
@@ -69,12 +75,17 @@ mod tests {
     }
 
     #[test]
-    fn projects_answer_only_in_the_console_and_project_never_there() {
-        assert!(refuse_project(&[Group::Api, Group::Projects], Project::CONSOLE).is_ok());
-        assert!(refuse_project(&[Group::Api, Group::Project], "project1").is_ok());
-        let refused = refuse_project(&[Group::Api, Group::Projects], "project1").unwrap_err();
-        assert_eq!(refused.kind, ErrorType::GeneralAccessForbidden);
-        let refused = refuse_project(&[Group::Api, Group::Project], Project::CONSOLE).unwrap_err();
-        assert_eq!(refused.kind, ErrorType::GeneralAccessForbidden);
+    fn each_group_answers_only_in_its_own_context() {
+        for (groups, own, other) in
+            [(CONSOLE_ONLY, Project::CONSOLE, "project1"), (PROJECT_ONLY, "project1", Project::CONSOLE)]
+        {
+            for group in groups {
+                assert!(refuse_project(&[Group::Api, *group], own).is_ok());
+                let refused = refuse_project(&[Group::Api, *group], other).unwrap_err();
+                assert_eq!(refused.kind, ErrorType::GeneralAccessForbidden);
+            }
+        }
+        assert!(refuse_project(&[Group::Api], Project::CONSOLE).is_ok());
+        assert!(refuse_project(&[Group::Api], "project1").is_ok());
     }
 }
