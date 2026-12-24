@@ -320,6 +320,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --format github .github
 
+      - name: Check workflow expressions
+        if: ${{ !cancelled() }}
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color -shellcheck= -pyflakes=
+
   static-rules:
     name: Checks / Rules
     needs: changes
@@ -1827,7 +1833,7 @@ jobs:
         timeout-minutes: 15
         run: |
           docker compose exec -T \
-            -e _APP_E2E_ENDPOINT=http://appwrite-rust/v1 \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
             --exclude-group abuseEnabled
