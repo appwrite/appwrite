@@ -38,7 +38,7 @@ macro_rules! error_types {
             /// `'publish' => false`.
             pub const fn publish(self) -> bool {
                 match self {
-                    ErrorType::UserAuthMethodUnsupported => false,
+                    ErrorType::UserAuthMethodUnsupported | ErrorType::GeneralServiceUnavailable => false,
                     ErrorType::Custom(t) => t.publish,
                     _ => true,
                 }
@@ -68,6 +68,7 @@ error_types! {
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
     GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
+    GeneralServiceUnavailable => ("general_service_unavailable", 503, "The request could not be completed and was not applied. This is usually transient. Please try again."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
     ProjectNotFound => ("project_not_found", 404, "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used."),
     ScheduleNotFound => ("schedule_not_found", 404, "Schedule with the requested ID could not be found."),
