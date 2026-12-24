@@ -1,0 +1,40 @@
+[package]
+name = "utopia-vcs"
+description = "Version control system adapters: GitHub, GitLab, Gitea, Forgejo, Gogs, Bitbucket, Origin and Entire: repositories, branches, tags, files, commits, pull requests, comments, statuses and check runs, webhook parsing and signature validation, app installation tokens, and pure-Rust Git Smart HTTP writes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository = "https://github.com/utopia-rs/vcs"
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+aws-lc-rs.workspace = true
+base64.workspace = true
+flate2.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+hmac.workspace = true
+php-std.workspace = true
+rsa.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+utopia-async.workspace = true
+utopia-cache.workspace = true
+utopia-client.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util = { workspace = true, features = ["tokio"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt"] }
+
+[package.metadata.utopia]
+category = "integrations"
+php-sync = "483f79156fd7a4526cd9b2338d2e5e516f62ad24"
+
+[lints]
+workspace = true
