@@ -459,6 +459,9 @@ where
             telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
             if matched.log_refusals {
                 telemetry::log_refused(&served, &matched.project, matched.mode, error, matched.password_kind);
+                if matched.password_kind.is_some() {
+                    telemetry::log_signed_in(&served, &matched.project);
+                }
             }
             Ok(response)
         })

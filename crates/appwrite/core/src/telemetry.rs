@@ -456,6 +456,23 @@ pub fn log_refused(
     );
 }
 
+/// How many [`log_signed_in`] lines a process writes a second at most.
+const SIGNED_IN_LOGS: u64 = 10;
+
+/// The second [`log_signed_in`] last wrote in, as [`UNAUTHORIZED_LOGGED`].
+static SIGNED_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Logs a password sign-in this process completed, by its project: nothing of the user. At most
+/// [`SIGNED_IN_LOGS`] a second; `rust.writes.results` counts them all.
+pub fn log_signed_in(served: &Served<'_>, project: &str) {
+    if served.status >= 400 || served.forwarded.is_some() {
+        return;
+    }
+    if within_budget(&SIGNED_IN_LOGGED, EPOCH.elapsed().as_secs(), SIGNED_IN_LOGS) {
+        tracing::info!(route = served.route.unwrap_or(""), project, "password sign-in completed");
+    }
+}
+
 /// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
 pub const SLOW_ANSWER: Duration = Duration::from_secs(15);
 

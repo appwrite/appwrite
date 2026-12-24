@@ -1,6 +1,6 @@
 //! The log of what a route refuses (`log_refusals`): one line with the error's type and the
 //! project, and nothing else of the request. A password sign-in names the kind of the stored
-//! password.
+//! password, and logs its project when it completes.
 
 mod support;
 
@@ -131,8 +131,12 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
             assert!(!logged.contains(private), "{private} in {logged}");
         }
 
-        let (answer, _) = sign_in(kind, "password123").await;
+        let (answer, logged) = sign_in(kind, "password123").await;
         assert_eq!(answer.status, 201, "{kind}: {}", answer.body);
+        assert_eq!(
+            lines(&logged, "password sign-in completed "),
+            ["route=\"/v1/account/sessions/email\" project=\"p1\""]
+        );
     }
 
     user(&stack.db, "none", &[("email", Value::from("none@example.com")), ("status", Value::Bool(true))]).await;
