@@ -1,0 +1,28 @@
+[package]
+name = "utopia-svg"
+description = "An SVG sanitizer: keeps what draws, and drops scripts, event handlers and everything that reaches outside the drawing."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+exclude = ["/fuzz"]
+
+[dependencies]
+encoding_rs.workspace = true
+memchr.workspace = true
+quick-xml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+html5ever.workspace = true
+markup5ever_rcdom.workspace = true
+roxmltree.workspace = true
+serde_json.workspace = true
+
+[package.metadata.utopia]
+category = "processing"
+
+[lints]
+workspace = true

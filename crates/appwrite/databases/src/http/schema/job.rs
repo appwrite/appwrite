@@ -1,0 +1,94 @@
+//! The jobs of the databases worker (`Appwrite\Event\Message\Database`), which carries out what
+//! a schema write only records.
+
+use appwrite_core::database::documents::sequence_text;
+use appwrite_core::platform::ActionContext;
+use appwrite_core::{Error, Result};
+use serde_json::{Value as Json, json};
+use utopia_database::{Document, Value};
+
+use crate::Api;
+
+/// `DATABASE_TYPE_*`: what the worker does.
+#[derive(Clone, Copy)]
+pub(super) enum Operation {
+    DeleteDatabase,
+    DeleteCollection,
+    CreateIndex,
+    DeleteIndex,
+    CreateAttribute,
+    DeleteAttribute,
+}
+
+impl Operation {
+    fn name(self) -> &'static str {
+        match self {
+            Self::DeleteDatabase => "deleteDatabase",
+            Self::DeleteCollection => "deleteCollection",
+            Self::CreateIndex => "createIndex",
+            Self::DeleteIndex => "deleteIndex",
+            Self::CreateAttribute => "createAttribute",
+            Self::DeleteAttribute => "deleteAttribute",
+        }
+    }
+}
+
+/// The pair of fields that names the collection and its attribute or index.
+#[derive(Clone, Copy)]
+pub(super) enum Fields {
+    /// `collection` and `document`.
+    Collection,
+    /// `table` and `row`.
+    Table,
+}
+
+impl Fields {
+    pub(super) fn of(api: Api) -> Self {
+        match api {
+            Api::Collections => Self::Collection,
+            Api::Tables => Self::Table,
+        }
+    }
+}
+
+pub(super) struct Job<'a> {
+    pub operation: Operation,
+    pub database: &'a Document,
+    pub fields: Fields,
+    pub collection: Option<&'a Document>,
+    /// The attribute or index.
+    pub item: Option<&'a Document>,
+}
+
+impl Job<'_> {
+    /// `$publisherForDatabase->enqueue(...)`: a job the broker does not take fails the request,
+    /// as in PHP. What the action stored before stays.
+    pub(super) async fn publish(self, context: &ActionContext<'_>) -> Result<()> {
+        let collection = self.collection.map(copy);
+        let item = self.item.map(copy);
+        let ([table, row], [collection, document]) = match self.fields {
+            Fields::Collection => ([None, None], [collection, item]),
+            Fields::Table => ([collection, item], [None, None]),
+        };
+        let message = json!({
+            "project": context.project().message_payload(),
+            "type": self.operation.name(),
+            "table": table,
+            "row": row,
+            "collection": collection,
+            "document": document,
+            "database": copy(self.database),
+            "events": context.event_names()?,
+        });
+        let queue = context.databases_queue()?;
+        context.publisher().publish(&queue, &message).await.map_err(Error::internal)
+    }
+}
+
+/// `$document->getArrayCopy()`, its sequence as text.
+fn copy(document: &Document) -> Json {
+    let mut document = document.clone();
+    let sequence = sequence_text(&document);
+    document.put("$sequence", Value::from(sequence.as_str()));
+    php_std::Value::Array(document.plain_copy()).to_json()
+}

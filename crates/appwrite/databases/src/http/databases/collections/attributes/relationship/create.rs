@@ -1,21 +1,23 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Description, NewOnDelete, Relation, StrictFlag};
+use crate::http::schema::NewKey;
+use crate::http::schema::relationships::{New, create};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID."),
-    param!("relatedCollectionId", ProjectUid, "Related Collection ID."),
-    param!("type", Field::RelationshipType, "Relationship type. Possible values are: oneToOne, oneToMany, manyToOne, manyToMany."),
-    param!("twoWay", Field::OptionalStrictFlag, "Is Two Way?"),
-    param!("key", Field::NewKey, "Attribute Key."),
-    param!("twoWayKey", Field::NewKey, "Two Way Attribute Key."),
-    param!("onDelete", Field::OnDelete { create: true, nullable: false }, "Delete constraint. Possible values are: cascade, restrict, setNull."),
-    param!("description", Field::Description, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    related: param!("relatedCollectionId", ProjectUid, "Related Collection ID."),
+    kind: param!("type", Relation, "Relationship type. Possible values are: oneToOne, oneToMany, manyToOne, manyToMany."),
+    two_way: param!("twoWay", StrictFlag, "Is Two Way?"),
+    key: param!("key", NewKey, "Attribute Key."),
+    two_way_key: param!("twoWayKey", NewKey, "Two Way Attribute Key."),
+    on_delete: param!("onDelete", NewOnDelete, "Delete constraint. Possible values are: cascade, restrict, setNull."),
+    description: param!("description", Description, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -36,5 +38,12 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeRelationship")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createRelationshipColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, related, kind, two_way, key, two_way_key, on_delete, description } =
+        params;
+    let new = New { related, kind, two_way, key, two_way_key, on_delete, description };
+    create(context, Api::Collections, &database_id, &collection_id, new).await
+}

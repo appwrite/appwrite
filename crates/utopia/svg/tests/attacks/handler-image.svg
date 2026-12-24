@@ -1,0 +1,2 @@
+<!-- A handler for an image that does not load -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><image href="x" onerror="alert(1)"/><image href="data:image/png;base64,iVBORw0KGgo=" onerror="alert(1)"/></svg>

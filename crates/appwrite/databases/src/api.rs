@@ -92,6 +92,151 @@ impl Api {
         Error::with_params(kind, &[id])
     }
 
+    /// `Collections\Action::getDuplicateException()`.
+    pub fn already_exists(self, id: &str) -> Error {
+        let kind = match self {
+            Api::Collections => ErrorType::CollectionAlreadyExists,
+            Api::Tables => ErrorType::TableAlreadyExists,
+        };
+        Error::with_params(kind, &[id])
+    }
+
+    /// `getInvalidIndexException()`.
+    pub fn index_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::IndexInvalid,
+            Api::Tables => ErrorType::ColumnIndexInvalid,
+        }
+    }
+
+    /// `Indexes\Action::getNotFoundException()`.
+    pub fn index_not_found(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::IndexNotFound,
+            Api::Tables => ErrorType::ColumnIndexNotFound,
+        }
+    }
+
+    /// `Indexes\Action::getDuplicateException()`.
+    pub fn index_exists(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::IndexAlreadyExists,
+            Api::Tables => ErrorType::ColumnIndexAlreadyExists,
+        }
+    }
+
+    /// `Indexes\Action::getLimitException()`.
+    pub fn index_limit(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::IndexLimitExceeded,
+            Api::Tables => ErrorType::ColumnIndexLimitExceeded,
+        }
+    }
+
+    /// `Indexes\Action::getParentUnknownException()`.
+    pub fn column_unknown(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeUnknown,
+            Api::Tables => ErrorType::ColumnUnknown,
+        }
+    }
+
+    /// `Indexes\Action::getParentNotAvailableException()`.
+    pub fn column_not_available(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeNotAvailable,
+            Api::Tables => ErrorType::ColumnNotAvailable,
+        }
+    }
+
+    /// `Attributes\Action::getNotFoundException()`.
+    pub fn column_not_found(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeNotFound,
+            Api::Tables => ErrorType::ColumnNotFound,
+        }
+    }
+
+    /// `getIndexDependencyException()`.
+    pub fn index_dependency(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::IndexDependency,
+            Api::Tables => ErrorType::ColumnIndexDependency,
+        }
+    }
+
+    /// `getSpatialTypeNotSupportedException()`.
+    pub fn spatial_type_unsupported(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeTypeNotSupported,
+            Api::Tables => ErrorType::ColumnTypeNotSupported,
+        }
+    }
+
+    /// `getColumnLimitException()`.
+    pub fn column_limit(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeLimitExceeded,
+            Api::Tables => ErrorType::ColumnLimitExceeded,
+        }
+    }
+
+    /// `Attributes\Action::getDuplicateException()`.
+    pub fn column_exists(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeAlreadyExists,
+            Api::Tables => ErrorType::ColumnAlreadyExists,
+        }
+    }
+
+    /// `getDefaultUnsupportedException()`.
+    pub fn column_default_unsupported(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeDefaultUnsupported,
+            Api::Tables => ErrorType::ColumnDefaultUnsupported,
+        }
+    }
+
+    /// `getInvalidValueException()`.
+    pub fn column_value_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeValueInvalid,
+            Api::Tables => ErrorType::ColumnValueInvalid,
+        }
+    }
+
+    /// `getTypeInvalidException()`.
+    pub fn column_type_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeTypeInvalid,
+            Api::Tables => ErrorType::ColumnTypeInvalid,
+        }
+    }
+
+    /// `getInvalidResizeException()`.
+    pub fn column_invalid_resize(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeInvalidResize,
+            Api::Tables => ErrorType::ColumnInvalidResize,
+        }
+    }
+
+    /// `getStructureException()`.
+    pub fn structure_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::DocumentInvalidStructure,
+            Api::Tables => ErrorType::RowInvalidStructure,
+        }
+    }
+
+    /// `Attributes\Action::getContext()`: `attribute` or `column`.
+    pub fn column(self) -> &'static str {
+        match self {
+            Api::Collections => "attribute",
+            Api::Tables => "column",
+        }
+    }
+
     /// `getNotFoundException()`.
     pub fn not_found(self, id: &str) -> Error {
         let kind = match self {
