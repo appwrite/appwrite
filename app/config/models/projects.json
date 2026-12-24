@@ -132,7 +132,7 @@
                     "description": "Project preferences as a key-value object",
                     "anyOf": [
                         {
-                            "$ref": "account.json#/$defs/preferences"
+                            "$ref": "auth.json#/$defs/preferences"
                         },
                         {
                             "type": "null"
