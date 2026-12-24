@@ -13,6 +13,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\System\System;
 
 trait ProjectBase
 {
@@ -4240,6 +4241,88 @@ trait ProjectBase
         foreach ($platforms as $platform) {
             $this->deletePlatform($platform['body']['$id']);
         }
+    }
+
+    public function testProjectPaths(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $this->ensureSMTPEnabled();
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Old path', 'old-path.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        // Rust answers these itself: with this header it fails instead of handing the request to PHP.
+        $client = $this->client;
+        if (System::getEnv('_APP_E2E_RUST_ENDPOINT', '') !== '') {
+            $this->client = (clone $client)->addHeader('x-appwrite-fallback', '1');
+        }
+
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $projectId;
+
+        foreach (['/project/prefs', '/project/policies', '/project/policies/password-history', '/project/templates/email'] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+        }
+
+        $response = $this->updatePrefs(['path' => 'current']);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/platforms', $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertContains($platformId, \array_column($response['body']['platforms'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/platforms/' . $platformId, $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($platformId, $response['body']['$id']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $oldPath . '/templates/email/otpSession/pt-br', $oldHeaders, [
+            'subject' => 'Old path subject',
+            'message' => 'Old path body',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/templates/email/otpSession/pt-br', $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Old path subject', $response['body']['subject']);
+        $this->assertSame('Old path subject', $this->getEmailTemplate('otpSession', 'pt-br')['body']['subject']);
+
+        $profiles = $oldPath . '/videos/profiles';
+        $profile = $this->client->call(Client::METHOD_POST, $profiles, $oldHeaders, [
+            'profileId' => Id::unique(),
+            'name' => 'Old path',
+            'videoBitRate' => 1000000,
+            'audioBitRate' => 64000,
+            'width' => 640,
+            'height' => 360,
+        ]);
+        $this->assertSame(201, $profile['headers']['status-code']);
+        $profileId = $profile['body']['$id'];
+
+        // The project's own path finds what the old path wrote.
+        $response = $this->client->call(Client::METHOD_GET, '/project/videos/profiles/' . $profileId, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $profiles, $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertContains($profileId, \array_column($response['body']['profiles'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_PATCH, $profiles . '/' . $profileId, $oldHeaders, ['name' => 'Old path updated']);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Old path updated', $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $profiles . '/' . $profileId, $oldHeaders);
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        // Cleanup
+        $this->client = $client;
+        $this->deletePlatform($platformId);
     }
 
     // =========================================================================
@@ -9726,6 +9809,31 @@ trait ProjectBase
         ));
         $this->assertCount(1, $matches);
         $this->assertSame($secondSubject, $matches[0]['subject']);
+    }
+
+    public function testListEmailTemplatesKeepsOrderAfterUpdate(): void
+    {
+        $this->ensureSMTPEnabled();
+
+        foreach (['de', 'es', 'it'] as $locale) {
+            $response = $this->updateEmailTemplate('mfaChallenge', $locale, "Order {$locale}", 'Order body');
+            $this->assertSame(200, $response['headers']['status-code']);
+        }
+
+        $before = $this->listEmailTemplates([Query::limit(100)->toString()]);
+        $this->assertSame(200, $before['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(3, $before['body']['total']);
+
+        $first = $before['body']['templates'][0];
+        $response = $this->updateEmailTemplate($first['templateId'], $first['locale'], 'Order updated');
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $after = $this->listEmailTemplates([Query::limit(100)->toString()]);
+        $this->assertSame(200, $after['headers']['status-code']);
+        $this->assertSame('Order updated', $after['body']['templates'][0]['subject']);
+
+        $order = fn (array $list) => \array_map(fn ($template) => $template['templateId'] . '-' . $template['locale'], $list['body']['templates']);
+        $this->assertSame($order($before), $order($after));
     }
 
     public function testListEmailTemplatesTotalFalse(): void
