@@ -780,6 +780,23 @@ async fn a_claim_store_timing_out_at_election_does_not_stop_the_loop() {
 }
 
 #[tokio::test]
+async fn a_claim_store_timing_out_for_longer_than_a_lease_ends_the_loop() {
+    let clock = clock("2026-01-01 00:00:30");
+    let telemetry = MemoryTelemetry::new();
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let store = Slow::new(usize::MAX);
+    let options = Options { token: Some("leader".into()), lease: Some(secs(120)), ..options(60, 0) };
+    let mut scheduler =
+        Scheduler::new(table.clone(), store.clone(), clock.clone(), options).unwrap().with_telemetry(&telemetry);
+
+    let ran = scheduler.run(async |_| Ok(()), std::future::pending()).await;
+
+    assert!(matches!(ran, Err(Error::Redis(_))), "{ran:?}");
+    // Failures 0, 60 and 120 seconds in are ridden out; the one at 180 outlasts the lease.
+    assert_eq!(recorded(&telemetry, Kind::Counter, "schedule.error.total"), [1.0; 4]);
+}
+
+#[tokio::test]
 async fn a_claim_store_timing_out_at_commit_delivers_the_window_again() {
     let clock = clock("2026-01-01 00:00:30");
     let table = Table::new(rows([("minutely", cron("* * * * *"))]));
