@@ -2107,6 +2107,15 @@
                 "filter": ""
             },
             {
+                "name": "_APP_MAINTENANCE_INACTIVE_LOOP",
+                "description": "Whether the PHP scheduler runs the maintenance of projects not accessed in the last 30 days or never accessed. Set to 'disabled' only while the task-schedule-maintenance service runs, which then schedules those projects alone; with neither, they get no maintenance. The default value is 'enabled'.",
+                "introduction": "2.9.0",
+                "default": "enabled",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_MAINTENANCE_DELAY",
                 "description": "Deprecated with 1.6.2 use _APP_MAINTENANCE_START_TIME instead to run the maintenance at a specific time per day.",
                 "introduction": "1.5.0",

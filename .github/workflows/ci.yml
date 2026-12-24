@@ -2266,6 +2266,7 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+          maintenance: ${{ matrix.service.name == 'Projects' }}
 
       - name: Pull the Rust API
         timeout-minutes: 20
@@ -2284,6 +2285,7 @@ jobs:
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Load and Start Appwrite
+        id: start
         timeout-minutes: 5
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -2353,7 +2355,7 @@ jobs:
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --exclude-group maintenanceStandby --exclude-group maintenanceTakeover --log-junit "tests/e2e/Services/$suite/junit.xml" \
               || failed="$failed $suite"
             echo "::endgroup::"
           done
@@ -2361,6 +2363,29 @@ jobs:
             echo "::error::E2E suites failed:$failed"
             exit 1
           fi
+
+      # The rollout of apps/task-schedule-maintenance: it stands by beside the PHP inactive loop, then
+      # publishes alone once that loop is off. Compose reads the environment the stack was started with.
+      - name: Hand inactive maintenance over to Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.service.name == 'Projects' }}
+        timeout-minutes: 15
+        env:
+          _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
+          _APP_MAINTENANCE_INTERVAL: '30'
+          _APP_MAINTENANCE_INACTIVE_INTERVAL: '30'
+        run: |
+          projects() {
+            docker compose exec -T -e CI -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              appwrite test tests/e2e/Services/Projects/ProjectsCustomServerTest.php \
+              --fail-on-skipped --fail-on-empty-test-suite "$@"
+          }
+
+          docker compose up -d --no-deps --no-build appwrite-task-schedule-maintenance
+          projects --group=maintenanceStandby
+
+          _APP_MAINTENANCE_INACTIVE_LOOP=disabled docker compose up -d --no-deps --no-build appwrite-task-scheduler
+          projects --group=maintenanceTakeover
+          projects --filter='/::test(Active|Inactive)ProjectGetsMaintenance$/'
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
