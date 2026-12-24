@@ -24,6 +24,7 @@ use crate::database::{
     collections::{self, Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
+    filters,
 };
 use crate::locale::phones::Phones;
 use crate::locale::places::{Catalog, Places};
@@ -451,6 +452,59 @@ impl<'a> ActionContext<'a> {
         crate::console::email::render(&self.0.state, template_id, locale).await
     }
 
+    /// The built-in texts a project's email template falls back to.
+    pub async fn email_texts(&self, template_id: &str, locale: &str) -> Option<crate::console::email::Texts> {
+        crate::console::email::texts(&self.0.state, template_id, locale, true).await
+    }
+
+    pub fn video_codec_enabled(&self, codec: &str) -> bool {
+        self.0.state.video_codecs.iter().any(|enabled| enabled == codec)
+    }
+
+    /// Write `updates` to the request's project. The next request of any process reads them.
+    pub async fn update_project(&mut self, updates: Document) -> Result<()> {
+        let db = self.platform_db()?;
+        let id = self.project().id.clone();
+        self.commit();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        let write = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, updates));
+        db.authorization().skip(write).await?;
+        self.forget_project(&db, &id).await
+    }
+
+    /// Work the updates out from the locked row, so concurrent changes to the same attribute are kept.
+    pub async fn change_project<T: Send>(
+        &mut self,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<T> {
+        let db = self.platform_db()?;
+        let id = self.project().id.clone();
+        self.commit();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        let transaction = db.with_transaction(|| async {
+            let row = db.get_document("projects", &id, Vec::new(), true).await?;
+            if row.is_empty() {
+                return Ok(Err(crate::Error::new(crate::ErrorType::ProjectNotFound)));
+            }
+            let (updates, result) = match change(&row) {
+                Ok(changed) => changed,
+                Err(error) => return Ok(Err(error)),
+            };
+            db.update_document("projects", &id, updates).await?;
+            Ok(Ok(result))
+        });
+        let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
+        // A concurrent read can cache the old row before the transaction commits.
+        self.forget_project(&db, &id).await?;
+        Ok(changed)
+    }
+
+    async fn forget_project(&self, db: &Database, id: &str) -> Result<()> {
+        db.purge_cached_document("projects", id).await?;
+        self.0.state.projects.forget(id);
+        Ok(())
+    }
+
     pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
         let state = &self.0.state;
         state.config.rule_domains.validate(domain, &state.platform_hostnames())?;
@@ -591,6 +645,21 @@ impl Parameter for ProjectUid {
     }
 }
 
+/// UID length depends on the platform database adapter.
+pub struct PlatformUid;
+impl Input for PlatformUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+}
+impl Parameter for PlatformUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForPlatform"]})
+    }
+}
+
 /// A [`CustomId`] whose length depends on the project database adapter.
 pub struct ProjectCustomId;
 impl Input for ProjectCustomId {
@@ -709,6 +778,42 @@ impl Parameter for StaticQueries {
     }
 }
 
+/// Only `limit` and `offset`: `new Base([new Limit(), new Offset()])`.
+pub struct LimitOffset;
+
+impl Parameter for LimitOffset {
+    fn metadata(&self) -> Value {
+        StaticQueries("LimitOffset").metadata()
+    }
+}
+
+impl Input for LimitOffset {
+    type Output = Slice;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Slice> {
+        use utopia_database::validator::{queries::base, query};
+        let validator = base::Queries::new(
+            vec![Arc::new(query::limit::Limit::default()), Arc::new(query::offset::Offset::default())],
+            0,
+        );
+        let queries = Query::group_by_type(&context.named_queries(name, &validator)?)?;
+        let size = |value: i64| usize::try_from(value).unwrap_or_default();
+        Ok(Slice { offset: queries.offset.map_or(0, size), limit: queries.limit.map_or(usize::MAX, size) })
+    }
+}
+
+/// The part of a list a caller asked for.
+pub struct Slice {
+    offset: usize,
+    limit: usize,
+}
+
+impl Slice {
+    pub fn of<T>(&self, items: Vec<T>) -> Vec<T> {
+        items.into_iter().skip(self.offset).take(self.limit).collect()
+    }
+}
+
 /// Runtime counterpart of the PHP-only static query declaration.
 pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
 
@@ -781,6 +886,24 @@ impl Queries {
         }
     }
 
+    /// Name the stored attribute in filters and orders, also inside `and` and `or`.
+    pub fn rename(&mut self, public: &[&str], stored: &str) {
+        self.0.iter_mut().for_each(|query| rename(query, public, stored));
+    }
+
+    /// Convert the values of filters on `attributes`, also inside `and` and `or`. `convert` gets the
+    /// filter's method, the position of the value and the value.
+    pub fn convert(&mut self, attributes: &[&str], convert: fn(utopia_query::Method, usize, i64) -> i64) {
+        self.0.iter_mut().for_each(|query| convert_values(query, attributes, convert));
+    }
+
+    /// Apply a limit only when the caller supplied none.
+    pub fn default_limit(&mut self, limit: i64) {
+        if !self.0.iter().any(|query| query.method() == utopia_query::Method::Limit) {
+            self.push(Query::limit(limit));
+        }
+    }
+
     /// Apply a chronological default only when the caller supplied no ordering.
     pub fn default_order_asc(&mut self, attribute: &str) {
         use utopia_query::Method;
@@ -815,6 +938,50 @@ impl Queries {
         visible: impl FnOnce(&T) -> bool,
     ) -> Result<()> {
         cursor::resolve_visible_cursor(db, collection, &mut self.0, label, |doc| visible(&T::from(doc))).await
+    }
+}
+
+fn convert_values(
+    query: &mut utopia_query::Query,
+    attributes: &[&str],
+    convert: fn(utopia_query::Method, usize, i64) -> i64,
+) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    let method = query.method();
+    let nested = matches!(method, Method::And | Method::Or);
+    if !nested && !attributes.contains(&query.attribute()) {
+        return;
+    }
+
+    let mut values = Array::with_capacity(query.values().len());
+    for (position, (key, value)) in query.values().iter().enumerate() {
+        let mut value = value.clone();
+        match &mut value {
+            Value::Ext(Object::Query(child)) if nested => convert_values(child, attributes, convert),
+            Value::Int(number) if !nested => *number = convert(method, position, *number),
+            _ => {}
+        }
+        values.set(key.to_owned(), value);
+    }
+    query.set_values(values);
+}
+
+fn rename(query: &mut utopia_query::Query, public: &[&str], stored: &str) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    if matches!(query.method(), Method::And | Method::Or) {
+        let mut values = Array::with_capacity(query.values().len());
+        for (index, value) in query.values().iter() {
+            let mut value = value.clone();
+            if let Value::Ext(Object::Query(child)) = &mut value {
+                rename(child, public, stored);
+            }
+            values.set(index.to_owned(), value);
+        }
+        query.set_values(values);
+    } else if public.contains(&query.attribute()) {
+        query.set_attribute(stored);
     }
 }
 

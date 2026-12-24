@@ -1,4 +1,5 @@
 //! List and write services for database actions.
+use crate::database::documents::Attributes;
 use php_std::datetime::{DateTime, TzInfo};
 
 use super::ActionContext;
@@ -22,6 +23,34 @@ impl ActionContext<'_> {
 
     pub async fn publish_realtime(&self, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
         self.0.state.publish("realtime", message).await
+    }
+
+    /// `$queueForEvents->setContext('database', $database)`.
+    pub fn event_database(&mut self, database: &utopia_database::Document) {
+        let context = self.0.events.database.get_or_insert_default();
+        context.id = database.id().to_owned();
+        context.kind = database.string_or_empty("type");
+    }
+
+    /// `Event::generateEvents($queueForEvents->getEvent(), $queueForEvents->getParams())`.
+    pub fn event_names(&self) -> Result<Vec<String>> {
+        let events = &self.0.events;
+        let pattern = events.event.as_deref().or(self.0.route.event()).unwrap_or_default();
+        crate::event::generate_events(pattern, &events.params).map_err(Error::internal)
+    }
+
+    /// The databases worker's queue for the project (`Publisher\Database::getQueueFromProject()`):
+    /// the host of the project's database, or the default queue for a project without one.
+    pub fn databases_queue(&self) -> Result<String> {
+        let database = &self.0.project.database;
+        // PHP's `empty()`.
+        if database.is_empty() || database == "0" {
+            return Ok(self.0.state.config.queue_databases.clone());
+        }
+        let dsn = utopia_dsn::Dsn::parse(database)
+            .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{database}")))
+            .map_err(|e| Error::internal(format!("Invalid project database DSN: {e}")))?;
+        Ok(dsn.host().to_owned())
     }
 
     pub fn fallback_serves(&self) -> bool {
@@ -69,6 +98,11 @@ impl ActionContext<'_> {
 
     pub fn list_cache_status(&mut self, header: &'static str, hit: bool) {
         self.0.response_headers.push((header, if hit { "hit" } else { "miss" }.to_owned()));
+    }
+
+    /// `Http::isDevelopment()`.
+    pub fn is_development(&self) -> bool {
+        self.0.state.config.development
     }
 
     pub fn after_query(&self, listed: &ListedQuery<'_>) {

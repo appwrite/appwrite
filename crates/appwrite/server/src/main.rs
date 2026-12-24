@@ -266,6 +266,7 @@ mod tests {
             "/v1/functions",
             "/v1/sites",
             "/v1/health",
+            "/v1/project",
             "/v1/projects",
             "/v1/avatars",
             "/v1/notifications",

@@ -28,5 +28,5 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeUrl")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createUrlColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
