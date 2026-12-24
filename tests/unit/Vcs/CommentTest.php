@@ -56,8 +56,18 @@ final class CommentTest extends TestCase
             $text = $written->generateComment();
 
             $this->assertStringContainsString('| **Docs \\| Production** | `cc9b013` | ', $text);
-            $this->assertStringContainsString('| **Sync \\\\\\| Daily** | `4e7a91c` | ', $text);
+            $this->assertStringContainsString('| **Sync \\\\| Daily** | `4e7a91c` | ', $text);
         }
+    }
+
+    public function testNameKeepsItsBackslashes(): void
+    {
+        $project = new Document(['$id' => 'project1', 'name' => 'Test Project', 'region' => 'default']);
+        $comment = new Comment(['consoleHostname' => 'localhost']);
+        $comment->addBuild($project, new Document(['$id' => 'api', 'name' => 'API \\_beta_']), 'function', 'ready', 'dep1', ['type' => 'logs'], '', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
+
+        // A doubled backslash would no longer escape the "_" after it
+        $this->assertStringContainsString('| **API \\_beta_** | `cc9b013` | ', $comment->generateComment());
     }
 
     public function testSitesAndFunctionsShareRowShape(): void

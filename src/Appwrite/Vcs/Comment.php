@@ -115,7 +115,7 @@ class Comment
 
                 foreach ($resources as $resourceId => $resource) {
                     // An unescaped "|" ends the cell and shifts the rest of the row
-                    $name = \addcslashes((string) $resource['name'], '\\|');
+                    $name = \str_replace('|', '\\|', (string) $resource['name']);
 
                     $cells = [
                         "**{$name}**",
