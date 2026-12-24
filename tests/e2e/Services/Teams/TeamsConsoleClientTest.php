@@ -213,7 +213,7 @@ final class TeamsConsoleClientTest extends Scope
     {
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
 
         $response = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', array_merge([
@@ -233,7 +233,7 @@ final class TeamsConsoleClientTest extends Scope
     {
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
         $password = 'password';
 
@@ -364,7 +364,7 @@ final class TeamsConsoleClientTest extends Scope
         ], $this->getHeaders());
 
         $invite = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', $headers, [
-            'email' => uniqid() . 'pending-owner@localhost.test',
+            'email' => Id::unique() . 'pending-owner@localhost.test',
             'name' => 'Pending Owner',
             'roles' => ['owner'],
             'url' => 'http://localhost:5000/join-us#title',
@@ -497,7 +497,7 @@ final class TeamsConsoleClientTest extends Scope
         $this->assertEquals('User is not allowed to modify roles', $response['body']['message']);
 
         $response = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', $developerHeaders, [
-            'email' => uniqid() . 'invitee@localhost.test',
+            'email' => Id::unique() . 'invitee@localhost.test',
             'name' => 'Invited User',
             'roles' => ['owner'],
             'url' => 'http://localhost:5000/join-us#title',
@@ -536,7 +536,7 @@ final class TeamsConsoleClientTest extends Scope
             'x-appwrite-project' => $projectId,
             'x-appwrite-organization' => $teamUid,
         ], $this->getHeaders()), [
-            'email' => uniqid() . 'invitee@localhost.test',
+            'email' => Id::unique() . 'invitee@localhost.test',
             'name' => 'Invited User',
             'roles' => ['developer'],
             'url' => 'http://localhost:5000/join-us#title',
@@ -719,7 +719,7 @@ final class TeamsConsoleClientTest extends Scope
         $ownerMembershipUid = $response['body']['memberships'][0]['$id'];
 
         // A member of another organization
-        $email = uniqid() . 'member@localhost.test';
+        $email = Id::unique() . 'member@localhost.test';
         $password = 'password';
 
         $member = $this->client->call(Client::METHOD_POST, '/account', [

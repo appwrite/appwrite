@@ -114,7 +114,7 @@ final class TeamsCustomClientTest extends Scope
     {
         $projectId = $this->getProject()['$id'];
         $team = $this->createTeamHelper('Phone Invites');
-        $email = \uniqid() . 'phone-invite@localhost.test';
+        $email = Id::unique() . 'phone-invite@localhost.test';
         $password = 'password';
         $phone = '+1202' . \random_int(1000000, 9999999);
         $headers = [
@@ -186,7 +186,7 @@ final class TeamsCustomClientTest extends Scope
     {
         $projectId = $this->getProject()['$id'];
         $team = $this->createTeamHelper('Dual Contact Invites');
-        $email = \uniqid() . 'dual-invite@localhost.test';
+        $email = Id::unique() . 'dual-invite@localhost.test';
         $password = 'password';
         $phone = '+1202' . \random_int(1000000, 9999999);
         $headers = [
@@ -256,7 +256,7 @@ final class TeamsCustomClientTest extends Scope
     {
         $projectId = $this->getProject()['$id'];
         $team = $this->createTeamHelper('Claimed Invites');
-        $email = \uniqid() . 'claimed-invite@localhost.test';
+        $email = Id::unique() . 'claimed-invite@localhost.test';
         $password = 'password';
         $headers = [
             'origin' => 'http://localhost',
@@ -325,7 +325,7 @@ final class TeamsCustomClientTest extends Scope
     {
         $projectId = $this->getProject()['$id'];
         $team = $this->createTeamHelper('MFA Invites');
-        $email = \uniqid() . 'mfa-invite@localhost.test';
+        $email = Id::unique() . 'mfa-invite@localhost.test';
         $password = 'password';
         $headers = [
             'origin' => 'http://localhost',
@@ -543,7 +543,7 @@ final class TeamsCustomClientTest extends Scope
             'x-appwrite-project' => $projectId,
             'x-appwrite-key' => $this->getProject()['apiKey'],
         ], [
-            'email' => \uniqid() . 'moved@localhost.test',
+            'email' => Id::unique() . 'moved@localhost.test',
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
 
@@ -634,7 +634,7 @@ final class TeamsCustomClientTest extends Scope
         $projectId = $this->getProject()['$id'];
 
         // The policy only governs other members, so the team needs one
-        $otherEmail = uniqid() . 'foe@localhost.test';
+        $otherEmail = Id::unique() . 'foe@localhost.test';
         $otherName = 'Privacy Foe';
 
         $invite = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', array_merge([
@@ -759,7 +759,7 @@ final class TeamsCustomClientTest extends Scope
     {
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
         $password = 'password';
 
@@ -881,7 +881,7 @@ final class TeamsCustomClientTest extends Scope
     public function testCreateMembershipKeepsRedirectPlaceholders(): void
     {
         $team = $this->createTeamHelper('evil.test/x?');
-        $email = \uniqid() . 'invitee@localhost.test';
+        $email = Id::unique() . 'invitee@localhost.test';
 
         $membership = $this->client->call(Client::METHOD_POST, '/teams/' . $team['teamUid'] . '/memberships', \array_merge([
             'content-type' => 'application/json',
@@ -903,7 +903,7 @@ final class TeamsCustomClientTest extends Scope
     {
         $projectId = $this->getProject()['$id'];
         $team = $this->createTeamHelper();
-        $email = \uniqid() . 'private@localhost.test';
+        $email = Id::unique() . 'private@localhost.test';
         $name = 'Private Member';
         $consoleHeaders = [
             'content-type' => 'application/json',

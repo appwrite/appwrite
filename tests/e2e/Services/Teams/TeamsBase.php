@@ -676,7 +676,7 @@ trait TeamsBase
      */
     protected function createAndAcceptMembershipHelper(string $teamUid, string $teamName): array
     {
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
 
         // Create membership invitation
@@ -690,7 +690,7 @@ trait TeamsBase
             'url' => 'http://localhost:5000/join-us#title'
         ]);
 
-        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(201, $response['headers']['status-code'], json_encode($response['body']));
 
         // Get invitation details from email
         $lastEmail = $this->getLastEmailByAddress($email);
@@ -736,7 +736,7 @@ trait TeamsBase
      */
     protected function createPendingMembershipHelper(string $teamUid, string $teamName): array
     {
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
 
         // Create membership invitation
@@ -944,7 +944,7 @@ trait TeamsBase
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
         $teamName = $teamData['teamName'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
 
         /**
@@ -986,7 +986,7 @@ trait TeamsBase
          * Test with UserId
          * Create user
          */
-        $secondEmail = uniqid() . 'foe@localhost.test';
+        $secondEmail = Id::unique() . 'foe@localhost.test';
         $secondName = 'Another Foe';
         $response = $this->client->call(Client::METHOD_POST, '/account', [
             'content-type' => 'application/json',
@@ -1096,7 +1096,7 @@ trait TeamsBase
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
         $teamName = $teamData['teamName'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
 
         $response = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', array_merge([
@@ -1128,7 +1128,7 @@ trait TeamsBase
         $membershipData = $this->createAndAcceptMembershipHelper($teamUid, $teamData['teamName']);
         $memberSession = $membershipData['session'];
 
-        $victimEmail = uniqid() . 'victim@localhost.test';
+        $victimEmail = Id::unique() . 'victim@localhost.test';
 
         /**
          * The non-owner member invites an email nobody has registered yet.
@@ -1168,7 +1168,7 @@ trait TeamsBase
     {
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
         $customId = 'member-' . uniqid();
 
@@ -1209,7 +1209,7 @@ trait TeamsBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
             'membershipId' => 'unique()',
-            'email' => uniqid() . 'foe@localhost.test',
+            'email' => Id::unique() . 'foe@localhost.test',
             'roles' => ['developer'],
             'url' => 'http://localhost:5000/join-us#title'
         ]);
@@ -1227,7 +1227,7 @@ trait TeamsBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
             'membershipId' => ID::custom($customId),
-            'email' => uniqid() . 'friend@localhost.test',
+            'email' => Id::unique() . 'friend@localhost.test',
             'name' => $name,
             'roles' => ['developer'],
             'url' => 'http://localhost:5000/join-us#title'
@@ -1245,7 +1245,7 @@ trait TeamsBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
             'membershipId' => '$invalid-id',
-            'email' => uniqid() . 'friend@localhost.test',
+            'email' => Id::unique() . 'friend@localhost.test',
             'name' => $name,
             'roles' => ['developer'],
             'url' => 'http://localhost:5000/join-us#title'
@@ -1472,7 +1472,7 @@ trait TeamsBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
             'userId' => 'unique()',
-            'email' => uniqid() . 'foe@localhost.test',
+            'email' => Id::unique() . 'foe@localhost.test',
             'password' => 'password',
             'name' => 'test'
         ]);

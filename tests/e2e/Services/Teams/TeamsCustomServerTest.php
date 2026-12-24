@@ -132,7 +132,7 @@ final class TeamsCustomServerTest extends Scope
         $this->assertEquals(true, $dateValidator->isValid($response['body']['$createdAt']));
 
         /* 2. Create user. */
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $name = 'Friend User';
         $password = 'password';
         $userId = Id::unique();
@@ -211,7 +211,7 @@ final class TeamsCustomServerTest extends Scope
      */
     protected function createServerMembershipHelper(string $teamUid, string $teamName): array
     {
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
 
         $response = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', array_merge([
             'content-type' => 'application/json',
@@ -364,7 +364,7 @@ final class TeamsCustomServerTest extends Scope
     {
         $teamData = $this->createTeamHelper();
         $teamUid = $teamData['teamUid'];
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
 
         /**
          * Test for SUCCESS
@@ -445,7 +445,7 @@ final class TeamsCustomServerTest extends Scope
     public function testCreateTeamMembershipTargets(): void
     {
         $teamUid = $this->createTeamHelper()['teamUid'];
-        $email = uniqid() . 'target@localhost.test';
+        $email = Id::unique() . 'target@localhost.test';
 
         /**
          * Test for SUCCESS
@@ -484,7 +484,7 @@ final class TeamsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
             'membershipId' => Id::custom($customId),
-            'email' => uniqid() . 'friend@localhost.test',
+            'email' => Id::unique() . 'friend@localhost.test',
             'roles' => ['developer'],
         ]);
 
@@ -495,7 +495,7 @@ final class TeamsCustomServerTest extends Scope
          * Test for FAILURE
          * A duplicate custom membership ID must not leave the invitee behind
          */
-        $email = uniqid() . 'friend@localhost.test';
+        $email = Id::unique() . 'friend@localhost.test';
         $response = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
