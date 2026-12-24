@@ -167,9 +167,10 @@ pub const CONNECT_ERRORS: [i64; 6] = [1040, 1053, 2002, 2003, 9001, 9002];
 
 /// PostgreSQL SQLSTATEs of a connection that was refused or closed
 /// (`sqlclient_unable_to_establish_sqlconnection`, `connection_does_not_exist`,
-/// `sqlserver_rejected_establishment_of_sqlconnection`, `too_many_connections`,
-/// `cannot_connect_now`).
-pub const CONNECT_STATES: [&str; 5] = ["08001", "08003", "08004", "53300", "57P03"];
+/// `sqlserver_rejected_establishment_of_sqlconnection`, `connection_failure`, which the
+/// driver also reports for a connection it could not open or found closed,
+/// `too_many_connections`, `cannot_connect_now`).
+pub const CONNECT_STATES: [&str; 6] = ["08001", "08003", "08004", "08006", "53300", "57P03"];
 
 /// Whether `error`, or an error it wraps, is a driver error
 /// ([`crate::Kind::Driver`]) of a connection that was refused or closed
@@ -196,6 +197,9 @@ pub const CONNECT_STATES: [&str; 5] = ["08001", "08003", "08004", "53300", "57P0
 /// assert!(!is_unreachable(&Error::new(Kind::Mongo, "socket error").with_code(9001)));
 /// let unconfirmed = Error::new(Kind::Unconfirmed, "Failed to commit").with_previous(refused());
 /// assert!(!is_unreachable(&unconfirmed));
+/// let closed = || Error::new(Kind::Driver, "server closed the connection unexpectedly").with_string_code(b"08006");
+/// assert!(is_unreachable(&closed()));
+/// assert!(!is_unreachable(&Error::new(Kind::Unconfirmed, "Failed to commit").with_previous(closed())));
 /// ```
 pub fn is_unreachable(error: &crate::Error) -> bool {
     let chain = || std::iter::successors(Some(error), |error| error.previous());

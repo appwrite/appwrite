@@ -483,6 +483,8 @@ mod tests {
             driver("HY000", 9002, "SQLSTATE[HY000]: General error: 9002 Max connect failure"),
             driver("HY000", 2002, "SQLSTATE[HY000] [2002] Connection timed out"),
             driver("08001", 0, "SQLSTATE[08001]: could not connect to server"),
+            driver("08006", 0, "SQLSTATE[08006] [7] timeout expired"),
+            driver("08006", 0, "SQLSTATE[08006]: server closed the connection unexpectedly"),
         ] {
             let error = Error::from(unreachable);
             assert_eq!(error.database_failure(), Some(DatabaseFailure::Unreachable));
@@ -490,7 +492,7 @@ mod tests {
             assert_eq!(error.public_message(), "Server Error");
         }
         // A commit that could not be confirmed stays one, whatever ended it.
-        for (state, code) in [("HY000", 1053), ("HY000", 9001), ("HY000", 9002), ("08003", 0)] {
+        for (state, code) in [("HY000", 1053), ("HY000", 9001), ("HY000", 9002), ("08003", 0), ("08006", 0)] {
             let ended = driver(state, code, "SQLSTATE: the connection was closed");
             let unconfirmed = utopia_database::Error::unconfirmed("Failed to commit").with_previous(ended);
             let error = Error::from(unconfirmed);
