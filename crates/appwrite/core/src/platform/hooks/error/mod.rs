@@ -68,8 +68,8 @@ fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
     let Some(failure) = error.database_failure() else {
         return error;
     };
-    match hooks.database_failure(failure, may_have_applied) {
-        Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
+    match hooks.database_failure(failure, error.pool.as_deref(), may_have_applied) {
+        Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), ..error },
         None => error,
     }
 }
@@ -175,7 +175,12 @@ mod tests {
 
     struct Refusing;
     impl Hooks for Refusing {
-        fn database_failure(&self, failure: DatabaseFailure, may_have_applied: bool) -> Option<ErrorType> {
+        fn database_failure(
+            &self,
+            failure: DatabaseFailure,
+            _pool: Option<&str>,
+            may_have_applied: bool,
+        ) -> Option<ErrorType> {
             let unknown = may_have_applied || failure == DatabaseFailure::CommitUnconfirmed;
             Some(ErrorType::Custom(if unknown { &UNKNOWN } else { &UNAVAILABLE }))
         }

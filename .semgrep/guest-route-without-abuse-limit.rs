@@ -117,3 +117,64 @@ mod server {
         create(context, &user_id).await
     }
 }
+
+mod callback {
+    // ok: rust.appwrite.guest-route-without-abuse-limit
+    pub const ROUTE: Route = route!(
+        POST "/v1/account/sessions/oauth2/callback/:provider/:projectId",
+        name: "createOAuth2Callback",
+        scopes: PUBLIC,
+        serve: Rust(action)
+    );
+
+    pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+        Ok(super::forward(context, params))
+    }
+}
+
+mod callback_write {
+    // ruleid: rust.appwrite.guest-route-without-abuse-limit
+    pub const ROUTE: Route = route!(
+        POST "/v1/account/sessions/oauth2/callback/:provider/:projectId",
+        name: "createOAuth2Callback",
+        scopes: PUBLIC,
+        serve: Rust(action)
+    );
+
+    pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+        create(context, &params).await?;
+        Ok(super::forward(context, params))
+    }
+}
+
+mod forward_elsewhere {
+    // ruleid: rust.appwrite.guest-route-without-abuse-limit
+    pub const ROUTE: Route = route!(
+        POST "/v1/things/callback",
+        name: "createThingCallback",
+        scopes: PUBLIC,
+        serve: Rust(action)
+    );
+
+    pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+        Ok(super::forward(context, params))
+    }
+}
+
+mod callback_other_handler {
+    // ruleid: rust.appwrite.guest-route-without-abuse-limit
+    pub const ROUTE: Route = route!(
+        POST "/v1/account/sessions/oauth2/callback/:provider/:projectId",
+        name: "createOAuth2Callback",
+        scopes: PUBLIC,
+        serve: Rust(write)
+    );
+
+    pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+        Ok(super::forward(context, params))
+    }
+
+    pub async fn write(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+        create(context, &params).await
+    }
+}
