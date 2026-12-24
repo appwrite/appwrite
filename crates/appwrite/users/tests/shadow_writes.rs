@@ -1665,6 +1665,22 @@ async fn check(name: &'static str) {
     rig.done();
 }
 
+#[utopia_async::test]
+async fn removing_a_target_or_an_identity_is_audited() {
+    let rig = Rig::new("removal_audits").await;
+    for (path, event, resource) in [
+        ("/v1/users/u2/targets/t-email", "target.delete", "target/t-email"),
+        ("/v1/users/identities/i1", "identity.delete", "identity/i1"),
+    ] {
+        let (status, body, jobs, _) = rig.live("DELETE", path, "").await;
+        assert_eq!(status, 204, "{body}");
+        let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+        assert_eq!(audits.len(), 1, "{path}");
+        assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!(event), &json!(resource)));
+    }
+    rig.done();
+}
+
 macro_rules! cases {
     ($($name:ident: $method:literal $route:literal as $target:literal, $body:expr, $status:literal, $generated:expr;)*) => {
         const CASES: &[Case] = &[$(Case {

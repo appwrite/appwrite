@@ -1,9 +1,12 @@
 //! AWS Signature V4 verifier (`Modules/S3/Auth/SignatureV4.php`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::num::NonZeroUsize;
+use std::sync::{Mutex, OnceLock};
 
-use hmac::{Hmac, Mac};
-use sha2::{Digest, Sha256};
+use aws_lc_rs::{digest, hmac};
+use bytes::Bytes;
+use lru::LruCache;
 use time::format_description::well_known::Rfc2822;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 use utopia_http::Request;
@@ -14,20 +17,43 @@ use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project::Key;
 use appwrite_core::{Error, ErrorType, Result};
 
-type HmacSha256 = Hmac<Sha256>;
-
 const MAX_CLOCK_SKEW: i64 = 900;
 const MAX_PRESIGNED_EXPIRY: i64 = 604_800;
+/// Bodies at or above this size are hashed on the blocking pool so large uploads
+/// do not stall the Tokio executor thread.
+pub(crate) const BLOCKING_HASH_THRESHOLD: usize = 256 * 1024;
+const SIGNING_KEY_CACHE_CAPACITY: usize = 4096;
+
+#[derive(Hash, PartialEq, Eq)]
+struct SigningKeyCacheKey {
+    secret_hash: [u8; 32],
+    date: String,
+    region: String,
+    service: String,
+}
+
+static SIGNING_KEY_CACHE: OnceLock<Mutex<LruCache<SigningKeyCacheKey, [u8; 32]>>> = OnceLock::new();
+
+/// Result of verifying AWS Signature V4 authentication for a request.
+#[derive(Debug, Clone)]
+pub struct Verified {
+    pub key: Key,
+    pub scopes: Vec<String>,
+    /// Verified lowercase 64-char hex SHA-256 of the raw request body when
+    /// computed/verified during SigV4 checks (absent for `UNSIGNED-PAYLOAD`,
+    /// presigned URLs, and `STREAMING-UNSIGNED-PAYLOAD-TRAILER`).
+    pub payload_sha256: Option<String>,
+}
 
 const AUTH_QUERY_PARAMS: [&str; 6] =
     ["X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-Signature", "X-Amz-SignedHeaders"];
 
 /// Verifies AWS Signature V4 (header or presigned query) against `project`'s API keys
-/// and returns the matching key document.
+/// and returns the matching key document, decoded scopes, and any verified payload SHA-256.
 ///
 /// The AWS access key ID is the Appwrite project ID, or `<projectId>/<environmentId>` for an
 /// environment of the project; the AWS secret is an Appwrite API key secret.
-pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) -> Result<Key> {
+pub async fn verify(request: &Request, project: &Project, required_scopes: &[&str]) -> Result<Verified> {
     let authorization = request.header_line_or("authorization", "");
     let query_auth = query_authentication(request)?;
 
@@ -125,9 +151,22 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
         methods.push("HEAD".to_owned());
     }
 
+    let (canonical_payload_hash, computed_body_sha256) = if presigned {
+        ("UNSIGNED-PAYLOAD".to_owned(), None)
+    } else {
+        let header = request.header_line_or("x-amz-content-sha256", "");
+        if header.is_empty() {
+            let hash = sha256_hex_async(request.body()).await?;
+            (hash.clone(), Some(hash))
+        } else {
+            (header, None)
+        }
+    };
+
     for method in &methods {
-        let canonical = canonical_request(request, &normalized_signed_headers, presigned, method);
-        let canonical_hash = hex::encode(Sha256::digest(canonical.as_bytes()));
+        let canonical =
+            canonical_request(request, &normalized_signed_headers, presigned, method, &canonical_payload_hash);
+        let canonical_hash = sha256_hex(canonical.as_bytes());
         let string_to_sign = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{canonical_hash}");
 
         for key in &project.keys {
@@ -140,7 +179,10 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
                 continue;
             }
 
-            verify_payload(request, presigned)?;
+            let payload_sha256 = match verify_payload(request, presigned).await? {
+                Some(hash) => Some(hash),
+                None => computed_body_sha256,
+            };
 
             let decoded = ApiKey::decode(project, &key.secret, &[], &Owners::default());
             let Some(api_key) = decoded else {
@@ -157,7 +199,7 @@ pub fn verify(request: &Request, project: &Project, required_scopes: &[&str]) ->
                 ));
             }
 
-            return Ok(key.clone());
+            return Ok(Verified { key: key.clone(), scopes: api_key.scopes, payload_sha256 });
         }
     }
 
@@ -180,13 +222,13 @@ fn verify_signed_amz_headers(request: &Request, signed_headers: &[String]) -> Re
     Ok(())
 }
 
-fn verify_payload(request: &Request, presigned: bool) -> Result<()> {
+async fn verify_payload(request: &Request, presigned: bool) -> Result<Option<String>> {
     if presigned {
-        return Ok(());
+        return Ok(None);
     }
     let expected = request.header_line_or("x-amz-content-sha256", "").trim().to_ascii_lowercase();
     if expected.is_empty() || expected == "unsigned-payload" || expected == "streaming-unsigned-payload-trailer" {
-        return Ok(());
+        return Ok(None);
     }
     if expected.starts_with("streaming-") {
         return Err(Error::with_message(
@@ -194,14 +236,20 @@ fn verify_payload(request: &Request, presigned: bool) -> Result<()> {
             "Signed aws-chunked payloads are not supported.",
         ));
     }
-    let actual = hex::encode(Sha256::digest(request.body().as_ref()));
-    if !is_lower_hex_64(&expected) || !constant_time_eq(expected.as_bytes(), actual.as_bytes()) {
+    if !is_lower_hex_64(&expected) {
         return Err(Error::with_message(
             ErrorType::UserUnauthorized,
             "Payload hash does not match x-amz-content-sha256.",
         ));
     }
-    Ok(())
+    let actual = sha256_hex_async(request.body()).await?;
+    if !constant_time_eq(expected.as_bytes(), actual.as_bytes()) {
+        return Err(Error::with_message(
+            ErrorType::UserUnauthorized,
+            "Payload hash does not match x-amz-content-sha256.",
+        ));
+    }
+    Ok(Some(actual))
 }
 
 fn validate_presigned_date(date: &str, credential_date: &str, expires: &str) -> Result<()> {
@@ -351,7 +399,13 @@ fn operation(request: &Request) -> String {
     op
 }
 
-fn canonical_request(request: &Request, signed_headers: &[String], presigned: bool, method: &str) -> String {
+fn canonical_request(
+    request: &Request,
+    signed_headers: &[String],
+    presigned: bool,
+    method: &str,
+    payload_hash: &str,
+) -> String {
     let mut headers: BTreeMap<String, String> = BTreeMap::new();
     for header in signed_headers {
         let header = header.trim().to_ascii_lowercase();
@@ -376,13 +430,6 @@ fn canonical_request(request: &Request, signed_headers: &[String], presigned: bo
         canonical_headers.push('\n');
     }
     let header_names: Vec<&str> = headers.keys().map(String::as_str).collect();
-
-    let payload_hash = if presigned {
-        "UNSIGNED-PAYLOAD".to_owned()
-    } else {
-        let header = request.header_line_or("x-amz-content-sha256", "");
-        if header.is_empty() { hex::encode(Sha256::digest(request.body().as_ref())) } else { header }
-    };
 
     format!(
         "{method}\n{}\n{}\n{canonical_headers}\n{}\n{payload_hash}",
@@ -458,17 +505,60 @@ fn collapse_whitespace(value: &str) -> String {
     out
 }
 
+pub(crate) fn sha256_bytes(data: &[u8]) -> [u8; 32] {
+    let d = digest::digest(&digest::SHA256, data);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(d.as_ref());
+    out
+}
+
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
+    hex::encode(digest::digest(&digest::SHA256, data).as_ref())
+}
+
+pub(crate) async fn sha256_hex_async(data: &Bytes) -> Result<String> {
+    if data.len() < BLOCKING_HASH_THRESHOLD {
+        return Ok(sha256_hex(data.as_ref()));
+    }
+    let owned = data.clone();
+    utopia_async::spawn_blocking(move || sha256_hex(owned.as_ref()))
+        .await
+        .map_err(|err| Error::internal(format!("Failed to hash S3 payload: {err}")))
+}
+
 fn signing_key(secret: &str, date: &str, region: &str, service: &str) -> [u8; 32] {
+    let cache = SIGNING_KEY_CACHE.get_or_init(|| {
+        Mutex::new(LruCache::new(NonZeroUsize::new(SIGNING_KEY_CACHE_CAPACITY).expect("non-zero cache capacity")))
+    });
+    let cache_key = SigningKeyCacheKey {
+        secret_hash: sha256_bytes(secret.as_bytes()),
+        date: date.to_owned(),
+        region: region.to_owned(),
+        service: service.to_owned(),
+    };
+    if let Ok(mut guard) = cache.lock()
+        && let Some(cached) = guard.get(&cache_key)
+    {
+        return *cached;
+    }
+
     let k_date = hmac_bytes(format!("AWS4{secret}").as_bytes(), date.as_bytes());
     let k_region = hmac_bytes(&k_date, region.as_bytes());
     let k_service = hmac_bytes(&k_region, service.as_bytes());
-    hmac_bytes(&k_service, b"aws4_request")
+    let derived = hmac_bytes(&k_service, b"aws4_request");
+
+    if let Ok(mut guard) = cache.lock() {
+        guard.put(cache_key, derived);
+    }
+    derived
 }
 
 fn hmac_bytes(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
-    mac.update(data);
-    mac.finalize().into_bytes().into()
+    let key = hmac::Key::new(hmac::HMAC_SHA256, key);
+    let tag = hmac::sign(&key, data);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(tag.as_ref());
+    out
 }
 
 fn hmac_hex(key: &[u8], data: &[u8]) -> String {
@@ -544,7 +634,7 @@ mod tests {
     ) -> Request {
         let date = date.unwrap_or_else(|| amz_now(0));
         let short_date = &date[..8];
-        let hash = payload_hash.map(str::to_owned).unwrap_or_else(|| hex::encode(Sha256::digest(body)));
+        let hash = payload_hash.map(str::to_owned).unwrap_or_else(|| sha256_hex(body));
 
         let mut hdrs: BTreeMap<String, String> = BTreeMap::new();
         hdrs.insert("host".into(), "cloud.appwrite.test".into());
@@ -563,7 +653,7 @@ mod tests {
 
         let canonical = format!("{method}\n{uri}\n{query}\n{canonical_headers}\n{signed_headers_str}\n{hash}");
         let scope = format!("{short_date}/us-east-1/s3/aws4_request");
-        let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", hex::encode(Sha256::digest(canonical.as_bytes())));
+        let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", sha256_hex(canonical.as_bytes()));
         let sig = hmac_hex(&signing_key(secret, short_date, "us-east-1", "s3"), sts.as_bytes());
         let auth = format!(
             "AWS4-HMAC-SHA256 Credential=project-test/{scope}, SignedHeaders={signed_headers_str}, Signature={sig}"
@@ -605,7 +695,7 @@ mod tests {
         let canonical_query = encoded.join("&");
         let canonical =
             format!("{method}\n{uri}\n{canonical_query}\nhost:cloud.appwrite.test\n\nhost\nUNSIGNED-PAYLOAD");
-        let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", hex::encode(Sha256::digest(canonical.as_bytes())));
+        let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", sha256_hex(canonical.as_bytes()));
         let sig = hmac_hex(&signing_key(secret, short_date, "us-east-1", "s3"), sts.as_bytes());
         let query = format!("{canonical_query}&X-Amz-Signature={sig}");
         let (parts, ()) = http::Request::builder()
@@ -618,13 +708,15 @@ mod tests {
         Request::from_http(&parts, Bytes::new(), None)
     }
 
-    #[test]
-    fn verifies_valid_header_and_presigned_requests() {
+    #[utopia_async::test]
+    async fn verifies_valid_header_and_presigned_requests() {
         let secret = "test-api-key-secret";
         let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read", "files.write"])]);
 
         let req = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", None, &[]);
-        assert_eq!(verify(&req, &project, &["files.read"]).unwrap().id, "key-test");
+        let verified = verify(&req, &project, &["files.read"]).await.unwrap();
+        assert_eq!(verified.key.id, "key-test");
+        assert_eq!(verified.payload_sha256.as_deref(), Some(sha256_hex(b"").as_str()));
 
         let unsigned = signed_request(
             "GET",
@@ -636,14 +728,18 @@ mod tests {
             None,
             &[],
         );
-        assert_eq!(verify(&unsigned, &project, &["files.read"]).unwrap().id, "key-test");
+        let verified_unsigned = verify(&unsigned, &project, &["files.read"]).await.unwrap();
+        assert_eq!(verified_unsigned.key.id, "key-test");
+        assert_eq!(verified_unsigned.payload_sha256, None);
 
         let pre = presigned_request("project-test", "PUT", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
-        assert_eq!(verify(&pre, &project, &["files.write"]).unwrap().id, "key-test");
+        let verified_pre = verify(&pre, &project, &["files.write"]).await.unwrap();
+        assert_eq!(verified_pre.key.id, "key-test");
+        assert_eq!(verified_pre.payload_sha256, None);
     }
 
-    #[test]
-    fn matches_the_access_key_to_the_project_or_environment() {
+    #[utopia_async::test]
+    async fn matches_the_access_key_to_the_project_or_environment() {
         let secret = "test-api-key-secret";
         let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
         let mut environment = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
@@ -668,11 +764,16 @@ mod tests {
             }
             let (parts, ()) = builder.body(()).unwrap().into_parts();
             let header = Request::from_http(&parts, Bytes::new(), None);
-            assert_eq!(verify(&header, resolved, &["files.read"]).is_ok(), accepted, "{access_key} in {}", resolved.id);
+            assert_eq!(
+                verify(&header, resolved, &["files.read"]).await.is_ok(),
+                accepted,
+                "{access_key} in {}",
+                resolved.id
+            );
 
             let presigned = presigned_request(access_key, "GET", "/v1/s3/bucket/object.txt", secret, &amz_now(0), 60);
             assert_eq!(
-                verify(&presigned, resolved, &["files.read"]).is_ok(),
+                verify(&presigned, resolved, &["files.read"]).await.is_ok(),
                 accepted,
                 "presigned {access_key} in {}",
                 resolved.id
@@ -680,8 +781,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn verifies_fastly_head_rewrite_and_orig_accept_encoding() {
+    #[utopia_async::test]
+    async fn verifies_fastly_head_rewrite_and_orig_accept_encoding() {
         let secret = "test-api-key-secret";
         let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read", "buckets.read"])]);
 
@@ -695,7 +796,7 @@ mod tests {
         }
         let (parts, ()) = builder.body(()).unwrap().into_parts();
         let rewritten = Request::from_http(&parts, Bytes::new(), None);
-        assert_eq!(verify(&rewritten, &project, &["files.read"]).unwrap().id, "key-test");
+        assert_eq!(verify(&rewritten, &project, &["files.read"]).await.unwrap().key.id, "key-test");
 
         // HEAD without x-id=HeadObject must NOT verify as GET.
         let plain_head = signed_request("HEAD", "/v1/s3/bucket/object.txt", b"", secret, None, "", None, &[]);
@@ -707,7 +808,7 @@ mod tests {
         }
         let (parts, ()) = builder.body(()).unwrap().into_parts();
         let replayed = Request::from_http(&parts, Bytes::new(), None);
-        assert!(verify(&replayed, &project, &["files.read"]).is_err());
+        assert!(verify(&replayed, &project, &["files.read"]).await.is_err());
 
         // Fastly orig accept-encoding substitution.
         let orig = signed_request("GET", "/v1/s3", b"", secret, None, "", None, &[("accept-encoding", "identity")]);
@@ -724,21 +825,21 @@ mod tests {
         }
         let (parts, ()) = builder.body(()).unwrap().into_parts();
         let forwarded = Request::from_http(&parts, Bytes::new(), None);
-        assert_eq!(verify(&forwarded, &project, &["buckets.read"]).unwrap().id, "key-test");
+        assert_eq!(verify(&forwarded, &project, &["buckets.read"]).await.unwrap().key.id, "key-test");
     }
 
-    #[test]
-    fn rejects_expired_unsigned_amz_tampered_and_missing_scope() {
+    #[utopia_async::test]
+    async fn rejects_expired_unsigned_amz_tampered_and_missing_scope() {
         let secret = "test-api-key-secret";
         let project = test_project(vec![key("key-test", "S3 Key", secret, &["files.read"])]);
 
         // Expired presigned URL.
         let expired = presigned_request("project-test", "GET", "/v1/s3/bucket/object.txt", secret, &amz_now(-120), 60);
-        assert!(verify(&expired, &project, &["files.read"]).is_err());
+        assert!(verify(&expired, &project, &["files.read"]).await.is_err());
 
         // Missing scope.
         let put = signed_request("PUT", "/v1/s3/bucket/object.txt", b"body", secret, None, "", None, &[]);
-        let err = verify(&put, &project, &["files.write"]).unwrap_err();
+        let err = verify(&put, &project, &["files.write"]).await.unwrap_err();
         assert_eq!(err.kind, ErrorType::GeneralUnauthorizedScope);
 
         // Tampered body.
@@ -751,7 +852,7 @@ mod tests {
         }
         let (parts, ()) = builder.body(()).unwrap().into_parts();
         let tampered = Request::from_http(&parts, Bytes::from_static(b"tampered"), None);
-        assert!(verify(&tampered, &project, &["files.read"]).is_err());
+        assert!(verify(&tampered, &project, &["files.read"]).await.is_err());
 
         // Unsigned x-amz-* header.
         let mut builder = http::Request::builder().method("PUT").uri("/v1/s3/bucket/object.txt");
@@ -763,13 +864,13 @@ mod tests {
         builder = builder.header("x-amz-copy-source", "bucket/other.txt");
         let (parts, ()) = builder.body(()).unwrap().into_parts();
         let unsigned_amz = Request::from_http(&parts, Bytes::from_static(b"original"), None);
-        assert!(verify(&unsigned_amz, &project, &["files.read"]).is_err());
+        assert!(verify(&unsigned_amz, &project, &["files.read"]).await.is_err());
 
         // Clock skew > 900s.
         let old = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", Some(amz_now(-901)), &[]);
-        assert!(verify(&old, &project, &["files.read"]).is_err());
+        assert!(verify(&old, &project, &["files.read"]).await.is_err());
         let future = signed_request("GET", "/v1/s3/bucket/object.txt", b"", secret, None, "", Some(amz_now(901)), &[]);
-        assert!(verify(&future, &project, &["files.read"]).is_err());
+        assert!(verify(&future, &project, &["files.read"]).await.is_err());
 
         // Malformed 16-byte UTF-8 multibyte X-Amz-Date must return Unauthorized without panicking.
         let utf8_date = "20260101T0000\u{00E9}Z";
@@ -788,12 +889,14 @@ mod tests {
             None,
             &[],
         );
-        let err = verify(&streaming_ecdsa, &project, &["files.read"]).unwrap_err();
+        let err = verify(&streaming_ecdsa, &project, &["files.read"]).await.unwrap_err();
         assert_eq!(err.kind, ErrorType::GeneralArgumentInvalid);
 
         // Single-byte `"0"` payload must hash `"0"` (not empty string).
         let zero_req = signed_request("PUT", "/v1/s3/bucket/zero.txt", b"0", secret, None, "", None, &[]);
-        assert_eq!(verify(&zero_req, &project, &["files.read"]).unwrap().id, "key-test");
+        let zero_verified = verify(&zero_req, &project, &["files.read"]).await.unwrap();
+        assert_eq!(zero_verified.key.id, "key-test");
+        assert_eq!(zero_verified.payload_sha256.as_deref(), Some(sha256_hex(b"0").as_str()));
 
         // Duplicate `x-id` query parameters must resolve to the LAST value (matching `base::parse_query_map`),
         // so a HEAD signature cannot be replayed as GET via `?x-id=HeadObject&x-id=GetObject`.
@@ -817,6 +920,17 @@ mod tests {
         let (parts, ()) = builder.body(()).unwrap().into_parts();
         let replayed_dup = Request::from_http(&parts, Bytes::new(), None);
         assert_eq!(operation(&replayed_dup), "GetObject");
-        assert!(verify(&replayed_dup, &project, &["files.read"]).is_err());
+        assert!(verify(&replayed_dup, &project, &["files.read"]).await.is_err());
+    }
+
+    #[test]
+    fn signing_key_cache_returns_consistent_and_isolated_keys() {
+        let a1 = signing_key("secret-a", "20261223", "us-east-1", "s3");
+        let a2 = signing_key("secret-a", "20261223", "us-east-1", "s3");
+        let b = signing_key("secret-b", "20261223", "us-east-1", "s3");
+        let next_day = signing_key("secret-a", "20261224", "us-east-1", "s3");
+        assert_eq!(a1, a2);
+        assert_ne!(a1, b);
+        assert_ne!(a1, next_day);
     }
 }
