@@ -384,6 +384,8 @@ database:
   - 'crates/utopia/database*/**'
   - 'crates/appwrite/databases/src/http/**/{increment,decrement,numeric}.rs'
   - 'crates/appwrite/databases/tests/{counter_commits.rs,lock_conflicts.rs,support/**}'
+  - 'crates/appwrite/core/src/database/{documents,targets}.rs'
+  - 'crates/appwrite/account/tests/{oauth2.rs,support/**}'
   - 'crates/utopia/{mongo,query}/**'
   - 'packages/{abuse,audit,database,migration,mongo,query}/**'
   - 'tests/compat/**'
