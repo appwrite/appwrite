@@ -1,5 +1,5 @@
 use super::{COLLECTION, even, find, kilobits, refusal};
-use crate::http::project::inputs::{Size, UpdatedSize, UpdatedText};
+use crate::http::project::inputs::{UpdatedSize, UpdatedText};
 use crate::http::project::*;
 use crate::model::VideoProfile;
 use appwrite_core::Result;
@@ -9,11 +9,11 @@ use utopia_database::{Document, Value};
 
 params! { Params {
     profile_id: param!("profileId", Uid, "Video profile unique ID."),
-    name: param!("name", UpdatedText::ProfileName, "Video profile name."),
-    video_bit_rate: param!("videoBitRate", UpdatedSize(Size::VideoBitRate), "Target video bitrate in bits per second. Must be a multiple of 1000."),
-    audio_bit_rate: param!("audioBitRate", UpdatedSize(Size::AudioBitRate), "Target audio bitrate in bits per second. Must be a multiple of 1000."),
-    width: param!("width", UpdatedSize(Size::Dimension), "Target video width in pixels. Must be an even number."),
-    height: param!("height", UpdatedSize(Size::Dimension), "Target video height in pixels. Must be an even number."),
+    name: param!("name", UpdatedText(128, 1), "Video profile name."),
+    video_bit_rate: param!("videoBitRate", UpdatedSize(32_000, 20_000_000), "Target video bitrate in bits per second. Must be a multiple of 1000."),
+    audio_bit_rate: param!("audioBitRate", UpdatedSize(32_000, 512_000), "Target audio bitrate in bits per second. Must be a multiple of 1000."),
+    width: param!("width", UpdatedSize(16, 4320), "Target video width in pixels. Must be an even number."),
+    height: param!("height", UpdatedSize(16, 4320), "Target video height in pixels. Must be an even number."),
 } }
 
 pub const ROUTE: Route = route!(

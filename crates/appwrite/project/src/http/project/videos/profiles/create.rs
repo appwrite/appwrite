@@ -11,10 +11,10 @@ use utopia_database::{Document, Value};
 params! { Params {
     profile_id: param!("profileId", CustomId, "Video profile ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
     name: param!("name", RequiredText(128), "Video profile name."),
-    video_bit_rate: param!("videoBitRate", Size::VideoBitRate, "Target video bitrate in bits per second. Must be a multiple of 1000."),
-    audio_bit_rate: param!("audioBitRate", Size::AudioBitRate, "Target audio bitrate in bits per second. Must be a multiple of 1000."),
-    width: param!("width", Size::Dimension, "Target video width in pixels. Must be an even number."),
-    height: param!("height", Size::Dimension, "Target video height in pixels. Must be an even number."),
+    video_bit_rate: param!("videoBitRate", Size(32_000, 20_000_000), "Target video bitrate in bits per second. Must be a multiple of 1000."),
+    audio_bit_rate: param!("audioBitRate", Size(32_000, 512_000), "Target audio bitrate in bits per second. Must be a multiple of 1000."),
+    width: param!("width", Size(16, 4320), "Target video width in pixels. Must be an even number."),
+    height: param!("height", Size(16, 4320), "Target video height in pixels. Must be an even number."),
     codec: param!("codec", Codec, "Video encode codec. Codecs not enabled on this instance are rejected. Defaults to `h264`."),
 } }
 

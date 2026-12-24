@@ -84,24 +84,16 @@ impl Input for Locale {
     }
 }
 
-/// An update's text. Null keeps the stored value.
-pub(super) enum UpdatedText {
-    Subject,
-    Message,
-    EmailName,
-    Email,
-    ProfileName,
-}
+/// An update's text of at most and at least these lengths. Null keeps the stored value.
+pub(super) struct UpdatedText(pub usize, pub usize);
 
 impl Parameter for UpdatedText {
     fn metadata(&self) -> Value {
-        match self {
-            Self::Subject => Field::Subject.metadata(),
-            Self::Message => Field::Message.metadata(),
-            Self::EmailName => Field::EmailName.metadata(),
-            Self::Email => Field::NullableEmail.metadata(),
-            Self::ProfileName => Field::UpdatedName.metadata(),
+        let mut metadata = json!({"validator":"Text", "default":null, "optional":true, "nullable":true, "max":self.0});
+        if self.1 == 0 {
+            metadata["min"] = json!(0);
         }
+        metadata
     }
 }
 
@@ -109,13 +101,24 @@ impl Input for UpdatedText {
     type Output = Option<String>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        match self {
-            Self::Subject => nullable(context, name, Text::new(255)),
-            Self::Message => nullable(context, name, Text::new(10_485_760)),
-            Self::EmailName => nullable(context, name, Text::with_min(255, 0)),
-            Self::Email => nullable(context, name, EmailValidator::new(true)),
-            Self::ProfileName => nullable(context, name, Text::new(128)),
-        }
+        nullable(context, name, Text::with_min(self.0, self.1))
+    }
+}
+
+/// An update's address. Null keeps the stored value, an empty string clears it.
+pub(super) struct UpdatedEmail;
+
+impl Parameter for UpdatedEmail {
+    fn metadata(&self) -> Value {
+        Field::NullableEmail.metadata()
+    }
+}
+
+impl Input for UpdatedEmail {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        nullable(context, name, EmailValidator::new(true))
     }
 }
 
@@ -129,29 +132,11 @@ fn nullable(context: &Context, name: &str, validator: impl Validator) -> Result<
 }
 
 /// A whole number between two bounds.
-pub(super) enum Size {
-    VideoBitRate,
-    AudioBitRate,
-    Dimension,
-}
-
-impl Size {
-    const fn range(&self) -> Range {
-        match self {
-            Self::VideoBitRate => Range::new(32_000, 20_000_000),
-            Self::AudioBitRate => Range::new(32_000, 512_000),
-            Self::Dimension => Range::new(16, 4320),
-        }
-    }
-}
+pub(super) struct Size(pub i64, pub i64);
 
 impl Parameter for Size {
     fn metadata(&self) -> Value {
-        match self {
-            Self::VideoBitRate => Field::VideoBitRate.metadata(),
-            Self::AudioBitRate => Field::AudioBitRate.metadata(),
-            Self::Dimension => Field::Dimension.metadata(),
-        }
+        json!({"validator":"Range", "default":null, "min":self.0, "max":self.1})
     }
 }
 
@@ -159,21 +144,20 @@ impl Input for Size {
     type Output = i64;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
-        let value = context.required(name, &self.range())?;
-        Range::value(&value).ok_or_else(|| Error::invalid_param(name, &self.range().description()))
+        let range = Range::new(self.0, self.1);
+        let value = context.required(name, &range)?;
+        Range::value(&value).ok_or_else(|| Error::invalid_param(name, &range.description()))
     }
 }
 
 /// An update's [`Size`]. Null keeps the stored value.
-pub(super) struct UpdatedSize(pub Size);
+pub(super) struct UpdatedSize(pub i64, pub i64);
 
 impl Parameter for UpdatedSize {
     fn metadata(&self) -> Value {
-        match self.0 {
-            Size::VideoBitRate => Field::UpdatedVideoBitRate.metadata(),
-            Size::AudioBitRate => Field::UpdatedAudioBitRate.metadata(),
-            Size::Dimension => Field::UpdatedDimension.metadata(),
-        }
+        json!({
+            "validator":"Range", "default":null, "optional":true, "nullable":true, "min":self.0, "max":self.1
+        })
     }
 }
 
@@ -181,7 +165,7 @@ impl Input for UpdatedSize {
     type Output = Option<i64>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        let value = context.optional(name, Value::Null, &Nullable(self.0.range()))?;
+        let value = context.optional(name, Value::Null, &Nullable(Range::new(self.0, self.1)))?;
         Ok(Range::value(&value))
     }
 }
