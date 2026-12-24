@@ -82,6 +82,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     // just changed. The SMS is queued once the token is committed.
     let db = context.db()?;
     let unchecked = db.authorization();
+    context.commit();
     let stored = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();

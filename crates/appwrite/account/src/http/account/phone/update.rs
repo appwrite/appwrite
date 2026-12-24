@@ -62,6 +62,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         first_password(context, &mut updates, &password, pwned).await?;
     }
 
+    context.commit();
     let user = match change_address(&db, &user, &password, "phone", &phone, updates, first).await {
         Ok(user) => user?,
         Err(e) if e.is_a(utopia_database::Kind::Duplicate) => {

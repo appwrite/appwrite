@@ -115,6 +115,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.authorization().add_role(&user_role(&user.id));
 
     let db = context.db()?;
+    context.commit();
     let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Json::Null);
     if policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
         // Every sign-in records the outcome; only the `sessions` option refuses the sign-in.

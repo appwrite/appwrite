@@ -19,12 +19,27 @@ pub struct CustomId;
 
 impl Validator for CustomId {
     fn description(&self) -> String {
-        Key::new(false, MAX_UID).description()
+        ProjectCustomId(MAX_UID).description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        ProjectCustomId(MAX_UID).is_valid(value)
+    }
+}
+
+/// `CustomId(false, $dbForProject->getMaxUidLength())`: a [`CustomId`] as long as the project's
+/// database allows.
+#[derive(Debug, Clone, Copy)]
+pub struct ProjectCustomId(pub i64);
+
+impl Validator for ProjectCustomId {
+    fn description(&self) -> String {
+        Key::new(false, self.0).description()
     }
 
     fn is_valid(&self, value: &Value) -> bool {
         match value {
-            Value::String(s) => s == "unique()" || Key::new(false, MAX_UID).accepts(s.as_bytes()),
+            Value::String(s) => s == "unique()" || Key::new(false, self.0).accepts(s.as_bytes()),
             _ => false,
         }
     }

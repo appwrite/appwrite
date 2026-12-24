@@ -1,13 +1,14 @@
-use appwrite_core::platform::params::{Bool, StaticQueries};
-use appwrite_core::platform::{Group, Route};
-use appwrite_core::{ok, param, params};
+use appwrite_core::database::collections;
+use appwrite_core::platform::params::{Bool, StaticQueryList};
+use appwrite_core::platform::{ActionContext, Group, Reply, Route};
+use appwrite_core::{Result, ok, params, runtimes};
 use utopia_http::Method;
 
 use crate::LABELS;
 
-params! { spec Params {
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
-    param!("queries", StaticQueries("FunctionRuntimes"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: key, name, version, base, image, logo, supports, stage"),
+params! { Params {
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+    queries: param!("queries", StaticQueryList(&collections::RUNTIMES, "FunctionRuntimes"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: key, name, version, base, image, logo, supports, stage"),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -24,5 +25,13 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[ok!("runtimeList")],
-    serve: Php,
+    serve: Rust(action),
 );
+
+async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { total, queries } = params;
+
+    let list = runtimes::list(&ctx.config().functions_runtimes, ctx.runtime_stages(), queries, total).await?;
+
+    Ok(ctx.ok(&list))
+}
