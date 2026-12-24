@@ -151,6 +151,7 @@ dependencies = [
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -244,10 +245,12 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "serde",
  "serde_json",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -477,6 +480,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-project"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "base64 0.22.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-emails",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-projects"
 version = "0.1.0"
 dependencies = [
@@ -572,6 +592,7 @@ dependencies = [
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",

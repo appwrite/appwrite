@@ -94,6 +94,7 @@ appwrite-messaging = { path = "crates/appwrite/messaging" }
 appwrite-notifications = { path = "crates/appwrite/notifications" }
 appwrite-ping = { path = "crates/appwrite/ping" }
 appwrite-presences = { path = "crates/appwrite/presences" }
+appwrite-project = { path = "crates/appwrite/project" }
 appwrite-projects = { path = "crates/appwrite/projects" }
 appwrite-proxy = { path = "crates/appwrite/proxy" }
 appwrite-reviews = { path = "crates/appwrite/reviews" }
