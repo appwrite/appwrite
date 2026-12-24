@@ -32,9 +32,12 @@ rules:
       - pattern-not-inside: mod tests { ... }
       # A proxy relaying the chain: the header is read only to be sent on with the socket address appended.
       - pattern-not-inside: |
-          let $CLIENT = $REQUEST.header_line("x-forwarded-for");
-          let $SOCKET = $REQUEST.remote_addr().map(...);
-          ...
-          if let Some($CHAIN) = $JOINED {
-            $OUT = $OUT.header("x-forwarded-for", ...);
+          let client = $REQUEST.header_line("x-forwarded-for");
+          let socket = $REQUEST.remote_addr().map(...);
+          let chain = match (client, socket) {
+            (Some(client), Some(socket)) => Some(format!("{client}, {socket}")),
+            (client, socket) => client.or(socket),
+          };
+          if let Some(chain) = chain {
+            $OUT = $OUT.header("x-forwarded-for", header_value(&chain)?);
           }

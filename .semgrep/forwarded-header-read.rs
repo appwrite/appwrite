@@ -40,6 +40,17 @@ fn relays(request: &Request, mut forwarded: Builder) -> Builder {
     forwarded
 }
 
+fn relays_unchanged(request: &Request, mut forwarded: Builder) -> Builder {
+    // ruleid: rust.appwrite.forwarded-header-read
+    let client = request.header_line("x-forwarded-for");
+    let socket = request.remote_addr().map(|address| address.to_string());
+    let chain = client;
+    if let Some(chain) = chain {
+        forwarded = forwarded.header("x-forwarded-for", header_value(&chain)?);
+    }
+    forwarded
+}
+
 fn trusts(request: &Request) -> Option<String> {
     // ruleid: rust.appwrite.forwarded-header-read
     let client = request.header_line("x-forwarded-for");

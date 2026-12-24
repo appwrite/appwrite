@@ -19,19 +19,19 @@ rules:
         - "**/crates/appwrite/**"
     patterns:
       - pattern: "const $NAME: Route = $ROUTE;"
-      # The OAuth2 form_post callback, when its action only forwards the form to the redirect.
+      # The OAuth2 form_post callback, when the action() it serves only forwards the form to the redirect.
       - pattern-either:
           - patterns:
               - pattern: "const $NAME: Route = $ROUTE;"
               - metavariable-regex:
                   metavariable: $ROUTE
-                  regex: (?s)^(?!.*"/v1/account/sessions/oauth2/callback/)
+                  regex: (?s)^(?!.*"/v1/account/sessions/oauth2/callback/.*\bserve:\s*Rust\(action\))
           - patterns:
               - pattern: "const $NAME: Route = $ROUTE;"
               - pattern-not-inside: |
                   const $NAME: Route = $ROUTE;
                   ...
-                  async fn $ACTION(...) -> $REPLY {
+                  async fn action(...) -> $REPLY {
                     Ok(super::forward(context, params))
                   }
       - metavariable-regex:
