@@ -30,7 +30,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(204, "none")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.deleteTable" },
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

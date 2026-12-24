@@ -36,7 +36,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(202, "columnIndex")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

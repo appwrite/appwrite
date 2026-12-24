@@ -37,7 +37,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "index")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createIndex" },
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

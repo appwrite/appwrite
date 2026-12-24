@@ -37,7 +37,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(201, "table")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
