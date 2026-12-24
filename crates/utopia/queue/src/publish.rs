@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
 use async_nats::jetstream::context::{
-    GetStreamError, GetStreamErrorKind, PublishErrorKind, RequestError, RequestErrorKind,
+    GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError, RequestErrorKind,
 };
 use async_nats::jetstream::{Context, ErrorCode};
 use redis::aio::ConnectionManager;
@@ -169,7 +169,8 @@ impl Publisher {
 enum Attempt {
     /// No stream answered: one is missing, or electing a leader.
     NoResponders(Error),
-    /// The connection was lost, or the acknowledgement never came.
+    /// The connection was lost, the acknowledgement never came, or an earlier attempt at the same
+    /// message is still in process.
     Lost(Error),
     /// Refused: it would be refused identically again.
     Refused(Error),
@@ -283,13 +284,21 @@ impl Nats {
     }
 }
 
-fn attempt(error: async_nats::jetstream::context::PublishError) -> Attempt {
+fn attempt(error: PublishError) -> Attempt {
     match error.kind() {
         // async-nats reports a 503 No Responders as StreamNotFound.
         PublishErrorKind::StreamNotFound => Attempt::NoResponders(nats(error)),
         PublishErrorKind::TimedOut | PublishErrorKind::BrokenPipe => Attempt::Lost(nats(error)),
+        PublishErrorKind::Other if in_process(&error) => Attempt::Lost(nats(error)),
         _ => Attempt::Refused(nats(error)),
     }
+}
+
+/// Whether the stream is still storing an earlier message of this id. Another attempt learns whether it did.
+fn in_process(error: &PublishError) -> bool {
+    std::error::Error::source(error)
+        .and_then(|source| source.downcast_ref::<async_nats::jetstream::Error>())
+        .is_some_and(|error| error.error_code() == ErrorCode::STREAM_DUPLICATE_MESSAGE_CONFLICT)
 }
 
 /// Why the stream's owner could not be read. A request that got no answer says nothing about the
@@ -371,5 +380,91 @@ mod tests {
             panic!("a scalar payload was accepted")
         };
         assert_eq!(message, "A payload must be an array, 1 given");
+    }
+
+    const STORED: &str = r#"{"stream":"Q_Q","seq":1}"#;
+    const DUPLICATE: &str = r#"{"stream":"Q_Q","seq":1,"duplicate":true}"#;
+    const IN_PROCESS: &str =
+        r#"{"error":{"code":409,"err_code":10158,"description":"duplicate message id is in process"}}"#;
+    const FULL: &str = r#"{"error":{"code":503,"err_code":10077,"description":"maximum messages exceeded"}}"#;
+
+    /// A NATS server that answers each publish with the next of `answers`, the last one from then
+    /// on. The ids it was sent come back in order.
+    async fn answering(answers: &'static [&'static str]) -> (Publisher, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sent, ids) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let (mut read, mut write) = listener.accept().await.unwrap().0.into_split();
+            write
+                .write_all(b"INFO {\"server_id\":\"t\",\"version\":\"2.12.0\",\"proto\":1,\"headers\":true,\"max_payload\":1048576}\r\n")
+                .await
+                .unwrap();
+            let mut lines = BufReader::new(&mut read);
+            let (mut sid, mut answers, mut line) = (String::new(), answers.iter(), String::new());
+            let mut last = "";
+            while lines.read_line(&mut line).await.unwrap_or(0) > 0 {
+                let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+                line.clear();
+                match words[0].as_str() {
+                    "PING" => write.write_all(b"PONG\r\n").await.unwrap(),
+                    "SUB" => sid = words.last().unwrap().clone(),
+                    "PUB" | "HPUB" => {
+                        let mut data = vec![0; words.last().unwrap().parse::<usize>().unwrap() + 2];
+                        lines.read_exact(&mut data).await.unwrap();
+                        let answer = if words[1].starts_with("$JS.API") {
+                            r#"{"error":{"code":404,"err_code":10059,"description":"stream not found"}}"#
+                        } else {
+                            let text = String::from_utf8_lossy(&data).into_owned();
+                            let id = text.lines().find_map(|line| line.strip_prefix("Nats-Msg-Id: ")).unwrap();
+                            sent.send(id.to_owned()).unwrap();
+                            last = answers.next().unwrap_or(&last);
+                            last
+                        };
+                        let reply = format!("MSG {} {sid} {}\r\n{answer}\r\n", words[2], answer.len());
+                        write.write_all(reply.as_bytes()).await.unwrap();
+                    }
+                    _ => {}
+                }
+            }
+        });
+        (Publisher::connect(&format!("nats://{address}")).await.unwrap(), ids)
+    }
+
+    fn drain(mut ids: tokio::sync::mpsc::UnboundedReceiver<String>) -> Vec<String> {
+        std::iter::from_fn(|| ids.try_recv().ok()).collect()
+    }
+
+    #[tokio::test]
+    async fn repeats_a_message_that_is_still_in_process() {
+        let (publisher, ids) = answering(&[IN_PROCESS, IN_PROCESS, DUPLICATE]).await;
+        let id = publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap();
+        assert_eq!(drain(ids), [id.as_str(); 3]);
+        assert_eq!(publisher.duplicates(), 1);
+    }
+
+    #[tokio::test]
+    async fn repeats_a_batch_with_a_message_in_process_under_the_same_ids() {
+        let (publisher, ids) = answering(&[STORED, IN_PROCESS, DUPLICATE, STORED]).await;
+        let batch = [serde_json::json!({ "a": 1 }), serde_json::json!({ "a": 2 })];
+        let sent = publisher.publish_many("q", &batch).await.unwrap();
+        assert_eq!(drain(ids), [sent.clone(), sent].concat());
+        assert_eq!(publisher.duplicates(), 1);
+    }
+
+    #[tokio::test]
+    async fn gives_up_on_a_message_that_stays_in_process() {
+        let (publisher, ids) = answering(&[IN_PROCESS]).await;
+        publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap_err();
+        assert_eq!(drain(ids).len(), 1 + RETRY_DELAYS.len());
+    }
+
+    #[tokio::test]
+    async fn does_not_repeat_a_refused_message() {
+        let (publisher, ids) = answering(&[FULL]).await;
+        publisher.publish("q", &serde_json::json!({ "a": 1 })).await.unwrap_err();
+        assert_eq!(drain(ids).len(), 1);
     }
 }
