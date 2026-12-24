@@ -10,10 +10,6 @@ inputs:
     description: Docker Hub token; pulls run anonymously without it
     required: false
     default: ''
-  maintenance:
-    description: Also pull the inactive cohort's maintenance scheduler; 'true' pulls it
-    required: false
-    default: 'false'
   services:
     description: Also pull the compose service images and the job sidecar; 'false' pulls the Appwrite image only
     required: false
@@ -33,7 +29,6 @@ runs:
       shell: bash
       env:
         SERVICES: ${{ inputs.services }}
-        MAINTENANCE: ${{ inputs.maintenance }}
       run: |
         # A registry that resets the connection fails a pull now and then.
         pull() {
@@ -47,6 +42,7 @@ runs:
 
         image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
         stats_resources_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
+        maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
         exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
         functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
         mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
@@ -67,7 +63,9 @@ runs:
           p6=$!
           pull "$webhooks_image" &
           p7=$!
-          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7"
+          pull "$maintenance_image" &
+          p8=$!
+          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8"
         ) &
         pull=$!
 
@@ -103,8 +101,4 @@ runs:
         docker tag "$mails_image" appwrite-worker-mails-dev
         docker tag "$screenshots_image" appwrite-worker-screenshots-dev
         docker tag "$webhooks_image" appwrite-worker-webhooks-dev
-        if [ "$MAINTENANCE" = true ]; then
-          maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
-          pull "$maintenance_image"
-          docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev
-        fi
+        docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev
