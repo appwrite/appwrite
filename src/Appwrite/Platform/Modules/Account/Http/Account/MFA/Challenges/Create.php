@@ -257,7 +257,7 @@ class Create extends Action
                 $message
                     ->setParam('{{hello}}', $locale->getText("emails.mfaChallenge.hello"))
                     ->setParam('{{description}}', $locale->getText("emails.mfaChallenge.description"))
-                    ->setParam('{{clientInfo}}', $locale->getText('emails.mfaChallenge.' . ($detector->isIdentified() ? 'clientInfo' : 'clientInfoUnknown')))
+                    ->setParam('{{clientInfo}}', $locale->getText($detector->isIdentified() ? 'emails.mfaChallenge.clientInfo' : 'emails.mfaChallenge.clientInfoUnknown'))
                     ->setParam('{{thanks}}', $locale->getText("emails.mfaChallenge.thanks"))
                     ->setParam('{{signature}}', $locale->getText("emails.mfaChallenge.signature"));
 

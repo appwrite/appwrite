@@ -209,7 +209,7 @@ class Create extends Action
             $message
                 ->setParam('{{hello}}', $locale->getText('emails.otpRecovery.hello'))
                 ->setParam('{{description}}', $locale->getText('emails.otpRecovery.description'))
-                ->setParam('{{clientInfo}}', $locale->getText('emails.otpRecovery.' . ($detector->isIdentified() ? 'clientInfo' : 'clientInfoUnknown')))
+                ->setParam('{{clientInfo}}', $locale->getText($detector->isIdentified() ? 'emails.otpRecovery.clientInfo' : 'emails.otpRecovery.clientInfoUnknown'))
                 ->setParam('{{thanks}}', $locale->getText('emails.otpRecovery.thanks'))
                 ->setParam('{{signature}}', $locale->getText('emails.otpRecovery.signature'));
 

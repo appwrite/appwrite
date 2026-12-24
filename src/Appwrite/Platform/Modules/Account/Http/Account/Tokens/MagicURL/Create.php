@@ -315,7 +315,7 @@ class Create extends Action
             ->setParam('{{optionButton}}', $locale->getText("emails.magicSession.optionButton"))
             ->setParam('{{buttonText}}', $locale->getText("emails.magicSession.buttonText"))
             ->setParam('{{optionUrl}}', $locale->getText("emails.magicSession.optionUrl"))
-            ->setParam('{{clientInfo}}', $locale->getText('emails.magicSession.' . ($detector->isIdentified() ? 'clientInfo' : 'clientInfoUnknown')))
+            ->setParam('{{clientInfo}}', $locale->getText($detector->isIdentified() ? 'emails.magicSession.clientInfo' : 'emails.magicSession.clientInfoUnknown'))
             ->setParam('{{thanks}}', $locale->getText("emails.magicSession.thanks"))
             ->setParam('{{signature}}', $locale->getText("emails.magicSession.signature"));
 

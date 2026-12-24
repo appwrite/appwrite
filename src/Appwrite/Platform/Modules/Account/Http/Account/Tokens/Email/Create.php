@@ -328,7 +328,7 @@ class Create extends Action
         $message
             ->setParam('{{hello}}', $locale->getText("emails.otpSession.hello"))
             ->setParam('{{description}}', $locale->getText("emails.otpSession.description"))
-            ->setParam('{{clientInfo}}', $locale->getText('emails.otpSession.' . ($detector->isIdentified() ? 'clientInfo' : 'clientInfoUnknown')))
+            ->setParam('{{clientInfo}}', $locale->getText($detector->isIdentified() ? 'emails.otpSession.clientInfo' : 'emails.otpSession.clientInfoUnknown'))
             ->setParam('{{thanks}}', $locale->getText("emails.otpSession.thanks"))
             ->setParam('{{signature}}', $locale->getText("emails.otpSession.signature"));
 
