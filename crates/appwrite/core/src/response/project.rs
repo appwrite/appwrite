@@ -127,3 +127,24 @@ fn object(value: Option<Value>) -> Value {
 fn integer(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_str()?.parse().ok())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "stored-secret";
+
+    /// Older rows hold keys the answer does not name.
+    #[test]
+    fn a_stored_smtp_secret_or_unknown_key_is_never_answered() {
+        let smtp = json!({"host": "smtp.example.com", "replyTo": "a@b.c", "password": SECRET, "unknown": SECRET});
+        let mut row = Document::default();
+        row.put("smtp", utopia_database::Value::from_json(&smtp));
+
+        let answer = json!(ProjectModel::new(&row, &Switches::default(), Render::default()));
+
+        assert_eq!(answer["smtpPassword"], "");
+        assert_eq!(answer["smtpReplyToEmail"], "a@b.c");
+        assert!(!answer.to_string().contains(SECRET));
+    }
+}
