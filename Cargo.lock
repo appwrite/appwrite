@@ -428,6 +428,7 @@ dependencies = [
  "serde_json",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-database",

@@ -1,0 +1,32 @@
+rules:
+  - id: rust.appwrite.unshared-http-client
+    message: >
+      Outgoing HTTP goes through utopia_client::Client. It sets the timeouts,
+      TLS verification and redirect policy, and with_destinations(PublicInternet)
+      keeps caller-supplied URLs off private networks, also after a redirect
+      or a DNS change. A separate hyper or reqwest client skips that check.
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+        - "**/apps/**"
+    patterns:
+      - pattern-either:
+          - pattern: use hyper_util::client::legacy::Client;
+          - pattern: hyper_util::client::legacy::Client::$NEW(...)
+          - pattern: hyper::client::conn::http1::$NEW(...)
+          - pattern: hyper::client::conn::http2::$NEW(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: use $CRATE::$ITEM;
+                  - pattern: $CRATE::$CALL(...)
+                  - pattern: $CRATE::$TYPE::$CALL(...)
+                  - pattern: $CRATE::blocking::$TYPE::$CALL(...)
+              - metavariable-regex:
+                  metavariable: $CRATE
+                  regex: ^(?:reqwest|ureq|isahc|surf|attohttpc|minreq|curl)$
+      - pattern-not-inside: mod tests { ... }

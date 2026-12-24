@@ -1,10 +1,10 @@
 # Security rules
 
-In-repo Semgrep rules for Appwrite PHP coding standards: route declarations (scope, `api` group, abuse limits), authorization skips and global disables, credential responses and sensitive output, guest-reachable input validation (URL, redirect, map params), outbound client settings, client IP and forwarded headers, nested document permissions, secrets and randomness, process / filesystem / SQL / XML / dynamic-code use in request-serving code, and the conventions in `AGENTS.md` that are precise enough to check (regular expressions, `search` params on list endpoints).
+In-repo Semgrep rules for Appwrite coding standards. For PHP: route declarations (scope, `api` group, abuse limits), authorization skips and global disables, credential responses and sensitive output, guest-reachable input validation (URL, redirect, map params), outbound client settings, client IP and forwarded headers, nested document permissions, secrets and randomness, process / filesystem / SQL / XML / dynamic-code use in request-serving code, and the conventions in `AGENTS.md` that are precise enough to check (regular expressions, `search` params on list endpoints). For Rust (`crates/appwrite` and `apps`): guest-reachable writes without an abuse limit, authorization bypasses, credentials in logs and response models, forwarded client headers, and HTTP clients other than the shared one.
 
 These run in CI (`Checks / Rules` in `.github/workflows/ci.yml`, and the scheduled `Scan Rules` job in `.github/workflows/security-scan.yml`). They do not replace PHPStan or Trivy.
 
-CI fails on **new ERROR** findings only. New WARNING findings are review signal: they are posted as a single sticky PR comment (`<!-- semgrep-rules-comment -->`) that is updated in place on each run. Findings already recorded in [`baseline.json`](baseline.json) neither fail the job nor appear in detail on the comment. Baselined findings are also removed from the SARIF before it is uploaded (`node .semgrep/baseline.js sarif semgrep.json semgrep.sarif`), so code scanning opens alerts only for findings outside the baseline.
+CI fails on **new ERROR** findings and on an incomplete scan. New WARNING findings are review signal: they are posted as a single sticky PR comment (`<!-- semgrep-rules-comment -->`) that is updated in place on each run. Findings already recorded in [`baseline.json`](baseline.json) neither fail the job nor appear in detail on the comment. Baselined findings are also removed from the SARIF before it is uploaded (`node .semgrep/baseline.js sarif semgrep.json semgrep.sarif`), so code scanning opens alerts only for findings outside the baseline.
 
 Rules are written as classes with allowlists, not per-file lists. When a class would flood the current tree it ships as WARNING with the existing sites in the baseline, rather than path-excluding the offending files.
 
@@ -24,16 +24,17 @@ semgrep test .semgrep
 bash .semgrep/prove.sh
 ```
 
-CI-equivalent scan and baseline check (exits 1 on any ERROR not in the baseline, and lists every new finding):
+CI-equivalent scan and baseline check (exits 1 on any ERROR not in the baseline or an incomplete scan, and lists every new finding):
 
 ```bash
 semgrep scan \
   --config .semgrep \
   --metrics=off \
+  --timeout 60 \
   --exclude .semgrep \
   --json \
   --output semgrep.json \
-  src/Appwrite app/controllers app/init
+  src/Appwrite app/controllers app/init crates/appwrite apps
 node .semgrep/baseline.js check semgrep.json
 ```
 
@@ -43,8 +44,9 @@ Human-readable output for every finding, ignoring the baseline:
 semgrep scan \
   --config .semgrep \
   --metrics=off \
+  --timeout 60 \
   --exclude .semgrep \
-  src/Appwrite app/controllers app/init
+  src/Appwrite app/controllers app/init crates/appwrite apps
 ```
 
 ## Baseline
@@ -53,7 +55,7 @@ semgrep scan \
 
 Each entry is keyed on rule id, file path, and the matched source text with whitespace collapsed (extended to the next lines when the first line is short, such as a bare `$this`). When the match spans a module route chain, the `->setHttpPath(…)` line is appended, so the key names the route by method and path and a different route in the same file does not inherit its entry. The `line` field is informational. Edits elsewhere in the file that shift lines keep the entry matched, and identical lines in one file need one entry each. Editing the matched code itself makes it a new finding.
 
-`node .semgrep/baseline.js check semgrep.json` prints the total, how many are baselined, and the new ERROR / WARNING counts. It also lists baseline entries that no longer match, which is fine to leave until the next regeneration. Only new ERRORs fail the job.
+`node .semgrep/baseline.js check semgrep.json` prints the total, how many are baselined, and the new ERROR / WARNING counts. It also lists baseline entries that no longer match, which is fine to leave until the next regeneration. New ERRORs fail the job, and so does an incomplete scan: a rule or file Semgrep skipped (a timeout, for example), or no file scanned at all. A file it could only parse in part does not fail.
 
 Regenerate after fixing baselined sites, or when a new rule or an intentional known site should be accepted:
 
@@ -61,10 +63,11 @@ Regenerate after fixing baselined sites, or when a new rule or an intentional kn
 semgrep scan \
   --config .semgrep \
   --metrics=off \
+  --timeout 60 \
   --exclude .semgrep \
   --json \
   --output semgrep.json \
-  src/Appwrite app/controllers app/init
+  src/Appwrite app/controllers app/init crates/appwrite apps
 node .semgrep/baseline.js update semgrep.json
 ```
 
@@ -122,6 +125,22 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | An injected object (`VcsFactory $vcsFactory`); a `callable` param on a private method | ok |
 | `Permission::write/update/delete/create(Role::any() / Role::guests())` (migration history and mock excluded) | **WARNING** `permissive-write-permission` |
 
+### Rust
+
+| Pattern | Result |
+| --- | --- |
+| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers and `require_server(context)` actions allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
+| Same route served by PHP, or whose `labels:` is a named constant | ok |
+| `set_status(false)`, `disable()` or `Databases::unchecked()` in a service crate, or `skip()` around `get_document` / `find` / `find_one` of a non-allowlisted name | **ERROR** `authorization-bypass` |
+| Same `skip()` inside `if context.is_key() \|\| context.is_privileged()`, of an allowlisted or variable collection, or `mod tests` | ok |
+| `secret`, `password`, `token`, `jwt`, `*_token`, … as a value or inline `{secret}` in `tracing::*!`, `println!`, `dbg!` | **ERROR** `credential-exposure` |
+| `serialize_entry("secret", &model.secret)` for every caller, or a credential rule in a `Model` outside `sensitive(…)` | **ERROR** `credential-exposure` |
+| The words in a log message, `token.id`, `has_secret = …`, `render.sensitive` / `hide_credentials` / `credential(…)` | ok |
+| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map | **ERROR** `forwarded-header-read` |
+| `context.ip()`, `context.client_ip()`, `context.forwarded(…)` | ok |
+| `hyper_util` legacy client, `hyper::client::conn`, `reqwest`, `ureq`, `isahc`, `surf`, `curl`, … | **ERROR** `unshared-http-client` |
+| `utopia_client::Client` | ok |
+
 ## Rules
 
 | ID | Severity | What it flags |
@@ -157,18 +176,23 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | `php.appwrite.secret-compare-timing` | WARNING | Secret comparisons without `hash_equals()`. |
 | `php.appwrite.permissive-write-permission` | WARNING | Write / update / delete granted to `any` or `guests`. |
 | `php.appwrite.outbound-follow-redirects` | WARNING | Outbound clients that follow redirects. |
+| `rust.appwrite.authorization-bypass` | ERROR | Authorization turned off, or an ungated skip + named-collection load, in a service crate. |
+| `rust.appwrite.credential-exposure` | ERROR | Secrets, tokens or password hashes in a log line or an ungated response field. |
+| `rust.appwrite.forwarded-header-read` | ERROR | Forwarded client IP / host / proto headers read directly. |
+| `rust.appwrite.unshared-http-client` | ERROR | Outgoing HTTP that bypasses `utopia_client::Client`. |
+| `rust.appwrite.guest-route-without-abuse-limit` | WARNING | Guest-reachable Rust writes with no abuse limit. |
 
 ## Fixtures
 
-Each `*.yml` rule has a sibling `*.php` file with `// ruleid:` and `// ok:` annotations. `semgrep test .semgrep` checks those, not production code.
+Each `*.yml` rule has a sibling `*.php` or `*.rs` file with `// ruleid:` and `// ok:` annotations. `semgrep test .semgrep` checks those, not production code.
 
-`bash .semgrep/prove.sh` writes short-lived snippets under `src/Appwrite/Platform/Modules/Databases/_semgrep_prove/` (gitignored, removed on exit). It runs an ERROR-only scan (no baseline) on one known-bad snippet per ERROR rule, asserts the scan fails **with that rule id**, then asserts a file of house patterns (gated skip, allowlisted metadata skip, `PublicURL`, `redirectValidator`, `ALLOWED_HEADERS`, `getIP()`, `random_bytes`, safe `unserialize`, bound SQL, `basename`, httponly cookie, event-payload `showSensitive`) produces no ERROR.
+`bash .semgrep/prove.sh` writes short-lived snippets under `src/Appwrite/Platform/Modules/Databases/_semgrep_prove/` and `crates/appwrite/functions/src/_semgrep_prove/` (gitignored, removed on exit). It runs an ERROR-only scan (no baseline) on one known-bad snippet per ERROR rule, asserts the scan fails **with that rule id**, then asserts a file of house patterns (gated skip, allowlisted metadata skip, `PublicURL`, `redirectValidator`, `ALLOWED_HEADERS`, `getIP()`, `random_bytes`, safe `unserialize`, bound SQL, `basename`, httponly cookie, event-payload `showSensitive`) produces no ERROR.
 
 ## PR comment
 
 On `pull_request`, `Checks / Rules` writes `semgrep.json` and upserts one comment marked `<!-- semgrep-rules-comment -->`. Re-runs edit that comment. Same-repo PRs only (forks have no write token).
 
-Only findings outside the baseline are listed in detail. Baselined findings are summarized as per-rule counts in a collapsed `<details>` block. With no new findings the comment becomes an all-clear plus that summary. The comment step runs even when an earlier step fails; if `semgrep.json` is missing or unreadable (install, fixtures, proofs, or the scan failed), the comment says the scan did not complete and links the run instead of posting an all-clear.
+Only findings outside the baseline are listed in detail. Baselined findings are summarized as per-rule counts in a collapsed `<details>` block. With no new findings the comment becomes an all-clear plus that summary. The comment step runs even when an earlier step fails; if `semgrep.json` is missing, unreadable or incomplete (install, fixtures, proofs, or the scan failed), the comment says the scan did not complete and links the run instead of posting an all-clear.
 
 Findings are grouped by rule (full rule message once per group). `semgrep.json` carries no source lines or metavariables without a Semgrep login, so `.github/workflows/semgrep-comment.js` reads the matched file from the checkout and, per finding, prints:
 
@@ -185,3 +209,5 @@ New rules should add an entry to `explainers` in that script; without one the fi
 - Cross-site request checks on console routes. Origin and platform validation is centralized in `app/controllers/general.php`, not per route, so there is no per-route shape to match.
 - Taint from a guest `url` param to a distant outbound client call. The param-level `guest-url-without-publicurl` and `redirect-param-without-validator` rules cover the declaration instead.
 - Promoting the WARNING classes to ERROR. Each has live debt on the current tree (tracked in `baseline.json`); promote once that debt is cleared.
+- Rust routes whose scopes come from a module constant with a general name (`WRITE` in the TablesDB transactions), or whose labels are a named constant. Semgrep sees one file at a time. A test over the registered routes would cover both.
+- A Rust rule for a missing scope. `scopes:` is a required field of `route!`, and the request hook refuses a route with an empty list.
