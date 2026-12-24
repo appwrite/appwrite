@@ -200,6 +200,11 @@ pub(crate) async fn update(
                     stored = Some(done);
                     break;
                 }
+                // The status is stored: only a hook after its commit failed.
+                Err(error) if db.failed_after_commit(&error) => {
+                    commits.add(CommitState::Committed);
+                    break;
+                }
                 Err(error) if replayed.is_none() => {
                     fail(context, &commits, &db, id).await;
                     return Err(error.into());
@@ -293,7 +298,7 @@ async fn claim(
     expected: Option<usize>,
     writing: &AtomicBool,
 ) -> Result<Claim> {
-    let work = db.with_transaction(|| async move {
+    let work = replay::with_transaction(db, || async move {
         // A retry starts over: a failed attempt rolled its write back.
         writing.store(false, Ordering::SeqCst);
         let current = db.get_document("transactions", id, Vec::new(), true).await?;

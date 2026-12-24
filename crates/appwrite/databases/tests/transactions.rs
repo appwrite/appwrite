@@ -2378,9 +2378,10 @@ impl utopia_database::hook::Lifecycle for StatusDuringRead {
     }
 }
 
-struct WatchedReads(Arc<StatusDuringRead>);
+/// An edition that adds a hook to each database it opens.
+struct Watched<T>(Arc<T>);
 
-impl appwrite_core::platform::Hooks for WatchedReads {
+impl<T: utopia_database::hook::Lifecycle + 'static> appwrite_core::platform::Hooks for Watched<T> {
     fn databases_db<'a>(
         &'a self,
         context: &'a mut appwrite_core::platform::Context,
@@ -2394,6 +2395,93 @@ impl appwrite_core::platform::Hooks for WatchedReads {
             }
             Ok(opened)
         })
+    }
+}
+
+/// Fails after the commit of a write to a collection whose name ends in `suffix`, when the purge of
+/// its row is announced.
+struct RefusedPurge {
+    suffix: &'static str,
+    calls: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for RefusedPurge {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentPurged { collection, .. } = event
+            && collection.ends_with(self.suffix)
+        {
+            self.calls.fetch_add(1, SeqCst);
+            return Err(utopia_database::Error::database("refused by the hook"));
+        }
+        Ok(())
+    }
+}
+
+/// An edition that adds a hook to the project's database.
+struct WatchedProject<T>(Arc<T>);
+
+impl<T: utopia_database::hook::Lifecycle + 'static> appwrite_core::platform::Hooks for WatchedProject<T> {
+    fn database(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        db: &utopia_database::Database,
+    ) -> appwrite_core::Result<()> {
+        db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+        Ok(())
+    }
+}
+
+/// An error raised after a commit changes no transaction's outcome, whether the staged operations
+/// were committed or the transaction's status: each operation is written once, and its event, the
+/// usage and the cleanup are sent once.
+#[utopia_async::test]
+async fn an_error_raised_after_a_commit_keeps_the_outcome() {
+    for (test, project) in [("tx-after-replay", false), ("tx-after-claim", true)] {
+        let pools = pools_of(test, 1).await;
+        let seeded = support::seed(&pools).await;
+        let suffix = if project { "transactions" } else { seeded.books.clone().leak() };
+        let refused = Arc::new(RefusedPurge { suffix, calls: AtomicUsize::new(0) });
+        let hooks: Arc<dyn appwrite_core::platform::Hooks> =
+            if project { Arc::new(WatchedProject(refused.clone())) } else { Arc::new(Watched(refused.clone())) };
+        let sent = support::Arguments::default();
+        let redis = support::recording_redis(Default::default(), sent.clone());
+        let (platform, telemetry) = metered(&pools, redis, hooks).await;
+        let stack = Stack { platform, seeded, sent };
+        transaction_collections(&stack.seeded.db).await;
+        let key = key(&["documents.read", "documents.write"]);
+        let keyed = [("x-appwrite-key", key.as_str())];
+        let change = [("increment", Some("b1"), json!({"attribute": "pages", "value": 1}))];
+        stage(&stack, "changed", "pending", &[], &change).await;
+        stage(&stack, "undone", "pending", &[], &change).await;
+        stage(&stack, "empty", "pending", &[], &[]).await;
+
+        for (id, body, status) in [
+            ("changed", json!({"commit": true}), "committed"),
+            ("undone", json!({"rollback": true}), "rolled_back"),
+            ("empty", json!({"commit": true}), "committed"),
+        ] {
+            let target = format!("{}/{id}", TRANSACTIONS[0]);
+            let before = refused.calls.load(SeqCst);
+            let settled = write(&stack, "PATCH", &target, &keyed, body).await;
+            assert_eq!((settled.status, &settled.body["status"]), (200, &json!(status)), "{id}: {}", settled.raw);
+            let failed = refused.calls.load(SeqCst) > before;
+            assert_eq!(failed, project || id == "changed", "{test} {id}: the hook failed");
+            assert_eq!(stack.get(&target, &keyed).await.body["status"], status, "{test} {id}");
+
+            let usage = stack.usage().await;
+            let writes = usage.iter().filter(|metric| metric.0 == "databases.operations.writes").map(|metric| metric.1);
+            let changed = usize::from(id == "changed");
+            assert_eq!(writes.collect::<Vec<_>>(), vec![1; changed], "{test} {id}: {usage:?}");
+            assert_eq!(messages(&stack.sent, "PUBLISH", "realtime").len(), changed, "{test} {id}");
+            let cleanups = messages(&stack.sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+            let [cleanup] = &cleanups[..] else { panic!("{test} {id}: {cleanups:?}") };
+            assert_eq!(cleanup["payload"]["document"]["status"], status, "{test} {id}");
+            stack.sent.lock().unwrap().clear();
+        }
+        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 412, "{test}");
+        assert_eq!(commit_states(&telemetry), ["claimed", "committed", "claimed", "committed"], "{test}");
+        remove_databases(test);
     }
 }
 
@@ -2414,7 +2502,7 @@ async fn a_commit_stores_its_status_before_it_prepares_its_events() {
     let reads = Arc::new(StatusDuringRead { db: seeded.db.clone(), statuses: Default::default() });
     let sent = support::Arguments::default();
     let redis = support::recording_redis(Default::default(), sent.clone());
-    let (platform, telemetry) = metered(&pools, redis, Arc::new(WatchedReads(reads.clone()))).await;
+    let (platform, telemetry) = metered(&pools, redis, Arc::new(Watched(reads.clone()))).await;
     let stack = Stack { platform, seeded, sent };
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
