@@ -219,6 +219,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_COMPUTE_SIZE_LIMIT
@@ -832,6 +833,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
@@ -969,6 +971,7 @@ services:
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
+      - _APP_MAINTENANCE_INACTIVE_LOOP
       - _APP_ALERTS_INTERVAL
 
   appwrite-worker-stats-usage:
@@ -1273,6 +1276,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
@@ -1456,6 +1460,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_DATABASE_SHARED_TABLES
       - _APP_DOMAIN_SITES
       - _APP_BUILDS_VOLUME
@@ -1523,6 +1528,7 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
       - _APP_JOBS_HOST
       - _APP_JOBS_SECRET
       - _APP_COMPUTE_BUILD_SIZE_LIMIT
@@ -1767,6 +1773,39 @@ services:
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_DATABASE_SHARED_TABLES
+
+  # The inactive cohort's maintenance scheduler in Rust. It shares the claim of the PHP scheduler's
+  # inactive loop, so beside it one of the two publishes and the other stands by. It gets only the
+  # variables the PHP scheduler gets, so the two agree on the region, the claim and the queue.
+  appwrite-task-schedule-maintenance:
+    profiles:
+      - task-schedule-maintenance
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    container_name: appwrite-task-schedule-maintenance
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-task-schedule-maintenance
+    networks:
+      - appwrite
+    depends_on:
+      - redis
+    environment:
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
+      - _APP_MAINTENANCE_INACTIVE_INTERVAL
+      - _APP_MAINTENANCE_QUEUE_NAME
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_TELEMETRY_ENDPOINT_METRICS
 
   appwrite-worker-executions:
     restart: unless-stopped

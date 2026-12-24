@@ -22,6 +22,7 @@
 !app/config/function-frameworks.json
 !app/config/runtime-stages.json
 !app/config/services.json
+!app/config/variables.json
 !app/config/sdk-security.json
 !app/config/frameworks.json
 !app/config/regions.json
