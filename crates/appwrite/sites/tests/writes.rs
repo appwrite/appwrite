@@ -284,6 +284,11 @@ async fn a_log_is_deleted_by_a_tombstone() {
     assert!(inserts[0].request.contains("async_insert=0"), "{}", inserts[0].request);
     let row: Json = serde_json::from_str(inserts[0].sql.trim()).unwrap();
     assert_eq!(row["deleted"], 1, "{row}");
+    // Reads take the highest version of a log's key, and leave out a deleted one. This is the key
+    // of the log, and the rank of a delete, above that of every status.
+    let identity = ["projectId", "resourceInternalId", "id", "createdAt"].map(|column| row[column].as_str().unwrap());
+    assert_eq!(identity, ["p1", &stack.seeded.st1, "l1", "2099-01-01 00:00:00.000"]);
+    assert_eq!(row["version"].as_i64().unwrap() >> 60, 7, "{row}");
 }
 
 #[utopia_async::test]
