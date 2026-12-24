@@ -37,6 +37,7 @@ params! { spec GetVideoProfileParams {
 pub mod auth_methods;
 pub mod delete;
 pub mod get;
+pub mod integrity;
 pub mod keys;
 pub mod labels;
 pub mod mock_phones;
@@ -87,8 +88,10 @@ pub(crate) const ROUTES: &[Route] = &[
     platforms::windows::create::ROUTE,
     platforms::linux::create::ROUTE,
     platforms::web::update::ROUTE,
+    platforms::web::integrity::update::ROUTE,
     platforms::apple::update::ROUTE,
     platforms::android::update::ROUTE,
+    platforms::android::integrity::update::ROUTE,
     platforms::windows::update::ROUTE,
     platforms::linux::update::ROUTE,
     platforms::delete::ROUTE,
@@ -119,6 +122,10 @@ pub(crate) const ROUTES: &[Route] = &[
     policies::deny_corporate_email::update::ROUTE,
     policies::deny_realtime_guests::update::ROUTE,
     policies::account_devices::update::ROUTE,
+    policies::integrity::update::ROUTE,
+    integrity::debug_tokens::create::ROUTE,
+    integrity::debug_tokens::list::ROUTE,
+    integrity::debug_tokens::delete::ROUTE,
     videos::profiles::create::ROUTE,
     videos::profiles::list::ROUTE,
     videos::profiles::get::ROUTE,

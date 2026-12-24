@@ -241,6 +241,7 @@ fn schema(name: &str, p: &Value, catalogs: &Map<String, Value>) -> io::Result<Va
             | "Indexes"
             | "Insights"
             | "Installations"
+            | "IntegrityDebugTokens"
             | "Keys"
             | "LanguagesQueries"
             | "LimitOffset"

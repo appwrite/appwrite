@@ -315,6 +315,12 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     if declined && sent_on && result.is_err() && context.route.has_group(Group::Api) {
         abuse::give_back(&context).await;
     }
+    // PHP checks a request sent on again, and counts it.
+    if let Some(metric) = context.integrity
+        && !(declined && sent_on)
+    {
+        auth::integrity::publish(&context, metric).await;
+    }
     // The error hook still resolves the project (its name titles the error page).
     if result.is_err() && !context.route.has_group(Group::Api) && !context.route.has_group(Group::S3) {
         resources::project::resolve_alone(&mut context).await;

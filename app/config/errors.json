@@ -1387,6 +1387,36 @@
         "description": "This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID.",
         "code": 409
     },
+    "integrity_token_invalid": {
+        "name": "integrity_token_invalid",
+        "description": "This project requires an integrity token, and the request has none or it is invalid or expired. Create one with the Integrity service and send it in the X-Appwrite-Integrity header.",
+        "code": 401
+    },
+    "integrity_verification_failed": {
+        "name": "integrity_verification_failed",
+        "description": "The integrity provider did not verify the token. Make sure the request comes from your released app and the platform's integrity settings are correct.",
+        "code": 401
+    },
+    "integrity_platform_unsupported": {
+        "name": "integrity_platform_unsupported",
+        "description": "No integrity provider is set up for the platform this request comes from. Set one up in the platform's integrity settings.",
+        "code": 400
+    },
+    "integrity_provider_unavailable": {
+        "name": "integrity_provider_unavailable",
+        "description": "The integrity provider could not be reached, so the token could not be verified. Please try again later.",
+        "code": 503
+    },
+    "integrity_debug_token_not_found": {
+        "name": "integrity_debug_token_not_found",
+        "description": "Integrity debug token with the requested ID could not be found.",
+        "code": 404
+    },
+    "integrity_debug_token_already_exists": {
+        "name": "integrity_debug_token_already_exists",
+        "description": "Integrity debug token with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",
+        "code": 409
+    },
     "variable_not_found": {
         "name": "variable_not_found",
         "description": "Variable with the requested ID could not be found.",

@@ -3,6 +3,8 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Policies;
 
 use Appwrite\Auth\Passkey\Ceremony;
+use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Token;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -96,6 +98,7 @@ class Get extends Action
             'deny-realtime-guests' => Response::MODEL_POLICY_DENY_REALTIME_GUESTS,
             'passkey' => Response::MODEL_POLICY_PASSKEY,
             'account-devices' => Response::MODEL_POLICY_ACCOUNT_DEVICES,
+            'integrity' => Response::MODEL_POLICY_INTEGRITY,
         ];
     }
 
@@ -267,6 +270,14 @@ class Get extends Action
                     'enabled' => $auths['accountDevices'] ?? true,
                 ]),
                 Response::MODEL_POLICY_ACCOUNT_DEVICES,
+            ],
+            'integrity' => [
+                new Document([
+                    '$id' => 'integrity',
+                    'mode' => $auths['integrity'] ?? Mode::Disabled->value,
+                    'duration' => $auths['integrityDuration'] ?? Token::DURATION,
+                ]),
+                Response::MODEL_POLICY_INTEGRITY,
             ],
             default => null,
         };

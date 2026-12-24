@@ -647,7 +647,7 @@ fn get_platform_project(collection: &str, document: &Document) -> String {
             // [`get_project`] looks up a backup schedule's; unknown types have none
             _ => String::new(),
         },
-        "webhooks" | "installations" => text("projectInternalId"),
+        "webhooks" | "installations" | "platforms" => text("projectInternalId"),
         // A project's key belongs to it; organization and account keys to the console.
         "keys" => match text("resourceType").as_str() {
             "projects" => text("resourceInternalId"),

@@ -161,14 +161,18 @@ pub async fn owned_keys(platform: &Database, resource_type: &str, internal_id: &
     Ok(documents.iter().map(Key::from).collect())
 }
 
-/// A client platform (only what CORS / origin checks need).
+/// A client platform (only what CORS, origin and integrity checks need).
 #[derive(Debug, Clone)]
 pub struct Platform {
+    pub id: String,
     pub kind: String,
     pub hostname: String,
     pub key: String,
     /// Android signing certificate fingerprints (passkey origins).
     pub fingerprints: Vec<String>,
+    /// `integrity.provider`: who vouches for its clients. The provider's secrets beside it stay in
+    /// [`Project::document`].
+    pub integrity: Option<String>,
 }
 
 /// A webhook (only what event fan-out needs).
@@ -323,10 +327,12 @@ impl Project {
             onboarding: Some(Map::new()),
             keys: Vec::new(),
             platforms: vec![Platform {
+                id: String::new(),
                 kind: "web".into(),
                 hostname: "localhost".into(),
                 key: String::new(),
                 fingerprints: Vec::new(),
+                integrity: None,
             }],
             webhooks: Vec::new(),
             oauth_providers: Value::Object(oauth),
@@ -482,10 +488,12 @@ impl From<&Document> for Project {
                 .nested("platforms")
                 .into_iter()
                 .map(|p| Platform {
+                    id: p.id().to_owned(),
                     kind: p.string_or_empty("type"),
                     hostname: p.string_or_empty("hostname"),
                     key: p.string_or_empty("key"),
                     fingerprints: p.strings("fingerprints"),
+                    integrity: p.json("integrity").and_then(|i| i.get("provider")?.as_str().map(str::to_owned)),
                 })
                 .collect(),
             webhooks: d

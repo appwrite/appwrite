@@ -41,6 +41,12 @@
             "description": "The user session to authenticate with",
             "in": "header"
         },
+        "Integrity": {
+            "type": "apiKey",
+            "name": "X-Appwrite-Integrity",
+            "description": "The integrity token that proves the request comes from the project's app",
+            "in": "header"
+        },
         "Cookie": {
             "type": "apiKey",
             "name": "Cookie",
@@ -105,6 +111,7 @@
             "Locale",
             "Environment",
             "Session",
+            "Integrity",
             "Cookie",
             "ImpersonateUserId",
             "ImpersonateUserEmail",
@@ -120,6 +127,7 @@
             "Locale",
             "Environment",
             "Session",
+            "Integrity",
             "ForwardedUserAgent",
             "ForwardedIP",
             "Cookie",

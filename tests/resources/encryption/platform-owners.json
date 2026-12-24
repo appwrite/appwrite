@@ -387,6 +387,15 @@
             "owner": "42"
         },
         {
+            "name": "platforms",
+            "collection": "platforms",
+            "document": {
+                "projectId": "project42",
+                "projectInternalId": "42"
+            },
+            "owner": "42"
+        },
+        {
             "name": "users",
             "collection": "users",
             "document": {

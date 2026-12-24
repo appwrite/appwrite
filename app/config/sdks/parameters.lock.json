@@ -570,6 +570,26 @@
         "graphql.query": [
             "query"
         ],
+        "integrity.createDebugToken": [
+            "secret"
+        ],
+        "integrity.createPlayIntegrityToken": [],
+        "integrity.createProofOfWorkToken": [],
+        "integrity.createRecaptchaToken": [
+            "token",
+            "action"
+        ],
+        "integrity.createTurnstileToken": [
+            "token"
+        ],
+        "integrity.updatePlayIntegrityToken": [
+            "challengeId",
+            "token"
+        ],
+        "integrity.updateProofOfWorkToken": [
+            "challengeId",
+            "answer"
+        ],
         "locale.get": [],
         "locale.listCodes": [
             "total",
@@ -3290,6 +3310,10 @@
             "expire",
             "description"
         ],
+        "project.createIntegrityDebugToken": [
+            "debugTokenId",
+            "name"
+        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -3331,6 +3355,9 @@
         "project.delete": [],
         "project.deleteKey": [
             "keyId"
+        ],
+        "project.deleteIntegrityDebugToken": [
+            "debugTokenId"
         ],
         "project.deleteMockPhone": [
             "number"
@@ -3381,6 +3408,10 @@
             "queries",
             "total"
         ],
+        "project.listIntegrityDebugTokens": [
+            "queries",
+            "total"
+        ],
         "project.listMockPhones": [
             "queries",
             "total"
@@ -3410,6 +3441,13 @@
             "name",
             "applicationId",
             "fingerprints"
+        ],
+        "project.updateAndroidPlatformIntegrity": [
+            "platformId",
+            "serviceAccountJSON",
+            "cloudProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.updateApplePlatform": [
             "platformId",
@@ -3444,6 +3482,10 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateIntegrityPolicy": [
+            "mode",
+            "duration"
         ],
         "project.updateKey": [
             "keyId",
@@ -3936,6 +3978,11 @@
             "platformId",
             "name",
             "hostname"
+        ],
+        "project.updateWebPlatformIntegrity": [
+            "platformId",
+            "provider",
+            "secret"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
@@ -7864,6 +7911,10 @@
             "scopes",
             "duration"
         ],
+        "project.createIntegrityDebugToken": [
+            "debugTokenId",
+            "name"
+        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -7905,6 +7956,9 @@
         "project.delete": [],
         "project.deleteKey": [
             "keyId"
+        ],
+        "project.deleteIntegrityDebugToken": [
+            "debugTokenId"
         ],
         "project.deleteMockPhone": [
             "number"
@@ -7955,6 +8009,10 @@
             "queries",
             "total"
         ],
+        "project.listIntegrityDebugTokens": [
+            "queries",
+            "total"
+        ],
         "project.listMockPhones": [
             "queries",
             "total"
@@ -7984,6 +8042,13 @@
             "name",
             "applicationId",
             "fingerprints"
+        ],
+        "project.updateAndroidPlatformIntegrity": [
+            "platformId",
+            "serviceAccountJSON",
+            "cloudProjectNumber",
+            "deviceIntegrity",
+            "allowUnrecognizedVersion"
         ],
         "project.updateApplePlatform": [
             "platformId",
@@ -8018,6 +8083,10 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateIntegrityPolicy": [
+            "mode",
+            "duration"
         ],
         "project.updateKey": [
             "keyId",
@@ -8510,6 +8579,11 @@
             "platformId",
             "name",
             "hostname"
+        ],
+        "project.updateWebPlatformIntegrity": [
+            "platformId",
+            "provider",
+            "secret"
         ],
         "project.updateWindowsPlatform": [
             "platformId",

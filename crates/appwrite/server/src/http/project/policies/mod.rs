@@ -5,6 +5,7 @@ pub mod deny_disposable_email;
 pub mod deny_free_email;
 pub mod deny_realtime_guests;
 pub mod get;
+pub mod integrity;
 pub mod list;
 pub mod membership_privacy;
 pub mod mfa_factors;

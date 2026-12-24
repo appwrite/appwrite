@@ -16,11 +16,15 @@ use Appwrite\Event\Validator\Reason;
 use Appwrite\Extend\Exception;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
+use Appwrite\Integrity\Mode;
+use Appwrite\Integrity\Provider;
+use Appwrite\Integrity\Token as IntegrityToken;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
+use Appwrite\SDK\MethodType;
 use Appwrite\Usage\Context;
 use Appwrite\Utopia\Cache\ResponseCache;
 use Appwrite\Utopia\Database\Documents\User;
@@ -68,7 +72,9 @@ Http::init()
     ->inject('lock')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser) {
+    ->inject('usage')
+    ->inject('publisherForUsage')
+    ->action(function (Route $route, Request $request, Response $response, Database $dbForPlatform, Database $dbForProject, AuditContext $auditContext, Document $project, string $projectIdFromPath, User $user, ?Document $session, array $servers, string $mode, Document $team, ?Key $apiKey, Authorization $authorization, Lock $lock, Document $impersonatorUser, User $targetUser, Context $usage, UsagePublisher $publisherForUsage) {
 
         /**
          * Handle user authentication and session validation.
@@ -597,6 +603,42 @@ Http::init()
             && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
         ) {
             throw new AppwriteException(AppwriteException::GENERAL_API_DISABLED);
+        }
+
+        // Step 8c: Check app integrity
+        // One mode covers every platform: a client picks its own Origin, so a switch per platform would
+        // let it claim one without a check. Keys, privileged users and JWTs that sign a user of this
+        // project in (minted from a session that was itself checked) are trusted, as are routes a browser
+        // opens without headers: OAuth2 redirects and file or avatar URLs, and routes outside the SDKs.
+        // A JWT that signs nobody in, such as one from another project, is not trusted.
+        $integrity = Mode::tryFrom($project->getAttribute('auths', [])['integrity'] ?? '') ?? Mode::Disabled;
+        if (
+            $integrity !== Mode::Disabled
+            && $method instanceof Method
+            && ! \in_array($method->getType(), [MethodType::WEBAUTH, MethodType::LOCATION], true)
+            && $route->getLabel('integrity', true) !== false
+            && (empty($request->getHeaderLine('x-appwrite-jwt')) || $user->isEmpty())
+            && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
+        ) {
+            $provider = IntegrityToken::verify($request->getHeaderLine('x-appwrite-integrity'), $project);
+            if ($provider === null && $integrity === Mode::Enforced) {
+                throw new Exception(Exception::INTEGRITY_TOKEN_INVALID);
+            }
+
+            // Published now, from a copy that keeps the request's path, method, IP and hostname (web
+            // domain or Android package): the shutdown hook that publishes request usage is skipped
+            // when the request fails, and both counts must cover the same requests to give each
+            // platform's share of verified ones. Debug tokens pass but are counted apart.
+            $metric = match ($provider) {
+                null => METRIC_INTEGRITY_UNVERIFIED,
+                Provider::Debug => METRIC_INTEGRITY_DEBUG,
+                default => METRIC_INTEGRITY_VERIFIED,
+            };
+            $metrics = (clone $usage)->addMetric($metric, 1)->getMetrics();
+            $publisherForUsage->enqueue(new UsageMessage(
+                project: $project,
+                metrics: [\end($metrics)],
+            ));
         }
 
         // Step 9: Validate scope permissions

@@ -229,6 +229,7 @@ error_types! {
     TargetProviderInvalidType => ("target_provider_invalid_type", 400, "Target has an invalid provider type."),
     MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
+    IntegrityTokenInvalid => ("integrity_token_invalid", 401, "This project requires an integrity token, and the request has none or it is invalid or expired. Create one with the Integrity service and send it in the X-Appwrite-Integrity header."),
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP

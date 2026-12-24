@@ -179,6 +179,7 @@ pub enum Group {
     Escalations,
     GraphQL,
     Health,
+    Integrity,
     Locale,
     Migrations,
     Notifications,
@@ -247,6 +248,9 @@ pub struct Labels {
     /// `impersonation`: `None` refuses an impersonator's account writes
     /// only.
     pub impersonation: Option<Impersonation>,
+    /// `integrity`: `false` serves a client without an integrity token, for the routes that
+    /// create one.
+    pub integrity: bool,
     /// `adminMode` = `allow`: a console user in admin mode on a project may call this account
     /// write; without it, the write is refused.
     pub admin_mode: bool,
@@ -300,6 +304,7 @@ impl Labels {
         authentication: None,
         session_allow_active: false,
         impersonation: None,
+        integrity: true,
         admin_mode: false,
         error_page: false,
         any_origin: false,

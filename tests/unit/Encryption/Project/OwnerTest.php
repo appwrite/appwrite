@@ -62,6 +62,7 @@ final class OwnerTest extends TestCase
         'webhooks.httpPass' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalAccessToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'installations.personalRefreshToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
+        'platforms.integrity' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
         'users.password' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
         'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Owner::CONSOLE_PROJECT],
         'tokens.secret' => [['userInternalId' => '5'], Owner::CONSOLE_PROJECT],

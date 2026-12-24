@@ -23,11 +23,14 @@ final readonly class ReCaptcha
     }
 
     /**
-     * Returns true when Google verifies the token as human with at least the given score.
+     * Returns true when Google verifies the token as human with at least the given score
+     * and reports no error. When a hostname or an action is given, the token must also have
+     * been solved on that hostname, for that action. Over its quota Google still answers
+     * success with an error code, so any error code fails.
      *
      * @throws ClientExceptionInterface
      */
-    public function verify(string $response, string $ip, float $score = 0.5): bool
+    public function verify(string $response, string $ip, float $score = 0.5, string $hostname = '', string $action = ''): bool
     {
         $request = new Factory()->form(Method::POST, self::URL, [
             'secret' => $this->secret,
@@ -37,7 +40,15 @@ final readonly class ReCaptcha
 
         $body = \json_decode((string) $this->client->sendRequest($request)->getBody(), true);
 
-        if (!\is_array($body) || ($body['success'] ?? false) !== true) {
+        if (!\is_array($body) || ($body['success'] ?? false) !== true || !empty($body['error-codes'])) {
+            return false;
+        }
+
+        if ($hostname !== '' && ($body['hostname'] ?? null) !== $hostname) {
+            return false;
+        }
+
+        if ($action !== '' && ($body['action'] ?? null) !== $action) {
             return false;
         }
 

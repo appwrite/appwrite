@@ -1,7 +1,7 @@
 use crate::http::project::*;
 
 params! { spec Params {
-    param!("policyId", Field::PolicyId, "Policy ID. Can be one of: password-dictionary, password-history, password-strength, password-personal-data, password-pwned, password-rotation, session-alert, session-duration, session-invalidation, session-limit, user-limit, membership-privacy, mfa-factors, deny-aliased-email, deny-disposable-email, deny-free-email, deny-corporate-email, deny-realtime-guests, passkey, account-devices."),
+    param!("policyId", Field::PolicyId, "Policy ID. Can be one of: password-dictionary, password-history, password-strength, password-personal-data, password-pwned, password-rotation, session-alert, session-duration, session-invalidation, session-limit, user-limit, membership-privacy, mfa-factors, deny-aliased-email, deny-disposable-email, deny-free-email, deny-corporate-email, deny-realtime-guests, passkey, account-devices, integrity."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -12,6 +12,6 @@ pub const ROUTE: Route = route!(
     summary: "Get project policy",
     description: "Get a policy by its unique ID. This endpoint returns the current configuration for the requested project policy.",
     group: "policies", auth: &["Admin","Key"],
-    params: Params, responses: &[ok!("policyPasswordDictionary"), ok!("policyPasswordHistory"), ok!("policyPasswordStrength"), ok!("policyPasswordPersonalData"), ok!("policyPasswordPwned"), ok!("policyPasswordRotation"), ok!("policySessionAlert"), ok!("policySessionDuration"), ok!("policySessionInvalidation"), ok!("policySessionLimit"), ok!("policyUserLimit"), ok!("policyMembershipPrivacy"), ok!("policyMfaFactors"), ok!("policyDenyAliasedEmail"), ok!("policyDenyDisposableEmail"), ok!("policyDenyFreeEmail"), ok!("policyDenyCorporateEmail"), ok!("policyDenyRealtimeGuests"), ok!("policyPasskey"), ok!("policyAccountDevices")],
+    params: Params, responses: &[ok!("policyPasswordDictionary"), ok!("policyPasswordHistory"), ok!("policyPasswordStrength"), ok!("policyPasswordPersonalData"), ok!("policyPasswordPwned"), ok!("policyPasswordRotation"), ok!("policySessionAlert"), ok!("policySessionDuration"), ok!("policySessionInvalidation"), ok!("policySessionLimit"), ok!("policyUserLimit"), ok!("policyMembershipPrivacy"), ok!("policyMfaFactors"), ok!("policyDenyAliasedEmail"), ok!("policyDenyDisposableEmail"), ok!("policyDenyFreeEmail"), ok!("policyDenyCorporateEmail"), ok!("policyDenyRealtimeGuests"), ok!("policyPasskey"), ok!("policyAccountDevices"), ok!("policyIntegrity")],
     serve: Php,
 );
