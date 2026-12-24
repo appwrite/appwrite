@@ -23,6 +23,8 @@ pub(super) struct Kind {
     channel: &'static str,
     credentials: &'static [&'static str],
     options: &'static [&'static str],
+    /// An update enables it with an empty sender address too. A new one needs an address.
+    empty_sender: bool,
 }
 
 impl Kind {
@@ -31,10 +33,11 @@ impl Kind {
     pub const BIRD_EMAIL: Self = Self::new("bird", EMAIL, &["apiKey"], &["fromEmail"]);
     pub const BIRD_SMS: Self = Self::new("bird", SMS, &["apiKey"], &["from"]);
     pub const FCM: Self = Self::new("fcm", PUSH, &["serviceAccountJSON"], &[]);
-    pub const MAILGUN: Self = Self::new("mailgun", EMAIL, &["isEuRegion", "apiKey", "domain"], &["fromEmail"]);
+    pub const MAILGUN: Self =
+        Self::new("mailgun", EMAIL, &["isEuRegion", "apiKey", "domain"], &["fromEmail"]).with_empty_sender();
     pub const MSG91: Self = Self::new("msg91", SMS, &["templateId", "senderId", "authKey"], &[]);
-    pub const RESEND: Self = Self::new("resend", EMAIL, &["apiKey"], &["fromEmail"]);
-    pub const SENDGRID: Self = Self::new("sendgrid", EMAIL, &["apiKey"], &["fromEmail"]);
+    pub const RESEND: Self = Self::new("resend", EMAIL, &["apiKey"], &["fromEmail"]).with_empty_sender();
+    pub const SENDGRID: Self = Self::new("sendgrid", EMAIL, &["apiKey"], &["fromEmail"]).with_empty_sender();
     pub const SES: Self = Self::new("ses", EMAIL, &["accessKey", "secretKey", "region"], &["fromEmail"]);
     pub const SMTP: Self = Self::new("smtp", EMAIL, &["host"], &["fromEmail"]);
     pub const TELESIGN: Self = Self::new("telesign", SMS, &["customerId", "apiKey"], &["from"]);
@@ -49,18 +52,25 @@ impl Kind {
         credentials: &'static [&'static str],
         options: &'static [&'static str],
     ) -> Self {
-        Self { provider, channel, credentials, options }
+        Self { provider, channel, credentials, options, empty_sender: false }
     }
 
-    fn complete(&self, credentials: &Array, options: &Array) -> bool {
-        // `false` is an answer: Mailgun's region.
-        let filled = |values: &Array, key: &&str| match values.get_str(key) {
-            None | Some(Value::Null) => false,
-            Some(Value::Str(text)) => !text.is_empty(),
-            Some(_) => true,
-        };
-        self.credentials.iter().all(|key| filled(credentials, key))
-            && self.options.iter().all(|key| filled(options, key))
+    const fn with_empty_sender(self) -> Self {
+        Self { empty_sender: true, ..self }
+    }
+
+    fn complete(&self, credentials: &Array, options: &Array, set: fn(Option<&Value>) -> bool) -> bool {
+        self.credentials.iter().all(|key| filled(credentials.get_str(key)))
+            && self.options.iter().all(|key| set(options.get_str(key)))
+    }
+}
+
+/// `false` is an answer: Mailgun's region.
+fn filled(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Str(text)) => !text.is_empty(),
+        Some(_) => true,
     }
 }
 
@@ -133,7 +143,7 @@ impl NewProvider {
     /// Stores the provider, disabled if it lacks something.
     pub async fn create(self, context: &mut ActionContext<'_>, enabled: bool) -> Result<Response> {
         let Self { kind, id, name, credentials, options } = self;
-        let complete = kind.complete(&credentials, options.as_ref().unwrap_or(&Array::new()));
+        let complete = kind.complete(&credentials, options.as_ref().unwrap_or(&Array::new()), filled);
         let mut row = Document::default();
         row.put("$id", Value::from(id.as_str()));
         row.put("name", Value::from(name.as_str()));
@@ -225,8 +235,16 @@ impl Revision {
         }
     }
 
+    fn complete(&self) -> bool {
+        let Self { kind, credentials, options, .. } = self;
+        if kind.empty_sender {
+            return kind.complete(credentials, options, |value| value.is_some());
+        }
+        kind.complete(credentials, options, filled)
+    }
+
     pub async fn save(mut self, context: &mut ActionContext<'_>, enabled: Option<bool>) -> Result<Response> {
-        if enabled == Some(true) && !self.kind.complete(&self.credentials, &self.options) {
+        if enabled == Some(true) && !self.complete() {
             return Err(Error::new(ErrorType::ProviderMissingCredentials));
         }
         if let Some(enabled) = enabled {
