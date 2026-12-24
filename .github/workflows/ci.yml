@@ -1300,6 +1300,16 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
+      - name: Test the account routes over HTTP against MariaDB
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
+
   build-rust:
     name: Build / Rust
     needs: changes
