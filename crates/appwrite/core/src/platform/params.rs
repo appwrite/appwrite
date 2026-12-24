@@ -358,6 +358,12 @@ impl<'a> ActionContext<'a> {
         self.0.events.deletes.push(message);
     }
 
+    /// [`Self::queue_delete`], published now rather than after the answer.
+    pub async fn enqueue_delete(&self, kind: &str, document: Value) {
+        let message = crate::event::delete_message(&self.project().message_payload(), kind, document);
+        self.0.enqueue(&self.0.state.config.queue_deletes, &message).await;
+    }
+
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
         self.0.event_param(key, value);
     }

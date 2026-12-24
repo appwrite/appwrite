@@ -58,7 +58,7 @@ pub(crate) fn routes() -> Value {
         let mut actions = HashSet::new();
         let mut declarations = Vec::new();
         for route in module.routes() {
-            assert!(*routing != Routing::Php || !route.is_rust(), "unexpected handler in {name}");
+            assert!(*routing != Routing::Php || !(route.is_rust() || route.is_ready()), "unexpected handler in {name}");
             let Some(spec) = route.spec() else {
                 // Executable routes migrate incrementally. A PHP declaration always needs a contract.
                 assert!(route.is_rust(), "missing declaration for {name}.{}", route.name());

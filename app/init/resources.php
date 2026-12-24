@@ -1,7 +1,5 @@
 <?php
 
-use Appwrite\Autogravity\Client as AutogravityClient;
-use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Encryption\Project\Keys;
@@ -171,17 +169,6 @@ $container->set('jobs', function () {
 
     return new Jobs($client);
 }, []);
-
-$container->set('autogravity', function (Cache $cache) {
-    $host = System::getEnv('_APP_AUTOGRAVITY_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new AutogravityDetector($client === null ? null : new AutogravityClient($client), $cache);
-}, ['cache']);
 
 $container->set('telemetry', fn () => new NoTelemetry(), []);
 

@@ -13,7 +13,7 @@ Appwrite supports two topologies:
 
 Both topologies process the same queues with the same behavior. The choice only affects how many containers your instance runs and how you scale them.
 
-The mails, executions, screenshots, and webhooks queues and the resource stats scheduler are the exception. Their binaries — `appwrite-worker-mails`, `appwrite-worker-executions`, `appwrite-worker-screenshots`, `appwrite-worker-webhooks`, and `appwrite-task-stats-resources` — always run as their own containers, whichever topology you pick.
+The mails, executions, screenshots, and webhooks queues, the resource stats scheduler, and the maintenance scheduler for inactive projects are the exception. Their binaries — `appwrite-worker-mails`, `appwrite-worker-executions`, `appwrite-worker-screenshots`, `appwrite-worker-webhooks`, `appwrite-task-stats-resources`, and `appwrite-task-schedule-maintenance` — always run as their own containers, whichever topology you pick.
 
 # Combined topology {% #combined %}
 
@@ -69,7 +69,7 @@ The `docker-compose.separate.yml` override hides the combined containers so the 
 Never run the combined and separate containers together. Both consume the same queues, so each job would race between two consumers.
 {% /info %}
 
-The `appwrite-worker-mails`, `appwrite-worker-executions`, `appwrite-worker-screenshots`, and `appwrite-worker-webhooks` workers and the maintenance, interval, and `appwrite-task-stats-resources` tasks run as their own containers in both topologies.
+The `appwrite-worker-mails`, `appwrite-worker-executions`, `appwrite-worker-screenshots`, and `appwrite-worker-webhooks` workers and the maintenance, interval, `appwrite-task-stats-resources`, and `appwrite-task-schedule-maintenance` tasks run as their own containers in both topologies.
 
 # Choosing a topology {% #choosing %}
 
