@@ -7,7 +7,6 @@ use Appwrite\Utopia\Response\Model\Alert;
 use Appwrite\Utopia\Response\Model\Any;
 use Appwrite\Utopia\Response\Model\AttributeBigInt;
 use Appwrite\Utopia\Response\Model\AttributeRelationship;
-use Appwrite\Utopia\Response\Model\BaseList;
 use Appwrite\Utopia\Response\Model\ColumnBigInt;
 use Appwrite\Utopia\Response\Model\ColumnIndex;
 use Appwrite\Utopia\Response\Model\ColumnRelationship;
@@ -101,16 +100,4 @@ foreach (Model::allSchemas() as $type => $schema) {
     if (!Response::hasModel($type)) {
         Response::setModel(new Model($type));
     }
-}
-
-// List wrapper models
-foreach (\json_decode((string) \file_get_contents(__DIR__ . '/../config/models/lists.json'), true, 512, JSON_THROW_ON_ERROR) as $list) {
-    Response::setModel(new BaseList(
-        $list['name'],
-        $list['type'],
-        $list['key'],
-        $list['model'],
-        $list['paging'] ?? true,
-        $list['public'] ?? true
-    ));
 }

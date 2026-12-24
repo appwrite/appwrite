@@ -1,674 +1,766 @@
 {
-    "column": {
-        "name": "Column",
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "fullName",
-                "type": "string",
-                "default": ""
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "column": {
+            "title": "Column",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["fullName"]
+                },
+                "description": {
+                    "description": "Optional description for the column.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Name shown on the public profile."]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "status": {
+                    "description": "Column status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                    "type": "string",
+                    "enum": ["available", "processing", "deleting", "stuck", "failed"],
+                    "x-enum-name": "ColumnStatus",
+                    "default": "",
+                    "examples": ["available"]
+                },
+                "error": {
+                    "description": "Error message. Displays error generated on failure of creating or deleting an column.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "required": {
+                    "description": "Is column required?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "array": {
+                    "description": "Is column an array?",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "$createdAt": {
+                    "description": "Column creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Column update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
             },
-            "description": {
-                "description": "Optional description for the column.",
-                "example": "Name shown on the public profile.",
-                "type": "string",
-                "default": ""
-            },
-            "type": {
-                "description": "Column type.",
-                "example": "string",
-                "type": "string",
-                "default": ""
-            },
-            "status": {
-                "description": "Column status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
-                "example": "available",
-                "type": "enum",
-                "default": "",
-                "enum": [
-                    "available",
-                    "processing",
-                    "deleting",
-                    "stuck",
-                    "failed"
-                ],
-                "enumSDKName": "ColumnStatus"
-            },
-            "error": {
-                "description": "Error message. Displays error generated on failure of creating or deleting an column.",
-                "example": "string",
-                "type": "string",
-                "default": ""
-            },
-            "required": {
-                "description": "Is column required?",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "array": {
-                "required": false,
-                "description": "Is column an array?",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            },
-            "$createdAt": {
-                "description": "Column creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Column update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            }
-        }
-    },
-    "columnList": {
-        "name": "Columns List",
-        "rules": {
-            "total": {
-                "description": "Total number of columns in the given table.",
-                "example": 5,
-                "type": "integer",
-                "default": 0
-            },
-            "columns": {
-                "array": true,
-                "description": "List of columns.",
-                "type": [
-                    "columnBoolean",
-                    "columnBigint",
-                    "columnInteger",
-                    "columnFloat",
-                    "columnEmail",
-                    "columnEnum",
-                    "columnUrl",
-                    "columnIp",
-                    "columnDatetime",
-                    "columnRelationship",
-                    "columnPoint",
-                    "columnLine",
-                    "columnPolygon",
-                    "columnVarchar",
-                    "columnText",
-                    "columnMediumtext",
-                    "columnLongtext",
-                    "columnString"
-                ],
-                "default": []
-            }
-        }
-    },
-    "columnString": {
-        "name": "ColumnString",
-        "extends": "column",
-        "conditions": {
-            "type": "string"
+            "required": ["key", "description", "type", "status", "error", "required", "$createdAt", "$updatedAt"]
         },
-        "rules": {
-            "size": {
-                "description": "Column size.",
-                "example": 128,
-                "type": "integer",
-                "default": 0
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "default",
-                "type": "string",
-                "default": null
-            },
-            "encrypt": {
-                "required": false,
-                "description": "Defines whether this column is encrypted or not.",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "columnInteger": {
-        "name": "ColumnInteger",
-        "extends": "column",
-        "conditions": {
-            "type": "integer"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "count",
-                "type": "string",
-                "default": ""
-            },
-            "type": {
-                "description": "Column type.",
-                "example": "integer",
-                "type": "string",
-                "default": ""
-            },
-            "min": {
-                "required": false,
-                "description": "Minimum value to enforce for new documents.",
-                "example": 1,
-                "type": "integer",
-                "format": "int64",
-                "default": null
-            },
-            "max": {
-                "required": false,
-                "description": "Maximum value to enforce for new documents.",
-                "example": 10,
-                "type": "integer",
-                "format": "int64",
-                "default": null
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": 10,
-                "type": "integer",
-                "default": null
-            }
-        }
-    },
-    "columnBigint": {
-        "name": "ColumnBigInt",
-        "extends": "column",
-        "conditions": {
-            "type": "bigint"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "count",
-                "type": "string",
-                "default": ""
-            },
-            "type": {
-                "description": "Column type.",
-                "example": "bigint",
-                "type": "string",
-                "default": ""
-            },
-            "min": {
-                "required": false,
-                "description": "Minimum value to enforce for new documents.",
-                "example": 1,
-                "type": "integer",
-                "format": "int64",
-                "default": null
-            },
-            "max": {
-                "required": false,
-                "description": "Maximum value to enforce for new documents.",
-                "example": 10,
-                "type": "integer",
-                "format": "int64",
-                "default": null
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": 10,
-                "type": "integer",
-                "format": "int64",
-                "default": null
-            }
-        }
-    },
-    "columnFloat": {
-        "name": "ColumnFloat",
-        "extends": "column",
-        "conditions": {
-            "type": "double"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "percentageCompleted",
-                "type": "string",
-                "default": ""
-            },
-            "type": {
-                "description": "Column type.",
-                "example": "double",
-                "type": "string",
-                "default": ""
-            },
-            "min": {
-                "required": false,
-                "description": "Minimum value to enforce for new documents.",
-                "example": 1.5,
-                "type": "double",
-                "default": null
-            },
-            "max": {
-                "required": false,
-                "description": "Maximum value to enforce for new documents.",
-                "example": 10.5,
-                "type": "double",
-                "default": null
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": 2.5,
-                "type": "double",
-                "default": null
-            }
-        }
-    },
-    "columnBoolean": {
-        "name": "ColumnBoolean",
-        "extends": "column",
-        "conditions": {
-            "type": "boolean"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "isEnabled",
-                "type": "string",
-                "default": ""
-            },
-            "type": {
-                "description": "Column type.",
-                "example": "boolean",
-                "type": "string",
-                "default": ""
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": false,
-                "type": "boolean",
-                "default": null
-            }
-        }
-    },
-    "columnEmail": {
-        "name": "ColumnEmail",
-        "extends": "column",
-        "conditions": {
-            "type": "string",
-            "format": "email"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "userEmail",
-                "type": "string",
-                "default": ""
-            },
-            "format": {
-                "description": "String format.",
-                "example": "email",
-                "type": "string",
-                "default": "email"
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "default@example.com",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "columnEnum": {
-        "name": "ColumnEnum",
-        "extends": "column",
-        "conditions": {
-            "type": "string",
-            "format": "enum"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "status",
-                "type": "string",
-                "default": ""
-            },
-            "elements": {
-                "array": true,
-                "description": "Array of elements in enumerated type.",
-                "example": "element",
-                "type": "string",
-                "default": null
-            },
-            "format": {
-                "description": "String format.",
-                "example": "enum",
-                "type": "string",
-                "default": "enum"
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "element",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "columnIp": {
-        "name": "ColumnIP",
-        "extends": "column",
-        "conditions": {
-            "type": "string",
-            "format": "ip"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "ipAddress",
-                "type": "string",
-                "default": ""
-            },
-            "format": {
-                "description": "String format.",
-                "example": "ip",
-                "type": "string",
-                "default": "ip"
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "192.0.2.0",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "columnUrl": {
-        "name": "ColumnURL",
-        "extends": "column",
-        "conditions": {
-            "type": "string",
-            "format": "url"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "githubUrl",
-                "type": "string",
-                "default": ""
-            },
-            "format": {
-                "description": "String format.",
-                "example": "url",
-                "type": "string",
-                "default": "url"
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "https://example.com",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "columnDatetime": {
-        "name": "ColumnDatetime",
-        "extends": "column",
-        "conditions": {
-            "type": "datetime"
-        },
-        "rules": {
-            "key": {
-                "description": "Column Key.",
-                "example": "birthDay",
-                "type": "string",
-                "default": ""
-            },
-            "type": {
-                "description": "Column type.",
-                "example": "datetime",
-                "type": "string",
-                "default": ""
-            },
-            "format": {
-                "description": "ISO 8601 format.",
-                "example": "datetime",
-                "type": "datetime",
-                "default": "datetime"
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Only null is optional",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "columnRelationship": {
-        "name": "ColumnRelationship",
-        "extends": "column",
-        "conditions": {
-            "type": "relationship"
-        },
-        "rules": {
-            "relatedTable": {
-                "description": "The ID of the related table.",
-                "example": "table",
-                "type": "string",
-                "default": null
-            },
-            "relationType": {
-                "description": "The type of the relationship.",
-                "example": "oneToOne|oneToMany|manyToOne|manyToMany",
-                "type": "string",
-                "default": ""
-            },
-            "twoWay": {
-                "description": "Is the relationship two-way?",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            },
-            "twoWayKey": {
-                "description": "The key of the two-way relationship.",
-                "example": "string",
-                "type": "string",
-                "default": ""
-            },
-            "onDelete": {
-                "description": "How deleting the parent document will propagate to child documents.",
-                "example": "restrict|cascade|setNull",
-                "type": "string",
-                "default": "restrict"
-            },
-            "side": {
-                "description": "Whether this is the parent or child side of the relationship",
-                "example": "parent|child",
-                "type": "string",
-                "default": ""
-            }
-        }
-    },
-    "columnPoint": {
-        "name": "ColumnPoint",
-        "extends": "column",
-        "conditions": {
-            "type": "point"
-        },
-        "rules": {
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": [
-                    0,
-                    0
-                ],
-                "type": "array",
-                "default": null
-            }
-        }
-    },
-    "columnLine": {
-        "name": "ColumnLine",
-        "extends": "column",
-        "conditions": {
-            "type": "linestring"
-        },
-        "rules": {
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": [
-                    [
-                        0,
-                        0
-                    ],
-                    [
-                        1,
-                        1
-                    ]
-                ],
-                "type": "array",
-                "default": null
-            }
-        }
-    },
-    "columnPolygon": {
-        "name": "ColumnPolygon",
-        "extends": "column",
-        "conditions": {
-            "type": "polygon"
-        },
-        "rules": {
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": [
-                    [
-                        [
-                            0,
-                            0
-                        ],
-                        [
-                            0,
-                            10
+        "columnList": {
+            "title": "Columns List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of columns in the given table.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "columns": {
+                    "description": "List of columns.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/columnBoolean"
+                            },
+                            {
+                                "$ref": "#/$defs/columnBigint"
+                            },
+                            {
+                                "$ref": "#/$defs/columnInteger"
+                            },
+                            {
+                                "$ref": "#/$defs/columnFloat"
+                            },
+                            {
+                                "$ref": "#/$defs/columnEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/columnEnum"
+                            },
+                            {
+                                "$ref": "#/$defs/columnUrl"
+                            },
+                            {
+                                "$ref": "#/$defs/columnIp"
+                            },
+                            {
+                                "$ref": "#/$defs/columnDatetime"
+                            },
+                            {
+                                "$ref": "#/$defs/columnRelationship"
+                            },
+                            {
+                                "$ref": "#/$defs/columnPoint"
+                            },
+                            {
+                                "$ref": "#/$defs/columnLine"
+                            },
+                            {
+                                "$ref": "#/$defs/columnPolygon"
+                            },
+                            {
+                                "$ref": "#/$defs/columnVarchar"
+                            },
+                            {
+                                "$ref": "#/$defs/columnText"
+                            },
+                            {
+                                "$ref": "#/$defs/columnMediumtext"
+                            },
+                            {
+                                "$ref": "#/$defs/columnLongtext"
+                            },
+                            {
+                                "$ref": "#/$defs/columnString"
+                            }
                         ]
-                    ],
-                    [
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "columns"]
+        },
+        "columnString": {
+            "title": "ColumnString",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Column size.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["size"]
+        },
+        "columnInteger": {
+            "title": "ColumnInteger",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["count"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "integer",
+                    "default": "",
+                    "examples": ["integer"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [1]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [10]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnBigint": {
+            "title": "ColumnBigInt",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["count"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "bigint",
+                    "default": "",
+                    "examples": ["bigint"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [1]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnFloat": {
+            "title": "ColumnFloat",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["percentageCompleted"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "double",
+                    "default": "",
+                    "examples": ["double"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [1.5]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [10.5]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [2.5]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnBoolean": {
+            "title": "ColumnBoolean",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["isEnabled"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "boolean",
+                    "default": "",
+                    "examples": ["boolean"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnEmail": {
+            "title": "ColumnEmail",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["userEmail"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "email",
+                    "default": "email",
+                    "examples": ["email"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default@example.com"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "columnEnum": {
+            "title": "ColumnEnum",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["status"]
+                },
+                "elements": {
+                    "description": "Array of elements in enumerated type.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": null,
+                    "examples": ["element"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "enum",
+                    "default": "enum",
+                    "examples": ["enum"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["element"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "elements", "format"]
+        },
+        "columnIp": {
+            "title": "ColumnIP",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ipAddress"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "ip",
+                    "default": "ip",
+                    "examples": ["ip"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["192.0.2.0"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "columnUrl": {
+            "title": "ColumnURL",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["githubUrl"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "url",
+                    "default": "url",
+                    "examples": ["url"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["https://example.com"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "columnDatetime": {
+            "title": "ColumnDatetime",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["birthDay"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "datetime",
+                    "default": "",
+                    "examples": ["datetime"]
+                },
+                "format": {
+                    "description": "ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "datetime",
+                    "examples": ["datetime"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Only null is optional",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["key", "type", "format"]
+        },
+        "columnRelationship": {
+            "title": "ColumnRelationship",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "relatedTable": {
+                    "description": "The ID of the related table.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["table"]
+                },
+                "relationType": {
+                    "description": "The type of the relationship.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["oneToOne|oneToMany|manyToOne|manyToMany"]
+                },
+                "twoWay": {
+                    "description": "Is the relationship two-way?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "twoWayKey": {
+                    "description": "The key of the two-way relationship.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "onDelete": {
+                    "description": "How deleting the parent document will propagate to child documents.",
+                    "type": "string",
+                    "default": "restrict",
+                    "examples": ["restrict|cascade|setNull"]
+                },
+                "side": {
+                    "description": "Whether this is the parent or child side of the relationship",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["parent|child"]
+                },
+                "type": {
+                    "const": "relationship"
+                }
+            },
+            "required": ["relatedTable", "relationType", "twoWay", "twoWayKey", "onDelete", "side"]
+        },
+        "columnPoint": {
+            "title": "ColumnPoint",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [0, 0]
+                    ]
+                },
+                "type": {
+                    "const": "point"
+                }
+            }
+        },
+        "columnLine": {
+            "title": "ColumnLine",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
                         [
-                            10,
-                            10
-                        ],
-                        [
-                            0,
-                            0
+                            [0, 0],
+                            [1, 1]
                         ]
                     ]
-                ],
-                "type": "array",
-                "default": null
+                },
+                "type": {
+                    "const": "linestring"
+                }
             }
-        }
-    },
-    "columnVarchar": {
-        "name": "ColumnVarchar",
-        "extends": "column",
-        "conditions": {
-            "type": "varchar"
         },
-        "rules": {
-            "size": {
-                "description": "Column size.",
-                "example": 128,
-                "type": "integer",
-                "default": 0
-            },
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "default",
-                "type": "string",
-                "default": null
-            },
-            "encrypt": {
-                "required": false,
-                "description": "Defines whether this column is encrypted or not.",
-                "example": false,
-                "type": "boolean",
-                "default": false
+        "columnPolygon": {
+            "title": "ColumnPolygon",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [
+                            [
+                                [0, 0],
+                                [0, 10]
+                            ],
+                            [
+                                [10, 10],
+                                [0, 0]
+                            ]
+                        ]
+                    ]
+                },
+                "type": {
+                    "const": "polygon"
+                }
             }
-        }
-    },
-    "columnText": {
-        "name": "ColumnText",
-        "extends": "column",
-        "conditions": {
-            "type": "text"
         },
-        "rules": {
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "default",
-                "type": "string",
-                "default": null
+        "columnVarchar": {
+            "title": "ColumnVarchar",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Column size.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "varchar"
+                }
             },
-            "encrypt": {
-                "required": false,
-                "description": "Defines whether this column is encrypted or not.",
-                "example": false,
-                "type": "boolean",
-                "default": false
+            "required": ["size"]
+        },
+        "columnText": {
+            "title": "ColumnText",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "text"
+                }
             }
-        }
-    },
-    "columnMediumtext": {
-        "name": "ColumnMediumtext",
-        "extends": "column",
-        "conditions": {
-            "type": "mediumtext"
         },
-        "rules": {
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "default",
-                "type": "string",
-                "default": null
-            },
-            "encrypt": {
-                "required": false,
-                "description": "Defines whether this column is encrypted or not.",
-                "example": false,
-                "type": "boolean",
-                "default": false
+        "columnMediumtext": {
+            "title": "ColumnMediumtext",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "mediumtext"
+                }
             }
-        }
-    },
-    "columnLongtext": {
-        "name": "ColumnLongtext",
-        "extends": "column",
-        "conditions": {
-            "type": "longtext"
         },
-        "rules": {
-            "default": {
-                "required": false,
-                "description": "Default value for column when not provided. Cannot be set when column is required.",
-                "example": "default",
-                "type": "string",
-                "default": null
-            },
-            "encrypt": {
-                "required": false,
-                "description": "Defines whether this column is encrypted or not.",
-                "example": false,
-                "type": "boolean",
-                "default": false
+        "columnLongtext": {
+            "title": "ColumnLongtext",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "longtext"
+                }
             }
         }
     }

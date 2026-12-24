@@ -431,7 +431,7 @@ mod tests {
             ("target", encode(&TargetModel { target: &Target::default() })),
             ("message", encode(&Message::from(&message).model(false).unwrap())),
         ] {
-            let keys: Vec<_> = schemas[model_key]["rules"].as_object().unwrap().keys().collect();
+            let keys: Vec<_> = schemas["$defs"][model_key]["properties"].as_object().unwrap().keys().collect();
             let rendered: Map<String, Json> = serde_json::from_str(&encoded).unwrap();
             assert_eq!(rendered.keys().collect::<Vec<_>>(), keys, "{model_key}");
         }

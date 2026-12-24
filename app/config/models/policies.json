@@ -1,458 +1,630 @@
 {
-    "policyList": {
-        "name": "Policies List",
-        "rules": {
-            "total": {
-                "description": "Total number of policies in the given project.",
-                "example": 10,
-                "type": "integer",
-                "default": 0
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "policyList": {
+            "title": "Policies List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of policies in the given project.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [10]
+                },
+                "policies": {
+                    "description": "List of policies.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/policyPasswordDictionary"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordHistory"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordStrength"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordPersonalData"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordPwned"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasswordRotation"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionAlert"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionDuration"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionInvalidation"
+                            },
+                            {
+                                "$ref": "#/$defs/policySessionLimit"
+                            },
+                            {
+                                "$ref": "#/$defs/policyUserLimit"
+                            },
+                            {
+                                "$ref": "#/$defs/policyMembershipPrivacy"
+                            },
+                            {
+                                "$ref": "#/$defs/policyMfaFactors"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyAliasedEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyDisposableEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyFreeEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyCorporateEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/policyDenyRealtimeGuests"
+                            },
+                            {
+                                "$ref": "#/$defs/policyPasskey"
+                            },
+                            {
+                                "$ref": "#/$defs/policyAccountDevices"
+                            }
+                        ]
+                    },
+                    "default": []
+                }
             },
-            "policies": {
-                "array": true,
-                "description": "List of policies.",
-                "type": [
-                    "policyPasswordDictionary",
-                    "policyPasswordHistory",
-                    "policyPasswordStrength",
-                    "policyPasswordPersonalData",
-                    "policyPasswordPwned",
-                    "policyPasswordRotation",
-                    "policySessionAlert",
-                    "policySessionDuration",
-                    "policySessionInvalidation",
-                    "policySessionLimit",
-                    "policyUserLimit",
-                    "policyMembershipPrivacy",
-                    "policyMfaFactors",
-                    "policyDenyAliasedEmail",
-                    "policyDenyDisposableEmail",
-                    "policyDenyFreeEmail",
-                    "policyDenyCorporateEmail",
-                    "policyDenyRealtimeGuests",
-                    "policyPasskey",
-                    "policyAccountDevices"
-                ],
-                "default": []
-            }
-        }
-    },
-    "policyPasswordDictionary": {
-        "name": "Policy Password Dictionary",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "password-dictionary"
+            "required": ["total", "policies"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether password dictionary policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+        "policyPasswordDictionary": {
+            "title": "Policy Password Dictionary",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether password dictionary policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "denyList": {
+                    "description": "Custom passwords blocked by case-sensitive equality when enabled.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["AcmeDefault123!"]
+                    ]
+                },
+                "$id": {
+                    "const": "password-dictionary"
+                }
             },
-            "denyList": {
-                "array": true,
-                "description": "Custom passwords blocked by case-sensitive equality when enabled.",
-                "example": [
-                    "AcmeDefault123!"
-                ],
-                "type": "string",
-                "default": []
-            }
-        }
-    },
-    "policyPasswordHistory": {
-        "name": "Policy Password History",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "password-history"
+            "required": ["enabled", "denyList"]
         },
-        "rules": {
-            "total": {
-                "description": "Password history length. A value of 0 means the policy is disabled.",
-                "example": 5,
-                "type": "integer",
-                "default": 0
-            }
-        }
-    },
-    "policyPasswordStrength": {
-        "name": "Policy Password Strength",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "password-strength"
-        },
-        "rules": {
-            "min": {
-                "description": "Minimum password length required for user passwords.",
-                "example": 12,
-                "type": "integer",
-                "default": 8
+        "policyPasswordHistory": {
+            "title": "Policy Password History",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "total": {
+                    "description": "Password history length. A value of 0 means the policy is disabled.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "$id": {
+                    "const": "password-history"
+                }
             },
-            "uppercase": {
-                "description": "Whether passwords must include at least one uppercase letter.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": ["total"]
+        },
+        "policyPasswordStrength": {
+            "title": "Policy Password Strength",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "min": {
+                    "description": "Minimum password length required for user passwords.",
+                    "type": "integer",
+                    "default": 8,
+                    "examples": [12]
+                },
+                "uppercase": {
+                    "description": "Whether passwords must include at least one uppercase letter.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "lowercase": {
+                    "description": "Whether passwords must include at least one lowercase letter.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "number": {
+                    "description": "Whether passwords must include at least one number.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "symbols": {
+                    "description": "Whether passwords must include at least one symbol.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "password-strength"
+                }
             },
-            "lowercase": {
-                "description": "Whether passwords must include at least one lowercase letter.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": ["min", "uppercase", "lowercase", "number", "symbols"]
+        },
+        "policyPasswordPersonalData": {
+            "title": "Policy Password Personal Data",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether password personal data policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "denyList": {
+                    "description": "Custom terms blocked by case-insensitive substring matching when enabled.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["appwrite"]
+                    ]
+                },
+                "$id": {
+                    "const": "password-personal-data"
+                }
             },
-            "number": {
-                "description": "Whether passwords must include at least one number.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": ["enabled", "denyList"]
+        },
+        "policyPasswordPwned": {
+            "title": "Policy Password Pwned",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether passwords are checked against known data breaches and the result recorded on the user.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "sessions": {
+                    "description": "Whether a sign-in with a breached password is refused until the password is reset.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "users": {
+                    "description": "Whether a breached password is rejected when a user signs up or sets a new password.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "$id": {
+                    "const": "password-pwned"
+                }
             },
-            "symbols": {
-                "description": "Whether passwords must include at least one symbol.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyPasswordPersonalData": {
-        "name": "Policy Password Personal Data",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "password-personal-data"
+            "required": ["enabled", "sessions", "users"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether password personal data policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+        "policyPasswordRotation": {
+            "title": "Policy Password Rotation",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether expired passwords require a reset before email/password sign-in.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "maxAge": {
+                    "description": "Maximum password age in seconds.",
+                    "type": "integer",
+                    "default": 31536000,
+                    "examples": [31536000]
+                },
+                "$id": {
+                    "const": "password-rotation"
+                }
             },
-            "denyList": {
-                "array": true,
-                "description": "Custom terms blocked by case-insensitive substring matching when enabled.",
-                "example": [
-                    "appwrite"
-                ],
-                "type": "string",
-                "default": []
-            }
-        }
-    },
-    "policyPasswordPwned": {
-        "name": "Policy Password Pwned",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "password-pwned"
+            "required": ["enabled", "maxAge"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether passwords are checked against known data breaches and the result recorded on the user.",
-                "example": true,
-                "type": "boolean",
-                "default": true
+        "policySessionAlert": {
+            "title": "Policy Session Alert",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether session alert policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "session-alert"
+                }
             },
-            "sessions": {
-                "description": "Whether a sign-in with a breached password is refused until the password is reset.",
-                "example": false,
-                "type": "boolean",
-                "default": false
+            "required": ["enabled"]
+        },
+        "policySessionDuration": {
+            "title": "Policy Session Duration",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "duration": {
+                    "description": "Session duration in seconds.",
+                    "type": "integer",
+                    "default": 31536000,
+                    "examples": [3600]
+                },
+                "$id": {
+                    "const": "session-duration"
+                }
             },
-            "users": {
-                "description": "Whether a breached password is rejected when a user signs up or sets a new password.",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyPasswordRotation": {
-        "name": "Policy Password Rotation",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "password-rotation"
+            "required": ["duration"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether expired passwords require a reset before email/password sign-in.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+        "policySessionInvalidation": {
+            "title": "Policy Session Invalidation",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether session invalidation policy is enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "session-invalidation"
+                }
             },
-            "maxAge": {
-                "description": "Maximum password age in seconds.",
-                "example": 31536000,
-                "type": "integer",
-                "default": 31536000
-            }
-        }
-    },
-    "policySessionAlert": {
-        "name": "Policy Session Alert",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "session-alert"
+            "required": ["enabled"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether session alert policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policySessionDuration": {
-        "name": "Policy Session Duration",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "session-duration"
-        },
-        "rules": {
-            "duration": {
-                "description": "Session duration in seconds.",
-                "example": 3600,
-                "type": "integer",
-                "default": 31536000
-            }
-        }
-    },
-    "policySessionInvalidation": {
-        "name": "Policy Session Invalidation",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "session-invalidation"
-        },
-        "rules": {
-            "enabled": {
-                "description": "Whether session invalidation policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": true
-            }
-        }
-    },
-    "policySessionLimit": {
-        "name": "Policy Session Limit",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "session-limit"
-        },
-        "rules": {
-            "total": {
-                "description": "Maximum number of sessions allowed per user. A value of 0 means the policy is disabled.",
-                "example": 10,
-                "type": "integer",
-                "default": 0
-            }
-        }
-    },
-    "policyUserLimit": {
-        "name": "Policy User Limit",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "user-limit"
-        },
-        "rules": {
-            "total": {
-                "description": "Maximum number of users allowed in the project. A value of 0 means the policy is disabled.",
-                "example": 100,
-                "type": "integer",
-                "default": 0
-            }
-        }
-    },
-    "policyMembershipPrivacy": {
-        "name": "Policy Membership Privacy",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "membership-privacy"
-        },
-        "rules": {
-            "userId": {
-                "description": "Whether user ID is visible in memberships.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+        "policySessionLimit": {
+            "title": "Policy Session Limit",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "total": {
+                    "description": "Maximum number of sessions allowed per user. A value of 0 means the policy is disabled.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [10]
+                },
+                "$id": {
+                    "const": "session-limit"
+                }
             },
-            "userEmail": {
-                "description": "Whether user email is visible in memberships.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "userPhone": {
-                "description": "Whether user phone is visible in memberships.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "userName": {
-                "description": "Whether user name is visible in memberships.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "userMFA": {
-                "description": "Whether user MFA status is visible in memberships.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "userAccessedAt": {
-                "description": "Whether user last access time is visible in memberships.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyMfaFactors": {
-        "name": "Policy MFA Factors",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "mfa-factors"
+            "required": ["total"]
         },
-        "rules": {
-            "totp": {
-                "description": "Whether TOTP can be used to complete an MFA challenge.",
-                "example": true,
-                "type": "boolean",
-                "default": true
+        "policyUserLimit": {
+            "title": "Policy User Limit",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "total": {
+                    "description": "Maximum number of users allowed in the project. A value of 0 means the policy is disabled.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "$id": {
+                    "const": "user-limit"
+                }
             },
-            "email": {
-                "description": "Whether email can be used to complete an MFA challenge.",
-                "example": true,
-                "type": "boolean",
-                "default": true
+            "required": ["total"]
+        },
+        "policyMembershipPrivacy": {
+            "title": "Policy Membership Privacy",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "userId": {
+                    "description": "Whether user ID is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userEmail": {
+                    "description": "Whether user email is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userPhone": {
+                    "description": "Whether user phone is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userName": {
+                    "description": "Whether user name is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userMFA": {
+                    "description": "Whether user MFA status is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "userAccessedAt": {
+                    "description": "Whether user last access time is visible in memberships.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "membership-privacy"
+                }
             },
-            "phone": {
-                "description": "Whether phone (SMS) can be used to complete an MFA challenge.",
-                "example": true,
-                "type": "boolean",
-                "default": true
+            "required": ["userId", "userEmail", "userPhone", "userName", "userMFA", "userAccessedAt"]
+        },
+        "policyMfaFactors": {
+            "title": "Policy MFA Factors",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "totp": {
+                    "description": "Whether TOTP can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "email": {
+                    "description": "Whether email can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "phone": {
+                    "description": "Whether phone (SMS) can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "custom": {
+                    "description": "Whether the custom factor can be used to complete an MFA challenge.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "mfa-factors"
+                }
             },
-            "custom": {
-                "description": "Whether the custom factor can be used to complete an MFA challenge.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyPasskey": {
-        "name": "Policy Passkey",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "passkey"
+            "required": ["totp", "email", "phone", "custom"]
         },
-        "rules": {
-            "rpId": {
-                "description": "Relying party ID passkeys are bound to. Empty until configured.",
-                "example": "example.com",
-                "type": "string",
-                "default": ""
+        "policyPasskey": {
+            "title": "Policy Passkey",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "rpId": {
+                    "description": "Relying party ID passkeys are bound to. Empty until configured.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["example.com"]
+                },
+                "origins": {
+                    "description": "Web origins passkeys work on, from the project's platforms on the relying party ID and a localhost web platform. Read-only.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["https://app.example.com", "http://localhost"]
+                    ]
+                },
+                "$id": {
+                    "const": "passkey"
+                }
             },
-            "origins": {
-                "array": true,
-                "description": "Web origins passkeys work on, from the project's platforms on the relying party ID and a localhost web platform. Read-only.",
-                "example": [
-                    "https://app.example.com",
-                    "http://localhost"
-                ],
-                "type": "string",
-                "default": []
-            }
-        }
-    },
-    "policyDenyAliasedEmail": {
-        "name": "Policy Deny Aliased Email",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "deny-aliased-email"
+            "required": ["rpId", "origins"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether the deny aliased email policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyDenyDisposableEmail": {
-        "name": "Policy Deny Disposable Email",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "deny-disposable-email"
+        "policyDenyAliasedEmail": {
+            "title": "Policy Deny Aliased Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny aliased email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-aliased-email"
+                }
+            },
+            "required": ["enabled"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether the deny disposable email policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyDenyFreeEmail": {
-        "name": "Policy Deny Free Email",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "deny-free-email"
+        "policyDenyDisposableEmail": {
+            "title": "Policy Deny Disposable Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny disposable email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-disposable-email"
+                }
+            },
+            "required": ["enabled"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether the deny free email policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyDenyCorporateEmail": {
-        "name": "Policy Deny Corporate Email",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "deny-corporate-email"
+        "policyDenyFreeEmail": {
+            "title": "Policy Deny Free Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny free email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-free-email"
+                }
+            },
+            "required": ["enabled"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether the deny non-corporate email policy is enabled.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyDenyRealtimeGuests": {
-        "name": "Policy Deny Realtime Guests",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "deny-realtime-guests"
+        "policyDenyCorporateEmail": {
+            "title": "Policy Deny Corporate Email",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether the deny non-corporate email policy is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-corporate-email"
+                }
+            },
+            "required": ["enabled"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether guests are stopped from subscribing to realtime channels.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "policyAccountDevices": {
-        "name": "Policy Account Devices",
-        "extends": "policyBase",
-        "conditions": {
-            "$id": "account-devices"
+        "policyDenyRealtimeGuests": {
+            "title": "Policy Deny Realtime Guests",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether guests are stopped from subscribing to realtime channels.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "deny-realtime-guests"
+                }
+            },
+            "required": ["enabled"]
         },
-        "rules": {
-            "enabled": {
-                "description": "Whether account devices are enabled. When disabled, new account devices can no longer be created.",
-                "example": true,
-                "type": "boolean",
-                "default": true
-            }
+        "policyAccountDevices": {
+            "title": "Policy Account Devices",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "bases.json#/$defs/policyBase"
+                }
+            ],
+            "properties": {
+                "enabled": {
+                    "description": "Whether account devices are enabled. When disabled, new account devices can no longer be created.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "$id": {
+                    "const": "account-devices"
+                }
+            },
+            "required": ["enabled"]
         }
     }
 }

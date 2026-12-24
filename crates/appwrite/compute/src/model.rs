@@ -498,19 +498,21 @@ mod tests {
     fn schema_rules(model_key: &str) -> Vec<(String, serde_json::Value, bool, bool, bool)> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/compute.json");
         let schemas: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let rules = schemas[model_key]["rules"].as_object().unwrap();
-        rules
+        let schema = &schemas["$defs"][model_key];
+        let required = schema["required"].as_array().unwrap();
+        schema["properties"]
+            .as_object()
+            .unwrap()
             .iter()
-            .map(|(name, rule)| {
-                let default = if rule.get("defaultNow").and_then(|v| v.as_bool()).unwrap_or(false) {
+            .map(|(name, property)| {
+                let flag = |keyword: &str| property[keyword] == true;
+                let default = if flag("x-default-now") {
                     serde_json::Value::String("DateTime::now()".to_owned())
                 } else {
-                    rule.get("default").cloned().unwrap_or(serde_json::Value::Null)
+                    property["default"].clone()
                 };
-                let required = rule.get("required").and_then(|v| v.as_bool()).unwrap_or(true);
-                let array = rule.get("array").and_then(|v| v.as_bool()).unwrap_or(false);
-                let sensitive = rule.get("sensitive").and_then(|v| v.as_bool()).unwrap_or(false);
-                (name.clone(), default, required, array, sensitive)
+                let required = required.iter().any(|key| key == name);
+                (name.clone(), default, required, property.get("items").is_some(), flag("x-sensitive"))
             })
             .collect()
     }

@@ -1,1489 +1,1716 @@
 {
-    "user": {
-        "name": "User",
-        "rules": {
-            "$id": {
-                "description": "User ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "User creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "User update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "name": {
-                "description": "User name.",
-                "example": "John Doe",
-                "type": "string",
-                "default": ""
-            },
-            "password": {
-                "required": false,
-                "description": "Hashed user password.",
-                "example": "$argon2id$v=19$m=2048,t=4,p=3$aUZjLnliVWRINmFNTWMudg$5S+x+7uA31xFnrHFT47yFwcJeaP0w92L/4LdgrVRXxE",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "hash": {
-                "required": false,
-                "description": "Password hashing algorithm.",
-                "example": "argon2",
-                "credential": true,
-                "type": "string",
-                "default": ""
-            },
-            "hashOptions": {
-                "required": false,
-                "description": "Password hashing algorithm configuration.",
-                "example": {},
-                "credential": true,
-                "type": [
-                    "algoArgon2",
-                    "algoScrypt",
-                    "algoScryptModified",
-                    "algoBcrypt",
-                    "algoPhpass",
-                    "algoSha",
-                    "algoMd5"
-                ],
-                "default": []
-            },
-            "registration": {
-                "description": "User registration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "status": {
-                "description": "User status. Pass `true` for enabled and `false` for disabled.",
-                "example": true,
-                "type": "boolean",
-                "default": true
-            },
-            "labels": {
-                "array": true,
-                "description": "Labels for the user.",
-                "example": [
-                    "vip"
-                ],
-                "type": "string",
-                "default": []
-            },
-            "passwordUpdate": {
-                "description": "Password update time in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "email": {
-                "description": "User email address.",
-                "example": "john@appwrite.io",
-                "type": "string",
-                "default": ""
-            },
-            "phone": {
-                "description": "User phone number in E.164 format.",
-                "example": "+4930901820",
-                "type": "string",
-                "default": ""
-            },
-            "emailVerification": {
-                "description": "Email verification status.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "emailCanonical": {
-                "required": false,
-                "description": "Canonical form of the user email address.",
-                "example": "john@appwrite.io",
-                "type": "string",
-                "default": ""
-            },
-            "emailIsFree": {
-                "required": false,
-                "description": "Whether the user email is from a free email provider.",
-                "example": true,
-                "type": "boolean",
-                "default": null
-            },
-            "emailIsDisposable": {
-                "required": false,
-                "description": "Whether the user email is from a disposable email provider.",
-                "example": false,
-                "type": "boolean",
-                "default": null
-            },
-            "emailIsCorporate": {
-                "required": false,
-                "description": "Whether the user email is from a corporate domain.",
-                "example": true,
-                "type": "boolean",
-                "default": null
-            },
-            "emailIsCanonical": {
-                "required": false,
-                "description": "Whether the user email is in its canonical form.",
-                "example": true,
-                "type": "boolean",
-                "default": null
-            },
-            "passwordPwned": {
-                "required": false,
-                "description": "Whether the password was found in a known data breach the last time it was checked. Null when the password has never been checked.",
-                "example": false,
-                "type": "boolean",
-                "default": null
-            },
-            "phoneVerification": {
-                "description": "Phone verification status.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "mfa": {
-                "description": "Multi factor authentication status.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "prefs": {
-                "description": "User preferences as a key-value object",
-                "example": {
-                    "theme": "pink",
-                    "timezone": "UTC"
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "user": {
+            "title": "User",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
                 },
-                "type": "preferences",
-                "default": {}
-            },
-            "targets": {
-                "array": true,
-                "description": "A user-owned message receiver. A single user may have multiple e.g. emails, phones, and a browser. Each target is registered with a single provider.",
-                "example": [],
-                "type": "target",
-                "default": []
-            },
-            "accessedAt": {
-                "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "impersonator": {
-                "required": false,
-                "description": "Whether the user can impersonate other users.",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            },
-            "impersonatorUserId": {
-                "required": false,
-                "description": "ID of the original actor performing the impersonation. Present only when the current request is impersonating another user. Internal audit logs attribute the action to this user, while the impersonated target is recorded only in internal audit payload data.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "algoMd5": {
-        "name": "AlgoMD5",
-        "conditions": {
-            "type": "md5"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "md5",
-                "type": "string",
-                "default": "md5"
-            }
-        }
-    },
-    "algoSha": {
-        "name": "AlgoSHA",
-        "conditions": {
-            "type": "sha"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "sha",
-                "type": "string",
-                "default": "sha"
-            }
-        }
-    },
-    "algoPhpass": {
-        "name": "AlgoPHPass",
-        "conditions": {
-            "type": "phpass"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "phpass",
-                "type": "string",
-                "default": "phpass"
-            }
-        }
-    },
-    "algoBcrypt": {
-        "name": "AlgoBcrypt",
-        "conditions": {
-            "type": "bcrypt"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "bcrypt",
-                "type": "string",
-                "default": "bcrypt"
-            }
-        }
-    },
-    "algoScrypt": {
-        "name": "AlgoScrypt",
-        "conditions": {
-            "type": "scrypt"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "scrypt",
-                "type": "string",
-                "default": "scrypt"
-            },
-            "costCpu": {
-                "description": "CPU complexity of computed hash.",
-                "example": 8,
-                "type": "integer",
-                "default": 8
-            },
-            "costMemory": {
-                "description": "Memory complexity of computed hash.",
-                "example": 14,
-                "type": "integer",
-                "default": 14
-            },
-            "costParallel": {
-                "description": "Parallelization of computed hash.",
-                "example": 1,
-                "type": "integer",
-                "default": 1
-            },
-            "length": {
-                "description": "Length used to compute hash.",
-                "example": 64,
-                "type": "integer",
-                "default": 64
-            }
-        }
-    },
-    "algoScryptModified": {
-        "name": "AlgoScryptModified",
-        "conditions": {
-            "type": "scryptMod"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "scryptMod",
-                "type": "string",
-                "default": "scryptMod"
-            },
-            "salt": {
-                "description": "Salt used to compute hash.",
-                "example": "UxLMreBr6tYyjQ==",
-                "type": "string",
-                "default": ""
-            },
-            "saltSeparator": {
-                "description": "Separator used to compute hash.",
-                "example": "Bw==",
-                "type": "string",
-                "default": ""
-            },
-            "signerKey": {
-                "description": "Key used to compute hash.",
-                "example": "XyEKE9RcTDeLEsL/RjwPDBv/RqDl8fb3gpYEOQaPihbxf1ZAtSOHCjuAAa7Q3oHpCYhXSN9tizHgVOwn6krflQ==",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            }
-        }
-    },
-    "algoArgon2": {
-        "name": "AlgoArgon2",
-        "conditions": {
-            "type": "argon2"
-        },
-        "rules": {
-            "type": {
-                "description": "Algo type.",
-                "example": "argon2",
-                "type": "string",
-                "default": "argon2"
-            },
-            "memoryCost": {
-                "description": "Memory used to compute hash.",
-                "example": 65536,
-                "type": "integer",
-                "default": 0
-            },
-            "timeCost": {
-                "description": "Amount of time consumed to compute hash",
-                "example": 4,
-                "type": "integer",
-                "default": 0
-            },
-            "threads": {
-                "description": "Number of threads used to compute hash.",
-                "example": 3,
-                "type": "integer",
-                "default": 0
-            }
-        }
-    },
-    "account": {
-        "name": "Account",
-        "rules": {
-            "$id": {
-                "description": "User ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "User creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "User update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "name": {
-                "description": "User name.",
-                "example": "John Doe",
-                "type": "string",
-                "default": ""
-            },
-            "registration": {
-                "description": "User registration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "status": {
-                "description": "User status. Pass `true` for enabled and `false` for disabled.",
-                "example": true,
-                "type": "boolean",
-                "default": true
-            },
-            "labels": {
-                "array": true,
-                "description": "Labels for the user.",
-                "example": [
-                    "vip"
-                ],
-                "type": "string",
-                "default": []
-            },
-            "passwordUpdate": {
-                "description": "Password update time in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "email": {
-                "description": "User email address.",
-                "example": "john@appwrite.io",
-                "type": "string",
-                "default": ""
-            },
-            "phone": {
-                "description": "User phone number in E.164 format.",
-                "example": "+4930901820",
-                "type": "string",
-                "default": ""
-            },
-            "emailVerification": {
-                "description": "Email verification status.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "emailCanonical": {
-                "required": false,
-                "description": "Canonical form of the user email address.",
-                "example": "john@appwrite.io",
-                "type": "string",
-                "default": ""
-            },
-            "emailIsFree": {
-                "required": false,
-                "description": "Whether the user email is from a free email provider.",
-                "example": true,
-                "type": "boolean",
-                "default": null
-            },
-            "emailIsDisposable": {
-                "required": false,
-                "description": "Whether the user email is from a disposable email provider.",
-                "example": false,
-                "type": "boolean",
-                "default": null
-            },
-            "emailIsCorporate": {
-                "required": false,
-                "description": "Whether the user email is from a corporate domain.",
-                "example": true,
-                "type": "boolean",
-                "default": null
-            },
-            "emailIsCanonical": {
-                "required": false,
-                "description": "Whether the user email is in its canonical form.",
-                "example": true,
-                "type": "boolean",
-                "default": null
-            },
-            "passwordPwned": {
-                "required": false,
-                "description": "Whether the password was found in a known data breach the last time it was checked. Null when the password has never been checked.",
-                "example": false,
-                "type": "boolean",
-                "default": null
-            },
-            "phoneVerification": {
-                "description": "Phone verification status.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "mfa": {
-                "description": "Multi factor authentication status.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "prefs": {
-                "description": "User preferences as a key-value object",
-                "example": {
-                    "theme": "pink",
-                    "timezone": "UTC"
+                "$createdAt": {
+                    "description": "User creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
                 },
-                "type": "preferences",
-                "default": {}
-            },
-            "targets": {
-                "array": true,
-                "description": "A user-owned message receiver. A single user may have multiple e.g. emails, phones, and a browser. Each target is registered with a single provider.",
-                "example": [],
-                "type": "target",
-                "default": []
-            },
-            "accessedAt": {
-                "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "impersonator": {
-                "required": false,
-                "description": "Whether the user can impersonate other users.",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            },
-            "impersonatorUserId": {
-                "required": false,
-                "description": "ID of the original actor performing the impersonation. Present only when the current request is impersonating another user. Internal audit logs attribute the action to this user, while the impersonated target is recorded only in internal audit payload data.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": null
-            }
-        }
-    },
-    "preferences": {
-        "name": "Preferences",
-        "any": true,
-        "rules": []
-    },
-    "session": {
-        "name": "Session",
-        "rules": {
-            "$id": {
-                "description": "Session ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Session creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Session update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5bb8c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "userName": {
-                "description": "Name of the user the session belongs to. Lets a client label the account, for example in an account switcher.",
-                "example": "John Doe",
-                "type": "string",
-                "default": ""
-            },
-            "expire": {
-                "description": "Session expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "provider": {
-                "description": "Session Provider.",
-                "example": "email",
-                "type": "string",
-                "default": ""
-            },
-            "providerUid": {
-                "description": "Session Provider User ID.",
-                "example": "user@example.com",
-                "type": "string",
-                "default": ""
-            },
-            "providerAccessToken": {
-                "description": "Session Provider Access Token.",
-                "example": "MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "providerAccessTokenExpiry": {
-                "description": "The date of when the access token expires in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "providerRefreshToken": {
-                "description": "Session Provider Refresh Token.",
-                "example": "MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "ip": {
-                "description": "IP in use when the session was created.",
-                "example": "127.0.0.1",
-                "type": "string",
-                "default": ""
-            },
-            "osCode": {
-                "description": "Operating system code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/os.json).",
-                "example": "Mac",
-                "type": "string",
-                "default": ""
-            },
-            "osName": {
-                "description": "Operating system name.",
-                "example": "Mac",
-                "type": "string",
-                "default": ""
-            },
-            "osVersion": {
-                "description": "Operating system version.",
-                "example": "Mac",
-                "type": "string",
-                "default": ""
-            },
-            "clientType": {
-                "description": "Client type.",
-                "example": "browser",
-                "type": "string",
-                "default": ""
-            },
-            "clientCode": {
-                "description": "Client code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/clients.json).",
-                "example": "CM",
-                "type": "string",
-                "default": ""
-            },
-            "clientName": {
-                "description": "Client name.",
-                "example": "Chrome Mobile iOS",
-                "type": "string",
-                "default": ""
-            },
-            "clientVersion": {
-                "description": "Client version.",
-                "example": "84.0",
-                "type": "string",
-                "default": ""
-            },
-            "clientEngine": {
-                "description": "Client engine name.",
-                "example": "WebKit",
-                "type": "string",
-                "default": ""
-            },
-            "clientEngineVersion": {
-                "description": "Client engine name.",
-                "example": "605.1.15",
-                "type": "string",
-                "default": ""
-            },
-            "deviceName": {
-                "description": "Device name.",
-                "example": "smartphone",
-                "type": "string",
-                "default": ""
-            },
-            "deviceBrand": {
-                "description": "Device brand name.",
-                "example": "Google",
-                "type": "string",
-                "default": ""
-            },
-            "deviceModel": {
-                "description": "Device model name.",
-                "example": "Nexus 5",
-                "type": "string",
-                "default": ""
-            },
-            "countryCode": {
-                "description": "Country two-character ISO 3166-1 alpha code.",
-                "example": "US",
-                "type": "string",
-                "default": ""
-            },
-            "countryName": {
-                "description": "Country name.",
-                "example": "United States",
-                "type": "string",
-                "default": ""
-            },
-            "current": {
-                "description": "Returns true if this the current user session.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "factors": {
-                "array": true,
-                "description": "Returns a list of active session factors.",
-                "example": [
-                    "email"
-                ],
-                "type": "string",
-                "default": []
-            },
-            "secret": {
-                "description": "Secret used to authenticate the user. Only included if the request was made with an API key",
-                "example": "5e5bb8c16897e",
-                "sensitive": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "mfaUpdatedAt": {
-                "description": "Most recent date in ISO 8601 format when the session successfully passed MFA challenge.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            }
-        }
-    },
-    "device": {
-        "name": "Device",
-        "rules": {
-            "$id": {
-                "description": "Device ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Device creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Device update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "expire": {
-                "description": "Device expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "activeSessionId": {
-                "description": "ID of the session that is currently active on the device. Empty when no session is active, for example right after the active session was deleted.",
-                "example": "5e5bb8c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "sessions": {
-                "array": true,
-                "description": "List of sessions the device holds. Switch between them to change the active account.",
-                "example": [],
-                "type": "session",
-                "default": []
-            },
-            "secret": {
-                "description": "Secret used to authenticate the device. Carried by the device cookie; only included in the response if the request was made with an API key.",
-                "example": "5e5bb8c16897e",
-                "sensitive": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            }
-        }
-    },
-    "identity": {
-        "name": "Identity",
-        "rules": {
-            "$id": {
-                "description": "Identity ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Identity creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Identity update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5bb8c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "provider": {
-                "description": "Identity Provider.",
-                "example": "email",
-                "type": "string",
-                "default": ""
-            },
-            "providerUid": {
-                "description": "ID of the User in the Identity Provider.",
-                "example": "5e5bb8c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "providerEmail": {
-                "description": "Email of the User in the Identity Provider.",
-                "example": "user@example.com",
-                "type": "string",
-                "default": ""
-            },
-            "providerAccessToken": {
-                "description": "Identity Provider Access Token.",
-                "example": "MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "providerAccessTokenExpiry": {
-                "description": "The date of when the access token expires in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "providerRefreshToken": {
-                "description": "Identity Provider Refresh Token.",
-                "example": "MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "providerIdToken": {
-                "description": "Identity Provider ID token (JWT) from the most recent native sign-in. Empty for identities created through the browser OAuth2 flow.",
-                "example": "eyJhbGciOiJSUzI1NiIsImtpZCI6IjBhYzNmMWQwNWExYjhlN2YifQ.eyJzdWIiOiIxMTAxNjk0ODQ0NzQzODYyNzYzMzQifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            }
-        }
-    },
-    "token": {
-        "name": "Token",
-        "rules": {
-            "$id": {
-                "description": "Token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Token creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5ea5c168bb8",
-                "type": "string",
-                "default": ""
-            },
-            "secret": {
-                "description": "Token secret key. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
-                "sensitive": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "expire": {
-                "description": "Token expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "phrase": {
-                "description": "Security phrase of a token. Empty if security phrase was not requested when creating a token. It includes randomly generated phrase which is also sent in the external resource such as email.",
-                "example": "Golden Fox",
-                "type": "string",
-                "default": ""
-            }
-        }
-    },
-    "jwt": {
-        "name": "JWT",
-        "rules": {
-            "jwt": {
-                "description": "JWT encoded string.",
-                "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            }
-        }
-    },
-    "team": {
-        "name": "Team",
-        "rules": {
-            "$id": {
-                "description": "Team ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Team creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Team update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "name": {
-                "description": "Team name.",
-                "example": "VIP",
-                "type": "string",
-                "default": ""
-            },
-            "total": {
-                "description": "Total number of team members.",
-                "example": 7,
-                "type": "integer",
-                "default": 0
-            },
-            "prefs": {
-                "description": "Team preferences as a key-value object",
-                "example": {
-                    "theme": "pink",
-                    "timezone": "UTC"
+                "$updatedAt": {
+                    "description": "User update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
                 },
-                "type": "preferences",
-                "default": {}
-            }
-        }
-    },
-    "membership": {
-        "name": "Membership",
-        "rules": {
-            "$id": {
-                "description": "Membership ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Membership creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Membership update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "userName": {
-                "description": "User name. Hide this attribute by toggling membership privacy in the Console.",
-                "example": "John Doe",
-                "type": "string",
-                "default": ""
-            },
-            "userEmail": {
-                "description": "User email address. Hide this attribute by toggling membership privacy in the Console.",
-                "example": "john@appwrite.io",
-                "type": "string",
-                "default": ""
-            },
-            "userPhone": {
-                "description": "User phone number. Hide this attribute by toggling membership privacy in the Console.",
-                "example": "+1 555 555 5555",
-                "type": "string",
-                "default": ""
-            },
-            "teamId": {
-                "description": "Team ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "teamName": {
-                "description": "Team name.",
-                "example": "VIP",
-                "type": "string",
-                "default": ""
-            },
-            "invited": {
-                "description": "Date, the user has been invited to join the team in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "joined": {
-                "description": "Date, the user has accepted the invitation to join the team in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "confirm": {
-                "description": "User confirmation status, true if the user has joined the team or false otherwise.",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            },
-            "mfa": {
-                "description": "Multi factor authentication status, true if the user has MFA enabled or false otherwise. Hide this attribute by toggling membership privacy in the Console.",
-                "example": false,
-                "type": "boolean",
-                "default": false
-            },
-            "userAccessedAt": {
-                "description": "Most recent access date in ISO 8601 format. Show this attribute by toggling membership privacy in the Console.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "roles": {
-                "array": true,
-                "description": "User list of roles",
-                "example": [
-                    "owner"
-                ],
-                "type": "string",
-                "default": []
-            }
-        }
-    },
-    "authProvider": {
-        "name": "AuthProvider",
-        "rules": {
-            "key": {
-                "description": "Auth Provider.",
-                "example": "github",
-                "type": "string",
-                "default": ""
-            },
-            "name": {
-                "description": "Auth Provider name.",
-                "example": "GitHub",
-                "type": "string",
-                "default": ""
-            },
-            "appId": {
-                "description": "OAuth 2.0 application ID.",
-                "example": "259125845563242502",
-                "type": "string",
-                "default": ""
-            },
-            "secret": {
-                "description": "OAuth 2.0 application secret. Might be JSON string if provider requires extra configuration. This property is write-only and always returned empty.",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "enabled": {
-                "description": "Auth Provider is active and can be used to create session.",
-                "type": "boolean",
-                "default": false
-            }
-        }
-    },
-    "mfaChallenge": {
-        "name": "MFA Challenge",
-        "rules": {
-            "$id": {
-                "description": "Token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Token creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5ea5c168bb8",
-                "type": "string",
-                "default": ""
-            },
-            "expire": {
-                "description": "Token expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            }
-        }
-    },
-    "mfaChallengeSecret": {
-        "name": "MFA Challenge Secret",
-        "rules": {
-            "$id": {
-                "description": "Token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Token creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5ea5c168bb8",
-                "type": "string",
-                "default": ""
-            },
-            "expire": {
-                "description": "Token expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "code": {
-                "description": "Challenge code to be delivered to the end user through a custom channel.",
-                "example": "446372",
-                "credential": true,
-                "type": "string",
-                "format": "password",
-                "default": ""
-            }
-        }
-    },
-    "tokenSecret": {
-        "name": "Token Secret",
-        "rules": {
-            "$id": {
-                "description": "Token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Token creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "userId": {
-                "description": "User ID.",
-                "example": "5e5ea5c168bb8",
-                "type": "string",
-                "default": ""
-            },
-            "secret": {
-                "description": "Token secret key. Exchange it for a session with the create session endpoint.",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "expire": {
-                "description": "Token expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "phrase": {
-                "description": "Security phrase of a token. Empty if security phrase was not requested when creating a token. It includes randomly generated phrase which is also sent in the external resource such as email.",
-                "example": "Golden Fox",
-                "type": "string",
-                "default": ""
-            }
-        }
-    },
-    "qrToken": {
-        "name": "QR Token",
-        "rules": {
-            "$id": {
-                "description": "QR token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "QR token creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "secret": {
-                "description": "QR token secret. Only included when the token is created. Keep it on the device that is signing in: it reads the token status and, once the token is approved, it is exchanged for a session with the create session endpoint.",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "url": {
-                "description": "URL to show as a QR code. It is the URL the token was created with, with the token ID added as the `tokenId` query parameter.",
-                "example": "https://example.com/approve?tokenId=bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "phrase": {
-                "description": "Security phrase of the token. Empty if a security phrase was not requested when creating the token. Show it on both devices so the user can confirm they match before approving.",
-                "example": "Golden Fox",
-                "type": "string",
-                "default": ""
-            },
-            "status": {
-                "description": "QR token status. Possible values are: `pending`, `approved`, `rejected`, or `expired`.",
-                "example": "pending",
-                "type": "string",
-                "default": "pending"
-            },
-            "expire": {
-                "description": "QR token expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "ip": {
-                "description": "IP in use when the token was created: the IP of the device that is signing in.",
-                "example": "127.0.0.1",
-                "type": "string",
-                "default": ""
-            },
-            "osCode": {
-                "description": "Operating system code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/os.json).",
-                "example": "Mac",
-                "type": "string",
-                "default": ""
-            },
-            "osName": {
-                "description": "Operating system name.",
-                "example": "Mac",
-                "type": "string",
-                "default": ""
-            },
-            "osVersion": {
-                "description": "Operating system version.",
-                "example": "Mac",
-                "type": "string",
-                "default": ""
-            },
-            "clientType": {
-                "description": "Client type.",
-                "example": "browser",
-                "type": "string",
-                "default": ""
-            },
-            "clientCode": {
-                "description": "Client code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/clients.json).",
-                "example": "CM",
-                "type": "string",
-                "default": ""
-            },
-            "clientName": {
-                "description": "Client name.",
-                "example": "Chrome Mobile iOS",
-                "type": "string",
-                "default": ""
-            },
-            "clientVersion": {
-                "description": "Client version.",
-                "example": "84.0",
-                "type": "string",
-                "default": ""
-            },
-            "clientEngine": {
-                "description": "Client engine name.",
-                "example": "WebKit",
-                "type": "string",
-                "default": ""
-            },
-            "clientEngineVersion": {
-                "description": "Client engine version.",
-                "example": "605.1.15",
-                "type": "string",
-                "default": ""
-            },
-            "deviceName": {
-                "description": "Device name.",
-                "example": "smartphone",
-                "type": "string",
-                "default": ""
-            },
-            "deviceBrand": {
-                "description": "Device brand name.",
-                "example": "Google",
-                "type": "string",
-                "default": ""
-            },
-            "deviceModel": {
-                "description": "Device model name.",
-                "example": "Nexus 5",
-                "type": "string",
-                "default": ""
-            },
-            "countryCode": {
-                "description": "Country two-character ISO 3166-1 alpha code.",
-                "example": "US",
-                "type": "string",
-                "default": ""
-            },
-            "countryName": {
-                "description": "Country name.",
-                "example": "United States",
-                "type": "string",
-                "default": ""
-            }
-        }
-    },
-    "qrTokenApproval": {
-        "name": "QR Token Approval",
-        "rules": {
-            "tokenId": {
-                "description": "QR token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "status": {
-                "description": "QR token status. Possible values are: `pending`, `approved`, `rejected`, or `expired`.",
-                "example": "approved",
-                "type": "string",
-                "default": "pending"
-            },
-            "userId": {
-                "description": "ID of the user who approved the token. Empty unless the token is approved.",
-                "example": "5e5ea5c168bb8",
-                "type": "string",
-                "default": ""
-            }
-        }
-    },
-    "passkey": {
-        "name": "Passkey",
-        "rules": {
-            "$id": {
-                "description": "Passkey ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Passkey creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Passkey update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "name": {
-                "description": "Passkey name.",
-                "example": "My laptop",
-                "type": "string",
-                "default": ""
-            },
-            "accessedAt": {
-                "description": "Most recent sign-in with this passkey in ISO 8601 format. Empty until the passkey is used to sign in.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            }
-        }
-    },
-    "passkeyChallenge": {
-        "name": "Passkey Challenge",
-        "rules": {
-            "$id": {
-                "description": "Challenge ID. When signing in, pass it back with the credential to receive a token.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Challenge creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "passkeyId": {
-                "description": "ID of the passkey being registered. Empty for sign-in challenges.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "expire": {
-                "description": "Challenge expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "publicKey": {
-                "description": "WebAuthn options in JSON form. Pass them to `PublicKeyCredential.parseCreationOptionsFromJSON()` when registering, or `PublicKeyCredential.parseRequestOptionsFromJSON()` when signing in.",
-                "example": {
-                    "challenge": "PBN-3LnR1ZxSSpC0TgJsbUu92mcdgErmvtne916-yPs",
-                    "rpId": "example.com",
-                    "userVerification": "required"
+                "name": {
+                    "description": "User name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
                 },
-                "type": "json",
-                "default": {}
-            }
-        }
-    },
-    "mfaRecoveryCodes": {
-        "name": "MFA Recovery Codes",
-        "rules": {
-            "recoveryCodes": {
-                "array": true,
-                "description": "Recovery codes.",
-                "example": [
-                    "a3kf0-s0cl2",
-                    "s0co1-as98s"
-                ],
-                "type": "string",
-                "format": "password",
-                "default": []
-            }
-        }
-    },
-    "mfaType": {
-        "name": "MFAType",
-        "rules": {
-            "secret": {
-                "description": "Secret token used for TOTP factor.",
-                "example": "[SHARED_SECRET]",
-                "type": "string",
-                "format": "password",
-                "default": ""
+                "password": {
+                    "description": "Hashed user password.",
+                    "type": ["string", "null"],
+                    "format": "password",
+                    "default": "",
+                    "examples": ["$argon2id$v=19$m=2048,t=4,p=3$aUZjLnliVWRINmFNTWMudg$5S+x+7uA31xFnrHFT47yFwcJeaP0w92L/4LdgrVRXxE"],
+                    "x-credential": true
+                },
+                "hash": {
+                    "description": "Password hashing algorithm.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["argon2"],
+                    "x-credential": true
+                },
+                "hashOptions": {
+                    "description": "Password hashing algorithm configuration.",
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/algoArgon2"
+                        },
+                        {
+                            "$ref": "#/$defs/algoScrypt"
+                        },
+                        {
+                            "$ref": "#/$defs/algoScryptModified"
+                        },
+                        {
+                            "$ref": "#/$defs/algoBcrypt"
+                        },
+                        {
+                            "$ref": "#/$defs/algoPhpass"
+                        },
+                        {
+                            "$ref": "#/$defs/algoSha"
+                        },
+                        {
+                            "$ref": "#/$defs/algoMd5"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "default": [],
+                    "examples": [{}],
+                    "x-credential": true
+                },
+                "registration": {
+                    "description": "User registration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "status": {
+                    "description": "User status. Pass `true` for enabled and `false` for disabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "labels": {
+                    "description": "Labels for the user.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["vip"]
+                    ]
+                },
+                "passwordUpdate": {
+                    "description": "Password update time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "email": {
+                    "description": "User email address.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "phone": {
+                    "description": "User phone number in E.164 format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+4930901820"]
+                },
+                "emailVerification": {
+                    "description": "Email verification status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "emailCanonical": {
+                    "description": "Canonical form of the user email address.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "emailIsFree": {
+                    "description": "Whether the user email is from a free email provider.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "emailIsDisposable": {
+                    "description": "Whether the user email is from a disposable email provider.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                },
+                "emailIsCorporate": {
+                    "description": "Whether the user email is from a corporate domain.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "emailIsCanonical": {
+                    "description": "Whether the user email is in its canonical form.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "passwordPwned": {
+                    "description": "Whether the password was found in a known data breach the last time it was checked. Null when the password has never been checked.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                },
+                "phoneVerification": {
+                    "description": "Phone verification status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "mfa": {
+                    "description": "Multi factor authentication status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "prefs": {
+                    "description": "User preferences as a key-value object",
+                    "$ref": "#/$defs/preferences",
+                    "default": {},
+                    "examples": [
+                        {
+                            "theme": "pink",
+                            "timezone": "UTC"
+                        }
+                    ]
+                },
+                "targets": {
+                    "description": "A user-owned message receiver. A single user may have multiple e.g. emails, phones, and a browser. Each target is registered with a single provider.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "messaging.json#/$defs/target"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "accessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "impersonator": {
+                    "description": "Whether the user can impersonate other users.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "impersonatorUserId": {
+                    "description": "ID of the original actor performing the impersonation. Present only when the current request is impersonating another user. Internal audit logs attribute the action to this user, while the impersonated target is recorded only in internal audit payload data.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["5e5ea5c16897e"]
+                }
             },
-            "uri": {
-                "description": "URI for authenticator apps.",
-                "example": "otpauth://totp/appwrite:user@example.com?secret=[SHARED_SECRET]&issuer=appwrite",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            }
-        }
-    },
-    "mfaFactors": {
-        "name": "MFAFactors",
-        "rules": {
-            "totp": {
-                "description": "Can TOTP be used for MFA challenge for this account.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "registration",
+                "status",
+                "labels",
+                "passwordUpdate",
+                "email",
+                "phone",
+                "emailVerification",
+                "phoneVerification",
+                "mfa",
+                "prefs",
+                "targets",
+                "accessedAt"
+            ]
+        },
+        "algoMd5": {
+            "title": "AlgoMD5",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "md5",
+                    "default": "md5",
+                    "examples": ["md5"]
+                }
             },
-            "phone": {
-                "description": "Can phone (SMS) be used for MFA challenge for this account.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": ["type"]
+        },
+        "algoSha": {
+            "title": "AlgoSHA",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "sha",
+                    "default": "sha",
+                    "examples": ["sha"]
+                }
             },
-            "email": {
-                "description": "Can email be used for MFA challenge for this account.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": ["type"]
+        },
+        "algoPhpass": {
+            "title": "AlgoPHPass",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "phpass",
+                    "default": "phpass",
+                    "examples": ["phpass"]
+                }
             },
-            "recoveryCode": {
-                "description": "Can recovery code be used for MFA challenge for this account.",
-                "example": true,
-                "type": "boolean",
-                "default": false
+            "required": ["type"]
+        },
+        "algoBcrypt": {
+            "title": "AlgoBcrypt",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "bcrypt",
+                    "default": "bcrypt",
+                    "examples": ["bcrypt"]
+                }
             },
-            "custom": {
-                "description": "Can custom factor be used for MFA challenge for this account.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            }
+            "required": ["type"]
+        },
+        "algoScrypt": {
+            "title": "AlgoScrypt",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "scrypt",
+                    "default": "scrypt",
+                    "examples": ["scrypt"]
+                },
+                "costCpu": {
+                    "description": "CPU complexity of computed hash.",
+                    "type": "integer",
+                    "default": 8,
+                    "examples": [8]
+                },
+                "costMemory": {
+                    "description": "Memory complexity of computed hash.",
+                    "type": "integer",
+                    "default": 14,
+                    "examples": [14]
+                },
+                "costParallel": {
+                    "description": "Parallelization of computed hash.",
+                    "type": "integer",
+                    "default": 1,
+                    "examples": [1]
+                },
+                "length": {
+                    "description": "Length used to compute hash.",
+                    "type": "integer",
+                    "default": 64,
+                    "examples": [64]
+                }
+            },
+            "required": ["type", "costCpu", "costMemory", "costParallel", "length"]
+        },
+        "algoScryptModified": {
+            "title": "AlgoScryptModified",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "scryptMod",
+                    "default": "scryptMod",
+                    "examples": ["scryptMod"]
+                },
+                "salt": {
+                    "description": "Salt used to compute hash.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["UxLMreBr6tYyjQ=="]
+                },
+                "saltSeparator": {
+                    "description": "Separator used to compute hash.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Bw=="]
+                },
+                "signerKey": {
+                    "description": "Key used to compute hash.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["XyEKE9RcTDeLEsL/RjwPDBv/RqDl8fb3gpYEOQaPihbxf1ZAtSOHCjuAAa7Q3oHpCYhXSN9tizHgVOwn6krflQ=="]
+                }
+            },
+            "required": ["type", "salt", "saltSeparator", "signerKey"]
+        },
+        "algoArgon2": {
+            "title": "AlgoArgon2",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Algo type.",
+                    "type": "string",
+                    "const": "argon2",
+                    "default": "argon2",
+                    "examples": ["argon2"]
+                },
+                "memoryCost": {
+                    "description": "Memory used to compute hash.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [65536]
+                },
+                "timeCost": {
+                    "description": "Amount of time consumed to compute hash",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [4]
+                },
+                "threads": {
+                    "description": "Number of threads used to compute hash.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [3]
+                }
+            },
+            "required": ["type", "memoryCost", "timeCost", "threads"]
+        },
+        "account": {
+            "title": "Account",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "User creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "User update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "User name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
+                },
+                "registration": {
+                    "description": "User registration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "status": {
+                    "description": "User status. Pass `true` for enabled and `false` for disabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "labels": {
+                    "description": "Labels for the user.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["vip"]
+                    ]
+                },
+                "passwordUpdate": {
+                    "description": "Password update time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "email": {
+                    "description": "User email address.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "phone": {
+                    "description": "User phone number in E.164 format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+4930901820"]
+                },
+                "emailVerification": {
+                    "description": "Email verification status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "emailCanonical": {
+                    "description": "Canonical form of the user email address.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "emailIsFree": {
+                    "description": "Whether the user email is from a free email provider.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "emailIsDisposable": {
+                    "description": "Whether the user email is from a disposable email provider.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                },
+                "emailIsCorporate": {
+                    "description": "Whether the user email is from a corporate domain.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "emailIsCanonical": {
+                    "description": "Whether the user email is in its canonical form.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [true]
+                },
+                "passwordPwned": {
+                    "description": "Whether the password was found in a known data breach the last time it was checked. Null when the password has never been checked.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                },
+                "phoneVerification": {
+                    "description": "Phone verification status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "mfa": {
+                    "description": "Multi factor authentication status.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "prefs": {
+                    "description": "User preferences as a key-value object",
+                    "$ref": "#/$defs/preferences",
+                    "default": {},
+                    "examples": [
+                        {
+                            "theme": "pink",
+                            "timezone": "UTC"
+                        }
+                    ]
+                },
+                "targets": {
+                    "description": "A user-owned message receiver. A single user may have multiple e.g. emails, phones, and a browser. Each target is registered with a single provider.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "messaging.json#/$defs/target"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "accessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "impersonator": {
+                    "description": "Whether the user can impersonate other users.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "impersonatorUserId": {
+                    "description": "ID of the original actor performing the impersonation. Present only when the current request is impersonating another user. Internal audit logs attribute the action to this user, while the impersonated target is recorded only in internal audit payload data.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["5e5ea5c16897e"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "registration",
+                "status",
+                "labels",
+                "passwordUpdate",
+                "email",
+                "phone",
+                "emailVerification",
+                "phoneVerification",
+                "mfa",
+                "prefs",
+                "targets",
+                "accessedAt"
+            ]
+        },
+        "preferences": {
+            "title": "Preferences",
+            "type": "object",
+            "additionalProperties": true
+        },
+        "session": {
+            "title": "Session",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Session ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Session creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Session update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "userName": {
+                    "description": "Name of the user the session belongs to. Lets a client label the account, for example in an account switcher.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
+                },
+                "expire": {
+                    "description": "Session expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "provider": {
+                    "description": "Session Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["email"]
+                },
+                "providerUid": {
+                    "description": "Session Provider User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["user@example.com"]
+                },
+                "providerAccessToken": {
+                    "description": "Session Provider Access Token.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
+                    "x-credential": true
+                },
+                "providerAccessTokenExpiry": {
+                    "description": "The date of when the access token expires in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "providerRefreshToken": {
+                    "description": "Session Provider Refresh Token.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
+                    "x-credential": true
+                },
+                "ip": {
+                    "description": "IP in use when the session was created.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["127.0.0.1"]
+                },
+                "osCode": {
+                    "description": "Operating system code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/os.json).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "osName": {
+                    "description": "Operating system name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "osVersion": {
+                    "description": "Operating system version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "clientType": {
+                    "description": "Client type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["browser"]
+                },
+                "clientCode": {
+                    "description": "Client code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/clients.json).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["CM"]
+                },
+                "clientName": {
+                    "description": "Client name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Chrome Mobile iOS"]
+                },
+                "clientVersion": {
+                    "description": "Client version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["84.0"]
+                },
+                "clientEngine": {
+                    "description": "Client engine name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["WebKit"]
+                },
+                "clientEngineVersion": {
+                    "description": "Client engine name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["605.1.15"]
+                },
+                "deviceName": {
+                    "description": "Device name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["smartphone"]
+                },
+                "deviceBrand": {
+                    "description": "Device brand name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Google"]
+                },
+                "deviceModel": {
+                    "description": "Device model name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Nexus 5"]
+                },
+                "countryCode": {
+                    "description": "Country two-character ISO 3166-1 alpha code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                },
+                "countryName": {
+                    "description": "Country name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["United States"]
+                },
+                "current": {
+                    "description": "Returns true if this the current user session.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "factors": {
+                    "description": "Returns a list of active session factors.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["email"]
+                    ]
+                },
+                "secret": {
+                    "description": "Secret used to authenticate the user. Only included if the request was made with an API key",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"],
+                    "x-sensitive": true
+                },
+                "mfaUpdatedAt": {
+                    "description": "Most recent date in ISO 8601 format when the session successfully passed MFA challenge.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "userId",
+                "userName",
+                "expire",
+                "provider",
+                "providerUid",
+                "providerAccessToken",
+                "providerAccessTokenExpiry",
+                "providerRefreshToken",
+                "ip",
+                "osCode",
+                "osName",
+                "osVersion",
+                "clientType",
+                "clientCode",
+                "clientName",
+                "clientVersion",
+                "clientEngine",
+                "clientEngineVersion",
+                "deviceName",
+                "deviceBrand",
+                "deviceModel",
+                "countryCode",
+                "countryName",
+                "current",
+                "factors",
+                "secret",
+                "mfaUpdatedAt"
+            ]
+        },
+        "device": {
+            "title": "Device",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Device ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Device creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Device update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "expire": {
+                    "description": "Device expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "activeSessionId": {
+                    "description": "ID of the session that is currently active on the device. Empty when no session is active, for example right after the active session was deleted.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "sessions": {
+                    "description": "List of sessions the device holds. Switch between them to change the active account.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/session"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "secret": {
+                    "description": "Secret used to authenticate the device. Carried by the device cookie; only included in the response if the request was made with an API key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"],
+                    "x-sensitive": true
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "expire", "activeSessionId", "sessions", "secret"]
+        },
+        "identity": {
+            "title": "Identity",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Identity ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Identity creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Identity update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "provider": {
+                    "description": "Identity Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["email"]
+                },
+                "providerUid": {
+                    "description": "ID of the User in the Identity Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "providerEmail": {
+                    "description": "Email of the User in the Identity Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["user@example.com"]
+                },
+                "providerAccessToken": {
+                    "description": "Identity Provider Access Token.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
+                    "x-credential": true
+                },
+                "providerAccessTokenExpiry": {
+                    "description": "The date of when the access token expires in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "providerRefreshToken": {
+                    "description": "Identity Provider Refresh Token.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
+                    "x-credential": true
+                },
+                "providerIdToken": {
+                    "description": "Identity Provider ID token (JWT) from the most recent native sign-in. Empty for identities created through the browser OAuth2 flow.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": [
+                        "eyJhbGciOiJSUzI1NiIsImtpZCI6IjBhYzNmMWQwNWExYjhlN2YifQ.eyJzdWIiOiIxMTAxNjk0ODQ0NzQzODYyNzYzMzQifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+                    ],
+                    "x-credential": true
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "userId",
+                "provider",
+                "providerUid",
+                "providerEmail",
+                "providerAccessToken",
+                "providerAccessTokenExpiry",
+                "providerRefreshToken",
+                "providerIdToken"
+            ]
+        },
+        "token": {
+            "title": "Token",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8"]
+                },
+                "secret": {
+                    "description": "Token secret key. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "x-sensitive": true
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "phrase": {
+                    "description": "Security phrase of a token. Empty if security phrase was not requested when creating a token. It includes randomly generated phrase which is also sent in the external resource such as email.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Golden Fox"]
+                }
+            },
+            "required": ["$id", "$createdAt", "userId", "secret", "expire", "phrase"]
+        },
+        "jwt": {
+            "title": "JWT",
+            "type": "object",
+            "properties": {
+                "jwt": {
+                    "description": "JWT encoded string.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": [
+                        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+                    ]
+                }
+            },
+            "required": ["jwt"]
+        },
+        "team": {
+            "title": "Team",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Team ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Team creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Team update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Team name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["VIP"]
+                },
+                "total": {
+                    "description": "Total number of team members.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [7]
+                },
+                "prefs": {
+                    "description": "Team preferences as a key-value object",
+                    "$ref": "#/$defs/preferences",
+                    "default": {},
+                    "examples": [
+                        {
+                            "theme": "pink",
+                            "timezone": "UTC"
+                        }
+                    ]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs"]
+        },
+        "membership": {
+            "title": "Membership",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Membership ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Membership creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Membership update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "userName": {
+                    "description": "User name. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["John Doe"]
+                },
+                "userEmail": {
+                    "description": "User email address. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["john@appwrite.io"]
+                },
+                "userPhone": {
+                    "description": "User phone number. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+1 555 555 5555"]
+                },
+                "teamId": {
+                    "description": "Team ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "teamName": {
+                    "description": "Team name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["VIP"]
+                },
+                "invited": {
+                    "description": "Date, the user has been invited to join the team in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "joined": {
+                    "description": "Date, the user has accepted the invitation to join the team in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "confirm": {
+                    "description": "User confirmation status, true if the user has joined the team or false otherwise.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "mfa": {
+                    "description": "Multi factor authentication status, true if the user has MFA enabled or false otherwise. Hide this attribute by toggling membership privacy in the Console.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "userAccessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. Show this attribute by toggling membership privacy in the Console.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "roles": {
+                    "description": "User list of roles",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["owner"]
+                    ]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "userId",
+                "userName",
+                "userEmail",
+                "userPhone",
+                "teamId",
+                "teamName",
+                "invited",
+                "joined",
+                "confirm",
+                "mfa",
+                "userAccessedAt",
+                "roles"
+            ]
+        },
+        "authProvider": {
+            "title": "AuthProvider",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Auth Provider.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "name": {
+                    "description": "Auth Provider name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["GitHub"]
+                },
+                "appId": {
+                    "description": "OAuth 2.0 application ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["259125845563242502"]
+                },
+                "secret": {
+                    "description": "OAuth 2.0 application secret. Might be JSON string if provider requires extra configuration. This property is write-only and always returned empty.",
+                    "type": "string",
+                    "format": "password",
+                    "default": ""
+                },
+                "enabled": {
+                    "description": "Auth Provider is active and can be used to create session.",
+                    "type": "boolean",
+                    "default": false
+                }
+            },
+            "required": ["key", "name", "appId", "secret", "enabled"]
+        },
+        "mfaChallenge": {
+            "title": "MFA Challenge",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8"]
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["$id", "$createdAt", "userId", "expire"]
+        },
+        "mfaChallengeSecret": {
+            "title": "MFA Challenge Secret",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8"]
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "code": {
+                    "description": "Challenge code to be delivered to the end user through a custom channel.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["446372"],
+                    "x-credential": true
+                }
+            },
+            "required": ["$id", "$createdAt", "userId", "expire", "code"]
+        },
+        "tokenSecret": {
+            "title": "Token Secret",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8"]
+                },
+                "secret": {
+                    "description": "Token secret key. Exchange it for a session with the create session endpoint.",
+                    "type": "string",
+                    "format": "password",
+                    "default": ""
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "phrase": {
+                    "description": "Security phrase of a token. Empty if security phrase was not requested when creating a token. It includes randomly generated phrase which is also sent in the external resource such as email.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Golden Fox"]
+                }
+            },
+            "required": ["$id", "$createdAt", "userId", "secret", "expire", "phrase"]
+        },
+        "qrToken": {
+            "title": "QR Token",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "QR token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "QR token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "secret": {
+                    "description": "QR token secret. Only included when the token is created. Keep it on the device that is signing in: it reads the token status and, once the token is approved, it is exchanged for a session with the create session endpoint.",
+                    "type": "string",
+                    "format": "password",
+                    "default": ""
+                },
+                "url": {
+                    "description": "URL to show as a QR code. It is the URL the token was created with, with the token ID added as the `tokenId` query parameter.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://example.com/approve?tokenId=bb8ea5c16897e"]
+                },
+                "phrase": {
+                    "description": "Security phrase of the token. Empty if a security phrase was not requested when creating the token. Show it on both devices so the user can confirm they match before approving.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Golden Fox"]
+                },
+                "status": {
+                    "description": "QR token status. Possible values are: `pending`, `approved`, `rejected`, or `expired`.",
+                    "type": "string",
+                    "default": "pending",
+                    "examples": ["pending"]
+                },
+                "expire": {
+                    "description": "QR token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "ip": {
+                    "description": "IP in use when the token was created: the IP of the device that is signing in.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["127.0.0.1"]
+                },
+                "osCode": {
+                    "description": "Operating system code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/os.json).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "osName": {
+                    "description": "Operating system name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "osVersion": {
+                    "description": "Operating system version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Mac"]
+                },
+                "clientType": {
+                    "description": "Client type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["browser"]
+                },
+                "clientCode": {
+                    "description": "Client code name. View list of [available options](https://github.com/appwrite/appwrite/blob/master/docs/lists/clients.json).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["CM"]
+                },
+                "clientName": {
+                    "description": "Client name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Chrome Mobile iOS"]
+                },
+                "clientVersion": {
+                    "description": "Client version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["84.0"]
+                },
+                "clientEngine": {
+                    "description": "Client engine name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["WebKit"]
+                },
+                "clientEngineVersion": {
+                    "description": "Client engine version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["605.1.15"]
+                },
+                "deviceName": {
+                    "description": "Device name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["smartphone"]
+                },
+                "deviceBrand": {
+                    "description": "Device brand name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Google"]
+                },
+                "deviceModel": {
+                    "description": "Device model name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Nexus 5"]
+                },
+                "countryCode": {
+                    "description": "Country two-character ISO 3166-1 alpha code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                },
+                "countryName": {
+                    "description": "Country name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["United States"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "secret",
+                "url",
+                "phrase",
+                "status",
+                "expire",
+                "ip",
+                "osCode",
+                "osName",
+                "osVersion",
+                "clientType",
+                "clientCode",
+                "clientName",
+                "clientVersion",
+                "clientEngine",
+                "clientEngineVersion",
+                "deviceName",
+                "deviceBrand",
+                "deviceModel",
+                "countryCode",
+                "countryName"
+            ]
+        },
+        "qrTokenApproval": {
+            "title": "QR Token Approval",
+            "type": "object",
+            "properties": {
+                "tokenId": {
+                    "description": "QR token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "status": {
+                    "description": "QR token status. Possible values are: `pending`, `approved`, `rejected`, or `expired`.",
+                    "type": "string",
+                    "default": "pending",
+                    "examples": ["approved"]
+                },
+                "userId": {
+                    "description": "ID of the user who approved the token. Empty unless the token is approved.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8"]
+                }
+            },
+            "required": ["tokenId", "status", "userId"]
+        },
+        "passkey": {
+            "title": "Passkey",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Passkey ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Passkey creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Passkey update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Passkey name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My laptop"]
+                },
+                "accessedAt": {
+                    "description": "Most recent sign-in with this passkey in ISO 8601 format. Empty until the passkey is used to sign in.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "accessedAt"]
+        },
+        "passkeyChallenge": {
+            "title": "Passkey Challenge",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Challenge ID. When signing in, pass it back with the credential to receive a token.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Challenge creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "passkeyId": {
+                    "description": "ID of the passkey being registered. Empty for sign-in challenges.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "expire": {
+                    "description": "Challenge expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "publicKey": {
+                    "description": "WebAuthn options in JSON form. Pass them to `PublicKeyCredential.parseCreationOptionsFromJSON()` when registering, or `PublicKeyCredential.parseRequestOptionsFromJSON()` when signing in.",
+                    "type": "object",
+                    "default": {},
+                    "examples": [
+                        {
+                            "challenge": "PBN-3LnR1ZxSSpC0TgJsbUu92mcdgErmvtne916-yPs",
+                            "rpId": "example.com",
+                            "userVerification": "required"
+                        }
+                    ]
+                }
+            },
+            "required": ["$id", "$createdAt", "passkeyId", "expire", "publicKey"]
+        },
+        "mfaRecoveryCodes": {
+            "title": "MFA Recovery Codes",
+            "type": "object",
+            "properties": {
+                "recoveryCodes": {
+                    "description": "Recovery codes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "password"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["a3kf0-s0cl2", "s0co1-as98s"]
+                    ]
+                }
+            },
+            "required": ["recoveryCodes"]
+        },
+        "mfaType": {
+            "title": "MFAType",
+            "type": "object",
+            "properties": {
+                "secret": {
+                    "description": "Secret token used for TOTP factor.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["[SHARED_SECRET]"]
+                },
+                "uri": {
+                    "description": "URI for authenticator apps.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["otpauth://totp/appwrite:user@example.com?secret=[SHARED_SECRET]&issuer=appwrite"]
+                }
+            },
+            "required": ["secret", "uri"]
+        },
+        "mfaFactors": {
+            "title": "MFAFactors",
+            "type": "object",
+            "properties": {
+                "totp": {
+                    "description": "Can TOTP be used for MFA challenge for this account.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "phone": {
+                    "description": "Can phone (SMS) be used for MFA challenge for this account.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "email": {
+                    "description": "Can email be used for MFA challenge for this account.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "recoveryCode": {
+                    "description": "Can recovery code be used for MFA challenge for this account.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "custom": {
+                    "description": "Can custom factor be used for MFA challenge for this account.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                }
+            },
+            "required": ["totp", "phone", "email", "recoveryCode", "custom"]
         }
     }
 }

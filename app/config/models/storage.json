@@ -1,262 +1,319 @@
 {
-    "file": {
-        "name": "File",
-        "rules": {
-            "$id": {
-                "description": "File ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "file": {
+            "title": "File",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "File ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "bucketId": {
+                    "description": "Bucket ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "File creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "File update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$permissions": {
+                    "description": "File permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["read(\"any\")"]
+                    ]
+                },
+                "name": {
+                    "description": "File name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Pink.png"]
+                },
+                "folder": {
+                    "description": "Virtual folder containing the file, with a trailing slash. Empty for the bucket root.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["photos/2026/"]
+                },
+                "key": {
+                    "description": "Full virtual path of the file: the folder followed by the file name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["photos/2026/Pink.png"]
+                },
+                "signature": {
+                    "description": "File MD5 signature.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5d529fd02b544198ae075bd57c1762bb"]
+                },
+                "mimeType": {
+                    "description": "File mime type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["image/png"]
+                },
+                "sizeOriginal": {
+                    "description": "File original size in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [17890]
+                },
+                "sizeActual": {
+                    "description": "File actual stored size in bytes after compression and/or encryption.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [12345]
+                },
+                "chunksTotal": {
+                    "description": "Total number of chunks available",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [17890]
+                },
+                "chunksUploaded": {
+                    "description": "Total number of chunks uploaded",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [17890]
+                },
+                "encryption": {
+                    "description": "Whether file contents are encrypted at rest.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "compression": {
+                    "description": "Compression algorithm used for the file. Will be one of none, [gzip](https://en.wikipedia.org/wiki/Gzip), or [zstd](https://en.wikipedia.org/wiki/Zstd).",
+                    "type": "string",
+                    "default": "none",
+                    "examples": ["gzip"]
+                }
             },
-            "bucketId": {
-                "description": "Bucket ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
+            "required": [
+                "$id",
+                "bucketId",
+                "$createdAt",
+                "$updatedAt",
+                "$permissions",
+                "name",
+                "folder",
+                "key",
+                "signature",
+                "mimeType",
+                "sizeOriginal",
+                "sizeActual",
+                "chunksTotal",
+                "chunksUploaded",
+                "encryption",
+                "compression"
+            ]
+        },
+        "bucket": {
+            "title": "Bucket",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Bucket ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Bucket creation time in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Bucket update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$permissions": {
+                    "description": "Bucket permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["read(\"any\")"]
+                    ]
+                },
+                "fileSecurity": {
+                    "description": "Whether file-level security is enabled. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "name": {
+                    "description": "Bucket name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Documents"]
+                },
+                "description": {
+                    "description": "Optional description for the bucket.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Invoices and receipts uploaded by customers."]
+                },
+                "enabled": {
+                    "description": "Bucket enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "maximumFileSize": {
+                    "description": "Maximum file size supported in bytes. A value of 0 uses the server or plan limit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [100]
+                },
+                "allowedFileExtensions": {
+                    "description": "Allowed file extensions.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["jpg", "png"]
+                    ]
+                },
+                "compression": {
+                    "description": "Compression algorithm chosen for compression. Will be one of none, [gzip](https://en.wikipedia.org/wiki/Gzip), or [zstd](https://en.wikipedia.org/wiki/Zstd).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["gzip"]
+                },
+                "encryption": {
+                    "description": "Bucket is encrypted.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "antivirus": {
+                    "description": "Virus scanning is enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "transformations": {
+                    "description": "Image transformations are enabled.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [false]
+                },
+                "stripMetadata": {
+                    "description": "Metadata such as location, device and capture time is removed from uploaded images.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "totalSize": {
+                    "description": "Total size of this bucket in bytes.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                }
             },
-            "$createdAt": {
-                "description": "File creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "$permissions",
+                "fileSecurity",
+                "name",
+                "description",
+                "enabled",
+                "maximumFileSize",
+                "allowedFileExtensions",
+                "compression",
+                "encryption",
+                "antivirus",
+                "transformations",
+                "stripMetadata",
+                "totalSize"
+            ]
+        },
+        "resourceToken": {
+            "title": "ResourceToken",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Token ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["bb8ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Token creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "resourceId": {
+                    "description": "Resource ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c168bb8:5e5ea5c168bb8"]
+                },
+                "resourceType": {
+                    "description": "Resource type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["files"]
+                },
+                "expire": {
+                    "description": "Token expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "secret": {
+                    "description": "JWT encoded string.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": [
+                        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+                    ]
+                },
+                "accessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
             },
-            "$updatedAt": {
-                "description": "File update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$permissions": {
-                "array": true,
-                "description": "File permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
-                "example": [
-                    "read(\"any\")"
-                ],
-                "type": "string",
-                "default": []
-            },
-            "name": {
-                "description": "File name.",
-                "example": "Pink.png",
-                "type": "string",
-                "default": ""
-            },
-            "folder": {
-                "description": "Virtual folder containing the file, with a trailing slash. Empty for the bucket root.",
-                "example": "photos/2026/",
-                "type": "string",
-                "default": ""
-            },
-            "key": {
-                "description": "Full virtual path of the file: the folder followed by the file name.",
-                "example": "photos/2026/Pink.png",
-                "type": "string",
-                "default": ""
-            },
-            "signature": {
-                "description": "File MD5 signature.",
-                "example": "5d529fd02b544198ae075bd57c1762bb",
-                "type": "string",
-                "default": ""
-            },
-            "mimeType": {
-                "description": "File mime type.",
-                "example": "image/png",
-                "type": "string",
-                "default": ""
-            },
-            "sizeOriginal": {
-                "description": "File original size in bytes.",
-                "example": 17890,
-                "type": "integer",
-                "default": 0
-            },
-            "sizeActual": {
-                "description": "File actual stored size in bytes after compression and/or encryption.",
-                "example": 12345,
-                "type": "integer",
-                "default": 0
-            },
-            "chunksTotal": {
-                "description": "Total number of chunks available",
-                "example": 17890,
-                "type": "integer",
-                "default": 0
-            },
-            "chunksUploaded": {
-                "description": "Total number of chunks uploaded",
-                "example": 17890,
-                "type": "integer",
-                "default": 0
-            },
-            "encryption": {
-                "description": "Whether file contents are encrypted at rest.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "compression": {
-                "description": "Compression algorithm used for the file. Will be one of none, [gzip](https://en.wikipedia.org/wiki/Gzip), or [zstd](https://en.wikipedia.org/wiki/Zstd).",
-                "example": "gzip",
-                "type": "string",
-                "default": "none"
-            }
-        }
-    },
-    "bucket": {
-        "name": "Bucket",
-        "rules": {
-            "$id": {
-                "description": "Bucket ID.",
-                "example": "5e5ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Bucket creation time in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$updatedAt": {
-                "description": "Bucket update date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "$permissions": {
-                "array": true,
-                "description": "Bucket permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
-                "example": [
-                    "read(\"any\")"
-                ],
-                "type": "string",
-                "default": []
-            },
-            "fileSecurity": {
-                "description": "Whether file-level security is enabled. [Learn more about permissions](https://appwrite.io/docs/permissions).",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "name": {
-                "description": "Bucket name.",
-                "example": "Documents",
-                "type": "string",
-                "default": ""
-            },
-            "description": {
-                "description": "Optional description for the bucket.",
-                "example": "Invoices and receipts uploaded by customers.",
-                "type": "string",
-                "default": ""
-            },
-            "enabled": {
-                "description": "Bucket enabled.",
-                "example": false,
-                "type": "boolean",
-                "default": true
-            },
-            "maximumFileSize": {
-                "description": "Maximum file size supported in bytes. A value of 0 uses the server or plan limit.",
-                "example": 100,
-                "type": "integer",
-                "default": 0
-            },
-            "allowedFileExtensions": {
-                "array": true,
-                "description": "Allowed file extensions.",
-                "example": [
-                    "jpg",
-                    "png"
-                ],
-                "type": "string",
-                "default": []
-            },
-            "compression": {
-                "description": "Compression algorithm chosen for compression. Will be one of none, [gzip](https://en.wikipedia.org/wiki/Gzip), or [zstd](https://en.wikipedia.org/wiki/Zstd).",
-                "example": "gzip",
-                "type": "string",
-                "default": ""
-            },
-            "encryption": {
-                "description": "Bucket is encrypted.",
-                "example": false,
-                "type": "boolean",
-                "default": true
-            },
-            "antivirus": {
-                "description": "Virus scanning is enabled.",
-                "example": false,
-                "type": "boolean",
-                "default": true
-            },
-            "transformations": {
-                "description": "Image transformations are enabled.",
-                "example": false,
-                "type": "boolean",
-                "default": true
-            },
-            "stripMetadata": {
-                "description": "Metadata such as location, device and capture time is removed from uploaded images.",
-                "example": true,
-                "type": "boolean",
-                "default": false
-            },
-            "totalSize": {
-                "description": "Total size of this bucket in bytes.",
-                "example": 128,
-                "type": "integer",
-                "default": 0
-            }
-        }
-    },
-    "resourceToken": {
-        "name": "ResourceToken",
-        "rules": {
-            "$id": {
-                "description": "Token ID.",
-                "example": "bb8ea5c16897e",
-                "type": "string",
-                "default": ""
-            },
-            "$createdAt": {
-                "description": "Token creation date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "resourceId": {
-                "description": "Resource ID.",
-                "example": "5e5ea5c168bb8:5e5ea5c168bb8",
-                "type": "string",
-                "default": ""
-            },
-            "resourceType": {
-                "description": "Resource type.",
-                "example": "files",
-                "type": "string",
-                "default": ""
-            },
-            "expire": {
-                "description": "Token expiration date in ISO 8601 format.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            },
-            "secret": {
-                "description": "JWT encoded string.",
-                "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
-                "type": "string",
-                "format": "password",
-                "default": ""
-            },
-            "accessedAt": {
-                "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
-                "example": "2020-10-15T06:38:00.000+00:00",
-                "type": "datetime",
-                "default": ""
-            }
+            "required": ["$id", "$createdAt", "resourceId", "resourceType", "expire", "secret", "accessedAt"]
         }
     }
 }
