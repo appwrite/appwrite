@@ -6,7 +6,7 @@ use utopia_validators::object::{Boolean, Nullable, Range, Text, Validator, White
 
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
-use appwrite_core::{Error, Result};
+use appwrite_core::{Error, Result, validators};
 
 /// `true`, `false`, or null for neither.
 pub(super) struct Choice;
@@ -59,6 +59,21 @@ impl Input for DisplayName {
     type Output = String;
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         Ok(context.optional_str(name, "", &Text::with_min(128, 0))?.unwrap_or_default())
+    }
+}
+
+/// A number with its country code. An update may send it empty.
+pub(super) struct Phone(pub bool);
+impl Parameter for Phone {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Phone", "default": "", "optional": true, "allowEmpty": self.0})
+    }
+}
+impl Input for Phone {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let validator = validators::Phone { allow_empty: self.0 };
+        Ok(context.optional_str(name, "", &validator)?.unwrap_or_default())
     }
 }
 

@@ -2,8 +2,6 @@
 //!
 //! Every route keeps the PHP contract: path, parameters and validators (in declaration order),
 //! groups, scopes, labels, status codes, errors and response models.
-//!
-//! Creating and updating SMS providers stays on PHP.
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -89,13 +87,12 @@ impl Module for Messaging {
 mod tests {
     use super::*;
 
-    /// `Modules/Messaging/Services/Http.php`: the routes served here, in the order it adds them.
+    /// `Modules/Messaging/Services/Http.php`: the routes in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Messaging.routes();
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
-            .filter(|route| route.is_rust())
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
@@ -121,6 +118,30 @@ mod tests {
                 "updateBirdEmailProvider",
                 "updateBirdEmailProvider",
             ),
+            ("POST", "/v1/messaging/providers/msg91", "createMsg91Provider", "createMsg91Provider"),
+            ("PATCH", "/v1/messaging/providers/msg91/:providerId", "updateMsg91Provider", "updateMsg91Provider"),
+            ("POST", "/v1/messaging/providers/telesign", "createTelesignProvider", "createTelesignProvider"),
+            (
+                "PATCH",
+                "/v1/messaging/providers/telesign/:providerId",
+                "updateTelesignProvider",
+                "updateTelesignProvider",
+            ),
+            ("POST", "/v1/messaging/providers/telnyx", "createTelnyxProvider", "createTelnyxProvider"),
+            ("PATCH", "/v1/messaging/providers/telnyx/:providerId", "updateTelnyxProvider", "updateTelnyxProvider"),
+            ("POST", "/v1/messaging/providers/textmagic", "createTextmagicProvider", "createTextmagicProvider"),
+            (
+                "PATCH",
+                "/v1/messaging/providers/textmagic/:providerId",
+                "updateTextmagicProvider",
+                "updateTextmagicProvider",
+            ),
+            ("POST", "/v1/messaging/providers/twilio", "createTwilioProvider", "createTwilioProvider"),
+            ("PATCH", "/v1/messaging/providers/twilio/:providerId", "updateTwilioProvider", "updateTwilioProvider"),
+            ("POST", "/v1/messaging/providers/vonage", "createVonageProvider", "createVonageProvider"),
+            ("PATCH", "/v1/messaging/providers/vonage/:providerId", "updateVonageProvider", "updateVonageProvider"),
+            ("POST", "/v1/messaging/providers/bird-sms", "createBirdSMSProvider", "createBirdSMSProvider"),
+            ("PATCH", "/v1/messaging/providers/bird-sms/:providerId", "updateBirdSMSProvider", "updateBirdSMSProvider"),
             ("POST", "/v1/messaging/providers/fcm", "createFcmProvider", "createFcmProvider"),
             ("PATCH", "/v1/messaging/providers/fcm/:providerId", "updateFcmProvider", "updateFcmProvider"),
             ("POST", "/v1/messaging/providers/apns", "createApnsProvider", "createApnsProvider"),
@@ -161,35 +182,6 @@ mod tests {
             ("DELETE", "/v1/messaging/messages/:messageId", "delete", "delete"),
         ];
         assert_eq!(routes, expected);
-    }
-
-    #[test]
-    fn other_writes_are_documented_in_service_order_and_stay_on_php() {
-        let routes = Messaging.routes();
-        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
-        let expected = [
-            "createMsg91Provider",
-            "updateMsg91Provider",
-            "createTelesignProvider",
-            "updateTelesignProvider",
-            "createTelnyxProvider",
-            "updateTelnyxProvider",
-            "createTextmagicProvider",
-            "updateTextmagicProvider",
-            "createTwilioProvider",
-            "updateTwilioProvider",
-            "createVonageProvider",
-            "updateVonageProvider",
-            "createBirdSMSProvider",
-            "updateBirdSMSProvider",
-        ];
-        assert_eq!(writes.len(), expected.len());
-        for (route, name) in writes.into_iter().zip(expected) {
-            assert_eq!(route.name(), name);
-            let spec = route.spec().expect("Messaging SDK declaration");
-            assert_eq!(spec["name"], name);
-            assert_eq!(spec["sdk"], name);
-        }
     }
 
     /// Only writes have an event and an audit.

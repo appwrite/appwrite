@@ -1,17 +1,22 @@
-use appwrite_core::platform::Route;
+//! `PATCH /v1/messaging/providers/twilio/:providerId`: `Modules/Messaging/Http/Providers/Twilio/Update.php`.
+
+use utopia_http::Response;
+
 use appwrite_core::platform::params::{ProjectUid, Text};
-use appwrite_core::{ok, param, params};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok, params};
 
 use crate::PROVIDERS_WRITE;
-use crate::http::fields::Field;
+use crate::http::providers::fields::Choice;
+use crate::http::providers::write::{Kind, Revision, text};
 
-params! { spec Params {
-    param!("providerId", ProjectUid, "Provider ID."),
-    param!("name", Text(128, ""), "Provider name."),
-    param!("enabled", Field::NullableBool, "Set as enabled."),
-    param!("accountSid", Text(0, ""), "Twilio account secret ID."),
-    param!("authToken", Text(0, ""), "Twilio authentication token."),
-    param!("from", Text(256, ""), "Sender phone number or alphanumeric sender ID. Format phone numbers with a leading '+' and a country code, e.g., +16175551212."),
+params! { Params {
+    provider_id: param!("providerId", ProjectUid, "Provider ID."),
+    name: param!("name", Text(128, ""), "Provider name."),
+    enabled: param!("enabled", Choice, "Set as enabled."),
+    account_sid: param!("accountSid", Text(0, ""), "Twilio account secret ID."),
+    auth_token: param!("authToken", Text(0, ""), "Twilio authentication token."),
+    from: param!("from", Text(256, ""), "Sender phone number or alphanumeric sender ID. Format phone numbers with a leading '+' and a country code, e.g., +16175551212."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -26,5 +31,15 @@ pub const ROUTE: Route = route!(
     group: "providers",
     params: Params,
     responses: &[ok!("provider")],
-    serve: Php
+    serve: Rust(action)
 );
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { provider_id, name, enabled, account_sid, auth_token, from } = params;
+
+    let mut provider = Revision::load(context, Kind::TWILIO, &provider_id, name).await?;
+    provider.set_options([("from", text(from))]);
+    provider.set_credentials([("accountSid", text(account_sid)), ("authToken", text(auth_token))]);
+
+    provider.save(context, enabled).await
+}

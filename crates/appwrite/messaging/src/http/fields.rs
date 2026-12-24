@@ -1,4 +1,4 @@
-//! Fields topics and providers share, and those of the writes PHP validates.
+//! Fields topics and providers share.
 
 use serde_json::{Value, json};
 use utopia_validators::object::{Nullable, Range};
@@ -28,24 +28,4 @@ impl Input for Setting {
 
 pub(super) fn integer(value: Option<i64>) -> utopia_database::Value {
     value.map(utopia_database::Value::Int).unwrap_or(utopia_database::Value::Null)
-}
-
-pub(super) enum Field {
-    ProjectCustomId,
-    NullableBool,
-    Phone { allow_empty: bool },
-}
-
-impl Parameter for Field {
-    fn metadata(&self) -> Value {
-        match self {
-            Self::ProjectCustomId => json!({"validator": "CustomId", "default": "", "injections": ["dbForProject"]}),
-            Self::NullableBool => {
-                json!({"validator": "Boolean", "default": null, "optional": true, "nullable": true, "loose": false})
-            }
-            Self::Phone { allow_empty } => json!({
-                "validator": "Phone", "default": "", "optional": true, "allowEmpty": allow_empty,
-            }),
-        }
-    }
 }

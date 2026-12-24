@@ -15,6 +15,7 @@ use crate::model::Provider;
 
 const EMAIL: &str = "email";
 const PUSH: &str = "push";
+const SMS: &str = "sms";
 
 /// A service messages are sent through, and what it needs before it can be enabled.
 pub(super) struct Kind {
@@ -28,12 +29,19 @@ impl Kind {
     pub const APNS: Self = Self::new("apns", PUSH, &["authKey", "authKeyId", "teamId", "bundleId"], &[]);
     pub const APPWRITE: Self = Self::new("appwrite", PUSH, &[], &[]);
     pub const BIRD_EMAIL: Self = Self::new("bird", EMAIL, &["apiKey"], &["fromEmail"]);
+    pub const BIRD_SMS: Self = Self::new("bird", SMS, &["apiKey"], &["from"]);
     pub const FCM: Self = Self::new("fcm", PUSH, &["serviceAccountJSON"], &[]);
     pub const MAILGUN: Self = Self::new("mailgun", EMAIL, &["isEuRegion", "apiKey", "domain"], &["fromEmail"]);
+    pub const MSG91: Self = Self::new("msg91", SMS, &["templateId", "senderId", "authKey"], &[]);
     pub const RESEND: Self = Self::new("resend", EMAIL, &["apiKey"], &["fromEmail"]);
     pub const SENDGRID: Self = Self::new("sendgrid", EMAIL, &["apiKey"], &["fromEmail"]);
     pub const SES: Self = Self::new("ses", EMAIL, &["accessKey", "secretKey", "region"], &["fromEmail"]);
     pub const SMTP: Self = Self::new("smtp", EMAIL, &["host"], &["fromEmail"]);
+    pub const TELESIGN: Self = Self::new("telesign", SMS, &["customerId", "apiKey"], &["from"]);
+    pub const TELNYX: Self = Self::new("telnyx", SMS, &["apiKey"], &["from"]);
+    pub const TEXTMAGIC: Self = Self::new("textmagic", SMS, &["username", "apiKey"], &["from"]);
+    pub const TWILIO: Self = Self::new("twilio", SMS, &["accountSid", "authToken"], &["from"]);
+    pub const VONAGE: Self = Self::new("vonage", SMS, &["apiKey", "apiSecret"], &["from"]);
 
     const fn new(
         provider: &'static str,
