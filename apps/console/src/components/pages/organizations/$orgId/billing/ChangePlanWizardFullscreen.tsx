@@ -339,6 +339,14 @@ export function ChangePlanWizardFullscreen() {
       resolveBillingPlanRecord(planId, billingPlans),
       billingCurrency,
     ).currency
+  /** Ad conversions are reported in USD only. */
+  const getAdsConversionPrice = (planId: string) => {
+    const { price, currency } = getPlanPriceIn(
+      resolveBillingPlanRecord(planId, selectablePlans),
+      billingCurrency,
+    )
+    return currency === 'USD' ? price : undefined
+  }
 
   // A free org, including one with a scheduled downgrade to Free, occupies
   // the account's single free-organization slot.
@@ -1192,14 +1200,9 @@ export function ChangePlanWizardFullscreen() {
   // OpenAI Ads conversion: a card added or a paid plan submitted.
   const measureCheckoutStarted = () => {
     if (!accountModel?.$id || !selectedPlan || selectedPlanIsFree) return
-    const plan = resolveBillingPlanRecord(selectedPlan, selectablePlans) as {
-      price?: number
-      currency?: string
-    } | null
     measureOpenAiAdsCheckoutStarted(accountModel.$id, {
       id: selectedPlan,
-      // Ad conversions are reported in USD only.
-      price: (plan?.currency || 'USD') === 'USD' ? plan?.price : undefined,
+      price: getAdsConversionPrice(selectedPlan),
     })
   }
 
@@ -1320,7 +1323,7 @@ export function ChangePlanWizardFullscreen() {
 
       measureOpenAiAdsSubscriptionCreated(orgId, {
         id: selectedPlan,
-        price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+        price: getAdsConversionPrice(selectedPlan),
       })
 
       setSetupProgress((prev) => (prev ? { ...prev, phase: 'complete' } : prev))
@@ -1702,7 +1705,7 @@ export function ChangePlanWizardFullscreen() {
       if (!selectedPlanIsFree) {
         measureOpenAiAdsSubscriptionCreated(createdOrgId, {
           id: selectedPlan,
-          price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+          price: getAdsConversionPrice(selectedPlan),
         })
       }
       // Warm the org overview cache before leaving /upgrade so the destination

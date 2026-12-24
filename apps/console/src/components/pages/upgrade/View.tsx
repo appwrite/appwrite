@@ -614,7 +614,8 @@ function Checkout({
 
       measureOpenAiAdsSubscriptionCreated(targetOrgId, {
         id: checkoutPlanId,
-        price: planPrice,
+        // Ad conversions are reported in USD only.
+        price: planCurrency === 'USD' ? planPrice : undefined,
       })
       void prefetchOrganizationOverviewData(queryClient, targetOrgId).catch(
         () => undefined,

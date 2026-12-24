@@ -39,7 +39,16 @@ import {
   writeEducationPlanDismissedUntil,
 } from '@/lib/education/plan-expiry'
 import { useT } from '@/lib/i18n/translate'
-import { useOrganizationById, useOrganizations } from '@/lib/react-query/hooks'
+import {
+  useBillingCurrency,
+  useOrganizationById,
+  useOrganizations,
+} from '@/lib/react-query/hooks'
+import { useAuth } from '@/components/global/auth/RequireAuth'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getPlanPriceIn,
+} from '@/lib/billing/currency'
 import {
   getPlanCanonicalFromRecord,
   resolveOrganizationPlanDisplayLabel,
@@ -76,9 +85,11 @@ type EducationPlanCurtainProps = {
  */
 export function EducationPlanCurtain({ orgId }: EducationPlanCurtainProps) {
   const { features } = useConsoleProfile()
+  const { account } = useAuth()
   const { organization } = useOrganizationById(
     features.billing ? orgId : undefined,
   )
+  const currency = useBillingCurrency(account?.$id, organization)
   // Not in the Console SDK's Organization model until Cloud releases the field.
   const endsAt = getEducationPlanEndsAt(
     (organization as { educationExpiresAt?: string | null } | null)
@@ -97,6 +108,7 @@ export function EducationPlanCurtain({ orgId }: EducationPlanCurtainProps) {
       orgId={orgId}
       organizationName={organization.name}
       endsAt={endsAt}
+      currency={currency}
     />
   )
 }
@@ -105,10 +117,12 @@ function EducationPlanCurtainBody({
   orgId,
   organizationName,
   endsAt,
+  currency,
 }: {
   orgId: string
   organizationName: string
   endsAt: number
+  currency: string
 }) {
   const navigate = useNavigate()
   const [now, setNow] = useState(() => Date.now())
@@ -149,6 +163,7 @@ function EducationPlanCurtainBody({
       ended={ended}
       daysLeft={daysUntilEducationPlanEnds(endsAt, now)}
       organizationName={organizationName}
+      currency={currency}
       otherOrganizations={organizations
         .filter((org) => org.$id !== orgId)
         .map((org) => ({ id: org.$id, name: org.name }))}
@@ -164,6 +179,8 @@ type EducationPlanCurtainViewProps = {
   ended: boolean
   daysLeft: number
   organizationName: string
+  /** The currency to price plans in; a plan without a price in it shows USD. */
+  currency?: string
   otherOrganizations: Array<{ id: string; name: string }>
   /** Omit to hide "Remind me later". */
   onDismiss?: () => void
@@ -175,6 +192,7 @@ export function EducationPlanCurtainView({
   ended,
   daysLeft,
   organizationName,
+  currency: offeredCurrency = DEFAULT_BILLING_CURRENCY,
   otherOrganizations,
   onDismiss,
   onContinue,
@@ -315,10 +333,10 @@ export function EducationPlanCurtainView({
                     billingPlans,
                   )
                   const marketing = marketingPlanForCanonical(canonical)
-                  const price = plan.price ?? 0
-                  // Console SDK releases before multi-currency do not type it.
-                  const currency =
-                    (plan as { currency?: string }).currency || 'USD'
+                  const { price, currency } = getPlanPriceIn(
+                    plan,
+                    offeredCurrency,
+                  )
                   const highlights =
                     canonical === 'pro'
                       ? [
