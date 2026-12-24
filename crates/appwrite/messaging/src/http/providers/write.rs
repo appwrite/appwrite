@@ -166,6 +166,8 @@ pub(super) struct Revision {
     kind: Kind,
     id: String,
     credentials: Array,
+    /// The stored credentials did not decrypt.
+    unreadable: bool,
     options: Array,
     updates: Document,
 }
@@ -193,6 +195,7 @@ impl Revision {
             kind,
             id: provider.id().to_owned(),
             credentials: stored("credentials"),
+            unreadable: !matches!(provider.get("credentials"), None | Some(Value::Null | Value::Array(_))),
             options: stored("options"),
             updates,
         })
@@ -219,6 +222,15 @@ impl Revision {
         }
     }
 
+    /// Drops the other stored credentials when `value` is sent.
+    pub fn replace_credentials(&mut self, key: &'static str, value: Option<Value>) {
+        if value.is_some() {
+            self.credentials = Array::new();
+            self.unreadable = false;
+            self.set_credentials([(key, value)]);
+        }
+    }
+
     pub fn set_options(&mut self, sent: impl IntoIterator<Item = (&'static str, Option<Value>)>) {
         let mut sent = sent.into_iter().filter(|(_, value)| value.is_some()).peekable();
         if sent.peek().is_some() {
@@ -236,6 +248,10 @@ impl Revision {
     }
 
     pub async fn save(mut self, context: &mut ActionContext<'_>, enabled: Option<bool>) -> Result<Response> {
+        // Storing only what was sent would drop the rest.
+        if self.unreadable && (enabled == Some(true) || self.updates.get("credentials").is_some()) {
+            return Err(Error::internal("The provider's stored credentials can't be decrypted."));
+        }
         if enabled == Some(true) && !self.complete() {
             return Err(Error::new(ErrorType::ProviderMissingCredentials));
         }

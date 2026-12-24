@@ -41,7 +41,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let mut provider = Revision::load(context, Kind::FCM, &provider_id, name).await?;
     let sent = service_account.is_some();
-    provider.set_credentials([("serviceAccountJSON", service_account)]);
+    provider.replace_credentials("serviceAccountJSON", service_account);
     // One stored before it was checked is not enabled as it is.
     if !sent
         && enabled == Some(true)
