@@ -138,7 +138,7 @@ async fn check(engine: Engine, port: u16) {
         assert_eq!((answer.status, answer.kind()), (503, "database_unavailable"), "{name}: {}", answer.raw);
         assert_eq!(stored().await, before, "{name}: something was stored");
         // The lock gone, the same request is served.
-        if method == "PATCH" && target.ends_with("crement") {
+        if target.ends_with("crement") {
             let answer = support::send_json(&platform, method, &target, &headers, Some(&body)).await;
             assert_eq!(answer.status, 200, "{name}, repeated: {}", answer.raw);
             before = stored().await;
