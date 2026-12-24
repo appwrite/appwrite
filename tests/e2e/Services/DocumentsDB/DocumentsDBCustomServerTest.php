@@ -14,6 +14,7 @@ use Tests\E2E\Traits\DatabasesUrlHelpers;
 use Utopia\Database\Database;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 
 final class DocumentsDBCustomServerTest extends Scope
@@ -89,7 +90,7 @@ final class DocumentsDBCustomServerTest extends Scope
         ]);
         $this->assertSame(201, $document['headers']['status-code']);
 
-        foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
+        foreach (['/databases/transactions', '/tablesdb/transactions', '/vectorsdb/transactions'] as $path) {
             $transaction = $this->client->call(Client::METHOD_POST, $path, $headers);
             $this->assertSame(201, $transaction['headers']['status-code']);
             $transactionId = $transaction['body']['$id'];
@@ -119,6 +120,56 @@ final class DocumentsDBCustomServerTest extends Scope
 
         $unchanged = $this->client->call(Client::METHOD_GET, "$documents/first", $headers);
         $this->assertSame(['original', 1], [$unchanged['body']['name'], $unchanged['body']['counter']]);
+    }
+
+    public function testCommitCountsItsWritesOnce(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $database = $this->client->call(Client::METHOD_POST, '/documentsdb', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Counted',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+        $collection = $this->client->call(Client::METHOD_POST, "/documentsdb/$databaseId/collections", $headers, [
+            'collectionId' => 'counted',
+            'name' => 'Counted',
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+
+        foreach (['commit' => 'committed', 'rollback' => 'rolled_back'] as $action => $status) {
+            $transaction = $this->client->call(Client::METHOD_POST, '/documentsdb/transactions', $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            $url = '/documentsdb/transactions/' . $transaction['body']['$id'];
+            $create = fn (string $id): array => [
+                'action' => 'create',
+                'databaseId' => $databaseId,
+                'collectionId' => 'counted',
+                'documentId' => $id,
+                'data' => ['name' => $id],
+            ];
+            $staged = $this->client->call(Client::METHOD_POST, "$url/operations", $headers, [
+                'operations' => [$create("$action-1"), $create("$action-2")],
+            ]);
+            $this->assertSame(201, $staged['headers']['status-code']);
+            $finished = $this->client->call(Client::METHOD_PATCH, $url, $headers, [$action => true]);
+            $this->assertSame(200, $finished['headers']['status-code']);
+            $this->assertSame($status, $finished['body']['status']);
+        }
+
+        $usage = ['x-appwrite-key' => $this->getNewKey(['usage.read'])] + $headers;
+        $this->assertEventually(function () use ($usage, $databaseId): void {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usage, [
+                'metrics' => ['documentsdb.databases.operations.writes'],
+                'queries' => [Query::equal('resourceId', [$databaseId])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, (int) \array_sum(\array_column($response['body']['metrics'][0]['points'], 'value')));
+        }, 60_000, 500);
     }
 
     public function testQueuedAttributeCreatesCompleteWithoutDeadlock(): void

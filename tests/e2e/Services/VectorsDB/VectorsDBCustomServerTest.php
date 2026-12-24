@@ -1130,4 +1130,107 @@ final class VectorsDBCustomServerTest extends Scope
         $this->assertEquals($customCreatedAt, $final['body']['$createdAt'], 'CreatedAt should persist through updates');
         $this->assertEquals($newCustomUpdatedAt, $final['body']['$updatedAt'], 'UpdatedAt should reflect the latest custom timestamp');
     }
+
+    public function testTransactionsOfOtherDatabasesAreNotFound(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $database = $this->client->call(Client::METHOD_POST, '/vectorsdb', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Transactions',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $collections = '/vectorsdb/' . $database['body']['$id'] . '/collections';
+        $collection = $this->client->call(Client::METHOD_POST, $collections, $headers, [
+            'collectionId' => Id::unique(),
+            'name' => 'Transactions',
+            'dimension' => 3,
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+        $documents = $collections . '/' . $collection['body']['$id'] . '/documents';
+        $original = ['embeddings' => [1.0, 0.0, 0.0], 'metadata' => ['name' => 'original']];
+        $changed = ['embeddings' => [0.0, 1.0, 0.0], 'metadata' => ['name' => 'staged']];
+        $document = $this->client->call(Client::METHOD_POST, $documents, $headers, ['documentId' => 'first', 'data' => $original]);
+        $this->assertSame(201, $document['headers']['status-code']);
+
+        foreach (['/databases/transactions', '/tablesdb/transactions', '/documentsdb/transactions'] as $path) {
+            $transaction = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            $transactionId = $transaction['body']['$id'];
+            $staged = ['transactionId' => $transactionId];
+
+            foreach ([
+                [Client::METHOD_GET, $documents, $staged],
+                [Client::METHOD_GET, "$documents/first", $staged],
+                [Client::METHOD_POST, $documents, $staged + ['documentId' => 'second', 'data' => $changed]],
+                [Client::METHOD_PATCH, "$documents/first", $staged + ['data' => $changed]],
+                [Client::METHOD_PUT, "$documents/first", $staged + ['data' => $changed]],
+                [Client::METHOD_DELETE, "$documents/first", $staged],
+            ] as [$method, $url, $params]) {
+                $response = $this->client->call($method, $url, $headers, $params);
+                $this->assertSame(404, $response['headers']['status-code'], "$method $url");
+                $this->assertSame('transaction_not_found', $response['body']['type'], "$method $url");
+            }
+
+            $pending = $this->client->call(Client::METHOD_GET, "$path/$transactionId", $headers);
+            $this->assertSame(['pending', 0], [$pending['body']['status'], $pending['body']['operations']]);
+        }
+
+        $unchanged = $this->client->call(Client::METHOD_GET, "$documents/first", $headers);
+        $this->assertSame('original', $unchanged['body']['metadata']['name']);
+    }
+
+    public function testCommitCountsItsWritesOnce(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $database = $this->client->call(Client::METHOD_POST, '/vectorsdb', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Counted',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+        $collection = $this->client->call(Client::METHOD_POST, "/vectorsdb/$databaseId/collections", $headers, [
+            'collectionId' => 'counted',
+            'name' => 'Counted',
+            'dimension' => 3,
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+
+        foreach (['commit' => 'committed', 'rollback' => 'rolled_back'] as $action => $status) {
+            $transaction = $this->client->call(Client::METHOD_POST, '/vectorsdb/transactions', $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            $url = '/vectorsdb/transactions/' . $transaction['body']['$id'];
+            $create = fn (string $id): array => [
+                'action' => 'create',
+                'databaseId' => $databaseId,
+                'collectionId' => 'counted',
+                'documentId' => $id,
+                'data' => ['embeddings' => [1.0, 0.0, 0.0], 'metadata' => ['name' => $id]],
+            ];
+            $staged = $this->client->call(Client::METHOD_POST, "$url/operations", $headers, [
+                'operations' => [$create("$action-1"), $create("$action-2")],
+            ]);
+            $this->assertSame(201, $staged['headers']['status-code']);
+            $finished = $this->client->call(Client::METHOD_PATCH, $url, $headers, [$action => true]);
+            $this->assertSame(200, $finished['headers']['status-code']);
+            $this->assertSame($status, $finished['body']['status']);
+        }
+
+        $usage = ['x-appwrite-key' => $this->getNewKey(['usage.read'])] + $headers;
+        $this->assertEventually(function () use ($usage, $databaseId): void {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usage, [
+                'metrics' => ['vectorsdb.databases.operations.writes'],
+                'queries' => [Query::equal('resourceId', [$databaseId])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(2, (int) \array_sum(\array_column($response['body']['metrics'][0]['points'], 'value')));
+        }, 60_000, 500);
+    }
 }

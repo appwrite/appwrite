@@ -1790,7 +1790,7 @@ jobs:
           documents+='|GetDocumentsDBIndexByKeyWithLengths|CreateOperations|ListTransactions(?:Total|WithCursor)|Mixed(?:Single)?Operations'
           documents+='|CreateDatabase|CreateCollection|UpdateCollectionKeepsOmittedFlags|DisableCollection|CreateDocumentsDBIndexes'
           documents+='|(?:Update|Upsert|Delete)Document|DisabledCollectionBlocksIncrement|(?:Increment|Decrement)Attribute|IncrementOfAMissingRecordNamesTheRecord'
-          documents+='|Bulk(?:Update|Upsert|Delete)(?:Operations)?|(?:Create|Update|Upsert|Delete)DocumentInTransaction|IncrementDecrementOperations|TransactionExpiration|TransactionsOfOtherDatabasesAreNotFound'
+          documents+='|Bulk(?:Update|Upsert|Delete)(?:Operations)?|(?:Create|Update|Upsert|Delete)DocumentInTransaction|IncrementDecrementOperations|TransactionExpiration|TransactionsOfOtherDatabasesAreNotFound|CommitCountsItsWritesOnce'
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
