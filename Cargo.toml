@@ -303,10 +303,14 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 hmac = "0.12"
 # XML parsing for utopia-cdn's CloudFront responses and the drawings utopia-svg sanitizes.
 quick-xml = "0.41"
-# The icons a page links, for appwrite-avatars' favicons.
+# HTML: the icons a page links, for appwrite-avatars' favicons, and what utopia-svg's tests read.
 html5ever = "0.40"
 # Latin forms of the letters appwrite-avatars' initials font lacks.
 any_ascii = "0.3"
+# utopia-svg: the encodings a drawing may be in, and the other parsers its tests read the result with.
+encoding_rs = "0.8"
+markup5ever_rcdom = "0.40"
+roxmltree = "0.21"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
 brotli = { version = "9", default-features = false, features = ["std"] }
 

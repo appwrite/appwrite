@@ -1,0 +1,4 @@
+/target
+/vendor
+/work
+composer.lock

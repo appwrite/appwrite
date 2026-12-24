@@ -67,7 +67,7 @@ async fn a_favicon_is_the_icon_its_page_links() {
 
     let answer = served.get(&format!("/favicon?url={WEB}/svg"), &[]).await;
     assert_eq!((answer.status, answer.header("content-type")), (200, "image/svg+xml"));
-    assert_eq!(&answer.bytes[..], br#"<?xml version="1.0" encoding="UTF-8"?> <svg><rect></rect></svg> "#);
+    assert_eq!(&answer.bytes[..], br#"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#);
     clean("favicon");
 }
 

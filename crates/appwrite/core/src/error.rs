@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::panic::Location;
+use std::sync::Arc;
 
 use crate::platform::DatabaseFailure;
 
@@ -280,6 +281,19 @@ pub static UNREACHABLE: CustomType = CustomType {
     publish: true,
 };
 
+/// The type of a request the proxy in front of the database had no connection for in time
+/// ([`CONNECT_TIMEOUT`]): CE's `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONNECTION_TIMEOUT: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The error number ProxySQL answers with when its connect budget ends before it has a
+/// connection to the database. No statement was sent.
+const CONNECT_TIMEOUT: i64 = 9001;
+
 /// The type of a write the database rolled back over a lock another writer held
 /// ([`utopia_database::Kind::Contention`], once the library's own tries are used up): CE's
 /// `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
@@ -300,25 +314,33 @@ pub struct Error {
     pub message: Cow<'static, str>,
     pub code: u16,
     pub location: &'static Location<'static>,
+    /// The connection pool a database failure came from ([`Error::database_failure`]).
+    pub pool: Option<Arc<str>>,
 }
 
 impl Error {
     /// Error with the default message.
     #[track_caller]
     pub fn new(kind: ErrorType) -> Self {
-        Self { kind, message: Cow::Borrowed(kind.description()), code: kind.code(), location: Location::caller() }
+        Self {
+            kind,
+            message: Cow::Borrowed(kind.description()),
+            code: kind.code(),
+            location: Location::caller(),
+            pool: None,
+        }
     }
 
     /// Error with a custom message.
     #[track_caller]
     pub fn with_message(kind: ErrorType, message: impl Into<Cow<'static, str>>) -> Self {
-        Self { kind, message: message.into(), code: kind.code(), location: Location::caller() }
+        Self { kind, message: message.into(), code: kind.code(), location: Location::caller(), pool: None }
     }
 
     /// Error with a custom message and status code.
     #[track_caller]
     pub fn with_code(kind: ErrorType, message: impl Into<Cow<'static, str>>, code: u16) -> Self {
-        Self { kind, message: message.into(), code, location: Location::caller() }
+        Self { kind, message: message.into(), code, location: Location::caller(), pool: None }
     }
 
     /// Error with the default message, its `%s` replaced by `params` in order
@@ -380,7 +402,8 @@ impl Error {
     }
 
     /// The database failure an edition may answer with a type of its own
-    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONTENTION`]).
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
+    /// [`CONTENTION`]).
     pub fn database_failure(&self) -> Option<DatabaseFailure> {
         let ErrorType::Custom(kind) = self.kind else { return None };
         if std::ptr::eq(kind, &POOL_EXHAUSTED) {
@@ -389,6 +412,8 @@ impl Error {
             Some(DatabaseFailure::CommitUnconfirmed)
         } else if std::ptr::eq(kind, &UNREACHABLE) {
             Some(DatabaseFailure::Unreachable)
+        } else if std::ptr::eq(kind, &CONNECTION_TIMEOUT) {
+            Some(DatabaseFailure::ConnectionTimeout)
         } else if std::ptr::eq(kind, &CONTENTION) {
             Some(DatabaseFailure::Contention)
         } else {
@@ -441,7 +466,13 @@ impl From<utopia_database::Error> for Error {
         }
         if utopia_database::connection::is_unreachable(&err) {
             tracing::error!(error = %err, "database error");
-            return Error::with_code(ErrorType::Custom(&UNREACHABLE), err.to_string(), 500);
+            let timed_out = std::iter::successors(Some(&err), |error| error.previous())
+                .any(|error| error.kind() == Kind::Driver && error.driver_code() == Some(CONNECT_TIMEOUT));
+            let kind = if timed_out { &CONNECTION_TIMEOUT } else { &UNREACHABLE };
+            return Error {
+                pool: err.pool().map(Arc::from),
+                ..Error::with_code(ErrorType::Custom(kind), err.to_string(), 500)
+            };
         }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
@@ -527,8 +558,12 @@ mod tests {
             driver("08006", 0, "SQLSTATE[08006] [7] timeout expired"),
             driver("08006", 0, "SQLSTATE[08006]: server closed the connection unexpectedly"),
         ] {
+            let failure = match unreachable.driver_code() {
+                Some(CONNECT_TIMEOUT) => DatabaseFailure::ConnectionTimeout,
+                _ => DatabaseFailure::Unreachable,
+            };
             let error = Error::from(unreachable);
-            assert_eq!(error.database_failure(), Some(DatabaseFailure::Unreachable));
+            assert_eq!(error.database_failure(), Some(failure));
             assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
             assert_eq!(error.public_message(), "Server Error");
         }

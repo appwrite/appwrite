@@ -1,0 +1,18 @@
+# Compares utopia-svg with other sanitizers. Its own workspace, so that they stay out of ours.
+[package]
+name = "utopia-svg-benchmark"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ammonia = "=4.2.7"
+resvg = "0.47"
+svg-hush = "=0.9.7"
+utopia-svg = { path = ".." }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+[workspace]
