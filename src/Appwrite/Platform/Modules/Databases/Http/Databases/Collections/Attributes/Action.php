@@ -668,7 +668,7 @@ abstract class Action extends DatabasesAction
                     }
                 }
 
-                if (!is_null($default) && !in_array($default, $elements)) {
+                if (!is_null($default) && !in_array($default, $elements, true)) {
                     throw new Exception($this->getInvalidValueException(), 'Default value not found in elements');
                 }
 

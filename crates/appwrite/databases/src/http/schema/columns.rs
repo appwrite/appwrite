@@ -20,7 +20,7 @@ use super::collections::{check_encrypted_size, check_encryption};
 use super::definitions::Owner;
 use super::indexes::{is_available, mark};
 use super::job::{Fields, Job, Operation};
-use super::{collection, database, model, numbers};
+use super::{collection, database, formats, model, numbers};
 use crate::Api;
 use crate::unported::Unported;
 
@@ -182,7 +182,7 @@ fn check_default(api: Api, required: bool, array: bool, default: &Value) -> Resu
     Err(Error::with_message(api.column_default_unsupported(), message))
 }
 
-fn text(value: Option<String>) -> Value {
+pub(super) fn text(value: Option<String>) -> Value {
     value.map_or(Value::Null, |value| Value::from(value.as_str()))
 }
 
@@ -205,13 +205,27 @@ pub(in crate::http) async fn update(
     changes: Changes,
 ) -> Result<Response> {
     let Changes { kind, size, required, default, new_key, description } = changes;
-    let change = Change { kind, size, required, default: text(default), min: None, max: None, new_key, description };
+    let change = Change {
+        kind,
+        format: "",
+        elements: None,
+        size,
+        required,
+        default: text(default),
+        min: None,
+        max: None,
+        new_key,
+        description,
+    };
     self::change(context, api, database_id, group, key, change).await
 }
 
 /// [`Changes`] of a column of any type.
 pub(in crate::http) struct Change {
     pub kind: &'static str,
+    /// The format of the route's columns, empty for none.
+    pub format: &'static str,
+    pub elements: Option<Vec<String>>,
     pub size: Option<i64>,
     pub required: bool,
     pub default: Value,
@@ -229,7 +243,7 @@ pub(in crate::http) async fn change(
     key: &str,
     change: Change,
 ) -> Result<Response> {
-    let Change { kind, mut size, required, default, min, max, new_key, description } = change;
+    let Change { kind, format, elements, mut size, required, default, min, max, new_key, description } = change;
     let db = context.db()?;
     let parent = database(&db, database_id, true).await?;
     let doc = collection(&db, api, &parent, group).await?;
@@ -238,9 +252,9 @@ pub(in crate::http) async fn change(
     if !is_available(&column) {
         return Err(Error::with_params(api.column_not_available(), &[key]));
     }
-    // A string with a format (an email, an enum) has its own route.
-    let formatted = kind == "string" && !column.string_or_empty("format").is_empty();
-    if !is_type(&column.string_or_empty("type"), kind) || formatted {
+    // Each format of a string (an email, an enum) has its own route.
+    let differs = kind == "string" && column.string_or_empty("format") != format;
+    if !is_type(&column.string_or_empty("type"), kind) || differs {
         return Err(Error::with_params(api.column_type_invalid(), &[key]));
     }
     check_default(api, required, column.get("array").is_some_and(Value::truthy), &default)?;
@@ -255,7 +269,10 @@ pub(in crate::http) async fn change(
     if let Some(widened) = range.as_ref().and_then(|range| range.size) {
         size = Some(widened);
     }
-    let format = range.map(|range| range.format);
+    let format = match elements {
+        Some(elements) => Some(formats::changed_elements(api, elements, &default)?),
+        None => range.map(|range| range.format),
+    };
     // PHP reads the key "0" as none.
     let new_key = new_key.filter(|new_key| new_key != "0");
     context.commit();

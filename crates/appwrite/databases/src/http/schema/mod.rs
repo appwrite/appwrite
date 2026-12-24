@@ -5,6 +5,7 @@ pub(super) mod collections;
 pub(super) mod columns;
 pub(super) mod databases;
 mod definitions;
+pub(super) mod formats;
 pub(super) mod indexes;
 mod job;
 mod model;

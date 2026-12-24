@@ -33,6 +33,7 @@ impl appwrite_core::platform::params::Input for StrictFlag {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Format {
     Email,
     Ip,
@@ -73,9 +74,6 @@ pub(super) enum Field {
     RelationshipType,
     OnDelete { create: bool, nullable: bool },
     SpatialDefault(&'static str),
-    EnumElements { create: bool },
-    EnumDefault { optional: bool },
-    FormattedDefault { format: Format, optional: bool },
     ProjectCustomId,
     UpdateName { optional: bool },
     Enabled,
@@ -180,21 +178,6 @@ impl Parameter for Field {
             }
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
-            Self::FormattedDefault { format, optional } => {
-                let (validator, example) = match format {
-                    Format::Email => ("Email", "email@example.com"),
-                    Format::Ip => ("IP", "192.0.2.0"),
-                    Format::Url => ("URL", "https://example.com"),
-                };
-                json!({"validator": validator, "default": null, "optional": optional, "nullable": true, "example": example})
-            }
-            Self::EnumElements { create } => json!({
-                "validator": "Text", "max": utopia_database::database::LENGTH_KEY, "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
-                "default": if *create { json!([]) } else { Value::Null }, "example": r#"["active","inactive"]"#,
-            }),
-            Self::EnumDefault { optional } => json!({
-                "validator": "Text", "max": 0, "default": null, "optional": optional, "nullable": true, "example": "active",
-            }),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
             Self::RelationshipType => {
                 use utopia_database::relationship::RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
@@ -450,6 +433,78 @@ impl Input for DatetimeDefault {
             &Nullable(Datetime::between(limits.min_date_time.clone(), limits.max_date_time.clone())),
         )?;
         Ok(value.as_str().map_or(utopia_database::Value::Null, utopia_database::Value::from))
+    }
+}
+
+/// The default of a column with a format, and whether it may be left out.
+pub(super) struct FormattedDefault(pub Format, pub bool);
+
+impl Parameter for FormattedDefault {
+    fn metadata(&self) -> Value {
+        let (validator, example) = match self.0 {
+            Format::Email => ("Email", "email@example.com"),
+            Format::Ip => ("IP", "192.0.2.0"),
+            Format::Url => ("URL", "https://example.com"),
+        };
+        json!({"validator": validator, "default": null, "optional": self.1, "nullable": true, "example": example})
+    }
+}
+
+impl Input for FormattedDefault {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        use utopia_validators::object::{Ip, Nullable, Url};
+        let value = match self.0 {
+            Format::Email => sent(context, name, self.1, &Nullable(utopia_emails::EmailValidator::new(false))),
+            Format::Ip => sent(context, name, self.1, &Nullable(Ip::default())),
+            Format::Url => sent(context, name, self.1, &Nullable(Url::default())),
+        }?;
+        Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// The values of an enum column; `true` for one to create.
+pub(super) struct EnumElements(pub bool);
+
+impl Parameter for EnumElements {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator": "Text", "max": utopia_database::database::LENGTH_KEY, "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
+            "default": if self.0 { json!([]) } else { Value::Null }, "example": r#"["active","inactive"]"#,
+        })
+    }
+}
+
+impl Input for EnumElements {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Vec<String>> {
+        use utopia_validators::object::{ArrayList, Text};
+        let element = Text::new(utopia_database::database::LENGTH_KEY);
+        let elements = context.required(name, &ArrayList::new(element, LIMIT_ARRAY_PARAMS_SIZE))?;
+        Ok(elements.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect())
+    }
+}
+
+/// The default of an enum column, and whether it may be left out.
+pub(super) struct EnumDefault(pub bool);
+
+impl Parameter for EnumDefault {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator": "Text", "max": 0, "default": null, "optional": self.0, "nullable": true, "example": "active",
+        })
+    }
+}
+
+impl Input for EnumDefault {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        use utopia_validators::object::{Nullable, Text};
+        let value = sent(context, name, self.0, &Nullable(Text::new(0)))?;
+        Ok(value.as_str().map(str::to_owned))
     }
 }
 

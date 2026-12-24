@@ -45,6 +45,8 @@ pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> R
     let Params { database_id, collection_id, key, required, min, max, default, new_key, description } = params;
     let change = Change {
         kind: "double",
+        format: "",
+        elements: None,
         size: None,
         required,
         min,

@@ -41,6 +41,17 @@ pub const ROUTE: Route = appwrite_core::route!(
 
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params { database_id, collection_id, key, required, default, new_key, description } = params;
-    let change = Change { kind: "datetime", size: None, min: None, max: None, required, default, new_key, description };
+    let change = Change {
+        kind: "datetime",
+        format: "",
+        elements: None,
+        size: None,
+        min: None,
+        max: None,
+        required,
+        default,
+        new_key,
+        description,
+    };
     schema::columns::change(context, Api::Collections, &database_id, &collection_id, &key, change).await
 }
