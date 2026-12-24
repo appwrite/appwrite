@@ -35,7 +35,7 @@ pub const ROUTE: Route = route!(
     group: "providers",
     params: Params,
     responses: &[(201, "provider")],
-    serve: Rust(action)
+    serve: Ready(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

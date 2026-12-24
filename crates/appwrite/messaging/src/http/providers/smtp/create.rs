@@ -43,7 +43,7 @@ pub const ROUTE: Route = route!(
     responses: &[(201, "provider")],
     sdk_current: "createSMTPProvider",
     sdk_aliases: &[("createSmtpProvider", "1.8.0")],
-    serve: Rust(action)
+    serve: Ready(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
