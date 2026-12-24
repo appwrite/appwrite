@@ -184,7 +184,8 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
         Api::Collections | Api::Documents | Api::Vectors => (ErrorType::DocumentMissingData, "Document"),
         Api::Tables => (ErrorType::RowMissingData, "Row"),
     };
-    if data.is_empty() {
+    // `getSupportForEmptyDocument()`.
+    if data.is_empty() && api != Api::Documents {
         return Err(Error::new(missing));
     }
     if document_id.is_empty() {

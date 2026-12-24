@@ -1570,7 +1570,6 @@ jobs:
         DELETE /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
         POST /v1/documentsdb/transactions,
         DELETE /v1/documentsdb/transactions/:transactionId,
-        PATCH /v1/documentsdb/transactions/:transactionId,
         POST /v1/documentsdb/transactions/:transactionId/operations,
         POST /v1/vectorsdb,
         DELETE /v1/vectorsdb/:databaseId,
@@ -1588,7 +1587,6 @@ jobs:
         DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
         POST /v1/vectorsdb/transactions,
         DELETE /v1/vectorsdb/transactions/:transactionId,
-        PATCH /v1/vectorsdb/transactions/:transactionId,
         POST /v1/vectorsdb/transactions/:transactionId/operations
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -2138,6 +2136,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/documentsdb/transactions/:transactionId transaction
+            /v1/vectorsdb/transactions/:transactionId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
