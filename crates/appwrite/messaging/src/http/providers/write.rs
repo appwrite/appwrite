@@ -161,7 +161,7 @@ pub(super) struct Revision {
 }
 
 impl Revision {
-    pub async fn load(context: &ActionContext<'_>, kind: Kind, id: &str, name: String) -> Result<Self> {
+    pub async fn load(context: &mut ActionContext<'_>, kind: Kind, id: &str, name: String) -> Result<Self> {
         let provider = context.db()?.get_document("providers", id, Vec::new(), false).await?;
         if provider.is_empty() {
             return Err(Error::new(ErrorType::ProviderNotFound));
