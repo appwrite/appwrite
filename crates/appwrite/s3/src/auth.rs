@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use aws_lc_rs::{constant_time, digest, hmac};
 use bytes::Bytes;
@@ -36,7 +36,7 @@ struct SigningKeyCacheKey {
 static SIGNING_KEY_CACHE: OnceLock<Mutex<LruCache<SigningKeyCacheKey, [u8; 32]>>> = OnceLock::new();
 /// Caps concurrent S3 blocking-pool hash jobs to at most half the shared Tokio
 /// blocking pool so upload floods cannot starve logins, disk I/O, or previews.
-static BLOCKING_HASH_LIMIT: OnceLock<Semaphore> = OnceLock::new();
+static BLOCKING_HASH_LIMIT: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 /// Result of verifying AWS Signature V4 authentication for a request.
 #[derive(Debug, Clone)]
@@ -536,11 +536,19 @@ pub(crate) async fn run_blocking_hash<T: Send + 'static>(
 ) -> Result<T> {
     let limiter = BLOCKING_HASH_LIMIT.get_or_init(|| {
         let workers = std::thread::available_parallelism().map(NonZeroUsize::get).unwrap_or(2);
-        Semaphore::new((workers * 2).max(4))
+        Arc::new(Semaphore::new((workers * 2).max(4)))
     });
-    let _permit =
-        limiter.acquire().await.map_err(|err| Error::internal(format!("Failed to acquire {label}: {err}")))?;
-    utopia_async::spawn_blocking(f).await.map_err(|err| Error::internal(format!("Failed to hash {label}: {err}")))
+    let permit = limiter
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|err| Error::internal(format!("Failed to acquire {label}: {err}")))?;
+    utopia_async::spawn_blocking(move || {
+        let _permit = permit;
+        f()
+    })
+    .await
+    .map_err(|err| Error::internal(format!("Failed to hash {label}: {err}")))
 }
 
 pub(crate) async fn sha256_hex_async(data: &Bytes) -> Result<String> {

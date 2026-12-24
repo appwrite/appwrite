@@ -1639,6 +1639,8 @@ fn merge_headers(headers: &[(String, String)]) -> IndexMap<String, String> {
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 /// Offload in-memory body hashing to the blocking pool at or above 256 KiB.
 const BLOCKING_HASH_THRESHOLD: usize = 256 * 1024;
+/// Caps concurrent blocking-pool body hashes so concurrent uploads cannot starve other blocking work.
+static BLOCKING_HASH_LIMIT: std::sync::OnceLock<Arc<utopia_async::sync::Semaphore>> = std::sync::OnceLock::new();
 
 /// A request payload with the digests its signature covers: optional base64
 /// MD5 (`Content-MD5`, required for XML POSTs such as `DeleteObjects`), hex
@@ -1674,10 +1676,23 @@ impl Hashed {
                 Some(hash) => hash.to_owned(),
                 None if bytes.len() < BLOCKING_HASH_THRESHOLD => sha256_hex(&bytes),
                 None => {
-                    let owned = bytes.clone();
-                    utopia_async::spawn_blocking(move || sha256_hex(&owned))
+                    let limiter = BLOCKING_HASH_LIMIT.get_or_init(|| {
+                        let workers =
+                            std::thread::available_parallelism().map(std::num::NonZeroUsize::get).unwrap_or(2);
+                        Arc::new(utopia_async::sync::Semaphore::new((workers * 2).max(4)))
+                    });
+                    let permit = limiter
+                        .clone()
+                        .acquire_owned()
                         .await
-                        .map_err(|err| Error::Storage(format!("Failed to hash S3 body: {err}")))?
+                        .map_err(|err| Error::Storage(format!("Failed to acquire S3 hash slot: {err}")))?;
+                    let owned = bytes.clone();
+                    utopia_async::spawn_blocking(move || {
+                        let _permit = permit;
+                        sha256_hex(&owned)
+                    })
+                    .await
+                    .map_err(|err| Error::Storage(format!("Failed to hash S3 body: {err}")))?
                 }
             };
             return Ok(Hashed { sha256, md5: None, length: bytes.len() as u64, payload: Payload::from(bytes) });
