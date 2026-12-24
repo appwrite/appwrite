@@ -1,21 +1,23 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Description, NewOnDelete, Relation, StrictFlag};
+use crate::http::schema::NewKey;
+use crate::http::schema::relationships::{New, create};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID."),
-    param!("relatedTableId", ProjectUid, "Related Table ID."),
-    param!("type", Field::RelationshipType, "Relationship type. Possible values are: oneToOne, oneToMany, manyToOne, manyToMany."),
-    param!("twoWay", Field::OptionalStrictFlag, "Is Two Way?"),
-    param!("key", Field::NewKey, "Column Key."),
-    param!("twoWayKey", Field::NewKey, "Two Way Column Key."),
-    param!("onDelete", Field::OnDelete { create: true, nullable: false }, "Delete constraint. Possible values are: cascade, restrict, setNull."),
-    param!("description", Field::Description, "Optional description for the column."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
+    related: param!("relatedTableId", ProjectUid, "Related Table ID."),
+    kind: param!("type", Relation, "Relationship type. Possible values are: oneToOne, oneToMany, manyToOne, manyToMany."),
+    two_way: param!("twoWay", StrictFlag, "Is Two Way?"),
+    key: param!("key", NewKey, "Column Key."),
+    two_way_key: param!("twoWayKey", NewKey, "Two Way Column Key."),
+    on_delete: param!("onDelete", NewOnDelete, "Delete constraint. Possible values are: cascade, restrict, setNull."),
+    description: param!("description", Description, "Optional description for the column."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -35,5 +37,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(202, "columnRelationship")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id, related, kind, two_way, key, two_way_key, on_delete, description } = params;
+    let new = New { related, kind, two_way, key, two_way_key, on_delete, description };
+    create(context, Api::Tables, &database_id, &table_id, new).await
+}

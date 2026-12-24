@@ -1,21 +1,23 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Float64, Required, UpdateDescription};
+use crate::http::schema::columns::Change;
+use crate::http::schema::{self, AttributeKey, NewKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID."),
-    param!("key", Field::ProjectKey, "Attribute Key."),
-    param!("required", Field::RequiredFlag, "Is attribute required?"),
-    param!("min", Field::FloatValue { optional: true, example: "0.0" }, "Minimum value."),
-    param!("max", Field::FloatValue { optional: true, example: "100.0" }, "Maximum value."),
-    param!("default", Field::FloatValue { optional: false, example: "10.5" }, "Default value. Cannot be set when required."),
-    param!("newKey", Field::NewKey, "New Attribute Key."),
-    param!("description", Field::UpdateDescription, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    key: param!("key", AttributeKey, "Attribute Key."),
+    required: param!("required", Required, "Is attribute required?"),
+    min: param!("min", Float64(true, "0.0"), "Minimum value."),
+    max: param!("max", Float64(true, "100.0"), "Maximum value."),
+    default: param!("default", Float64(false, "10.5"), "Default value. Cannot be set when required."),
+    new_key: param!("newKey", NewKey, "New Attribute Key."),
+    description: param!("description", UpdateDescription, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -36,5 +38,22 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "attributeFloat")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.updateFloatColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key, required, min, max, default, new_key, description } = params;
+    let change = Change {
+        kind: "double",
+        format: "",
+        elements: None,
+        size: None,
+        required,
+        min,
+        max,
+        default: schema::numbers::default(default),
+        new_key,
+        description,
+    };
+    schema::columns::change(context, Api::Collections, &database_id, &collection_id, &key, change).await
+}

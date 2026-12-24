@@ -42,7 +42,8 @@ pub(in crate::platform) fn from_path(context: &Context) -> String {
 }
 
 /// The project in the path when the request came by an old path, `/v1/projects/:projectId/…`,
-/// of a route that has moved elsewhere: it is served whatever project the request names.
+/// of a route that has moved elsewhere. It goes before the project the request names; `auth`
+/// refuses a request that names another one.
 pub(in crate::platform) fn from_old_path(context: &Context) -> Option<String> {
     Some(from_path(context)).filter(|project_id| !project_id.is_empty() && has_moved(context.route.path()))
 }
