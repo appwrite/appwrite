@@ -1722,6 +1722,7 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite-rust/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
             --exclude-group abuseEnabled
 

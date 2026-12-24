@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use serde_json::Value;
 use utopia_database::Database;
 
 use super::query_or_header;
@@ -11,17 +12,19 @@ use crate::database::Project;
 use crate::platform::Group;
 use crate::platform::context::Context;
 
-/// The `project` resource for the `api` group: the project the request
+/// The `project` resource for the `api` group: the project in the path of an
+/// old project path ([`from_old_path`]), else the project the request
 /// names (the `project` query parameter, then `X-Appwrite-Project`; never the
 /// body), the console's when it names none. Returns the project the request
 /// supplied (the mode compares it with the one resolved).
 pub(in crate::platform) async fn resolve(context: &mut Context, platform_db: &Database) -> Result<String> {
     let state = context.state.clone();
     let supplied_project = requested(context);
-    if supplied_project.is_empty() || supplied_project == Project::CONSOLE {
+    let project_id = from_old_path(context).unwrap_or_else(|| supplied_project.clone());
+    if project_id.is_empty() || project_id == Project::CONSOLE {
         context.project = state.projects.console();
     } else {
-        match state.projects.get(platform_db, &supplied_project).await? {
+        match state.projects.get(platform_db, &project_id).await? {
             Some(p) => context.project = p,
             None => {
                 context.project = Arc::new(Project::empty());
@@ -30,6 +33,30 @@ pub(in crate::platform) async fn resolve(context: &mut Context, platform_db: &Da
         }
     }
     Ok(supplied_project)
+}
+
+/// The `projectIdFromPath` resource: the route's `projectId` when the
+/// request path is under `/v1/projects`.
+pub(in crate::platform) fn from_path(context: &Context) -> String {
+    path_project(&context.request.route_path(), &context.path_params)
+}
+
+/// The project in the path when the request came by an old path, `/v1/projects/:projectId/…`,
+/// of a route that has moved elsewhere: it is served whatever project the request names.
+pub(in crate::platform) fn from_old_path(context: &Context) -> Option<String> {
+    let project_id = from_path(context);
+    (!project_id.is_empty() && !context.route.path().starts_with("/v1/projects/")).then_some(project_id)
+}
+
+fn path_project(path: &str, params: &[(String, Value)]) -> String {
+    let mut segments = path.split('/').filter(|s| !s.is_empty());
+    if segments.next() != Some("v1") || segments.next() != Some("projects") {
+        return String::new();
+    }
+    match params.iter().find(|(k, _)| k == "projectId") {
+        Some((_, Value::String(id))) => id.clone(),
+        _ => String::new(),
+    }
 }
 
 /// The project the request names: PHP's `Request::getProject()`, plus the SigV4
@@ -61,7 +88,7 @@ fn extract_auth_credential(authorization: &str) -> Option<String> {
 /// The `project` resource alone (for routes outside the `api` group).
 pub(in crate::platform) async fn resolve_alone(context: &mut Context) {
     let Ok(platform_db) = context.platform_db() else { return };
-    let project_id = requested(context);
+    let project_id = from_old_path(context).unwrap_or_else(|| requested(context));
     if project_id.is_empty() || project_id == Project::CONSOLE {
         return;
     }
@@ -71,5 +98,19 @@ pub(in crate::platform) async fn resolve_alone(context: &mut Context) {
             context.project = Arc::new(Project::empty());
             context.project_found = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_from_path_only_under_projects() {
+        let params = vec![("projectId".to_owned(), Value::String("p1".to_owned()))];
+        assert_eq!(path_project("/v1/projects/p1/keys", &params), "p1");
+        assert_eq!(path_project("//v1//projects/p1", &params), "p1");
+        assert_eq!(path_project("/v1/users", &params), "");
+        assert_eq!(path_project("/v1/projects", &[]), "");
     }
 }
