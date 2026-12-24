@@ -9,7 +9,8 @@ use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result, params};
 
 use crate::TOPICS_WRITE;
-use crate::http::topics::fields::{Description, MAX_QOS, PUSH_LEDGER_RETENTION, Setting, Subscribe, integer};
+use crate::http::fields::{MAX_QOS, PUSH_LEDGER_RETENTION, Setting, integer};
+use crate::http::topics::fields::{Description, Subscribe};
 use crate::model::Topic;
 
 params! { Params {
@@ -37,14 +38,7 @@ pub const ROUTE: Route = route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let Params {
-        topic_id,
-        name,
-        subscribe,
-        qos,
-        expiry,
-        description,
-    } = params;
+    let Params { topic_id, name, subscribe, qos, expiry, description } = params;
 
     let db = context.db()?;
 
