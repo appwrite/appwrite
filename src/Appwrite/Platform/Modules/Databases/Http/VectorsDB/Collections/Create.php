@@ -195,7 +195,6 @@ class Create extends CollectionAction
                     'options' => $attribute->toDocument()->getAttribute('options', []),
                 ]);
             }, $attributes);
-            $dbForProject->createDocuments('attributes', $attributeDocuments);
 
             $indexDocuments = \array_map(function (Index $index) use ($database, $collection, $databaseId, $collectionId) {
                 $definition = $index->toDocument();
@@ -215,9 +214,12 @@ class Create extends CollectionAction
                 ]);
             }, $collections['defaultIndexes']);
 
-            if (!empty($indexDocuments)) {
-                $dbForProject->createDocuments('indexes', $indexDocuments);
-            }
+            $dbForProject->withTransaction(function () use ($dbForProject, $attributeDocuments, $indexDocuments): void {
+                $dbForProject->createDocuments('attributes', $attributeDocuments);
+                if (!empty($indexDocuments)) {
+                    $dbForProject->createDocuments('indexes', $indexDocuments);
+                }
+            });
         } catch (\Throwable $e) {
             $this->cleanup($dbForProject, $dbForDatabases, $databaseKey, $collectionKey, $collection->getId());
             throw $this->failure($e, $collectionId);
