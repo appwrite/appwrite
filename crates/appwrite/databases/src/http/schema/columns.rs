@@ -107,7 +107,22 @@ pub(in crate::http) async fn add(
     ] {
         column.put(name, value);
     }
-    let stored = store(context, &db, &data, owner, column).await;
+    let column = keep(context, api, &db, &data, owner, column).await?;
+    announce(context, api, database_id, owner, column).await
+}
+
+/// Stores the column and drops what the caches hold of its collection.
+pub(super) async fn keep(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    db: &Database,
+    data: &Database,
+    owner: Owner<'_>,
+    column: Document,
+) -> Result<Document> {
+    let group = owner.collection.id();
+    let key = column.string_or_empty("key");
+    let stored = store(context, db, data, owner, column).await;
     // PHP leaves the caches to a full or taken schema, and purges them for every other outcome.
     let refused = |error: &utopia_database::Error| {
         [Kind::Duplicate, Kind::Limit, Kind::Structure].into_iter().find(|kind| error.is_a(*kind))
@@ -117,13 +132,22 @@ pub(in crate::http) async fn add(
         db.purge_cached_document(&owner.catalog(), group).await?;
         data.purge_cached_collection(&owner.table()).await?;
     }
-    let column = stored.map_err(|error| match refused {
+    stored.map_err(|error| match refused {
         Some(Kind::Duplicate) => Error::with_params(api.column_exists(), &[&key]),
         Some(Kind::Limit) => Error::with_params(api.column_limit(), &[group]),
         Some(_) => Error::with_message(api.structure_invalid(), error.message().to_owned()),
         None => error.into(),
-    })?;
+    })
+}
 
+/// The event, the worker's job and the answer for a stored column.
+pub(super) async fn announce(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: &str,
+    owner: Owner<'_>,
+    column: Document,
+) -> Result<Response> {
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
     context.event_param("columnId", column.id());
@@ -310,6 +334,22 @@ pub(in crate::http) async fn change(
     if let Some(size) = size {
         changed.put("size", Value::Int(size));
     }
+    finish(context, api, &db, database_id, owner, column, changed, new_key).await
+}
+
+/// Stores what an update changed of the column's document, a new key also in the indexes over it.
+#[expect(clippy::too_many_arguments, reason = "what an update knows at its end")]
+pub(super) async fn finish(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    db: &Database,
+    database_id: &str,
+    owner: Owner<'_>,
+    column: Document,
+    mut changed: Document,
+    new_key: Option<String>,
+) -> Result<Response> {
+    let key = &column.string_or_empty("key");
     let renamed = new_key.filter(|new_key| new_key != key);
     if let Some(new_key) = &renamed {
         changed.put("$id", Value::from(owner.id(new_key).as_str()));
@@ -320,9 +360,9 @@ pub(in crate::http) async fn change(
         _ => error.into(),
     })?;
     if let Some(new_key) = &renamed {
-        rename_indexed(&db, owner, key, new_key).await?;
+        rename_indexed(db, owner, key, new_key).await?;
     }
-    db.purge_cached_document(&owner.catalog(), group).await?;
+    db.purge_cached_document(&owner.catalog(), owner.collection.id()).await?;
 
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
@@ -407,7 +447,7 @@ pub(in crate::http) async fn delete(
     Ok(context.no_content())
 }
 
-async fn find(db: &Database, api: Api, owner: Owner<'_>, key: &str) -> Result<Document> {
+pub(super) async fn find(db: &Database, api: Api, owner: Owner<'_>, key: &str) -> Result<Document> {
     let column = db.get_document("attributes", &owner.id(key), Vec::new(), false).await?;
     if column.is_empty() {
         return Err(Error::with_params(api.column_not_found(), &[key]));

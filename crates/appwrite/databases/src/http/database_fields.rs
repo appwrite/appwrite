@@ -71,8 +71,6 @@ pub(super) enum Field {
     ProjectKey,
     NewKey,
     RequiredFlag,
-    RelationshipType,
-    OnDelete { create: bool, nullable: bool },
     SpatialDefault(&'static str),
     ProjectCustomId,
     UpdateName { optional: bool },
@@ -179,19 +177,6 @@ impl Parameter for Field {
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
-            Self::RelationshipType => {
-                use utopia_database::relationship::RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
-                let values = [OneToOne, ManyToOne, ManyToMany, OneToMany].map(|kind| kind.as_str());
-                json!({"default":"","validator":"WhiteList","values":values,"enum":{"name":"RelationshipType"}})
-            }
-            Self::OnDelete { create, nullable } => {
-                use utopia_database::relationship::RelationshipDeleteAction::{Cascade, Restrict, SetNull};
-                let values = [Cascade, Restrict, SetNull].map(|action| action.as_str());
-                json!({
-                    "default":create.then_some(Restrict.as_str()),"validator":"WhiteList","values":values,
-                    "enum":{"name":"RelationMutate"},"optional":true,"nullable":nullable,
-                })
-            }
             Self::SpatialDefault(kind) => json!({
                 "validator":kind,"default":null,"nullable":true,"optional":true,
             }),
@@ -505,6 +490,87 @@ impl Input for EnumDefault {
         use utopia_validators::object::{Nullable, Text};
         let value = sent(context, name, self.0, &Nullable(Text::new(0)))?;
         Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// The type of a relationship.
+pub(super) struct Relation;
+
+impl Relation {
+    fn values() -> [&'static str; 4] {
+        use utopia_database::relationship::RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
+        [OneToOne, ManyToOne, ManyToMany, OneToMany].map(|kind| kind.as_str())
+    }
+}
+
+impl Parameter for Relation {
+    fn metadata(&self) -> Value {
+        json!({"default":"","validator":"WhiteList","values":Self::values(),"enum":{"name":"RelationshipType"}})
+    }
+}
+
+impl Input for Relation {
+    type Output = utopia_database::relationship::RelationshipType;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let kind = context.required(name, &utopia_validators::object::WhiteList::strict(&Self::values()))?;
+        kind.as_str().and_then(Self::Output::try_from_value).ok_or_else(|| appwrite_core::Error::missing_param(name))
+    }
+}
+
+/// What a delete does to the related rows, and whether the update may send `null`.
+pub(super) struct OnDelete(pub bool);
+
+fn delete_actions() -> [&'static str; 3] {
+    use utopia_database::relationship::RelationshipDeleteAction::{Cascade, Restrict, SetNull};
+    [Cascade, Restrict, SetNull].map(|action| action.as_str())
+}
+
+fn on_delete(default: Value, nullable: bool) -> Value {
+    json!({
+        "default":default,"validator":"WhiteList","values":delete_actions(),
+        "enum":{"name":"RelationMutate"},"optional":true,"nullable":nullable,
+    })
+}
+
+fn delete_action(
+    context: &Context,
+    name: &str,
+) -> Result<Option<utopia_database::relationship::RelationshipDeleteAction>> {
+    use utopia_database::relationship::RelationshipDeleteAction;
+    use utopia_validators::object::{Nullable, WhiteList};
+    let action = context.optional(name, Value::Null, &Nullable(WhiteList::strict(&delete_actions())))?;
+    Ok(action.as_str().and_then(RelationshipDeleteAction::try_from_value))
+}
+
+impl Parameter for OnDelete {
+    fn metadata(&self) -> Value {
+        on_delete(Value::Null, self.0)
+    }
+}
+
+impl Input for OnDelete {
+    type Output = Option<utopia_database::relationship::RelationshipDeleteAction>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        delete_action(context, name)
+    }
+}
+
+/// [`OnDelete`] of a relationship to create.
+pub(super) struct NewOnDelete;
+
+impl Parameter for NewOnDelete {
+    fn metadata(&self) -> Value {
+        on_delete(json!("restrict"), false)
+    }
+}
+
+impl Input for NewOnDelete {
+    type Output = utopia_database::relationship::RelationshipDeleteAction;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(delete_action(context, name)?.unwrap_or(Self::Output::Restrict))
     }
 }
 

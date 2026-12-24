@@ -3423,6 +3423,30 @@ trait DatabasesBase
         $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $editor['body']['type']);
         $this->assertStringContainsString("'{$booksId}'", $editor['body']['message']);
         $this->assertStringContainsString('twoWayKey', $editor['body']['message']);
+
+        $name = $this->createAttribute($databaseId, $authorsId, 'boolean', [
+            'key' => 'name',
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $name['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $authorsId, 'name');
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+            'twoWay' => true,
+            'twoWayKey' => 'name',
+        ]);
+
+        $this->assertEquals(409, $editor['headers']['status-code']);
+        $this->assertStringContainsString("'name'", $editor['body']['message']);
+
+        $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
+
+        $this->assertEquals(404, $editor['headers']['status-code']);
     }
 
     /**

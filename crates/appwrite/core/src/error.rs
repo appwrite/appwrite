@@ -67,6 +67,7 @@ error_types! {
     GeneralInvalidEmail => ("general_invalid_email", 400, "Value must be a valid email address."),
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
+    GeneralFeatureUnsupported => ("general_feature_unsupported", 400, "This feature is not supported with your current configuration."),
     GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
     GeneralServiceUnavailable => ("general_service_unavailable", 503, "The request could not be completed and was not applied. This is usually transient. Please try again."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
