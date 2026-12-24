@@ -110,6 +110,17 @@ pub(super) fn index(api: Api, doc: &Document) -> Result<Content> {
 }
 
 pub(super) fn collection(context: &mut ActionContext<'_>, db: &Database, api: Api, doc: &Document) -> Result<Content> {
+    let mut out = unmeasured_collection(context, api, doc)?;
+    let width = Collection::from_document(doc)
+        .and_then(|c| db.adapter().attribute_width(&c))
+        .map_err(|_| context.refuse(Unported::SchemaModel))?;
+    out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
+    out.set(key("bytesUsed"), Plain::Int(width));
+    Ok(out)
+}
+
+/// A collection without `addRowBytesInfo()`, its bytes the model's defaults.
+pub(super) fn unmeasured_collection(context: &mut ActionContext<'_>, api: Api, doc: &Document) -> Result<Content> {
     let mut out = output(&COLLECTION, doc, false, &[])?;
     let security = if api == Api::Tables { "rowSecurity" } else { "documentSecurity" };
     out.set(key(security), Plain::Bool(doc.boolean("documentSecurity").unwrap_or(false)));
@@ -122,11 +133,8 @@ pub(super) fn collection(context: &mut ActionContext<'_>, db: &Database, api: Ap
         doc.documents("indexes")?.iter().map(|item| index(api, item).map(Plain::Array)).collect::<Result<Vec<_>>>()?;
     out.set(key(fields(api)), Plain::Array(Content::from_list(attributes)));
     out.set(key("indexes"), Plain::Array(Content::from_list(indexes)));
-    let width = Collection::from_document(doc)
-        .and_then(|c| db.adapter().attribute_width(&c))
-        .map_err(|_| context.refuse(Unported::SchemaModel))?;
-    out.set(key("bytesMax"), Plain::Int(db.adapter().limits().document_size));
-    out.set(key("bytesUsed"), Plain::Int(width));
+    out.set(key("bytesMax"), Plain::Int(0));
+    out.set(key("bytesUsed"), Plain::Int(0));
     Ok(out)
 }
 

@@ -1,21 +1,23 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Int64, Required, UpdateDescription};
+use crate::http::schema::columns::Change;
+use crate::http::schema::{self, AttributeKey, NewKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID."),
-    param!("key", Field::ProjectKey, "Column Key."),
-    param!("required", Field::RequiredFlag, "Is column required?"),
-    param!("min", Field::Int64Value { optional: true, example: "0" }, "Minimum value"),
-    param!("max", Field::Int64Value { optional: true, example: "1000000" }, "Maximum value"),
-    param!("default", Field::Int64Value { optional: false, example: "0" }, "Default value. Cannot be set when column is required."),
-    param!("newKey", Field::NewKey, "New Column Key."),
-    param!("description", Field::UpdateDescription, "Optional description for the column."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
+    key: param!("key", AttributeKey, "Column Key."),
+    required: param!("required", Required, "Is column required?"),
+    min: param!("min", Int64(true, "0"), "Minimum value"),
+    max: param!("max", Int64(true, "1000000"), "Maximum value"),
+    default: param!("default", Int64(false, "0"), "Default value. Cannot be set when column is required."),
+    new_key: param!("newKey", NewKey, "New Column Key."),
+    description: param!("description", UpdateDescription, "Optional description for the column."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -35,5 +37,22 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(200, "columnBigint")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id, key, required, min, max, default, new_key, description } = params;
+    let change = Change {
+        kind: "bigint",
+        format: "",
+        elements: None,
+        size: None,
+        required,
+        min,
+        max,
+        default: schema::numbers::default(default),
+        new_key,
+        description,
+    };
+    schema::columns::change(context, Api::Tables, &database_id, &table_id, &key, change).await
+}
