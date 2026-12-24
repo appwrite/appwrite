@@ -1221,7 +1221,7 @@ mod tests {
                 (write || post_query)
                     && (route.is_rust()
                         || transaction
-                        || (post_query && route.namespace() == "documentsDB")
+                        || post_query
                         || embeddings
                         || route.scopes().contains(&"documents.write")
                         || route.scopes().iter().any(|scope| scope.ends_with(".documents.write"))),

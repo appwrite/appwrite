@@ -185,7 +185,7 @@ Projects:
   - 'apps/task-schedule-maintenance/**'
   - 'src/Appwrite/Platform/Tasks/ScheduleMaintenance.php'
   - 'src/Appwrite/Platform/Tasks/Schedule.php'
-  - 'src/Appwrite/Schedule/Source/{Database,Maintenance,MaintenanceProjects}.php'
+  - 'src/Appwrite/Schedule/Source/{Database,MaintenanceProjects}.php'
   - 'src/Executor/**'
   - 'src/Appwrite/Platform/Workers/Deletes.php'
   - 'src/Appwrite/Platform/Workers/Maintenance.php'

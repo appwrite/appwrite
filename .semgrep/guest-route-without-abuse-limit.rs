@@ -81,6 +81,13 @@ pub const PRIVILEGED: Route = route!(
     serve: Rust(action),
 );
 
+// ruleid: rust.appwrite.guest-route-without-abuse-limit
+pub const READY: Route = route!(
+    Method::POST, "/v1/things", namespace: "things", name: "createThing", sdk: "create",
+    scopes: &["public"], groups: GROUPS, labels: Labels::NONE,
+    serve: Ready(action),
+);
+
 // ok: rust.appwrite.guest-route-without-abuse-limit
 pub const SERVED_BY_PHP: Route = route!(
     Method::POST, "/v1/things", namespace: "things", name: "createThing", sdk: "create",

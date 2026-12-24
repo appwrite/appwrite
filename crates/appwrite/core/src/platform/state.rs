@@ -107,6 +107,8 @@ pub struct State {
     pub create_readbacks: Counter,
     /// `databases.transactions.commits`, by [`crate::telemetry::CommitState`].
     pub transaction_commits: crate::telemetry::TransactionCommits,
+    /// `databases.transactions.events.duration`.
+    pub(crate) commit_events: crate::telemetry::CommitEvents,
     /// Concurrent after-send writer checks. Leave room for foreground requests.
     pub readback_readers: Arc<utopia_async::sync::Semaphore>,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
@@ -259,6 +261,7 @@ impl State {
         self.eligible_creates = eligible_creates(&*telemetry);
         self.create_readbacks = create_readbacks(&*telemetry);
         self.transaction_commits = crate::telemetry::TransactionCommits::new(&*telemetry);
+        self.commit_events = crate::telemetry::CommitEvents::new(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
@@ -411,6 +414,7 @@ impl State {
             eligible_creates: eligible_creates(&NoTelemetry),
             create_readbacks: create_readbacks(&NoTelemetry),
             transaction_commits: crate::telemetry::TransactionCommits::new(&NoTelemetry),
+            commit_events: crate::telemetry::CommitEvents::new(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
