@@ -1897,6 +1897,40 @@ jobs:
             exit 1
           fi
 
+      - name: Verify every ready route answered on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          docker compose logs --no-log-prefix traefik | awk -F'"' -v routes="${_APP_RUST_FALLBACK_RETIRED}" '
+            BEGIN {
+              total = split(routes, listed, /, */)
+              if (!total) {
+                print "::error::No routes to check"
+                exit missing = 1
+              }
+              for (i = 1; i <= total; i++) requests[listed[i]] = 0
+            }
+            /"appwrite_rust_http@docker"/ && $3 ~ /^ 2/ {
+              split($2, request, " ")
+              sub(/[?].*/, "", request[2])
+              size = split(request[2], sent, "/")
+              for (route in requests) {
+                split(route, expected, " ")
+                if (expected[1] != request[1] || split(expected[2], part, "/") != size) continue
+                for (i = 1; i <= size && (part[i] ~ /^:/ || part[i] == sent[i]); i++);
+                if (i > size) requests[route]++
+              }
+            }
+            END {
+              for (route in requests) {
+                print requests[route], route
+                if (!requests[route]) {
+                  print "::error::No successful request to " route " on Rust"
+                  missing = 1
+                }
+              }
+              exit missing
+            }'
+
       # A request Rust refuses as unported is served by PHP (the fallback) and the suites pass all
       # the same, so every refusal the Rust API logged fails here unless it is expected below.
       - name: Verify the Rust API refused nothing as unported
