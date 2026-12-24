@@ -213,6 +213,7 @@ error_types! {
     FunctionRuntimeDeprecated => ("function_runtime_deprecated", 400, "The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites."),
     FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
+    BuildAlreadyCompleted => ("build_already_completed", 400, "Build with the requested ID is already completed and cannot be canceled."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     InstallationNotFound => ("installation_not_found", 404, "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),

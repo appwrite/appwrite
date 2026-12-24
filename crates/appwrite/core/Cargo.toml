@@ -28,6 +28,7 @@ hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
 hyper-rustls.workspace = true
 indexmap.workspace = true
 lru.workspace = true
+libc.workspace = true
 md-5.workspace = true
 mimalloc.workspace = true
 rustls.workspace = true
@@ -59,6 +60,7 @@ utopia-lock.workspace = true
 utopia-query.workspace = true
 utopia-mongo.workspace = true
 utopia-span.workspace = true
+utopia-storage = { workspace = true, features = ["s3"] }
 utopia-system.workspace = true
 utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-user-agent.workspace = true
@@ -73,7 +75,6 @@ backtrace = { workspace = true }
 
 [dev-dependencies]
 flate2.workspace = true
-libc.workspace = true
 socket2.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 

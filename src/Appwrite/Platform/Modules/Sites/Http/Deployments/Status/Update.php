@@ -174,7 +174,8 @@ class Update extends Action
             'buildEndedAt' => DateTime::now(),
             'buildDuration' => $duration,
             'status' => 'canceled',
-            'buildLogs' => \substr($logs, -APP_LOG_LENGTH_LIMIT),
+            // The byte cut can split a multibyte character, which MySQL rejects.
+            'buildLogs' => \mb_scrub(\substr($logs, -APP_LOG_LENGTH_LIMIT), 'UTF-8'),
         ];
     }
 }

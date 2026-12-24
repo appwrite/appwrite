@@ -65,6 +65,7 @@ pub mod share;
 pub mod sites;
 pub mod span;
 pub mod specification;
+pub mod storage;
 pub mod task;
 pub mod telemetry;
 pub mod template;

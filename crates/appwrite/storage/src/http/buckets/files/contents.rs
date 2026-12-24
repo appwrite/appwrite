@@ -28,6 +28,7 @@ use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::Context;
+use appwrite_core::process::peak;
 use appwrite_core::unported::{Reason, refuse};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
@@ -291,28 +292,6 @@ pub fn disposition(kind: &str, filename: &str) -> String {
     }
     let encoded = php_std::encoding::rawurlencode(if filename.is_empty() { b"download" } else { filename.as_bytes() });
     format!("{kind}; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
-}
-
-/// `memory_get_peak_usage()`: here the process's peak resident memory, in bytes.
-fn peak() -> i64 {
-    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
-    // SAFETY: `getrusage` fills the struct it is given, which is zeroed and sized for it.
-    let usage = unsafe {
-        if libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) != 0 {
-            return 0;
-        }
-        usage.assume_init()
-    };
-    let rss = (usage.ru_maxrss as i64).max(0);
-    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
-    #[cfg(target_os = "macos")]
-    {
-        rss
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        rss.saturating_mul(1024)
-    }
 }
 
 /// The file's bytes, or the range `start` to `end` of them, as the actions read them.

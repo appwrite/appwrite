@@ -5,6 +5,7 @@
 //! not emitted yet.
 
 use std::future::Future;
+use std::time::Duration;
 
 use utopia_cache::redis::aio::ConnectionManager;
 use utopia_lock::{Distributed, Error, Lock, Wait};
@@ -59,6 +60,20 @@ impl Locking {
                 tracing::warn!(key, error = %e, "lock error");
                 Some(section.await)
             }
+        }
+    }
+    /// `Locks::using`: runs `section` under the lease `key`, kept for `ttl` seconds at most, once
+    /// it is free. `None` when it is still held after `wait`. Unlike the locks above, a Redis
+    /// failure is an error, and `_APP_LOCKING_ENABLED` does not turn it off.
+    pub async fn with_key<F, T>(&self, key: &str, ttl: i64, wait: Duration, section: F) -> crate::Result<Option<T>>
+    where
+        F: Future<Output = T> + Send,
+        T: Send,
+    {
+        match Distributed::new(self.connection.clone(), key, ttl).with_lock(Wait::For(wait), section).await {
+            Ok(result) => Ok(Some(result)),
+            Err(Error::Contention(_)) => Ok(None),
+            Err(error) => Err(crate::Error::internal(error.to_string())),
         }
     }
 }

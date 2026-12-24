@@ -3,9 +3,14 @@ use appwrite_core::Result;
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::cursor::resolve_cursor;
 use appwrite_core::database::documents::{query_text, resource_internal_id};
-use appwrite_core::platform::params::{Parameter, Queries};
+use appwrite_core::platform::params::{Input, Parameter, Queries};
+use appwrite_core::platform::{ActionContext, Context};
+use appwrite_core::storage::{self, Code};
+use appwrite_executor::jobs::{self, Jobs};
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, PermissionType, Query};
+use utopia_storage::DeviceType;
+use utopia_validators::object::WhiteList;
 
 pub enum Field {
     TemplateText,
@@ -13,7 +18,6 @@ pub enum Field {
     ReferenceType(&'static str, &'static [&'static str]),
     VcsReference,
     Activate,
-    DownloadType,
     UploadFunctionId,
     Entrypoint,
     BuildSetting,
@@ -37,12 +41,53 @@ impl Parameter for Field {
                 "validator":"WhiteList", "default":"", "values":values, "strict":false, "enum":{"name":name}
             }),
             Self::VcsReference => json!({"validator":"Text","default":"","max":255}),
-            Self::DownloadType => json!({
-                "validator":"WhiteList", "default":"source", "optional":true, "strict":false,
-                "values":["source", "output"], "enum":{"name":"DeploymentDownloadType"}
-            }),
             Self::Activate => json!({"validator":"Boolean","default":false,"optional":true,"loose":false}),
         }
+    }
+}
+
+/// Which file of a deployment a download is of: `source`, or its build's `output`.
+pub struct DownloadType;
+
+const DOWNLOAD_TYPES: [&str; 2] = ["source", "output"];
+
+impl Parameter for DownloadType {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator":"WhiteList", "default":"source", "optional":true, "strict":false,
+            "values":DOWNLOAD_TYPES, "enum":{"name":"DeploymentDownloadType"}
+        })
+    }
+}
+
+impl Input for DownloadType {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "source", &WhiteList::new(&DOWNLOAD_TYPES))?.unwrap_or_default())
+    }
+}
+
+/// `$deployments->cancel($deploymentId)`: stops the build of a deployment, and removes the source a
+/// local build had staged, which no worker will move now. Best effort: the deployment is already
+/// marked canceled, or gone.
+pub async fn cancel(context: &ActionContext<'_>, deployment_id: &str) {
+    let (config, project) = (context.config(), &context.project().id);
+    let jobs = Jobs::new(config.jobs_host.clone(), config.jobs_secret.expose().clone());
+    if let Err(error) = jobs.delete(&jobs::build_id(project, deployment_id)).await {
+        tracing::warn!(deployment = deployment_id, error, "the build of a canceled deployment was not stopped");
+        return;
+    }
+    let Ok(device) = storage::code(Code::Builds, project) else { return };
+    let staged = device.path(&format!("{deployment_id}/source.tar.gz"));
+    // Deleting follows a parent directory the build made a link, so only one inside the builds.
+    let directory = php_std::path::dirname(&staged);
+    let real = utopia_async::fs::canonicalize(&directory).await;
+    if device.kind() == DeviceType::Local
+        && real.is_ok_and(|real| real.as_os_str() == directory.as_str())
+        && let Err(error) = device.delete(&staged, false).await
+    {
+        tracing::warn!(deployment = deployment_id, %error, "the staged source of a canceled deployment stays");
     }
 }
 

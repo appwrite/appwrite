@@ -328,6 +328,9 @@ services:
       - appwrite-cache:/storage/cache:rw
       # Uploaded files, the same volume the PHP API writes.
       - appwrite-uploads:/storage/uploads:rw
+      # The sources and builds of deployments, which it downloads and deletes.
+      - appwrite-sites:/storage/sites:rw
+      - appwrite-builds:/storage/builds:rw
     depends_on:
       - appwrite
       - redis
@@ -395,6 +398,8 @@ services:
       - _APP_RUST_PORT=80
       - _APP_EXECUTOR_HOST
       - _APP_EXECUTOR_SECRET
+      - _APP_JOBS_HOST
+      - _APP_JOBS_SECRET
       - _APP_FUNCTIONS_RUNTIMES
       - _APP_SITES_TIMEOUT
       - _APP_SITES_RUNTIMES
@@ -455,6 +460,8 @@ services:
       - _APP_STORAGE_WASABI_BUCKET
       - _APP_CONNECTIONS_STORAGE
       - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_CONNECTIONS_STORAGE_CODE
+      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
       - _APP_AUTOGRAVITY_HOST
