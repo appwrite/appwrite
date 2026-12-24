@@ -6,6 +6,7 @@ namespace Tests\E2E\Services\Projects;
 
 use Appwrite\Event\Event;
 use Appwrite\Maintenance\Cohort;
+use Appwrite\Maintenance\Cycle;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -314,9 +315,16 @@ final class ProjectsCustomServerTest extends Scope
 
     private const string SCHEDULER = 'appwrite-task-scheduler';
 
+    private const string RUST_SCHEDULER = 'appwrite-task-schedule-maintenance';
+
     private const string WORKER = 'appwrite-worker';
 
     private const int TIMEOUT = 300;
+
+    /**
+     * @var array<string, string> each container's restart count when the test first asked for it
+     */
+    private array $restarts = [];
 
     public function testActiveProjectGetsMaintenance(): void
     {
@@ -326,6 +334,88 @@ final class ProjectsCustomServerTest extends Scope
     public function testInactiveProjectGetsMaintenance(): void
     {
         $this->assertMaintained(Cohort::Inactive);
+    }
+
+    /**
+     * CI starts the Rust scheduler beside the PHP one before this test.
+     */
+    #[Group('maintenanceStandby')]
+    public function testInactiveMaintenanceStandsBy(): void
+    {
+        $scheduler = $this->containerHostname(self::SCHEDULER);
+        $this->containerHostname(self::RUST_SCHEDULER);
+        $covered = $this->maintenanceClaim()['coveredUntil'];
+
+        // Longer than the lease, so the claim is one the PHP scheduler renewed with the Rust one running.
+        $until = \time() + Cycle::LEASE + 10;
+        while (\time() < $until) {
+            $this->assertStringStartsWith($scheduler . ':', $this->maintenanceClaim()['token'], 'the PHP scheduler keeps the claim');
+            \sleep(1);
+        }
+
+        $this->assertGreaterThan($covered, $this->maintenanceClaim()['coveredUntil']);
+        $this->containerHostname(self::SCHEDULER);
+        $this->containerHostname(self::RUST_SCHEDULER);
+    }
+
+    /**
+     * CI recreates the PHP scheduler with _APP_MAINTENANCE_INACTIVE_LOOP=disabled before this test, then runs
+     * the cohort tests again, whose inactive projects only the Rust scheduler reaches.
+     */
+    #[Group('maintenanceTakeover')]
+    public function testInactiveMaintenanceTakeover(): void
+    {
+        $this->assertSame('disabled', $this->containerEnvironment(self::SCHEDULER)['_APP_MAINTENANCE_INACTIVE_LOOP'] ?? null);
+        $this->containerHostname(self::SCHEDULER);
+        $rust = $this->containerHostname(self::RUST_SCHEDULER);
+        $covered = $this->maintenanceClaim()['coveredUntil'];
+
+        // The PHP scheduler was killed holding the claim, so the Rust one waits out the lease.
+        $this->assertEventually(function () use ($rust, $covered): void {
+            $claim = $this->maintenanceClaim();
+            $this->assertStringStartsWith($rust . ':', $claim['token'], 'the Rust scheduler holds the claim');
+            $this->assertGreaterThan($covered, $claim['coveredUntil'], 'and goes on from the stored watermark');
+        }, (Cycle::LEASE + 60) * 1_000, 1_000);
+        $this->containerHostname(self::SCHEDULER);
+        $this->containerHostname(self::RUST_SCHEDULER);
+    }
+
+    /**
+     * @return array{token: string, coveredUntil: float} the inactive cohort's claim, which both schedulers share
+     */
+    private function maintenanceClaim(): array
+    {
+        $redis = $this->redis();
+
+        try {
+            $claim = $redis->hGetAll('schedule-maintenance-default');
+        } finally {
+            $redis->close();
+        }
+
+        return ['token' => (string) ($claim['token'] ?? ''), 'coveredUntil' => (float) ($claim['coveredUntil'] ?? 0)];
+    }
+
+    /**
+     * The hostname a scheduler's claim token starts with, of a container that is up and has not restarted since
+     * the test first asked. A restart before the test, while the database was starting, is not the test's matter.
+     */
+    private function containerHostname(string $container): string
+    {
+        $stdout = '';
+        $stderr = '';
+        $command = (new Command('docker'))
+            ->argument('inspect')
+            ->argument('--format')
+            ->argument('{{.State.Running}} {{.RestartCount}} {{.Config.Hostname}}')
+            ->argument($container);
+
+        $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), $stderr);
+        [$running, $restarts, $hostname] = \explode(' ', \trim($stdout));
+        $this->restarts[$container] ??= $restarts;
+        $this->assertSame(['true', $this->restarts[$container]], [$running, $restarts], $container . ' runs without restarting');
+
+        return $hostname;
     }
 
     private function assertMaintained(Cohort $cohort): void
@@ -414,10 +504,7 @@ final class ProjectsCustomServerTest extends Scope
         $this->markTestSkipped($message);
     }
 
-    /**
-     * The broker's count of jobs the queue's consumers committed, which only a worker settling a job moves.
-     */
-    private function countProcessedJobs(string $queue): int
+    private function redis(): \Redis
     {
         $redis = new \Redis();
         $redis->connect(System::getEnv('_APP_REDIS_HOST', 'redis'), (int) System::getEnv('_APP_REDIS_PORT', '6379'));
@@ -426,6 +513,16 @@ final class ProjectsCustomServerTest extends Scope
             $user = System::getEnv('_APP_REDIS_USER', '');
             $redis->auth($user !== '' ? [$user, $password] : $password);
         }
+
+        return $redis;
+    }
+
+    /**
+     * The broker's count of jobs the queue's consumers committed, which only a worker settling a job moves.
+     */
+    private function countProcessedJobs(string $queue): int
+    {
+        $redis = $this->redis();
 
         try {
             return (int) $redis->get('utopia-queue.stats.' . $queue . '.success');

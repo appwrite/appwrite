@@ -191,6 +191,11 @@ services:
       - ./app:/usr/src/code/app
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
+  appwrite-task-schedule-maintenance:
+    build:
+      context: .
+      dockerfile: apps/task-schedule-maintenance/Dockerfile
+    image: appwrite-task-schedule-maintenance-dev
   appwrite-worker-executions:
     build:
       context: .

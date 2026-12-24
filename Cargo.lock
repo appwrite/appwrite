@@ -161,6 +161,9 @@ dependencies = [
  "appwrite-users",
  "appwrite-vcs",
  "appwrite-worker",
+ "task-schedule-alerts",
+ "task-schedule-executions",
+ "task-schedule-functions",
  "task-stats-resources",
  "utopia-abuse",
  "utopia-async",
@@ -425,6 +428,7 @@ dependencies = [
  "serde_json",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-database",
@@ -573,6 +577,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "async-trait",
  "mimalloc",
  "serde_json",
  "tracing",
@@ -5428,6 +5433,67 @@ name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
+name = "task-schedule-alerts"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "serde_json",
+ "time",
+ "tokio",
+ "utopia-cache",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-schedule",
+ "utopia-span",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
+name = "task-schedule-executions"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "serde_json",
+ "time",
+ "tokio",
+ "utopia-cache",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-schedule",
+ "utopia-span",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
+name = "task-schedule-functions"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "serde_json",
+ "time",
+ "tokio",
+ "utopia-cache",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-queue",
+ "utopia-schedule",
+ "utopia-span",
+ "utopia-telemetry",
+ "utopia-validators",
+]
 
 [[package]]
 name = "task-stats-resources"

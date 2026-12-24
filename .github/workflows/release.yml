@@ -75,6 +75,7 @@ jobs:
           - worker-mails
           - worker-screenshots
           - worker-webhooks
+          - task-schedule-maintenance
         platform:
           - arch: amd64
           - arch: arm64
@@ -163,6 +164,7 @@ jobs:
           - worker-mails
           - worker-screenshots
           - worker-webhooks
+          - task-schedule-maintenance
     env:
       FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}
 

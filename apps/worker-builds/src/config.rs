@@ -189,6 +189,13 @@ pub struct Storage {
     pub device: String,
     #[key(env = "_APP_CONNECTIONS_STORAGE", path = "storage.dsn", default = "")]
     pub connection: Secret<String>,
+    /// The device of function and site code, sources and builds alike, when it has one of its own.
+    #[key(env = "_APP_CONNECTIONS_STORAGE_CODE", path = "storage.code_dsn", default = "")]
+    pub code_connection: Secret<String>,
+    /// Where code is also looked up while it moves to another bucket. This worker only writes, and a
+    /// build is given one bucket, so it is checked but never opened.
+    #[key(env = "_APP_CONNECTIONS_STORAGE_CODE_FALLBACK", path = "storage.code_fallback_dsn", default = "")]
+    pub code_fallback: Secret<String>,
     #[key(env = "_APP_STORAGE_S3_ACCESS_KEY", path = "storage.s3.access_key", default = "")]
     pub s3_access_key: Secret<String>,
     #[key(env = "_APP_STORAGE_S3_SECRET", path = "storage.s3.secret", default = "")]

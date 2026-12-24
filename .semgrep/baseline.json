@@ -3,7 +3,9 @@
     "scope": [
         "src/Appwrite",
         "app/controllers",
-        "app/init"
+        "app/init",
+        "crates/appwrite",
+        "apps"
     ],
     "findings": [
         {
@@ -98,18 +100,39 @@
             "text": "$signature !== $cacheLog->getAttribute('signature')) {"
         },
         {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
-            "line": 87,
-            "text": "\\preg_match('/[^\\p{L}\\p{N}\\s]/u', $value)) {"
+            "rule": "guest-route-without-abuse-limit",
+            "severity": "WARNING",
+            "path": "crates/appwrite/account/src/http/account/sessions/oauth2/callback/create.rs",
+            "line": 13,
+            "text": "const ROUTE: Route = route!( POST \"/v1/account/sessions/oauth2/callback/:provider/:projectId\","
         },
         {
-            "rule": "regular-expression",
+            "rule": "forwarded-header-read",
             "severity": "ERROR",
-            "path": "src/Appwrite/AvatarPhotos/Providers/Initials.php",
-            "line": 107,
-            "text": "\\preg_match('/^[\\p{L}\\p{N}]/u', $word) === 1,"
+            "path": "crates/appwrite/core/src/fallback.rs",
+            "line": 265,
+            "text": "request.header_line(\"x-forwarded-for\");"
+        },
+        {
+            "rule": "unshared-http-client",
+            "severity": "ERROR",
+            "path": "crates/appwrite/core/src/platform/pwned.rs",
+            "line": 26,
+            "text": "use hyper_util::client::legacy::Client;"
+        },
+        {
+            "rule": "unshared-http-client",
+            "severity": "ERROR",
+            "path": "crates/appwrite/core/src/platform/pwned.rs",
+            "line": 126,
+            "text": "Client::builder(Executor).pool_max_idle_per_host(8).build(https);"
+        },
+        {
+            "rule": "guest-route-without-abuse-limit",
+            "severity": "WARNING",
+            "path": "crates/appwrite/functions/src/http/executions/create.rs",
+            "line": 33,
+            "text": "const ROUTE: Route = appwrite_core::route! {"
         },
         {
             "rule": "guest-write-without-abuse-limit",
@@ -1092,13 +1115,6 @@
             "text": "$locks, Group $pools): void"
         },
         {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
-            "line": 689,
-            "text": "\\preg_match('#(https://github\\.com/[^\\s]+/pull/\\d+)#', $line, $urlMatch)) {"
-        },
-        {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/TimeTravel.php",
@@ -1146,20 +1162,6 @@
             "path": "src/Appwrite/Platform/Workers/StatsResources.php",
             "line": 44,
             "text": "$getDatabasesDB,"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Template/Template.php",
-            "line": 180,
-            "text": "\\preg_match_all('!([A-Z][A-Z0-9]*(?=$|[A-Z][a-z0-9])|[A-Za-z][a-z0-9]+)!', $input, $matches);"
-        },
-        {
-            "rule": "regular-expression",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Template/Template.php",
-            "line": 198,
-            "text": "\\preg_replace('/(?<!^)([A-Z][a-z]|(?<=[a-z])[^a-z\\s]|(?<=[A-Z])[0-9_])/', '-$1', $input)));"
         }
     ]
 }

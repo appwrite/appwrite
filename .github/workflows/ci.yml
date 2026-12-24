@@ -356,10 +356,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --json
           --output semgrep.json
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Fail on new ERROR findings outside the baseline
         run: node .semgrep/baseline.js check semgrep.json
@@ -370,10 +371,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --sarif
           --output semgrep.sarif
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Drop baselined findings from the SARIF
         if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
@@ -737,6 +739,9 @@ jobs:
                 fi
               done &&
               [ -z "$ring" ] &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
@@ -839,7 +844,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-builds apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/frameworks.json app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-schedule-maintenance apps/task-stats-resources apps/worker-builds apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/frameworks.json app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -876,6 +881,22 @@ jobs:
               build-args: |
                 DEBUG=false
                 TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-maintenance
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
@@ -1319,6 +1340,16 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
+      - name: Test the account routes over HTTP against MariaDB
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
+
   build-rust:
     name: Build / Rust
     needs: changes
@@ -1338,6 +1369,9 @@ jobs:
           sparse-checkout: |
             .cargo
             crates
+            apps/task-schedule-alerts
+            apps/task-schedule-executions
+            apps/task-schedule-functions
             apps/task-stats-resources
             app/assets/security
             app/assets/fonts
@@ -2295,6 +2329,7 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+          maintenance: ${{ matrix.service.name == 'Projects' }}
 
       - name: Pull the Rust API
         timeout-minutes: 20
@@ -2313,6 +2348,7 @@ jobs:
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Load and Start Appwrite
+        id: start
         timeout-minutes: 5
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -2382,7 +2418,7 @@ jobs:
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --exclude-group maintenanceStandby --exclude-group maintenanceTakeover --log-junit "tests/e2e/Services/$suite/junit.xml" \
               || failed="$failed $suite"
             echo "::endgroup::"
           done
@@ -2390,6 +2426,29 @@ jobs:
             echo "::error::E2E suites failed:$failed"
             exit 1
           fi
+
+      # The rollout of apps/task-schedule-maintenance: it stands by beside the PHP inactive loop, then
+      # publishes alone once that loop is off. Compose reads the environment the stack was started with.
+      - name: Hand inactive maintenance over to Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.service.name == 'Projects' }}
+        timeout-minutes: 15
+        env:
+          _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
+          _APP_MAINTENANCE_INTERVAL: '30'
+          _APP_MAINTENANCE_INACTIVE_INTERVAL: '30'
+        run: |
+          projects() {
+            docker compose exec -T -e CI -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              appwrite test tests/e2e/Services/Projects/ProjectsCustomServerTest.php \
+              --fail-on-skipped --fail-on-empty-test-suite "$@"
+          }
+
+          docker compose up -d --no-deps --no-build appwrite-task-schedule-maintenance
+          projects --group=maintenanceStandby
+
+          _APP_MAINTENANCE_INACTIVE_LOOP=disabled docker compose up -d --no-deps --no-build appwrite-task-scheduler
+          projects --group=maintenanceTakeover
+          projects --filter='/::test(Active|Inactive)ProjectGetsMaintenance$/'
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}

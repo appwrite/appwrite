@@ -13,7 +13,8 @@ pub const APP_STORAGE_BUILDS: &str = "/storage/builds";
 pub const APP_STORAGE_FUNCTIONS: &str = "/storage/functions";
 pub const APP_STORAGE_SITES: &str = "/storage/sites";
 
-/// Builds a `utopia-storage` device rooted at `root`, mirroring `app/init/resources.php::getDevice()`.
+/// Builds a `utopia-storage` device rooted at `root`, mirroring `app/init/resources.php::getDevice()`
+/// for the folders this worker uses, which all hold function and site code.
 pub fn open_device(config: &Config, root: &str) -> Result<Arc<dyn Device>, String> {
     let st = &config.storage;
     let configured = parse_device_type(&st.device);
@@ -22,11 +23,16 @@ pub fn open_device(config: &Config, root: &str) -> Result<Arc<dyn Device>, Strin
     let s3_bucket = st.s3_bucket.as_str();
     let has_s3 = !s3_key.is_empty() && !s3_secret.is_empty() && !s3_bucket.is_empty();
 
-    let connection =
-        if !matches!(configured, DeviceType::S3 | DeviceType::AwsS3) || !has_s3 { st.connection.expose() } else { "" };
+    let connection = if !st.code_connection.expose().is_empty() {
+        st.code_connection.expose()
+    } else if !matches!(configured, DeviceType::S3 | DeviceType::AwsS3) || !has_s3 {
+        st.connection.expose()
+    } else {
+        ""
+    };
 
     let (kind, access_key, access_secret, bucket, region) = if !connection.is_empty() {
-        let dsn = Dsn::parse(connection).map_err(|e| format!("Invalid _APP_CONNECTIONS_STORAGE DSN: {e}"))?;
+        let dsn = Dsn::parse(connection).map_err(|e| format!("Invalid storage DSN: {e}"))?;
         let kind = parse_device_type(dsn.scheme());
         let user = String::from_utf8_lossy(dsn.user().unwrap_or_default()).into_owned();
         let pass = String::from_utf8_lossy(dsn.password().unwrap_or_default()).into_owned();
@@ -71,6 +77,14 @@ pub fn open_device(config: &Config, root: &str) -> Result<Arc<dyn Device>, Strin
             _ => (DeviceType::Local, String::new(), String::new(), String::new(), String::new()),
         }
     };
+
+    let fallback = st.code_fallback.expose();
+    if !fallback.is_empty() {
+        let other = Dsn::parse(fallback).map_or(DeviceType::Local, |dsn| parse_device_type(dsn.scheme()));
+        if kind == DeviceType::Local || other == DeviceType::Local {
+            return Err("_APP_CONNECTIONS_STORAGE_CODE_FALLBACK cannot be used with local storage".to_owned());
+        }
+    }
 
     match kind {
         DeviceType::Local => Ok(Arc::new(Local::new(root))),
@@ -130,11 +144,12 @@ pub fn object_url(config: &Config, device: &dyn Device, path: &str) -> String {
     let kind = device.kind();
     let configured = parse_device_type(&st.device);
     let has_s3 = !st.s3_access_key.expose().is_empty() && !st.s3_secret.expose().is_empty() && !st.s3_bucket.is_empty();
-    let conn = st.connection.expose();
-    let uses_s3 = has_s3 && (conn.is_empty() || matches!(configured, DeviceType::S3 | DeviceType::AwsS3));
+    let code = st.code_connection.expose();
+    let conn = if code.is_empty() { st.connection.expose() } else { code };
+    let uses_s3 =
+        code.is_empty() && has_s3 && (conn.is_empty() || matches!(configured, DeviceType::S3 | DeviceType::AwsS3));
 
-    let bucket: String = if uses_s3 && matches!(kind, DeviceType::S3 | DeviceType::AwsS3) && !st.s3_endpoint.is_empty()
-    {
+    let bucket: String = if matches!(kind, DeviceType::S3 | DeviceType::AwsS3) && !st.s3_endpoint.is_empty() {
         String::new()
     } else if !uses_s3 && !conn.is_empty() {
         Dsn::parse(conn)
@@ -277,5 +292,64 @@ fn parse_device_type(raw: &str) -> DeviceType {
         "linode" => DeviceType::Linode,
         "wasabi" => DeviceType::Wasabi,
         _ => DeviceType::Local,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_config::{Config as _, Environment};
+
+    use super::*;
+
+    /// The source and output URLs a build is given.
+    async fn urls(vars: &[(&str, &str)]) -> Result<(String, String), String> {
+        let config = Config::load(&[&Environment::from_iter(vars.iter().copied())]).unwrap();
+        let source = open_device(&config, &format!("{APP_STORAGE_FUNCTIONS}/app-p"))?;
+        let output = open_device(&config, &format!("{APP_STORAGE_BUILDS}/app-p"))?;
+        Ok((
+            object_url(&config, source.as_ref(), &source.path("d.gz")),
+            object_url(&config, output.as_ref(), &output.path("d/code.erofs")),
+        ))
+    }
+
+    const FILES: (&str, &str) = ("_APP_CONNECTIONS_STORAGE", "dospaces://key:secret@host/files?region=fra1");
+    const CODE: (&str, &str) = ("_APP_CONNECTIONS_STORAGE_CODE", "s3://key:secret@host/code?region=eu-central-1");
+
+    fn expected(bucket: &str) -> (String, String) {
+        (
+            format!("s3://{bucket}/storage/functions/app-p/d.gz"),
+            format!("s3://{bucket}/storage/builds/app-p/d/code.erofs"),
+        )
+    }
+
+    #[tokio::test]
+    async fn code_is_kept_in_the_bucket_of_its_own_connection() {
+        assert_eq!(urls(&[FILES]).await.unwrap(), expected("files"));
+        assert_eq!(urls(&[FILES, CODE]).await.unwrap(), expected("code"));
+
+        // Ahead of the generic S3 configuration too.
+        let s3 = [
+            ("_APP_STORAGE_DEVICE", "s3"),
+            ("_APP_STORAGE_S3_ACCESS_KEY", "key"),
+            ("_APP_STORAGE_S3_SECRET", "secret"),
+            ("_APP_STORAGE_S3_BUCKET", "generic"),
+        ];
+        assert_eq!(urls(&s3).await.unwrap(), expected("generic"));
+        assert_eq!(urls(&[&s3[..], &[CODE]].concat()).await.unwrap(), expected("code"));
+
+        // An endpoint's paths carry the bucket already.
+        let endpoint = ("_APP_STORAGE_S3_ENDPOINT", "http://minio:9000");
+        assert_eq!(urls(&[CODE, endpoint]).await.unwrap(), expected("code"));
+    }
+
+    #[tokio::test]
+    async fn new_code_goes_to_the_bucket_in_use_while_it_moves() {
+        let fallback = |dsn| ("_APP_CONNECTIONS_STORAGE_CODE_FALLBACK", dsn);
+        assert_eq!(
+            urls(&[CODE, fallback("dospaces://key:secret@host/files?region=fra1")]).await.unwrap(),
+            expected("code")
+        );
+        assert!(urls(&[CODE, fallback("local://localhost")]).await.is_err());
+        assert!(urls(&[fallback("s3://key:secret@host/files?region=fra1")]).await.is_err());
     }
 }
