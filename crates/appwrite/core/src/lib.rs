@@ -37,6 +37,7 @@ pub mod auth;
 pub mod avatars;
 pub mod bus;
 pub mod cleanups;
+pub mod compute;
 pub mod config;
 pub mod console;
 pub mod crypto;
@@ -69,6 +70,7 @@ pub mod telemetry;
 pub mod template;
 pub mod unported;
 pub mod validators;
+mod videos;
 
 pub use error::{CustomType, Error, ErrorType};
 

@@ -24,6 +24,7 @@ migrations = ["dep:appwrite-migrations"]
 notifications = ["dep:appwrite-notifications"]
 ping = ["dep:appwrite-ping"]
 presences = ["dep:appwrite-presences"]
+project = ["dep:appwrite-project"]
 projects = ["dep:appwrite-projects"]
 proxy = ["dep:appwrite-proxy"]
 reviews = ["dep:appwrite-reviews"]
@@ -114,6 +115,7 @@ appwrite-migrations = { workspace = true, optional = true }
 appwrite-notifications = { workspace = true, optional = true }
 appwrite-ping = { workspace = true, optional = true }
 appwrite-presences = { workspace = true, optional = true }
+appwrite-project = { workspace = true, optional = true }
 appwrite-projects = { workspace = true, optional = true }
 appwrite-proxy = { workspace = true, optional = true }
 appwrite-reviews = { workspace = true, optional = true }

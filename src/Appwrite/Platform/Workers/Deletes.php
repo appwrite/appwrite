@@ -17,6 +17,7 @@ use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\Logs\Logs;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
@@ -141,7 +142,7 @@ class Deletes extends Action
         Bus $bus,
         Store $executionStore,
         Realtime $queueForRealtime,
-        callable $locks,
+        Locks $locks,
         Logs $logs,
         Uploads $uploads,
         UsageConnection $usageConnection,
@@ -282,7 +283,7 @@ class Deletes extends Action
         Bus $bus,
         Store $executionStore,
         Realtime $queueForRealtime,
-        ?callable $locks = null,
+        ?Locks $locks = null,
         ?Logs $logs = null,
         ?Uploads $uploads = null,
     ): void {
@@ -2873,7 +2874,7 @@ class Deletes extends Action
         ]);
     }
 
-    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?callable $locks, ?Uploads $uploads): void
+    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?Locks $locks, ?Uploads $uploads): void
     {
         $dbForProject = $getProjectDB($project);
         $expired = DateTime::addSeconds(new \DateTime(), -APP_STORAGE_UPLOAD_RETENTION);
@@ -2954,7 +2955,7 @@ class Deletes extends Action
 
                     try {
                         // Same key as the upload endpoint, so a resuming chunk and the cleanup never interleave.
-                        $locks('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
+                        $locks->withLock('storage:file:' . $project->getId() . ':' . $bucket->getId() . ':' . $file->getId(), 600, $deleteUpload);
                     } catch (LockContention) {
                         Console::info('Upload in progress, skipping cleanup: ' . $file->getId());
                     }

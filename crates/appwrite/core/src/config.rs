@@ -392,6 +392,9 @@ pub struct Config {
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
+    /// `_APP_COMPUTE_CPUS` and `_APP_COMPUTE_MEMORY`: the largest specification offered; 0 is no limit.
+    pub compute_cpus: f64,
+    pub compute_memory: f64,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -435,6 +438,8 @@ pub struct Config {
     pub products: Vec<(&'static str, bool)>,
     /// `_APP_CERTIFICATES_QUEUE_NAME`.
     pub queue_certificates: String,
+    /// The databases worker's queue for a project without a database host.
+    pub queue_databases: String,
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
@@ -670,6 +675,10 @@ impl Config {
                 .unwrap_or_default(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
+            compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
+            compute_memory: env("_APP_COMPUTE_MEMORY")
+                .and_then(|memory| memory.trim().parse().ok())
+                .unwrap_or_default(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
@@ -700,6 +709,7 @@ impl Config {
                 ("embeddings", env_or("_APP_EMBEDDING", "enabled") == "enabled"),
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
+            queue_databases: env_or("_APP_DATABASE_QUEUE_NAME", "v1-database").into_owned(),
             // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()

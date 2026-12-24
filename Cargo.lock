@@ -154,6 +154,7 @@ dependencies = [
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -270,10 +271,12 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "serde",
  "serde_json",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -371,6 +374,7 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
@@ -458,9 +462,12 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -507,6 +514,23 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-project"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "base64 0.22.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-emails",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
  "utopia-validators",
 ]
 
@@ -609,6 +633,7 @@ dependencies = [
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -6756,6 +6781,32 @@ version = "0.1.1"
 dependencies = [
  "serde_json",
  "thiserror 2.0.24",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-vcs"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "flate2",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rsa",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "thiserror 2.0.24",
+ "tokio",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-client",
  "utopia-php-std",
 ]
 

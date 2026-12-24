@@ -356,6 +356,11 @@ impl Message {
         self.model(context.has_scope("files.read"))
     }
 
+    /// As its event carries it, whoever caused that.
+    pub fn stored(self) -> Result<MessageModel> {
+        self.model(true)
+    }
+
     fn model(mut self, files_read: bool) -> Result<MessageModel> {
         // The push image URL grants access to the file by itself.
         if !files_read

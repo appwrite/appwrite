@@ -21,6 +21,7 @@
 !app/config/auth-methods.json
 !app/config/function-frameworks.json
 !app/config/runtime-stages.json
+!app/config/templates/function.json
 !app/config/services.json
 !app/config/variables.json
 !app/config/sdk-security.json

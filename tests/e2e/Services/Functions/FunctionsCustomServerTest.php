@@ -1523,8 +1523,8 @@ final class FunctionsCustomServerTest extends Scope
                 $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
                 $project = $authorization->skip(fn () => $factory->platform()->getDocument('projects', $this->getProject()['$id']));
 
-                $locks = Locks::using($register->get('pools'));
-                $locks(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
+                $locks = new Locks($register->get('pools'));
+                $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
                     Coroutine::sleep(30);
                 }, 5.0);
             });
@@ -3751,6 +3751,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testListRuntimesAndSpecificationsTotal(): void
     {
+        $this->useRust();
+
         $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -3775,6 +3777,11 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(200, $specifications['headers']['status-code']);
         $this->assertEquals(0, $specifications['body']['total']);
         $this->assertNotEmpty($specifications['body']['specifications']);
+
+        // Test for FAILURE: without a key
+        $specifications = $this->client->call(Client::METHOD_GET, '/functions/specifications', $headers);
+        $this->assertSame(401, $specifications['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $specifications['body']['type']);
     }
 
 
@@ -4144,6 +4151,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testListFunctionFrameworksWithQueries(): void
     {
+        $this->useRust();
+
         $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/frameworks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],

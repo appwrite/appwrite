@@ -168,7 +168,7 @@ pub(crate) async fn update(
                     Ok(mut done) => {
                         // Started before anything else is awaited: the writes stand from here on.
                         let created = operation.and_then(|operation| plan.created(operation));
-                        let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
+                        let check = crate::readback::Commit::transaction(context, created, logs.len(), slot.is_ok());
                         check.begin(context.jobs(), slot, done.snapshot.take());
                         replayed = Some((target, plan, done));
                     }
@@ -228,7 +228,7 @@ pub(crate) async fn update(
             let writes = done.writes;
             let events = context.events();
             events.batch = replay::emissions(&target, api, &plan, done).await;
-            events.batch_before_answer = true;
+            events.batch_transaction = Some(id.to_owned());
             let sequence = sequence_text(&plan.database);
             context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
         }

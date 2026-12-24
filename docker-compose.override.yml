@@ -758,6 +758,7 @@ services:
         || PathPrefix(`/v1/avatars/browsers/`)
         || PathPrefix(`/v1/avatars/credit-cards/`)
         || PathPrefix(`/v1/locale`)
+        || PathPrefix(`/v1/project/`)
         || PathPrefix(`/v1/proxy`)
         || PathPrefix(`/v1/reviews`)
         || PathPrefix(`/v1/console/scopes/`)
