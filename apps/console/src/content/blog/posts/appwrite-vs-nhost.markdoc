@@ -1,8 +1,8 @@
 ---
 layout: post
-title: "Appwrite vs Nhost: which backend to choose?"
+title: "Appwrite vs Nhost: which open-source backend to choose?"
 metaTitle: "Appwrite vs Nhost: features, auth, and pricing compared"
-description: "Appwrite vs Nhost: compare APIs, databases, auth, functions, and pricing, and see why Appwrite is the more complete open-source backend."
+description: "Appwrite vs Nhost: compare APIs, databases, auth, functions, messaging, and pricing, and see why Appwrite is the more complete open-source backend for apps."
 date: 2026-12-15
 cover: /images/blog/appwrite-vs-nhost/cover.avif
 timeToRead: 9
@@ -20,7 +20,7 @@ faqs:
   - question: "Is Nhost built on Hasura?"
     answer: "Yes. Nhost uses Hasura to generate its instant GraphQL API on top of PostgreSQL, and its realtime updates come from Hasura GraphQL subscriptions. Permissions are also defined in Hasura."
   - question: "Which languages do Nhost Functions support?"
-    answer: "Nhost Functions run Node.js, written in JavaScript or TypeScript. Other languages require Nhost Run, which deploys your own Docker containers. Appwrite Functions support Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, .NET, Java, Kotlin, Swift, Rust, and more."
+    answer: "Nhost Functions run Node.js, written in JavaScript or TypeScript. Other languages require Nhost Run, which deploys your own Docker containers. Appwrite Functions support Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, and Rust on Appwrite Cloud, and self-hosted Appwrite adds .NET, Java, Kotlin, Swift, and C++."
   - question: "How much does Nhost cost compared to Appwrite?"
     answer: "Nhost has a free Starter plan limited to one project that pauses after one week of inactivity, Pro from $25 per month, and Team from $599 per month. Appwrite has a free plan and Pro from $25 per month, and the Appwrite plan also covers messaging and frontend hosting."
   - question: "How do I migrate from Nhost to Appwrite?"
@@ -123,7 +123,7 @@ Appwrite Teams make multi-tenant and collaborative apps simpler. You add users t
 
 [Nhost Functions](https://nhost.io/product/functions) run JavaScript and TypeScript on Node.js and can react to database event triggers. For any other language, you package your code as a Docker container and deploy it with Nhost Run.
 
-[Appwrite Functions](/docs/products/functions) run in isolated [runtimes](/docs/products/functions/runtimes) for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, .NET, Java, Kotlin, Swift, Rust, and more. Each function deploys on its own and can be triggered by:
+[Appwrite Functions](/docs/products/functions) run in isolated [runtimes](/docs/products/functions/runtimes) for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, and Rust on Appwrite Cloud. Self-hosted Appwrite adds .NET, Java, Kotlin, Swift, and C++. Each function deploys on its own and can be triggered by:
 
 - HTTP requests
 - Events, such as a new user, a new row, or an uploaded file
@@ -204,16 +204,11 @@ Nhost is a solid GraphQL backend, but it keeps you inside Hasura, Node.js, and a
 | **Appwrite** | A complete backend with REST, GraphQL, and Realtime, functions in any major language, messaging, and hosting, managed or self-hosted |
 | **Nhost** | A PostgreSQL and Hasura GraphQL stack with Node.js functions |
 
+# Get started with your Nhost to Appwrite migration
+
 Already on Nhost? The migration tool moves your users, data, and files in a few steps. [Create a free Appwrite project](https://appwrite.io/console) and run your first migration today.
 
-# Resources
-
-- [Appwrite documentation](/docs)
 - [Migrate from Nhost to Appwrite](/docs/advanced/migrations/nhost)
 - [Appwrite Functions runtimes](/docs/products/functions/runtimes)
+- [Managed PostgreSQL on Appwrite](/docs/products/databases/postgresql)
 - [Appwrite pricing](/pricing)
-- [Appwrite vs PocketBase: key differences](/blog/post/appwrite-vs-pocketbase)
-- [Appwrite vs Supabase: a comparison of backend platforms](/blog/post/appwrite-compared-to-supabase)
-- [Appwrite vs Firebase: an open source alternative](/blog/post/open-source-firebase-alternative)
-- [Join the Appwrite Discord](https://appwrite.io/discord)
-- [Appwrite on GitHub](https://github.com/appwrite/appwrite)
