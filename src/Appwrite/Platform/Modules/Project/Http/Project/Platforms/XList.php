@@ -124,6 +124,7 @@ class XList extends Action
             'total' => $total,
         ]), Response::MODEL_PLATFORM_LIST);
     }
+
     /**
      * Logical queries hold their children in their values.
      *
