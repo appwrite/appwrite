@@ -92,6 +92,8 @@ pub enum DatabaseFailure {
     CommitUnconfirmed,
     /// The connection to the database was refused or closed.
     Unreachable,
+    /// The proxy in front of the database had no connection to it in time.
+    ConnectionTimeout,
     /// The database gave up a write over a lock another writer held and rolled its transaction
     /// back.
     Contention,
@@ -1062,9 +1064,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
     /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
     /// whether an earlier write or transaction of the request may be stored
-    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// ([`utopia_database::adapter::pool::may_have_applied`]), and `pool` the name of the
+    /// connection pool the failure came from, where it is known.
     /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
-    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    fn database_failure(
+        &self,
+        _failure: DatabaseFailure,
+        _pool: Option<&str>,
+        _may_have_applied: bool,
+    ) -> Option<crate::ErrorType> {
         None
     }
 
@@ -1244,7 +1252,7 @@ impl Routes {
         let api = route.trim_start_matches("/v1/").split('/').next();
         let database = matches!(api, Some("databases" | "tablesdb" | "documentsdb" | "vectorsdb"));
         // The type an edition has for a database that could not take the request.
-        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, false) } else { None };
+        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, None, false) } else { None };
         Some(kind.unwrap_or(crate::ErrorType::GeneralServiceUnavailable))
     }
 
