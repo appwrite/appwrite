@@ -364,6 +364,15 @@
                 "filter": ""
             },
             {
+                "name": "_APP_CONSOLE_MX_DENYLIST",
+                "description": "Comma-separated mail server hostnames, such as `mx.example.com`. An Appwrite console account can't be created with, or changed to, an email address whose domain has an MX record on one of these hosts or their subdomains, which blocks temporary email services that keep adding domains. The records are looked up on the servers in `_APP_DNS`, and an address is accepted when they don't answer in time. By default, empty.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_CONSOLE_WHITELIST_IPS",
                 "description": "This last option allows you to limit creation of users in Appwrite console for users sharing the same set of IP addresses. This option is very useful for team working with a VPN service or a company IP.\n\nTo enable/activate this option, pass a list of allowed IP addresses separated by a comma.",
                 "introduction": "",

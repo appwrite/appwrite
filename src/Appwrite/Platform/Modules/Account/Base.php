@@ -6,6 +6,7 @@ use Ahc\Jwt\JWT;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Detector\Detector;
@@ -499,7 +500,7 @@ abstract class Base extends Action
      *     this request, if any, so they can be rolled back later, and the identity an existing
      *     user was resolved through, which must still exist when the sign-in is persisted
      */
-    protected function resolveUser(User $user, string $provider, string $sub, string $providerEmail, bool $isVerified, string $name, Database $dbForProject, Document $project, array $plan, ProofsPassword $proofForPassword, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, Bus $bus): array
+    protected function resolveUser(User $user, string $provider, string $sub, string $providerEmail, bool $isVerified, string $name, Database $dbForProject, Document $project, array $plan, ProofsPassword $proofForPassword, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, Bus $bus, ?EmailExchange $emailExchange = null): array
     {
         $identity = $dbForProject->findOne('identities', [
             Query::equal('provider', [$provider]),
@@ -607,7 +608,7 @@ abstract class Base extends Action
             }
         }
 
-        $this->assertEmailPolicy($emailMetadata, $email, $canonicalize, $project, $plan);
+        $this->assertEmailPolicy($emailMetadata, $email, $canonicalize, $project, $plan, $emailExchange);
 
         try {
             $userId = Id::unique();
@@ -806,9 +807,10 @@ abstract class Base extends Action
 
     /**
      * Enforce the project's email policies (disposable, canonical, free,
-     * corporate), each gated on plan support.
+     * corporate), each gated on plan support, and the mail servers the
+     * console refuses.
      */
-    protected function assertEmailPolicy(array $emailMetadata, string $email, bool $canonicalize, Document $project, array $plan): void
+    protected function assertEmailPolicy(array $emailMetadata, string $email, bool $canonicalize, Document $project, array $plan, ?EmailExchange $emailExchange = null): void
     {
         if (empty($email)) {
             return;
@@ -830,6 +832,10 @@ abstract class Base extends Action
 
         if ((($project->getId() === 'console') || empty($plan) || ($plan['supportsCorporateEmailValidation'] ?? false)) && ($project->getAttribute('auths', [])['corporateEmails'] ?? false) && !$emailMetadata['emailIsCorporate']) {
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
+        }
+
+        if ($project->getId() === 'console' && !$emailMetadata['emailIsFree'] && $emailExchange?->isValid($email) === false) {
+            throw new Exception(Exception::USER_EMAIL_DISPOSABLE);
         }
     }
 }

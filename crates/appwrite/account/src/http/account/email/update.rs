@@ -62,7 +62,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(meta) = Metadata::parse(&email) else {
         return Err(Error::new(ErrorType::GeneralInvalidEmail));
     };
-    context.check_email_policy(&meta)?;
+    context.check_email_policy(&email, &meta).await?;
 
     let mut updates = Document::default();
     updates.put("email", Value::from(email.as_str()));

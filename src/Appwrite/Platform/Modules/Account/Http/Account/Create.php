@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Auth\Validator\EmailWhitelist;
 use Appwrite\Auth\Validator\PasswordDictionary;
 use Appwrite\Auth\Validator\PasswordPwned;
@@ -90,6 +91,7 @@ class Create extends Action
             ->inject('plan')
             ->inject('pwnedPasswords')
             ->inject('proofForPassword')
+            ->inject('emailExchange')
             ->callback($this->action(...));
     }
 
@@ -108,6 +110,7 @@ class Create extends Action
         array $plan,
         PasswordPwned $pwnedPasswords,
         ProofsPassword $proofForPassword,
+        EmailExchange $emailExchange,
     ): void {
         $name ??= '';
         $email = \strtolower($email);
@@ -207,6 +210,10 @@ class Create extends Action
 
         if ((($project->getId() === 'console') || empty($plan) || ($plan['supportsCorporateEmailValidation'] ?? false)) && ($project->getAttribute('auths', [])['corporateEmails'] ?? false) && !$emailMetadata['emailIsCorporate']) {
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
+        }
+
+        if ($project->getId() === 'console' && !$emailMetadata['emailIsFree'] && !$emailExchange->isValid($email)) {
+            throw new Exception(Exception::USER_EMAIL_DISPOSABLE);
         }
 
         try {

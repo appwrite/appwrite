@@ -545,7 +545,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
                 return Err(failing.with(context, ErrorType::UserCountExceeded));
             }
             if !php_empty(&email)
-                && let Some(kind) = parsed.policy(context)
+                && let Some(kind) = parsed.policy(context).await
             {
                 return Err(failing.with(context, kind));
             }
@@ -628,7 +628,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
             *case = Some("missing_address");
             return Err(failing.with(context, ErrorType::UserAlreadyExists));
         }
-        if let Some(kind) = parsed.policy(context) {
+        if let Some(kind) = parsed.policy(context).await {
             return Err(failing.with(context, kind));
         }
         user.email = Some(parsed.email.clone());

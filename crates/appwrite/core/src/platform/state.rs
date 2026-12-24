@@ -12,6 +12,7 @@ use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
+use super::exchange::Exchange;
 use super::pwned::Pwned;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
@@ -87,6 +88,7 @@ pub struct State {
     pub dictionary: HashSet<String>,
     pub geo: Geo,
     pub pwned: Pwned,
+    pub exchange: Exchange,
     pub hooks: Arc<dyn Hooks>,
     /// The edition's listeners ([`Hooks::listeners`]).
     pub bus: Arc<Bus>,
@@ -336,6 +338,7 @@ impl State {
         )
         .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
+        let exchange = Exchange::new(&config.console_mx_denylist, &config.dns);
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
         let usage_health = usage_health_client(&config);
@@ -396,6 +399,7 @@ impl State {
             dictionary,
             geo,
             pwned,
+            exchange,
             bus: Arc::new(Bus::new(hooks.listeners())),
             hooks,
             certified: std::sync::Mutex::default(),

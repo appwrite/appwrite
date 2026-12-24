@@ -9,6 +9,7 @@ use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Event;
@@ -116,6 +117,7 @@ class Get extends Base
             ->inject('authDevice')
             ->inject('publisherForDeletes')
             ->inject('bus')
+            ->inject('emailExchange')
             ->callback($this->action(...));
     }
 
@@ -149,6 +151,7 @@ class Get extends Base
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
         Bus $bus,
+        EmailExchange $emailExchange,
     ): void {
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
         $callback = $this->getOAuth2Callback($provider, $project, $request);
@@ -557,6 +560,10 @@ class Get extends Base
                     $failureRedirect(Exception::USER_EMAIL_NOT_CORPORATE);
                 }
 
+                if (!empty($email) && $project->getId() === 'console' && !$emailMetadata['emailIsFree'] && !$emailExchange->isValid($email)) {
+                    $failureRedirect(Exception::USER_EMAIL_DISPOSABLE);
+                }
+
                 try {
                     $userId = Id::unique();
                     $user->setAttributes([
@@ -696,6 +703,10 @@ class Get extends Base
 
             if ((($project->getId() === 'console') || empty($plan) || ($plan['supportsCorporateEmailValidation'] ?? false)) && ($project->getAttribute('auths', [])['corporateEmails'] ?? false) && !$emailMetadata['emailIsCorporate']) {
                 $failureRedirect(Exception::USER_EMAIL_NOT_CORPORATE);
+            }
+
+            if ($project->getId() === 'console' && !$emailMetadata['emailIsFree'] && !$emailExchange->isValid($email)) {
+                $failureRedirect(Exception::USER_EMAIL_DISPOSABLE);
             }
 
             $user->setAttribute('email', $email);

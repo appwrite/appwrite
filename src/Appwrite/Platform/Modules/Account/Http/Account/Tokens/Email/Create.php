@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\Email;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\OTPToken;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
@@ -96,6 +97,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('apiKey')
             ->inject('auditContext')
+            ->inject('emailExchange')
             ->callback($this->action(...));
     }
 
@@ -117,6 +119,7 @@ class Create extends Action
         Authorization $authorization,
         ?Key $apiKey,
         AuditContext $auditContext,
+        EmailExchange $emailExchange,
     ): void {
         if (empty(System::getEnv('_APP_SMTP_HOST'))) {
             throw new Exception(Exception::GENERAL_SMTP_DISABLED, 'SMTP disabled');
@@ -192,6 +195,10 @@ class Create extends Action
 
             if ((($project->getId() === 'console') || empty($plan) || ($plan['supportsCorporateEmailValidation'] ?? false)) && ($project->getAttribute('auths', [])['corporateEmails'] ?? false) && !$emailMetadata['emailIsCorporate']) {
                 throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
+            }
+
+            if ($project->getId() === 'console' && !$emailMetadata['emailIsFree'] && !$emailExchange->isValid($email)) {
+                throw new Exception(Exception::USER_EMAIL_DISPOSABLE);
             }
 
             $recipient = new Document([

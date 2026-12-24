@@ -301,6 +301,7 @@ dependencies = [
  "utopia-client",
  "utopia-config",
  "utopia-database",
+ "utopia-dns",
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",

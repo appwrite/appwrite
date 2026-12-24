@@ -7,6 +7,7 @@ use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
 use serde_json::json;
 use support::{Answer, Stack, get, key, refused, remove_databases, stack_configured};
+use utopia_database::Query;
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -371,4 +372,35 @@ async fn a_recovery_code_resets_the_password() {
     let new = json!({"email": "neo@example.com", "password": "correct horse battery"});
     assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);
     remove_databases("recovery_code");
+}
+
+#[utopia_async::test]
+async fn the_console_refuses_a_denied_mail_server() {
+    let stack = stack_configured("exchange", "{}", |config| {
+        config.console_mx_denylist = vec!["denied.example".to_owned()];
+        // Never asked: what the domains' lookups found is cached.
+        config.dns = Vec::new();
+    })
+    .await;
+    let cache = utopia_cache::Cache::from_dyn(stack.cache.clone());
+    for (domain, host) in [("temporary.example", "mx.denied.example"), ("mailbox.example", "mx.mailbox.example")] {
+        let hosts = php_std::Value::from_json(&json!({"hosts": [host]}));
+        assert!(cache.save(&format!("email-exchange:{domain}"), &hosts, "", 0).await.unwrap());
+    }
+
+    // The console takes one account by default, and the fixture has it.
+    assert!(stack.console.authorization().skip(stack.console.delete_document("users", "admin")).await.unwrap());
+
+    let sign_up = async |project: &str, id: &str, email: &str| {
+        let body = json!({"userId": id, "email": email, "password": "a-long-password"});
+        stack.send("POST", "/v1/account", &[("x-appwrite-project", project)], body).await
+    };
+    let denied = sign_up("console", "x1", "a@Temporary.example").await;
+    assert_eq!(refused(&denied), (400, "user_email_disposable"), "{}", denied.body);
+    let found = stack.console.find_one("users", vec![Query::equal("$id", ["x1"])]).await.unwrap();
+    assert!(found.is_empty(), "the refused account is stored");
+
+    assert_eq!(sign_up("console", "x2", "a@mailbox.example").await.status, 201);
+    // Only the console's own accounts are checked.
+    assert_eq!(sign_up("p1", "x3", "a@temporary.example").await.status, 201);
 }

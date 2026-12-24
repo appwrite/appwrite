@@ -23,10 +23,10 @@ final class Connection
     /**
      * @param resource $socket
      */
-    private function __construct(public readonly mixed $socket, public readonly string $server, Question $question, public readonly float $deadline)
+    private function __construct(public readonly mixed $socket, public readonly string $server, Question $question, public readonly float $deadline, bool $recursionDesired)
     {
         stream_set_blocking($socket, false);
-        $this->query = Message::query($question, recursionDesired: false);
+        $this->query = Message::query($question, recursionDesired: $recursionDesired);
         $packet = $this->query->encode();
         $this->out = pack('n', \strlen($packet)) . $packet;
     }
@@ -34,7 +34,7 @@ final class Connection
     /**
      * @throws \Exception When the server cannot be reached
      */
-    public static function open(string $server, int $port, Question $question, float $timeout): self
+    public static function open(string $server, int $port, Question $question, float $timeout, bool $recursionDesired = false): self
     {
         $deadline = microtime(true) + $timeout;
         $host = str_contains($server, ':') ? "[{$server}]" : $server;
@@ -43,7 +43,7 @@ final class Connection
             throw new \Exception("Failed to connect to {$server}.");
         }
 
-        return new self($socket, $server, $question, $deadline);
+        return new self($socket, $server, $question, $deadline, $recursionDesired);
     }
 
     public function sending(): bool

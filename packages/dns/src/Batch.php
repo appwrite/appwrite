@@ -18,12 +18,14 @@ class Batch
 {
     /**
      * @param int $concurrency connections open at a time
+     * @param bool $recursionDesired set when the servers are resolvers, rather than a zone's own name servers
      *
      * @throws \InvalidArgumentException When $concurrency is not at least 1
      */
     public function __construct(
         private readonly int $concurrency = 10,
         private readonly int $port = 53,
+        private readonly bool $recursionDesired = false,
     ) {
         if ($concurrency < 1) {
             throw new \InvalidArgumentException('Concurrency must be at least 1.');
@@ -86,7 +88,7 @@ class Batch
                 try {
                     $open[$key] = isset($silent[$server])
                         ? throw new \Exception("{$server} timed out.")
-                        : Connection::open($server, $this->port, $question, $timeout);
+                        : Connection::open($server, $this->port, $question, $timeout, $this->recursionDesired);
                 } catch (\Throwable $error) {
                     $results[$key] = $error;
                     // Under Swoole the wait for a connection ends here

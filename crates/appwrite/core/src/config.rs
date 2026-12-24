@@ -422,6 +422,10 @@ pub struct Config {
     /// `_APP_CONSOLE_COUNTRIES_DENYLIST`: countries (upper case) refused
     /// the console's `auth` routes.
     pub console_countries_denylist: Vec<String>,
+    /// `_APP_CONSOLE_MX_DENYLIST`: mail servers no console account may use.
+    pub console_mx_denylist: Vec<String>,
+    /// `_APP_DNS`: the resolvers asked for a domain's records.
+    pub dns: Vec<String>,
     /// `_APP_RULES_FORMAT=md5`: rules are stored under the MD5 of their
     /// domain (before the 1.7 migration).
     pub rules_md5: bool,
@@ -689,6 +693,8 @@ impl Config {
                 .into_iter()
                 .map(|c| c.to_uppercase())
                 .collect(),
+            console_mx_denylist: list(env("_APP_CONSOLE_MX_DENYLIST")),
+            dns: list(Some(env_or("_APP_DNS", "8.8.8.8").into_owned())),
             locking: env_or("_APP_LOCKING_ENABLED", "enabled") == "enabled",
             products: vec![
                 ("documentsdb", env_or("_APP_DOCUMENTSDB", "disabled") == "enabled"),

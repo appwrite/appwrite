@@ -71,8 +71,8 @@ impl ParsedEmail {
     }
 
     /// The first email policy the address breaks (`assertEmailPolicy()`), each where the plan
-    /// supports it.
-    pub(crate) fn policy(&self, context: &ActionContext<'_>) -> Option<ErrorType> {
+    /// supports it, then the mail servers the console refuses.
+    pub(crate) async fn policy(&self, context: &ActionContext<'_>) -> Option<ErrorType> {
         let project = context.project();
         let on = |flag: &str, setting: &str| context.plan_allows(flag) && project.auth_bool(setting, false);
         if on("supportsDisposableEmailValidation", "disposableEmails") && self.is_disposable == Some(true) {
@@ -90,6 +90,9 @@ impl ParsedEmail {
         }
         if on("supportsCorporateEmailValidation", "corporateEmails") && self.is_corporate != Some(true) {
             return Some(ErrorType::UserEmailNotCorporate);
+        }
+        if self.is_free != Some(true) && context.denies_exchange(&self.email).await {
+            return Some(ErrorType::UserEmailDisposable);
         }
         None
     }
