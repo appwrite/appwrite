@@ -21,34 +21,63 @@ fail() {
     exit 1
 }
 
-scan_error() {
-    "$SEMGREP" scan \
-        --config .semgrep \
-        --metrics=off \
-        --quiet \
-        --error \
-        --severity ERROR \
-        --exclude .semgrep \
-        "$@"
-}
+# Semgrep spends seconds loading the rules on every start, so the snippets are only written here
+# and `prove` scans them all at once.
+EXPECTED=()
+CLEAN=()
 
 # expect_error <rule-id> <name>: stdin is the snippet, in $LANGUAGE.
 expect_error() {
-    local id="$1" file="$SCRATCH/$2.$EXTENSION" out
+    local file="$SCRATCH/$2.$EXTENSION"
+    [ ! -e "$file" ] || fail "$2 is used twice"
     cat >"$file"
-    if out="$(scan_error --json "$file")"; then
-        fail "expected ERROR $id on $2"
-    fi
-    grep -q "$LANGUAGE\.appwrite\.$id\"" <<<"$out" || fail "expected $id among findings on $2"
-    echo "ok: $id fails on $2"
+    EXPECTED+=("${file#"$ROOT/"}" "$LANGUAGE.appwrite.$1" "$1" "$2")
 }
 
 # expect_clean <name>: stdin is the snippet, in $LANGUAGE.
 expect_clean() {
     local file="$SCRATCH/$1.$EXTENSION"
+    [ ! -e "$file" ] || fail "$1 is used twice"
     cat >"$file"
-    scan_error "$file" >/dev/null || fail "expected no ERROR findings on $1"
-    echo "ok: $1 is clean"
+    CLEAN+=("${file#"$ROOT/"}" "$1")
+}
+
+# prove: scans every snippet and compares each one's ERROR findings with what it expects.
+prove() {
+    local index files=() found file status=0
+    for ((index = 0; index < ${#EXPECTED[@]}; index += 4)); do files+=("${EXPECTED[index]}"); done
+    for ((index = 0; index < ${#CLEAN[@]}; index += 2)); do files+=("${CLEAN[index]}"); done
+
+    found="$("$SEMGREP" scan \
+        --config .semgrep \
+        --metrics=off \
+        --quiet \
+        --severity ERROR \
+        --exclude .semgrep \
+        --json "${files[@]}")" || fail "semgrep could not scan the snippets"
+    # A snippet Semgrep skipped or failed to read must not count as clean.
+    for file in "${files[@]}"; do
+        jq -e --arg file "$file" '.paths.scanned | index($file)' <<<"$found" >/dev/null || fail "$file was not scanned"
+    done
+
+    for ((index = 0; index < ${#EXPECTED[@]}; index += 4)); do
+        if jq -e --arg file "${EXPECTED[index]}" --arg id "${EXPECTED[index + 1]}" \
+            'any(.results[]; .path == $file and (.check_id | endswith($id)))' <<<"$found" >/dev/null; then
+            echo "ok: ${EXPECTED[index + 2]} fails on ${EXPECTED[index + 3]}"
+        else
+            echo "prove: expected ERROR ${EXPECTED[index + 2]} on ${EXPECTED[index + 3]}" >&2
+            status=1
+        fi
+    done
+    for ((index = 0; index < ${#CLEAN[@]}; index += 2)); do
+        if jq -e --arg file "${CLEAN[index]}" 'any(.results[]; .path == $file)' <<<"$found" >/dev/null; then
+            echo "prove: expected no ERROR findings on ${CLEAN[index + 1]}" >&2
+            status=1
+        else
+            echo "ok: ${CLEAN[index + 1]} is clean"
+        fi
+    done
+    return "$status"
 }
 
 expect_error skip-ungated-load bad-skip <<'PHP'
@@ -392,3 +421,5 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     tracing::warn!(user = %user.id, has_secret = !secret.is_empty(), "the token was refused");
 }
 RUST
+
+prove

@@ -22,6 +22,7 @@ appwrite.config.json
 /docs/examples/
 .phpunit.cache
 .phpstan-cache
+.pint-cache
 playwright-report
 test-results
 docker-compose.web-installer.yml

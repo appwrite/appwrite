@@ -208,6 +208,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
@@ -246,19 +247,36 @@ jobs:
         id: install
         run: composer install --prefer-dist --no-progress --ignore-platform-reqs
 
-      - parallel:
-          - name: Install Node dependencies
-            if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-            run: npm ci
+      - name: Install Node dependencies
+        run: npm ci
 
-          - name: Cache PHPStan result cache
-            if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-            uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-            with:
-              path: .phpstan-cache
-              key: phpstan-${{ github.workspace }}-${{ github.sha }}
-              restore-keys: |
-                phpstan-${{ github.workspace }}-
+      - name: Choose the check caches
+        id: caches
+        run: |
+          # A pull request that changes no PHP is analyzed as main is, so main's newest results fit it
+          # best. Its own can be hours older than the base it is merged into, and PHPStan then
+          # analyzes everything main changed since: 17 minutes for one shared E2E trait.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "scope=main" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD^1 HEAD -- '*.php' '*.neon' '*.stub' composer.json composer.lock pint.json bin; then
+            echo "scope=main" >> "$GITHUB_OUTPUT"
+          else
+            echo "scope=pr" >> "$GITHUB_OUTPUT"
+          fi
+
+      # PHPStan and Pint check a file's content (and PHPStan its dependencies') before they reuse a
+      # result. Rector tracks only a file's parents, interfaces and traits, so main runs it uncached.
+      - name: Restore the check caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .phpstan-cache
+            .pint-cache
+            /tmp/rector_cached_files
+          key: checks-${{ steps.caches.outputs.scope }}-${{ github.sha }}
+          restore-keys: |
+            checks-${{ steps.caches.outputs.scope }}-
+            checks-main-
 
       - parallel:
           - name: Audit dependencies
@@ -269,7 +287,7 @@ jobs:
 
           - name: Run Linter
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-            run: composer lint
+            run: composer lint -- --parallel --cache-file=.pint-cache/pint.json
 
           - name: Validate packages
             run: bin/monorepo validate
@@ -280,11 +298,22 @@ jobs:
 
           - name: Run Rector
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-            run: composer refactor:check
+            run: composer refactor:check -- ${{ github.event_name != 'pull_request' && '--clear-cache' || '' }}
 
           - name: Run PHPStan
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
             run: composer analyze -- --no-progress
+
+      # Saved after a failure too: the results of the files that passed still hold.
+      - name: Save the check caches
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || steps.caches.outputs.scope == 'pr') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .phpstan-cache
+            .pint-cache
+            /tmp/rector_cached_files
+          key: checks-${{ steps.caches.outputs.scope }}-${{ github.sha }}
 
   locale:
     name: Checks / Locale
@@ -373,22 +402,11 @@ jobs:
           --exclude .semgrep
           --json
           --output semgrep.json
+          --sarif-output=semgrep.sarif
           src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Fail on new ERROR findings outside the baseline
         run: node .semgrep/baseline.js check semgrep.json
-
-      - name: Write security rules SARIF
-        if: always()
-        run: >-
-          semgrep scan
-          --config .semgrep
-          --metrics=off
-          --timeout 60
-          --exclude .semgrep
-          --sarif
-          --output semgrep.sarif
-          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Drop baselined findings from the SARIF
         if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
@@ -422,7 +440,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          # A pull request is checked out as its merge into the base, whose first parent is the base.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
@@ -434,7 +453,6 @@ jobs:
       - name: Compute changed packages
         id: changed
         env:
-          BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           MERGE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
@@ -442,7 +460,7 @@ jobs:
             CHANGED=$(ls packages)
           else
             if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-              BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+              BASE=$(git rev-parse HEAD^1)
             elif [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then
               BASE="$MERGE_BASE"
             elif git rev-parse -q --verify "$BEFORE" > /dev/null; then
@@ -520,18 +538,30 @@ jobs:
         with:
           persist-credentials: false
 
+      # Cargo rebuilds the workspace's crates and links them again even when the Cargo cache below
+      # hits, because a checkout is newer than the cache. The same sources give the same library.
+      - name: Cache the extension
+        id: library
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: extension
+          key: utopia-extension-php8.5-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', 'crates/extension/**', 'crates/utopia/**', 'app/assets/fonts/**') }}
+
       - name: Setup PHP
+        if: steps.library.outputs.cache-hit != 'true'
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
         with:
           php-version: '8.5'
           coverage: none
 
       - name: Install build dependencies
+        if: steps.library.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang libclang-dev libheif-dev pkg-config zlib1g-dev
 
       - name: Cache Cargo
+        if: steps.library.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -542,6 +572,7 @@ jobs:
             package-extension-registry-${{ runner.os }}-
 
       - name: Install Rust
+        if: steps.library.outputs.cache-hit != 'true'
         run: |
           if ! command -v rustup > /dev/null; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
@@ -558,12 +589,14 @@ jobs:
       # this repository, whose files a checkout dates to now.
       - name: Set up kache
         id: kache
+        if: steps.library.outputs.cache-hit != 'true'
         uses: $/.github/actions/kache
         with:
           bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-package
 
       - name: Build the extension
+        if: steps.library.outputs.cache-hit != 'true'
         env:
           RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
           KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
@@ -572,6 +605,7 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
         run: |
           cargo build --release --locked -p utopia-extension
+          install -D target/release/libutopia.so extension/libutopia.so
           "$RUSTC_WRAPPER" stats || true
           "$RUSTC_WRAPPER" daemon stop || true
 
@@ -579,7 +613,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: utopia-extension
-          path: target/release/libutopia.so
+          path: extension/libutopia.so
           retention-days: 1
 
   package:
@@ -670,7 +704,8 @@ jobs:
         run: bin/monorepo test "$PACKAGE" --tier=e2e
 
   # The crates' checks in three jobs that run side by side: format, lint and the workers; the tests
-  # of the appwrite* crates (services); and the tests of every other crate (libraries). The extension itself is built by Build, and Extension / PHP tests that build.
+  # of the appwrite* crates (services); and the tests of every other crate (libraries). The extension
+  # itself is built by Build, and Extension / PHP tests that build.
   extension:
     name: Extension / ${{ matrix.task }}
     needs: changes
