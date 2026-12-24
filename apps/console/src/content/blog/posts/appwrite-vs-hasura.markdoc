@@ -209,8 +209,5 @@ If you are deciding where your next app's backend should live, start with the on
 - [Appwrite GraphQL API](/docs/apis/graphql)
 - [Managed PostgreSQL on Appwrite](/docs/products/databases/postgresql)
 - [Appwrite pricing](/pricing)
-- [Appwrite vs PocketBase: key differences](/blog/post/appwrite-vs-pocketbase)
-- [Appwrite vs Supabase: a comparison of backend platforms](/blog/post/appwrite-compared-to-supabase)
-- [REST vs GraphQL vs WebSockets: which is best for your app?](/blog/post/rest-vs-graphql-websockets-which-is-best-for-your-app)
 - [Join the Appwrite Discord](https://appwrite.io/discord)
 - [Appwrite on GitHub](https://github.com/appwrite/appwrite)
