@@ -2,13 +2,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use aws_lc_rs::{digest, hmac};
+use aws_lc_rs::{constant_time, digest, hmac};
 use bytes::Bytes;
 use lru::LruCache;
 use time::format_description::well_known::Rfc2822;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
+use utopia_async::sync::Semaphore;
 use utopia_http::Request;
 
 use appwrite_core::auth::{ApiKey, Owners, roles};
@@ -23,16 +24,19 @@ const MAX_PRESIGNED_EXPIRY: i64 = 604_800;
 /// do not stall the Tokio executor thread.
 pub(crate) const BLOCKING_HASH_THRESHOLD: usize = 256 * 1024;
 const SIGNING_KEY_CACHE_CAPACITY: usize = 4096;
+const MAX_CREDENTIAL_REGION_LEN: usize = 64;
 
 #[derive(Hash, PartialEq, Eq)]
 struct SigningKeyCacheKey {
     secret_hash: [u8; 32],
-    date: String,
+    date: [u8; 8],
     region: String,
-    service: String,
 }
 
 static SIGNING_KEY_CACHE: OnceLock<Mutex<LruCache<SigningKeyCacheKey, [u8; 32]>>> = OnceLock::new();
+/// Caps concurrent S3 blocking-pool hash jobs to at most half the shared Tokio
+/// blocking pool so upload floods cannot starve logins, disk I/O, or previews.
+static BLOCKING_HASH_LIMIT: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 /// Result of verifying AWS Signature V4 authentication for a request.
 #[derive(Debug, Clone)]
@@ -100,7 +104,7 @@ pub async fn verify(request: &Request, project: &Project, required_scopes: &[&st
 
     if credential.len() != 4
         || credential[0].is_empty()
-        || credential[1].is_empty()
+        || !is_valid_region(&credential[1])
         || credential[2] != "s3"
         || credential[3] != "aws4_request"
     {
@@ -126,7 +130,7 @@ pub async fn verify(request: &Request, project: &Project, required_scopes: &[&st
 
     if signature.is_empty()
         || date.is_empty()
-        || (presigned && !is_lower_hex_64(&signature))
+        || !is_lower_hex_64(&signature)
         || (presigned && !normalized_signed_headers.iter().any(|h| h == "host"))
         || (presigned && normalized_signed_headers != sorted_signed_headers)
     {
@@ -140,6 +144,10 @@ pub async fn verify(request: &Request, project: &Project, required_scopes: &[&st
     } else {
         validate_date(&date, &credential[0])?;
     }
+    let cred_date: [u8; 8] = credential[0]
+        .as_bytes()
+        .try_into()
+        .map_err(|_| Error::with_message(ErrorType::UserUnauthorized, "Invalid AWS Signature V4 credential scope."))?;
 
     let scope = credential.join("/");
     let mut methods = vec![request.method().to_ascii_uppercase()];
@@ -173,10 +181,16 @@ pub async fn verify(request: &Request, project: &Project, required_scopes: &[&st
             if key.secret.is_empty() {
                 continue;
             }
-            let signing_key = signing_key(&key.secret, &credential[0], &credential[1], &credential[2]);
+            let (cache_key, signing_key, was_cached) =
+                signing_key(&key.secret, cred_date, &credential[1], &credential[2]);
             let expected = hmac_hex(&signing_key, string_to_sign.as_bytes());
             if !constant_time_eq(expected.as_bytes(), signature.as_bytes()) {
                 continue;
+            }
+            // Only populate the global LRU after verifying the signature so unauthenticated
+            // requests cannot evict other tenants' entries or amplify heap memory.
+            if !was_cached {
+                cache_signing_key(cache_key, signing_key);
             }
 
             let payload_sha256 = match verify_payload(request, presigned).await? {
@@ -516,41 +530,61 @@ pub(crate) fn sha256_hex(data: &[u8]) -> String {
     hex::encode(digest::digest(&digest::SHA256, data).as_ref())
 }
 
+pub(crate) async fn run_blocking_hash<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+    label: &'static str,
+) -> Result<T> {
+    let limiter = BLOCKING_HASH_LIMIT.get_or_init(|| {
+        let workers = std::thread::available_parallelism().map(NonZeroUsize::get).unwrap_or(2);
+        Arc::new(Semaphore::new((workers * 2).max(4)))
+    });
+    let permit = limiter
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|err| Error::internal(format!("Failed to acquire {label}: {err}")))?;
+    utopia_async::spawn_blocking(move || {
+        let _permit = permit;
+        f()
+    })
+    .await
+    .map_err(|err| Error::internal(format!("Failed to hash {label}: {err}")))
+}
+
 pub(crate) async fn sha256_hex_async(data: &Bytes) -> Result<String> {
     if data.len() < BLOCKING_HASH_THRESHOLD {
         return Ok(sha256_hex(data.as_ref()));
     }
     let owned = data.clone();
-    utopia_async::spawn_blocking(move || sha256_hex(owned.as_ref()))
-        .await
-        .map_err(|err| Error::internal(format!("Failed to hash S3 payload: {err}")))
+    run_blocking_hash(move || sha256_hex(owned.as_ref()), "S3 payload").await
 }
 
-fn signing_key(secret: &str, date: &str, region: &str, service: &str) -> [u8; 32] {
-    let cache = SIGNING_KEY_CACHE.get_or_init(|| {
+fn signing_key_cache() -> &'static Mutex<LruCache<SigningKeyCacheKey, [u8; 32]>> {
+    SIGNING_KEY_CACHE.get_or_init(|| {
         Mutex::new(LruCache::new(NonZeroUsize::new(SIGNING_KEY_CACHE_CAPACITY).expect("non-zero cache capacity")))
-    });
-    let cache_key = SigningKeyCacheKey {
-        secret_hash: sha256_bytes(secret.as_bytes()),
-        date: date.to_owned(),
-        region: region.to_owned(),
-        service: service.to_owned(),
-    };
-    if let Ok(mut guard) = cache.lock()
+    })
+}
+
+fn signing_key(secret: &str, date: [u8; 8], region: &str, service: &str) -> (SigningKeyCacheKey, [u8; 32], bool) {
+    let cache_key =
+        SigningKeyCacheKey { secret_hash: sha256_bytes(secret.as_bytes()), date, region: region.to_owned() };
+    if let Ok(mut guard) = signing_key_cache().lock()
         && let Some(cached) = guard.get(&cache_key)
     {
-        return *cached;
+        return (cache_key, *cached, true);
     }
 
-    let k_date = hmac_bytes(format!("AWS4{secret}").as_bytes(), date.as_bytes());
+    let k_date = hmac_bytes(format!("AWS4{secret}").as_bytes(), &date);
     let k_region = hmac_bytes(&k_date, region.as_bytes());
     let k_service = hmac_bytes(&k_region, service.as_bytes());
     let derived = hmac_bytes(&k_service, b"aws4_request");
+    (cache_key, derived, false)
+}
 
-    if let Ok(mut guard) = cache.lock() {
+fn cache_signing_key(cache_key: SigningKeyCacheKey, derived: [u8; 32]) {
+    if let Ok(mut guard) = signing_key_cache().lock() {
         guard.put(cache_key, derived);
     }
-    derived
 }
 
 fn hmac_bytes(key: &[u8], data: &[u8]) -> [u8; 32] {
@@ -565,19 +599,18 @@ fn hmac_hex(key: &[u8], data: &[u8]) -> String {
     hex::encode(hmac_bytes(key, data))
 }
 
+fn is_valid_region(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_CREDENTIAL_REGION_LEN
+        && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn is_lower_hex_64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
+    constant_time::verify_slices_are_equal(a, b).is_ok()
 }
 
 #[cfg(test)]
@@ -654,7 +687,9 @@ mod tests {
         let canonical = format!("{method}\n{uri}\n{query}\n{canonical_headers}\n{signed_headers_str}\n{hash}");
         let scope = format!("{short_date}/us-east-1/s3/aws4_request");
         let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", sha256_hex(canonical.as_bytes()));
-        let sig = hmac_hex(&signing_key(secret, short_date, "us-east-1", "s3"), sts.as_bytes());
+        let date_bytes: [u8; 8] = short_date.as_bytes().try_into().unwrap();
+        let (_, derived, _) = signing_key(secret, date_bytes, "us-east-1", "s3");
+        let sig = hmac_hex(&derived, sts.as_bytes());
         let auth = format!(
             "AWS4-HMAC-SHA256 Credential=project-test/{scope}, SignedHeaders={signed_headers_str}, Signature={sig}"
         );
@@ -696,7 +731,9 @@ mod tests {
         let canonical =
             format!("{method}\n{uri}\n{canonical_query}\nhost:cloud.appwrite.test\n\nhost\nUNSIGNED-PAYLOAD");
         let sts = format!("AWS4-HMAC-SHA256\n{date}\n{scope}\n{}", sha256_hex(canonical.as_bytes()));
-        let sig = hmac_hex(&signing_key(secret, short_date, "us-east-1", "s3"), sts.as_bytes());
+        let date_bytes: [u8; 8] = short_date.as_bytes().try_into().unwrap();
+        let (_, derived, _) = signing_key(secret, date_bytes, "us-east-1", "s3");
+        let sig = hmac_hex(&derived, sts.as_bytes());
         let query = format!("{canonical_query}&X-Amz-Signature={sig}");
         let (parts, ()) = http::Request::builder()
             .method(method)
@@ -925,12 +962,78 @@ mod tests {
 
     #[test]
     fn signing_key_cache_returns_consistent_and_isolated_keys() {
-        let a1 = signing_key("secret-a", "20261223", "us-east-1", "s3");
-        let a2 = signing_key("secret-a", "20261223", "us-east-1", "s3");
-        let b = signing_key("secret-b", "20261223", "us-east-1", "s3");
-        let next_day = signing_key("secret-a", "20261224", "us-east-1", "s3");
+        let (k1, a1, _) = signing_key("secret-a", *b"20261223", "us-east-1", "s3");
+        cache_signing_key(k1, a1);
+        let (_, a2, hit) = signing_key("secret-a", *b"20261223", "us-east-1", "s3");
+        let (_, b, _) = signing_key("secret-b", *b"20261223", "us-east-1", "s3");
+        let (_, next_day, _) = signing_key("secret-a", *b"20261224", "us-east-1", "s3");
+        assert!(hit);
         assert_eq!(a1, a2);
         assert_ne!(a1, b);
         assert_ne!(a1, next_day);
+    }
+
+    #[utopia_async::test]
+    async fn unauthenticated_requests_cannot_poison_cache_or_pass_invalid_region() {
+        let secret = "unauth-cache-secret";
+        let project = test_project(vec![key("k1", "K1", secret, &["files.read"])]);
+        let unique_region = "r-unauth-401-probe";
+        let now = amz_now(0);
+        let date_stamp: [u8; 8] = now.as_bytes()[..8].try_into().unwrap();
+        let bad_sig = "0".repeat(64);
+        let auth_hdr = format!(
+            "AWS4-HMAC-SHA256 Credential=project-test/{}/{unique_region}/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature={bad_sig}",
+            &now[..8]
+        );
+        let (parts, ()) = http::Request::builder()
+            .method("GET")
+            .uri("/v1/s3/bucket/object.txt")
+            .header("host", "cloud.appwrite.test")
+            .header("x-amz-date", &now)
+            .header("x-amz-content-sha256", "UNSIGNED-PAYLOAD")
+            .header("authorization", auth_hdr)
+            .body(())
+            .unwrap()
+            .into_parts();
+        let req = Request::from_http(&parts, Bytes::new(), None);
+        assert!(verify(&req, &project, &["files.read"]).await.is_err());
+
+        // Failed signature must NOT have inserted into SIGNING_KEY_CACHE.
+        let (_, _, was_cached) = signing_key(secret, date_stamp, unique_region, "s3");
+        assert!(!was_cached, "failed 401 request must never populate signing key cache");
+
+        // Oversized region (>64 chars) and malformed header signature must be rejected up front.
+        let long_region = "a".repeat(MAX_CREDENTIAL_REGION_LEN + 1);
+        let bad_region_hdr = format!(
+            "AWS4-HMAC-SHA256 Credential=project-test/{}/{long_region}/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature={bad_sig}",
+            &now[..8]
+        );
+        let (parts, ()) = http::Request::builder()
+            .method("GET")
+            .uri("/v1/s3/bucket/object.txt")
+            .header("host", "cloud.appwrite.test")
+            .header("x-amz-date", &now)
+            .header("authorization", bad_region_hdr)
+            .body(())
+            .unwrap()
+            .into_parts();
+        let bad_region_req = Request::from_http(&parts, Bytes::new(), None);
+        assert!(verify(&bad_region_req, &project, &["files.read"]).await.is_err());
+
+        let non_hex_hdr = format!(
+            "AWS4-HMAC-SHA256 Credential=project-test/{}/us-east-1/s3/aws4_request, SignedHeaders=host;x-amz-date, Signature=not-64-hex",
+            &now[..8]
+        );
+        let (parts, ()) = http::Request::builder()
+            .method("GET")
+            .uri("/v1/s3/bucket/object.txt")
+            .header("host", "cloud.appwrite.test")
+            .header("x-amz-date", &now)
+            .header("authorization", non_hex_hdr)
+            .body(())
+            .unwrap()
+            .into_parts();
+        let non_hex_req = Request::from_http(&parts, Bytes::new(), None);
+        assert!(verify(&non_hex_req, &project, &["files.read"]).await.is_err());
     }
 }
