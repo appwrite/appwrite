@@ -53,6 +53,23 @@ impl Input for CreateId {
     }
 }
 
+/// [`CreateId`] checked by `new CustomId()`, as DocumentsDB and VectorsDB take it.
+pub struct ProductCreateId;
+
+impl Parameter for ProductCreateId {
+    fn metadata(&self) -> Json {
+        Field::CreateDocumentId.metadata()
+    }
+}
+
+impl Input for ProductCreateId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        Ok(context.optional_str(name, "", &appwrite_core::validators::CustomId)?.unwrap_or_default())
+    }
+}
+
 /// Bulk creates still run on PHP. Decline before validating the transaction, as before.
 pub struct BulkInput(pub &'static str);
 
@@ -164,7 +181,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     let db = context.db()?;
     let mut data = write::data(&data);
     let (missing, noun) = match api {
-        Api::Collections => (ErrorType::DocumentMissingData, "Document"),
+        Api::Collections | Api::Documents | Api::Vectors => (ErrorType::DocumentMissingData, "Document"),
         Api::Tables => (ErrorType::RowMissingData, "Row"),
     };
     if data.is_empty() {
@@ -225,7 +242,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     if let Some(transaction_id) = &transaction_id {
         let transaction = staging::transaction(context, &db, transaction_id).await?;
         let not_ready = || Error::new(ErrorType::TransactionNotReady);
-        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        let max = staging::check(context, api, &transaction, transaction_id, 1, not_ready)?;
         if !privileged {
             databases_db
                 .authorize_create(&parents.table, &document, None)
@@ -316,7 +333,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     let created = created.remove(0);
 
     let database_sequence = parents.database_sequence();
-    context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.writes_metric(), writes.max(1), "database", parents.database.id(), &database_sequence);
 
     let created_id = created.id().to_owned();
     let (mut response, payload) = model::render_written(context.render(), api, created)?;

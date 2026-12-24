@@ -1,17 +1,18 @@
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::http::database_fields::Field;
-use crate::write::DELETE_LIMITS;
-use crate::{GROUPS, LABELS};
+use crate::http::databases::collections::documents::delete::delete;
+use crate::http::databases::collections::documents::get::ProductTransactionId;
+use crate::write::{DELETE_LIMITS, ProductWriteDatabaseId};
+use crate::{Api, GROUPS, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("databaseId", Uid, "Database ID."),
-    param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("documentId", Uid, "Document ID."),
-    param!("transactionId", Field::TransactionId, "Transaction ID for staging the operation."),
+params! { Params {
+    database_id: param!("databaseId", ProductWriteDatabaseId, "Database ID."),
+    collection_id: param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    document_id: param!("documentId", Uid, "Document ID."),
+    transaction_id: param!("transactionId", ProductTransactionId, "Transaction ID for staging the operation."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -23,7 +24,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].collections.[collectionId].documents.[documentId].delete"),
     audit: Some(Audit { event: "document.delete", resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}" }),
     groups: GROUPS,
-    labels: Labels { abuse: DELETE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}", ..LABELS },
+    labels: Labels { abuse: DELETE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}", ..PRODUCT_LABELS },
     summary: "Delete document",
     description: "/docs/references/vectorsdb/delete-document.md",
     group: "documents",
@@ -31,5 +32,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, document_id, transaction_id } = params;
+
+    delete(context, Api::Vectors, database_id, collection_id, document_id, transaction_id).await
+}
