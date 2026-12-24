@@ -4391,7 +4391,7 @@ trait ProjectBase
             'deny-disposable-email' => ['enabled' => false],
             'deny-free-email' => ['enabled' => false],
             'deny-realtime-guests' => ['enabled' => false],
-            'membership-privacy' => ['userName' => true],
+            'membership-privacy' => ['userName' => false],
             'mfa-factors' => ['totp' => true],
             'passkey' => ['rpId' => ''],
             'password-dictionary' => ['enabled' => false],
