@@ -26,7 +26,7 @@ rules:
           regex: (?s)^[\w:]*route!\s*[({]\s*(?:Method::)?(?:POST|PUT|PATCH|DELETE)\b
       - metavariable-regex:
           metavariable: $ROUTE
-          regex: (?s).*\bscopes:\s*(?:(?:\w+::)*(?:PUBLIC|SESSIONS_WRITE|(?:DOCUMENTS|ROWS|FILES)_(?:READ|WRITE)|EXECUTIONS_WRITE)\s*,|&\[[^\]]*"(?:public|graphql|sessions\.write|(?:documentsdb\.|vectorsdb\.)?documents\.(?:read|write)|rows\.(?:read|write)|files\.(?:read|write)|executions\.write)")
+          regex: (?s).*\bscopes:\s*(?:(?:\w+::)*(?:PUBLIC|SESSIONS_WRITE|(?:DOCUMENTS|ROWS|FILES)_(?:READ|WRITE)|EXECUTIONS_WRITE)\s*,|&\[[^\]]*"(?:public|graphql|sessions\.write|(?:documentsdb\.|vectorsdb\.)?documents\.(?:read|write)|rows\.(?:read|write)|files\.(?:read|write)|embeddings\.write|executions\.write)")
       - metavariable-regex:
           metavariable: $ROUTE
           regex: (?s)^(?!.*\babuse:)(?!.*\blabels:\s*(?!(?:\w+::)*Labels\b)[\w:]+\s*,)(?!.*"/v1/vcs/[a-z]+/events")

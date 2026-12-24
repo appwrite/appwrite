@@ -4,7 +4,7 @@ In-repo Semgrep rules for Appwrite coding standards. For PHP: route declarations
 
 These run in CI (`Checks / Rules` in `.github/workflows/ci.yml`, and the scheduled `Scan Rules` job in `.github/workflows/security-scan.yml`). They do not replace PHPStan or Trivy.
 
-CI fails on **new ERROR** findings only. New WARNING findings are review signal: they are posted as a single sticky PR comment (`<!-- semgrep-rules-comment -->`) that is updated in place on each run. Findings already recorded in [`baseline.json`](baseline.json) neither fail the job nor appear in detail on the comment. Baselined findings are also removed from the SARIF before it is uploaded (`node .semgrep/baseline.js sarif semgrep.json semgrep.sarif`), so code scanning opens alerts only for findings outside the baseline.
+CI fails on **new ERROR** findings and on an incomplete scan. New WARNING findings are review signal: they are posted as a single sticky PR comment (`<!-- semgrep-rules-comment -->`) that is updated in place on each run. Findings already recorded in [`baseline.json`](baseline.json) neither fail the job nor appear in detail on the comment. Baselined findings are also removed from the SARIF before it is uploaded (`node .semgrep/baseline.js sarif semgrep.json semgrep.sarif`), so code scanning opens alerts only for findings outside the baseline.
 
 Rules are written as classes with allowlists, not per-file lists. When a class would flood the current tree it ships as WARNING with the existing sites in the baseline, rather than path-excluding the offending files.
 
@@ -24,12 +24,13 @@ semgrep test .semgrep
 bash .semgrep/prove.sh
 ```
 
-CI-equivalent scan and baseline check (exits 1 on any ERROR not in the baseline, and lists every new finding):
+CI-equivalent scan and baseline check (exits 1 on any ERROR not in the baseline or an incomplete scan, and lists every new finding):
 
 ```bash
 semgrep scan \
   --config .semgrep \
   --metrics=off \
+  --timeout 60 \
   --exclude .semgrep \
   --json \
   --output semgrep.json \
@@ -43,6 +44,7 @@ Human-readable output for every finding, ignoring the baseline:
 semgrep scan \
   --config .semgrep \
   --metrics=off \
+  --timeout 60 \
   --exclude .semgrep \
   src/Appwrite app/controllers app/init crates/appwrite apps
 ```
@@ -53,7 +55,7 @@ semgrep scan \
 
 Each entry is keyed on rule id, file path, and the matched source text with whitespace collapsed (extended to the next lines when the first line is short, such as a bare `$this`). When the match spans a module route chain, the `->setHttpPath(…)` line is appended, so the key names the route by method and path and a different route in the same file does not inherit its entry. The `line` field is informational. Edits elsewhere in the file that shift lines keep the entry matched, and identical lines in one file need one entry each. Editing the matched code itself makes it a new finding.
 
-`node .semgrep/baseline.js check semgrep.json` prints the total, how many are baselined, and the new ERROR / WARNING counts. It also lists baseline entries that no longer match, which is fine to leave until the next regeneration. Only new ERRORs fail the job.
+`node .semgrep/baseline.js check semgrep.json` prints the total, how many are baselined, and the new ERROR / WARNING counts. It also lists baseline entries that no longer match, which is fine to leave until the next regeneration. New ERRORs fail the job, and so does an incomplete scan: a rule or file Semgrep skipped (a timeout, for example), or no file scanned at all. A file it could only parse in part does not fail.
 
 Regenerate after fixing baselined sites, or when a new rule or an intentional known site should be accepted:
 
@@ -61,6 +63,7 @@ Regenerate after fixing baselined sites, or when a new rule or an intentional kn
 semgrep scan \
   --config .semgrep \
   --metrics=off \
+  --timeout 60 \
   --exclude .semgrep \
   --json \
   --output semgrep.json \
@@ -189,7 +192,7 @@ Each `*.yml` rule has a sibling `*.php` or `*.rs` file with `// ruleid:` and `//
 
 On `pull_request`, `Checks / Rules` writes `semgrep.json` and upserts one comment marked `<!-- semgrep-rules-comment -->`. Re-runs edit that comment. Same-repo PRs only (forks have no write token).
 
-Only findings outside the baseline are listed in detail. Baselined findings are summarized as per-rule counts in a collapsed `<details>` block. With no new findings the comment becomes an all-clear plus that summary. The comment step runs even when an earlier step fails; if `semgrep.json` is missing or unreadable (install, fixtures, proofs, or the scan failed), the comment says the scan did not complete and links the run instead of posting an all-clear.
+Only findings outside the baseline are listed in detail. Baselined findings are summarized as per-rule counts in a collapsed `<details>` block. With no new findings the comment becomes an all-clear plus that summary. The comment step runs even when an earlier step fails; if `semgrep.json` is missing, unreadable or incomplete (install, fixtures, proofs, or the scan failed), the comment says the scan did not complete and links the run instead of posting an all-clear.
 
 Findings are grouped by rule (full rule message once per group). `semgrep.json` carries no source lines or metavariables without a Semgrep login, so `.github/workflows/semgrep-comment.js` reads the matched file from the checkout and, per finding, prints:
 

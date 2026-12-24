@@ -95,6 +95,7 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --json
           --output semgrep.json
@@ -109,6 +110,7 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --sarif
           --output semgrep.sarif

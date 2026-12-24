@@ -37,6 +37,20 @@ async fn gated(context: &mut ActionContext<'_>, db: &Database) -> Result<Respons
     } else {
         db.get_document("files", &file_id, Vec::new(), false).await?
     };
+    let file = if context.is_key() {
+        // ok: rust.appwrite.authorization-bypass
+        let file = db.authorization().skip(db.get_document("files", &file_id, Vec::new(), false)).await?;
+        file
+    } else {
+        // ruleid: rust.appwrite.authorization-bypass
+        db.authorization().skip(db.find_one("files", queries)).await?
+    };
+    if context.is_privileged() {
+        load(context).await?;
+    } else {
+        // ruleid: rust.appwrite.authorization-bypass
+        let files = db.authorization().skip(db.find("files", queries, PermissionType::Read)).await?;
+    }
     if !context.is_key() {
         // ruleid: rust.appwrite.authorization-bypass
         db.authorization().skip(db.get_document("files", &file_id, Vec::new(), false)).await?;

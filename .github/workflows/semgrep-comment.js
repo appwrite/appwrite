@@ -42,6 +42,11 @@ function readFindings(path, core, root = process.cwd(), entries = baseline.load(
         core?.warning(`Semgrep JSON at ${path} is unreadable: ${error.message}`);
         return null;
     }
+    const gaps = baseline.gapsOf(data);
+    if (gaps.length > 0) {
+        core?.warning(`Incomplete scan: ${gaps.join(' ')}`);
+        return null;
+    }
 
     const sources = new Map();
     const source = (file) => {
@@ -543,7 +548,7 @@ function buildIncompleteComment(options = {}) {
         marker,
         '## Security rules',
         '',
-        `**Scan did not complete.** \`semgrep.json\` is missing or unreadable for this commit, so its findings are unknown. Check the ${log}: Semgrep install, rule fixtures, the ERROR proofs, or the scan itself failed.`,
+        `**Scan did not complete.** \`semgrep.json\` is missing, unreadable or incomplete for this commit, so its findings are unknown. Check the ${log}: Semgrep install, rule fixtures, the ERROR proofs, or the scan itself failed.`,
         '',
         footer,
         '',

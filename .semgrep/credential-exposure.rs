@@ -45,6 +45,19 @@ impl Serialize for UserModel<'_> {
             // ok: rust.appwrite.credential-exposure
             map.serialize_entry("hash", &user.hash)?;
         }
+        if render.hide_credentials {
+            // ruleid: rust.appwrite.credential-exposure
+            map.serialize_entry("hashOptions", &user.hash_options)?;
+        } else {
+            map.serialize_entry("status", &user.status)?;
+        }
+        if self.render.sensitive {
+            // ok: rust.appwrite.credential-exposure
+            map.serialize_entry("secret", &token.secret)?;
+        } else {
+            // ruleid: rust.appwrite.credential-exposure
+            map.serialize_entry("jwt", &token.jwt)?;
+        }
         // ok: rust.appwrite.credential-exposure
         map.serialize_entry("secret", if self.render.sensitive { s(&device.secret) } else { "" })?;
         // ok: rust.appwrite.credential-exposure

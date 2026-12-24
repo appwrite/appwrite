@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Known findings for the security rules. CI fails on, and comments, only findings not listed here.
 //
-//   node .semgrep/baseline.js check semgrep.json    # summary; exits 1 on any new ERROR
+//   node .semgrep/baseline.js check semgrep.json    # summary; exits 1 on any new ERROR or incomplete scan
 //   node .semgrep/baseline.js update semgrep.json   # rewrite .semgrep/baseline.json from a full scan
 //   node .semgrep/baseline.js sarif semgrep.json semgrep.sarif   # drop baselined findings from the SARIF
 
@@ -86,8 +86,23 @@ function partition(results, baseline = load(), root = process.cwd()) {
     return { fresh, known, stale };
 }
 
+function readScan(path) {
+    return JSON.parse(fs.readFileSync(path, 'utf8'));
+}
+
 function readResults(path) {
-    return JSON.parse(fs.readFileSync(path, 'utf8')).results || [];
+    return readScan(path).results || [];
+}
+
+// Semgrep exits 0 when it skips a rule or a file (timeout, memory, syntax error) and only lists it in `errors`.
+// A partially parsed file is still scanned around the part Semgrep cannot read, so it does not count.
+function gapsOf(scan) {
+    if (!scan.paths?.scanned?.length) {
+        return ['No file was scanned.'];
+    }
+    return (scan.errors || [])
+        .filter((error) => [error.type].flat()[0] !== 'PartialParsing')
+        .map((error) => String(error.message || error.type).replace(/\s+/g, ' ').trim());
 }
 
 function update(path, root = process.cwd()) {
@@ -107,7 +122,9 @@ function count(results, severity) {
 }
 
 function check(path, root = process.cwd()) {
-    const results = readResults(path);
+    const scan = readScan(path);
+    const results = scan.results || [];
+    const gaps = gapsOf(scan);
     const { fresh, known, stale } = partition(results, load(), root);
     const errors = count(fresh, 'ERROR');
     const warnings = count(fresh, 'WARNING');
@@ -123,7 +140,13 @@ function check(path, root = process.cwd()) {
             console.log(`  ${entry.rule} ${entry.path}:${entry.line}`);
         }
     }
-    return errors > 0 ? 1 : 0;
+    if (gaps.length > 0) {
+        console.log(`Incomplete scan, ${gaps.length} skipped:`);
+        for (const gap of gaps) {
+            console.log(`  ${gap}`);
+        }
+    }
+    return errors > 0 || gaps.length > 0 ? 1 : 0;
 }
 
 function positionOf(rule, path, start, end) {
@@ -159,7 +182,7 @@ function sarif(path, sarifPath, root = process.cwd()) {
     return 0;
 }
 
-module.exports = { load, partition, ruleOf, BASELINE };
+module.exports = { load, partition, ruleOf, gapsOf, BASELINE };
 
 if (require.main === module) {
     const [command, path = 'semgrep.json', sarifPath = 'semgrep.sarif'] = process.argv.slice(2);

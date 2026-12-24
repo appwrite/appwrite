@@ -37,11 +37,11 @@ rules:
                   metavariable: $COLLECTION
                   regex: ^"(?!(?:databases|collections|attributes|indexes|tables|columns|projects|projectKeys|platforms|keys|webhooks|monitors|monitorAlerts|escalations|rules|ruleRecords|buckets|functions|deployments|sites|builds|installations|repositories|vcsComments|reviews|reviewChats|reviewFindings|reviewLearnings|reviewUsage|schedules|variables|migrations|executions|topics|messages|providers|logs|cache|certificates|transactionLogs|notifications|transfers|users|teams|memberships|identities|targets|subscribers|sessions|devices|tokens|challenges|authenticators|insights|resourceTokens|pushLedger|videosProfiles|videosRenditions|videosCaptions|videosTimelines|videosRenditionsSegments|videosCaptionsSegments)"|bucket_|database_)
               - pattern-not-inside: |
-                  if $CONTEXT.is_key() { ... }
+                  if $CONTEXT.is_key() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
               - pattern-not-inside: |
-                  if $CONTEXT.is_privileged() { ... }
+                  if $CONTEXT.is_privileged() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
               - pattern-not-inside: |
-                  if $CONTEXT.is_key() || $CONTEXT.is_privileged() { ... }
+                  if $CONTEXT.is_key() || $CONTEXT.is_privileged() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
               - pattern-not-inside: |
-                  if $CONTEXT.is_privileged() || $CONTEXT.is_key() { ... }
+                  if $CONTEXT.is_privileged() || $CONTEXT.is_key() { ... <... $AUTH.skip(<... $DB.$LOAD($COLLECTION, ...) ...>) ...>; ... }
       - pattern-not-inside: mod tests { ... }
