@@ -22,6 +22,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Database\UnconfirmedSQLite;
 use Tests\Unit\Event\MockPublisher;
+use Tests\Unit\Locking\FakeLocks;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
@@ -161,7 +162,7 @@ final class UnconfirmedCommitTest extends TestCase
             $this->database,
             $this->createStub(Event::class),
             $this->createStub(Deployments::class),
-            static fn (string $key, int $ttl, callable $callback, float $timeout): mixed => $callback(),
+            new FakeLocks(),
             new Document(['$id' => 'project', '$sequence' => '1']),
             $this->database,
             $this->createStub(VcsFactory::class),

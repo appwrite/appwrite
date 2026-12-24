@@ -158,6 +158,7 @@ fn serve() {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use appwrite_core::platform::Route;
     use appwrite_server::{MODULES, Routing};
 
     fn root() -> PathBuf {
@@ -328,15 +329,24 @@ mod tests {
             let (rust, php): (Vec<_>, Vec<_>) = (rust.split('/').collect(), php.split('/').collect());
             rust.len() == php.len() && rust.iter().zip(&php).all(|(rust, php)| rust.starts_with(':') || rust == php)
         };
-        let rust = super::routes(super::runtime_modules().map(|(module, _)| module));
         assert!(catches("/v1/sites/:siteId", "/v1/sites/frameworks"));
-        for (module, routing) in MODULES {
-            for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
-                for php in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
-                    let method = route.method().to_string();
-                    let kept = *routing != Routing::Php && !php.contains(':');
-                    let taken = rust.iter().find(|(m, path)| !kept && *m == method && catches(path, php));
-                    assert!(taken.is_none(), "{method} {php} is PHP's, but Rust's {taken:?} matches it");
+        // `_APP_RUST_MODULES=ready` serves the ready routes too.
+        for ready in [false, true] {
+            let served = |route: &Route| route.is_rust() || (ready && route.is_ready());
+            let paths = |route: &Route| std::iter::once(route.path()).chain(route.aliases().iter().copied());
+            let rust: Vec<_> = super::runtime_modules()
+                .flat_map(|(module, _)| module.routes())
+                .filter(served)
+                .flat_map(|route| paths(&route).map(|path| (route.method().to_string(), path)).collect::<Vec<_>>())
+                .collect();
+            for (module, routing) in MODULES {
+                for route in module.routes().into_iter().filter(|route| !served(route)) {
+                    for php in paths(&route) {
+                        let method = route.method().to_string();
+                        let kept = *routing != Routing::Php && !php.contains(':');
+                        let taken = rust.iter().find(|(m, path)| !kept && *m == method && catches(path, php));
+                        assert!(taken.is_none(), "{method} {php} is PHP's, but Rust's {taken:?} matches it");
+                    }
                 }
             }
         }

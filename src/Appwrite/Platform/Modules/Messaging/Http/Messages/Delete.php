@@ -11,7 +11,6 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
-use Utopia\Database\DateTime;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
@@ -73,10 +72,7 @@ class Delete extends Action
                 $scheduleId = $message->getAttribute('scheduleId');
                 $scheduledAt = $message->getAttribute('scheduledAt');
 
-                $now = DateTime::now();
-                $scheduledDate = DateTime::formatTz($scheduledAt);
-
-                if ($now > $scheduledDate) {
+                if (\is_null($scheduledAt) || new \DateTime($scheduledAt) < new \DateTime()) {
                     throw new Exception(Exception::MESSAGE_ALREADY_SCHEDULED);
                 }
 
