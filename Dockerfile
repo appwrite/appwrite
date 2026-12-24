@@ -46,6 +46,11 @@ RUN apk add --no-cache \
     && make install \
     && rm -rf /tmp/ffmpeg
 
+# Empty unless CI supplies kache (https://github.com/kunobi-ninja/kache) as the named contexts of the
+# same names, with its environment as the kache-env secret; the build is then a plain cargo build.
+FROM scratch AS kache
+FROM scratch AS kache-config
+
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
 FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS extension-toolchain
@@ -74,8 +79,14 @@ COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 # The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
 RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
     --mount=type=cache,target=/root/.cargo/registry,sharing=private \
-    apk add --no-cache openssl-dev && . "$HOME/.cargo/env" \
+    --mount=type=bind,from=kache,target=/opt/kache \
+    --mount=type=bind,from=kache-config,target=/opt/kache-config \
+    --mount=type=secret,id=kache-env,required=false \
+    if [ -f /run/secrets/kache-env ]; then while IFS= read -r line; do export "$line"; done < /run/secrets/kache-env; fi \
+    && export KACHE_CACHE_DIR=/usr/local/src/target/kache \
+    && apk add --no-cache openssl-dev && . "$HOME/.cargo/env" \
     && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
+    && { [ -z "${RUSTC_WRAPPER:-}" ] || "$RUSTC_WRAPPER" daemon stop || true; } \
     && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
 
 # Published by route-exporter.yml, so a consumer need not compile the exporter.
@@ -100,14 +111,21 @@ COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
-# Unset, Cargo.toml's release profile applies. CI sets them on pull requests that change Rust.
+# Unset, Cargo.toml's release profile applies. CI sets these.
 ARG CARGO_PROFILE_RELEASE_LTO
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
 # The target directory and crate downloads stay out of the layer, so the layer cache holds only the library.
 RUN --mount=type=cache,target=/usr/local/src/target \
     --mount=type=cache,target=/root/.cargo/registry,sharing=private \
-    crates/extension/build.sh && cp target/release/libutopia.so /usr/local/src/libutopia.so
+    --mount=type=bind,from=kache,target=/opt/kache \
+    --mount=type=bind,from=kache-config,target=/opt/kache-config \
+    --mount=type=secret,id=kache-env,required=false \
+    if [ -f /run/secrets/kache-env ]; then while IFS= read -r line; do export "$line"; done < /run/secrets/kache-env; fi \
+    && export KACHE_CACHE_DIR=/usr/local/src/target/kache \
+    && crates/extension/build.sh \
+    && { [ -z "${RUSTC_WRAPPER:-}" ] || "$RUSTC_WRAPPER" daemon stop || true; } \
+    && cp target/release/libutopia.so /usr/local/src/libutopia.so
 
 # The extension on its own, published as appwrite/utopia-extension so PHP services outside this
 # image (Edge, DNS) can load the same build: COPY --from=appwrite/utopia-extension:<version>
