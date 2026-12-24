@@ -717,3 +717,115 @@ async fn the_loop_runs_on_a_spawned_task() {
     ran.await.unwrap().unwrap();
     assert_eq!(*delivered.lock().unwrap(), ["fn"]);
 }
+
+/// A claim store whose next `failures` commands time out, the way a slow Redis reply does.
+struct Slow {
+    store: MemoryStore,
+    failures: AtomicUsize,
+}
+
+impl Slow {
+    fn new(failures: usize) -> Arc<Self> {
+        Arc::new(Self { store: MemoryStore::new(), failures: AtomicUsize::new(failures) })
+    }
+
+    fn fail(&self) -> Result<(), Error> {
+        let failing = self.failures.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1));
+        match failing {
+            Ok(_) => Err(redis::RedisError::from(std::io::Error::from(std::io::ErrorKind::TimedOut)).into()),
+            Err(_) => Ok(()),
+        }
+    }
+}
+
+impl Store for Slow {
+    async fn load(&self) -> Result<Option<Claim>, Error> {
+        self.fail()?;
+        self.store.load().await
+    }
+
+    async fn swap(&self, expected: Option<&str>, next: &Claim) -> Result<bool, Error> {
+        self.fail()?;
+        self.store.swap(expected, next).await
+    }
+}
+
+#[tokio::test]
+async fn a_claim_store_timing_out_at_election_does_not_stop_the_loop() {
+    let clock = clock("2026-01-01 00:00:30");
+    let telemetry = MemoryTelemetry::new();
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let store = Slow::new(1);
+    let options = Options { token: Some("leader".into()), ..options(60, 0) };
+    let mut scheduler =
+        Scheduler::new(table.clone(), store.clone(), clock.clone(), options).unwrap().with_telemetry(&telemetry);
+
+    let delivered: Seen<String> = Seen::default();
+    let stop = stopper();
+    let ran = scheduler
+        .run(
+            async |batch| {
+                delivered.lock().unwrap().extend(dues(&batch));
+                stop.notify_one();
+                Ok(())
+            },
+            stop.notified(),
+        )
+        .await;
+
+    assert!(ran.is_ok(), "{ran:?}");
+    // The timed-out election costs one tick, then the loop leads and delivers as before.
+    assert_eq!(*delivered.lock().unwrap(), ["00:02:00"]);
+    assert_eq!(recorded(&telemetry, Kind::Counter, "schedule.error.total"), [1.0]);
+}
+
+#[tokio::test]
+async fn a_claim_store_timing_out_for_longer_than_a_lease_ends_the_loop() {
+    let clock = clock("2026-01-01 00:00:30");
+    let telemetry = MemoryTelemetry::new();
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let store = Slow::new(usize::MAX);
+    let options = Options { token: Some("leader".into()), lease: Some(secs(150)), ..options(60, 0) };
+    let mut scheduler =
+        Scheduler::new(table.clone(), store.clone(), clock.clone(), options).unwrap().with_telemetry(&telemetry);
+
+    let ran = scheduler.run(async |_| Ok(()), std::future::pending()).await;
+
+    assert!(matches!(ran, Err(Error::Redis(_))), "{ran:?}");
+    // Failures 0, 60 and 120 seconds in are ridden out; the one at 180 outlasts the lease.
+    assert_eq!(recorded(&telemetry, Kind::Counter, "schedule.error.total"), [1.0; 4]);
+}
+
+#[tokio::test]
+async fn a_claim_store_timing_out_at_commit_delivers_the_window_again() {
+    let clock = clock("2026-01-01 00:00:30");
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let store = Slow::new(0);
+    let options = Options { token: Some("leader".into()), ..options(60, 0) };
+    let mut scheduler = Scheduler::new(table.clone(), store.clone(), clock.clone(), options).unwrap();
+
+    let delivered: Seen<(String, String)> = Seen::default();
+    let stop = stopper();
+    let ran = scheduler
+        .run(
+            async |batch| {
+                let mut delivered = delivered.lock().unwrap();
+                delivered.extend(batch.iter().map(|occurrence| (time(occurrence.due), time(clock.now()))));
+                match delivered.len() {
+                    1 => store.failures.store(1, Ordering::SeqCst), // the commit after this hand-over times out
+                    2 => stop.notify_one(),
+                    _ => {}
+                }
+                Ok(())
+            },
+            stop.notified(),
+        )
+        .await;
+
+    assert!(ran.is_ok(), "{ran:?}");
+    assert_eq!(store.store.load().await.unwrap().unwrap().token, "", "the claim is still released on stop");
+    // The uncommitted window comes back on the next tick, with the minute that closed since.
+    let delivered = delivered.lock().unwrap();
+    let delivered: Vec<_> = delivered.iter().map(|(due, handed)| (due.as_str(), handed.as_str())).collect();
+    assert_eq!(delivered, [("00:01:00", "00:02:00"), ("00:01:00", "00:03:00"), ("00:02:00", "00:03:00")]);
+}
