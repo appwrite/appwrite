@@ -971,7 +971,15 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
 
 /// [`stack`] with the mock OAuth2 provider's routes too.
 pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
-    let pools = pools(test).await;
+    stack_over(pools(test).await, auths, |_| {}).await
+}
+
+/// [`stack_with_mock`] over `pools`, its configuration changed by `configure` first.
+pub async fn stack_over(
+    pools: HashMap<String, Connections>,
+    auths: &str,
+    configure: impl FnOnce(&mut Config),
+) -> Stack {
     let (console, db) = seed(&pools, auths).await;
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
@@ -979,7 +987,7 @@ pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
     let dispatched = Dispatched::default();
     let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
     let metrics = Arc::new(MemoryTelemetry::new());
-    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), |_| {})
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
         .await
         .module(&appwrite_account::Account)
         .module(&appwrite_account::mock::Mock);

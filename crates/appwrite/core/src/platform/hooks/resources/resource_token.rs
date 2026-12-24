@@ -45,6 +45,10 @@ pub(in crate::platform) async fn resource_token(context: &mut Context) -> Result
         Some(Value::String(s)) if !s.is_empty() && s != "0" => s.clone(),
         _ => return Ok(stateless_file_token(&claims, &context.project.id)),
     };
+    // The console has no resource tokens of its own: a request without a project grants no file.
+    if context.project.is_console() {
+        return Ok(None);
+    }
     let db = context.db()?;
     let authorization = db.authorization();
     let token = authorization.skip(db.get_document("resourceTokens", &token_id, Vec::new(), false)).await?;

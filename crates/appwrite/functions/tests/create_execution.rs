@@ -130,10 +130,11 @@ async fn an_unconfirmed_handover_is_answered_with_the_editions_error() {
     assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
     assert_eq!(php.join().unwrap(), body.as_bytes());
 
-    // PHP is gone, so nothing is sent and the refusal stays.
+    // PHP is gone, so nothing is sent.
     let reply = send_body(&api, "POST", path, &form, body.into()).await;
-    assert_eq!(reply.status, 405);
-    assert_eq!(reply.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
+    assert_eq!(reply.refusal(), (503, "general_service_unavailable"));
+    assert_eq!(reply.body["message"], ErrorType::GeneralServiceUnavailable.description());
+    assert!(!reply.headers.contains_key("x-appwrite-unported-reason"));
     remove_databases("execution-unconfirmed");
 }
 

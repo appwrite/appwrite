@@ -941,7 +941,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             return self.borrow_and_invoke(method, f).await;
         }
         replica.record(method, true);
-        self.checkout(method, &replica.read, f).await
+        self.checkout(method, &replica.read, f).await.map_err(|e| e.of_pool(replica.read.name()))
     }
 
     /// `Pool::borrowAndInvoke()`: the pinned connection under the caller's
@@ -957,9 +957,9 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             let tenant = self.tenant();
             let _called = Called::new(self.pool.name(), method);
             let call = self.invoke(pinned.clone(), f);
-            return pinned.state().tenant().with(tenant, call).await;
+            return pinned.state().tenant().with(tenant, call).await.map_err(|e| e.of_pool(self.pool.name()));
         }
-        self.checkout(method, &self.pool, f).await
+        self.checkout(method, &self.pool, f).await.map_err(|e| e.of_pool(self.pool.name()))
     }
 
     /// Runs `f` on a connection of `pool`, handed back after

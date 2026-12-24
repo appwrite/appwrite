@@ -1,12 +1,9 @@
 //! The Messaging service (`src/Appwrite/Platform/Modules/Messaging`).
 //!
-//! Its reads of stored documents: the providers and a provider, the topics and a topic, a
-//! topic's subscribers and a subscriber, the messages, a message and a message's targets. Every
-//! route keeps the PHP contract: path, parameters and validators (in declaration order), groups,
-//! scopes, labels, status codes, errors and response models.
+//! Every route keeps the PHP contract: path, parameters and validators (in declaration order),
+//! groups, scopes, labels, status codes, errors and response models.
 //!
-//! Of the writes, adding and removing a topic's subscriber. The others, which change providers and
-//! topics, and create, schedule and send messages, stay on PHP.
+//! Creating and updating providers stays on PHP.
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -33,6 +30,7 @@ macro_rules! route {
         scopes: $scopes:expr,
         $(event: $event:literal, audit: ($audit:literal, $resource_id:literal),)?
         resource: $resource:literal,
+        $(log_refusals: $log_refusals:literal,)?
         summary: $summary:literal,
         description: $description:literal,
         group: $group:literal,
@@ -53,7 +51,11 @@ macro_rules! route {
             $(event: Some($event),
             audit: Some(appwrite_core::platform::Audit { event: $audit, resource: $resource_id }),)?
             groups: $crate::GROUPS,
-            labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
+            labels: $crate::Labels {
+                resource_type: Some($resource),
+                $(log_refusals: $log_refusals,)?
+                ..$crate::Labels::NONE
+            },
             summary: $summary,
             description: $description,
             group: $group,
@@ -87,20 +89,24 @@ impl Module for Messaging {
 mod tests {
     use super::*;
 
-    /// `Modules/Messaging/Services/Http.php`: the routes served here, in the order it adds them.
+    /// `Modules/Messaging/Services/Http.php`: the routes with a Rust handler, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Messaging.routes();
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
-            .filter(|route| route.is_rust())
+            .filter(|route| route.is_rust() || route.is_ready())
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
             ("GET", "/v1/messaging/providers", "listProviders", "listProviders"),
             ("GET", "/v1/messaging/providers/:providerId", "getProvider", "getProvider"),
+            ("DELETE", "/v1/messaging/providers/:providerId", "deleteProvider", "deleteProvider"),
+            ("POST", "/v1/messaging/topics", "createTopic", "createTopic"),
             ("GET", "/v1/messaging/topics", "listTopics", "listTopics"),
             ("GET", "/v1/messaging/topics/:topicId", "getTopic", "getTopic"),
+            ("PATCH", "/v1/messaging/topics/:topicId", "updateTopic", "updateTopic"),
+            ("DELETE", "/v1/messaging/topics/:topicId", "deleteTopic", "deleteTopic"),
             ("POST", "/v1/messaging/topics/:topicId/subscribers", "createSubscriber", "createSubscriber"),
             ("GET", "/v1/messaging/topics/:topicId/subscribers", "listSubscribers", "listSubscribers"),
             ("GET", "/v1/messaging/topics/:topicId/subscribers/:subscriberId", "getSubscriber", "getSubscriber"),
@@ -110,9 +116,16 @@ mod tests {
                 "deleteSubscriber",
                 "deleteSubscriber",
             ),
+            ("POST", "/v1/messaging/messages/email", "createEmail", "createEmail"),
+            ("POST", "/v1/messaging/messages/sms", "createSMS", "createSMS"),
+            ("POST", "/v1/messaging/messages/push", "createPush", "createPush"),
             ("GET", "/v1/messaging/messages", "listMessages", "listMessages"),
             ("GET", "/v1/messaging/messages/:messageId/targets", "listTargets", "listTargets"),
             ("GET", "/v1/messaging/messages/:messageId", "getMessage", "getMessage"),
+            ("PATCH", "/v1/messaging/messages/email/:messageId", "updateEmail", "updateEmail"),
+            ("PATCH", "/v1/messaging/messages/sms/:messageId", "updateSMS", "updateSMS"),
+            ("PATCH", "/v1/messaging/messages/push/:messageId", "updatePush", "updatePush"),
+            ("DELETE", "/v1/messaging/messages/:messageId", "delete", "delete"),
         ];
         assert_eq!(routes, expected);
     }
@@ -120,7 +133,7 @@ mod tests {
     #[test]
     fn other_writes_are_documented_in_service_order_and_stay_on_php() {
         let routes = Messaging.routes();
-        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
+        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust() && !route.is_ready()).collect();
         let expected = [
             "createMailgunProvider",
             "updateMailgunProvider",
@@ -154,17 +167,6 @@ mod tests {
             "updateApnsProvider",
             "createAppwriteProvider",
             "updateAppwriteProvider",
-            "deleteProvider",
-            "createTopic",
-            "updateTopic",
-            "deleteTopic",
-            "createEmail",
-            "createSMS",
-            "createPush",
-            "updateEmail",
-            "updateSMS",
-            "updatePush",
-            "delete",
         ];
         assert_eq!(writes.len(), expected.len());
         for (route, name) in writes.into_iter().zip(expected) {

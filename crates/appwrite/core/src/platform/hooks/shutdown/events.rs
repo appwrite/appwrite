@@ -2,6 +2,7 @@
 //! `app/controllers/shared/api.php`, the `api` group's shutdown hook that
 //! triggers `$queueForEvents`; hooks.json `events`).
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -173,6 +174,7 @@ impl Job {
                 "timeout"
             }
         };
+        self.unsent.store(true, Ordering::Relaxed);
         // A dry run sends nothing, so it lost no event.
         if crate::shadow::dry_run().is_none() {
             self.state.telemetry.counter("functions.events.lookup.failures", Some("{request}"), None).add(

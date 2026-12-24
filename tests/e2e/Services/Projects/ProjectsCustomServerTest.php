@@ -314,6 +314,8 @@ final class ProjectsCustomServerTest extends Scope
 
     private const string SCHEDULER = 'appwrite-task-scheduler';
 
+    private const string RUST_SCHEDULER = 'appwrite-task-schedule-maintenance';
+
     private const string WORKER = 'appwrite-worker';
 
     private const int TIMEOUT = 300;
@@ -330,14 +332,14 @@ final class ProjectsCustomServerTest extends Scope
 
     private function assertMaintained(Cohort $cohort): void
     {
-        [$variable, $default] = match ($cohort) {
-            Cohort::Active => ['_APP_MAINTENANCE_INTERVAL', '86400'],
-            Cohort::Inactive => ['_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
+        [$container, $variable, $default] = match ($cohort) {
+            Cohort::Active => [self::SCHEDULER, '_APP_MAINTENANCE_INTERVAL', '86400'],
+            Cohort::Inactive => [self::RUST_SCHEDULER, '_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
         };
 
-        $scheduler = $this->containerEnvironment(self::SCHEDULER);
+        $scheduler = $this->containerEnvironment($container);
         if ($scheduler === null) {
-            $this->requireContainer('The ' . self::SCHEDULER . ' container is not running, so nothing schedules project maintenance');
+            $this->requireContainer('The ' . $container . ' container is not running, so nothing schedules ' . $cohort->value . ' project maintenance');
         }
 
         $worker = $this->containerEnvironment(self::WORKER);
@@ -356,7 +358,7 @@ final class ProjectsCustomServerTest extends Scope
 
         // For the inactive cohort, keep the presence unexpired past one active snapshot after backdating accessedAt so
         // the active scheduler evicts the newly created project before the row becomes eligible for deletion.
-        $activeInterval = (int) (($scheduler['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
+        $activeInterval = (int) (($this->containerEnvironment(self::SCHEDULER)['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
         $evictionWait = $cohort === Cohort::Inactive && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
         $settleSeconds = $cohort === Cohort::Inactive ? 4 : 0;
 
@@ -414,10 +416,7 @@ final class ProjectsCustomServerTest extends Scope
         $this->markTestSkipped($message);
     }
 
-    /**
-     * The broker's count of jobs the queue's consumers committed, which only a worker settling a job moves.
-     */
-    private function countProcessedJobs(string $queue): int
+    private function redis(): \Redis
     {
         $redis = new \Redis();
         $redis->connect(System::getEnv('_APP_REDIS_HOST', 'redis'), (int) System::getEnv('_APP_REDIS_PORT', '6379'));
@@ -426,6 +425,16 @@ final class ProjectsCustomServerTest extends Scope
             $user = System::getEnv('_APP_REDIS_USER', '');
             $redis->auth($user !== '' ? [$user, $password] : $password);
         }
+
+        return $redis;
+    }
+
+    /**
+     * The broker's count of jobs the queue's consumers committed, which only a worker settling a job moves.
+     */
+    private function countProcessedJobs(string $queue): int
+    {
+        $redis = $this->redis();
 
         try {
             return (int) $redis->get('utopia-queue.stats.' . $queue . '.success');

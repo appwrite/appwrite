@@ -320,6 +320,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --format github .github
 
+      - name: Check workflow expressions
+        if: ${{ !cancelled() }}
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color -shellcheck= -pyflakes=
+
   static-rules:
     name: Checks / Rules
     needs: changes
@@ -356,10 +362,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --json
           --output semgrep.json
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Fail on new ERROR findings outside the baseline
         run: node .semgrep/baseline.js check semgrep.json
@@ -370,10 +377,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --sarif
           --output semgrep.sarif
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Drop baselined findings from the SARIF
         if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
@@ -737,6 +745,9 @@ jobs:
                 fi
               done &&
               [ -z "$ring" ] &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
@@ -836,7 +847,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -873,6 +884,22 @@ jobs:
               build-args: |
                 DEBUG=false
                 TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-maintenance
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
@@ -1300,6 +1327,16 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
+      - name: Test the account routes over HTTP against MariaDB
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: cargo test --locked -p appwrite-account --test oauth2 a_deadlock
+
   build-rust:
     name: Build / Rust
     needs: changes
@@ -1319,6 +1356,9 @@ jobs:
           sparse-checkout: |
             .cargo
             crates
+            apps/task-schedule-alerts
+            apps/task-schedule-executions
+            apps/task-schedule-functions
             apps/task-stats-resources
             app/assets/security
             app/assets/fonts
@@ -1390,6 +1430,98 @@ jobs:
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_MODULES: ready
+      _APP_RUST_FALLBACK_RETIRED: >-
+        POST /v1/databases,
+        PUT /v1/databases/:databaseId,
+        DELETE /v1/databases/:databaseId,
+        POST /v1/databases/:databaseId/collections,
+        PUT /v1/databases/:databaseId/collections/:collectionId,
+        DELETE /v1/databases/:databaseId/collections/:collectionId,
+        POST /v1/databases/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/indexes/:key,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/attributes/:key,
+        POST /v1/tablesdb,
+        PUT /v1/tablesdb/:databaseId,
+        DELETE /v1/tablesdb/:databaseId,
+        POST /v1/tablesdb/:databaseId/tables,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/indexes,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/indexes/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/string,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/string/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/varchar,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/varchar/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/text,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/text/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/longtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/longtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/string,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/string/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/text,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/text/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/integer,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/integer/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/bigint,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/bigint/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/float,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/float/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/boolean,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/boolean/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/datetime,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/datetime/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/integer,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/integer/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/float,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/float/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/email,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/email/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/enum,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/enum/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/ip,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/ip/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/url,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/url/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/relationship,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/relationship/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/email,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/email/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/enum,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/enum/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/ip,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/ip/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/url,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/url/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/point,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/point/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/line,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/line/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/polygon,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/polygon/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/point,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/point/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/line,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
@@ -1490,7 +1622,11 @@ jobs:
           # The header records the gateway hop even when the wildcard hands the request to PHP.
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
             "POST /v1/storage/buckets/unknown/files" \
-            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown" \
+            "POST /v1/messaging/topics" "PATCH /v1/messaging/topics/unknown" "DELETE /v1/messaging/topics/unknown" \
+            "POST /v1/messaging/messages/email" "PATCH /v1/messaging/messages/email/unknown" \
+            "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
+            "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
+            "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -1528,6 +1664,16 @@ jobs:
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          schema+='|CreateCollectionInline\w+|UpdateCollectionKeepsOmittedFlags|DisableCollection'
+          schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
+          schema+='|Delete(?:IndexedColumn|ColumnOfProcessingIndex|FailedIndex|StringType(?:Attributes|Columns))'
+          schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
+          schema+='|(?:Create|Update)(?:Varchar|Text|Mediumtext|Longtext)(?:Attribute|Column)(?:Failures)?'
+          schema+='|UpdateBigIntFromEveryCreationPath|UpdateIntegerAttributeWidensRange|AttributeBooleanDefault|InvalidDocumentStructure|BigIntColumnBoundOutOfRangeStatesTheInt64Range'
+          schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides|TakenKey)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
+          schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
+          schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
+          schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
           transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
@@ -1839,6 +1985,40 @@ jobs:
             echo "::error::the suites did not reach the Rust API"
             exit 1
           fi
+
+      - name: Verify every ready route answered on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          docker compose logs --no-log-prefix traefik | awk -F'"' -v routes="${_APP_RUST_FALLBACK_RETIRED}" '
+            BEGIN {
+              total = split(routes, listed, /, */)
+              if (!total) {
+                print "::error::No routes to check"
+                exit missing = 1
+              }
+              for (i = 1; i <= total; i++) requests[listed[i]] = 0
+            }
+            /"appwrite_rust_http@docker"/ && $3 ~ /^ 2/ {
+              split($2, request, " ")
+              sub(/[?].*/, "", request[2])
+              size = split(request[2], sent, "/")
+              for (route in requests) {
+                split(route, expected, " ")
+                if (expected[1] != request[1] || split(expected[2], part, "/") != size) continue
+                for (i = 1; i <= size && (part[i] ~ /^:/ || part[i] == sent[i]); i++);
+                if (i > size) requests[route]++
+              }
+            }
+            END {
+              for (route in requests) {
+                print requests[route], route
+                if (!requests[route]) {
+                  print "::error::No successful request to " route " on Rust"
+                  missing = 1
+                }
+              }
+              exit missing
+            }'
 
       # A request Rust refuses as unported is served by PHP (the fallback) and the suites pass all
       # the same, so every refusal the Rust API logged fails here unless it is expected below.
@@ -2294,6 +2474,7 @@ jobs:
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Load and Start Appwrite
+        id: start
         timeout-minutes: 5
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -2635,6 +2816,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}:after"
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}" appwrite-task-schedule-maintenance-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}" appwrite-task-schedule-maintenance-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev:after
@@ -2683,6 +2867,16 @@ jobs:
               --build-arg TESTING=true \
               --build-arg VERSION=dev \
               --tag "$IMAGE:before" \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_MAINTENANCE_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_MAINTENANCE_IMAGE"; then
+            docker tag "$BEFORE_MAINTENANCE_IMAGE" appwrite-task-schedule-maintenance-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/task-schedule-maintenance/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/task-schedule-maintenance/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-task-schedule-maintenance" \
+              --tag appwrite-task-schedule-maintenance-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_STATS_RESOURCES_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${BENCHMARK_BEFORE_SHA}"
@@ -2767,6 +2961,9 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:before" "$IMAGE"
+          if docker image inspect appwrite-task-schedule-maintenance-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-task-schedule-maintenance-dev:before appwrite-task-schedule-maintenance-dev
+          fi
           if docker image inspect appwrite-task-stats-resources-dev:before >/dev/null 2>&1; then
             docker tag appwrite-task-stats-resources-dev:before appwrite-task-stats-resources-dev
           fi
@@ -2852,6 +3049,7 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
+          docker tag appwrite-task-schedule-maintenance-dev:after appwrite-task-schedule-maintenance-dev
           docker tag appwrite-task-stats-resources-dev:after appwrite-task-stats-resources-dev
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev

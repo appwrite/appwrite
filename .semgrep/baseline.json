@@ -3,7 +3,9 @@
     "scope": [
         "src/Appwrite",
         "app/controllers",
-        "app/init"
+        "app/init",
+        "crates/appwrite",
+        "apps"
     ],
     "findings": [
         {
@@ -66,43 +68,36 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/shared/api.php",
-            "line": 646,
+            "line": 647,
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/shared/api.php",
-            "line": 730,
-            "text": "$responseCache, Document $impersonatorUser, User $targetUser) {"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "app/controllers/shared/api.php",
-            "line": 1043,
+            "line": 1044,
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
         },
         {
-            "rule": "callable-injection",
+            "rule": "unshared-http-client",
             "severity": "ERROR",
-            "path": "app/controllers/shared/api.php",
-            "line": 1150,
-            "text": "$responseCache) {"
+            "path": "crates/appwrite/core/src/platform/pwned.rs",
+            "line": 26,
+            "text": "use hyper_util::client::legacy::Client;"
         },
         {
-            "rule": "secret-compare-timing",
-            "severity": "WARNING",
-            "path": "app/controllers/shared/api.php",
-            "line": 1217,
-            "text": "$signature !== $cacheLog->getAttribute('signature')) {"
+            "rule": "unshared-http-client",
+            "severity": "ERROR",
+            "path": "crates/appwrite/core/src/platform/pwned.rs",
+            "line": 126,
+            "text": "Client::builder(Executor).pool_max_idle_per_host(8).build(https);"
         },
         {
-            "rule": "guest-write-without-abuse-limit",
+            "rule": "guest-route-without-abuse-limit",
             "severity": "WARNING",
-            "path": "src/Appwrite/Platform/Modules/Account/Http/Account/Sessions/OAuth2/Callback/Create.php",
-            "line": 25,
-            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')"
+            "path": "crates/appwrite/functions/src/http/executions/create.rs",
+            "line": 33,
+            "text": "const ROUTE: Route = appwrite_core::route! {"
         },
         {
             "rule": "callable-injection",
@@ -553,13 +548,6 @@
             "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
         },
         {
-            "rule": "guest-write-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Documents/Queries/Create.php",
-            "line": 26,
-            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/vectorsdb/:databaseId/collections/:collectionId/documents/query')"
-        },
-        {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Update.php",
@@ -588,20 +576,6 @@
             "text": "$getDatabasesDB, Realtime $queueForRealtime, ?StatsResourcesPublisher $publisherForStatsResources = null): void"
         },
         {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/Create.php",
-            "line": 114,
-            "text": "$locks"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/Status/Update.php",
-            "line": 84,
-            "text": "$locks,"
-        },
-        {
             "rule": "list-search-param",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/XList.php",
@@ -623,25 +597,11 @@
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/functions')"
         },
         {
-            "rule": "guest-write-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "src/Appwrite/Platform/Modules/Functions/Http/Jobs/Event/Create.php",
-            "line": 33,
-            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/jobs/event')"
-        },
-        {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/Functions/Workers/Builds.php",
             "line": 109,
             "text": "$getIsResourceBlocked,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Functions/Workers/Jobs.php",
-            "line": 192,
-            "text": "$locks,"
         },
         {
             "rule": "list-search-param",
@@ -796,20 +756,6 @@
             "path": "src/Appwrite/Platform/Modules/Reviews/Http/Reviews/Usage/Create.php",
             "line": 60,
             "text": "$getProjectDB,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Sites/Http/Deployments/Create.php",
-            "line": 120,
-            "text": "$locks,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/Sites/Http/Deployments/Status/Update.php",
-            "line": 82,
-            "text": "$locks,"
         },
         {
             "rule": "list-search-param",
@@ -1024,13 +970,6 @@
         {
             "rule": "callable-injection",
             "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/Schedule.php",
-            "line": 51,
-            "text": "$locks,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
             "line": 42,
             "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, Group $pools): void"
@@ -1060,22 +999,15 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
-            "line": 47,
-            "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, callable $locks, Group $pools): void"
+            "line": 48,
+            "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, Locks $locks, Group $pools): void"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
-            "line": 47,
-            "text": "$getProjectDB, Telemetry $telemetry, callable $locks, Group $pools): void"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
-            "line": 47,
-            "text": "$locks, Group $pools): void"
+            "line": 48,
+            "text": "$getProjectDB, Telemetry $telemetry, Locks $locks, Group $pools): void"
         },
         {
             "rule": "callable-injection",
@@ -1088,22 +1020,15 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Workers/Deletes.php",
-            "line": 266,
+            "line": 267,
             "text": "$getProjectDB,"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Workers/Deletes.php",
-            "line": 267,
+            "line": 268,
             "text": "$getDatabasesDB,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Workers/Deletes.php",
-            "line": 285,
-            "text": "$locks = null,"
         },
         {
             "rule": "callable-injection",

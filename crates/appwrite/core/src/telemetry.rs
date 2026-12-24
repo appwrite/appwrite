@@ -107,6 +107,18 @@ pub struct Matched {
     pub mode: &'static str,
     /// The route logs the refusals it answers ([`log_refused`]).
     pub log_refusals: bool,
+    /// The stored password, on a password sign-in that looked for one.
+    pub password: Option<PasswordCheck>,
+}
+
+/// What a password sign-in logs of the stored password it checked.
+#[derive(Clone, Copy)]
+pub struct PasswordCheck {
+    /// A name of [`crate::auth::proofs::hash_kind`], never the row's own text.
+    pub kind: &'static str,
+    /// Why the password was refused without being compared: `missing` for a row that stores
+    /// none, `unreadable` for one that does not decrypt, `failed` for a check that failed.
+    pub check: Option<&'static str>,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -143,6 +155,8 @@ pub struct Served<'a> {
     pub pool_wait: Duration,
     /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
     pub forwarded: Option<&'a str>,
+    /// Why this process declined it, when PHP never answered it.
+    pub undelivered: Option<&'a crate::fallback::Undelivered>,
     /// The kinds of credential it carried ([`auth_scheme`]).
     pub auth: &'a str,
 }
@@ -418,10 +432,16 @@ impl Refusals {
 }
 
 /// Logs a 4xx or 5xx this process answered itself, by its error type (`unknown` for a response
-/// that carries none): never the error's message or anything of the request but its project. At
-/// most [`REFUSED_LOGS`] a second for each type; the next refusal in a later second logs how many
-/// were dropped, and how long ago.
-pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+/// that carries none): never the error's message or anything of the request but its project. A
+/// password sign-in adds the kind of the stored password, and whether its check failed. At most [`REFUSED_LOGS`] a second for
+/// each type; the next refusal in a later second logs how many were dropped, and how long ago.
+pub fn log_refused(
+    served: &Served<'_>,
+    project: &str,
+    request_mode: &str,
+    error: Option<ErrorKind>,
+    password: Option<PasswordCheck>,
+) {
     if served.status < 400 || served.forwarded.is_some() {
         return;
     }
@@ -443,8 +463,27 @@ pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error
         request_mode,
         status = served.status,
         error,
+        password_kind = password.map(|check| check.kind),
+        password_check = password.and_then(|check| check.check),
         "request refused"
     );
+}
+
+/// How many [`log_signed_in`] lines a process writes a second at most.
+const SIGNED_IN_LOGS: u64 = 10;
+
+/// The second [`log_signed_in`] last wrote in, as [`UNAUTHORIZED_LOGGED`].
+static SIGNED_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Logs a password sign-in this process completed, by its project: nothing of the user. At most
+/// [`SIGNED_IN_LOGS`] a second; `rust.writes.results` counts them all.
+pub fn log_signed_in(served: &Served<'_>, project: &str) {
+    if served.status >= 400 || served.forwarded.is_some() {
+        return;
+    }
+    if within_budget(&SIGNED_IN_LOGGED, EPOCH.elapsed().as_secs(), SIGNED_IN_LOGS) {
+        tracing::info!(route = served.route.unwrap_or(""), project, "password sign-in completed");
+    }
 }
 
 /// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
@@ -497,6 +536,8 @@ pub fn log_if_slow(
         user_memberships = user.memberships,
         status = served.status,
         forwarded = served.forwarded.unwrap_or(""),
+        undelivered = served.undelivered.map(|undelivered| undelivered.reason.as_str()),
+        undelivered_kind = served.undelivered.map(|undelivered| undelivered.kind),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
@@ -1023,6 +1064,65 @@ impl TransactionCommits {
     }
 }
 
+/// `databases.transactions.events.duration`'s buckets: past the time an answer waits.
+const COMMIT_EVENTS_BUCKETS: [f64; 14] =
+    [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0];
+
+/// `databases.transactions.events.duration`: how long sending a commit's row events takes, by
+/// `result`. `sent`, `late` when the answer did not wait for the end, or `failed` when an event
+/// could not be sent or the job ended early.
+#[derive(Clone)]
+pub struct CommitEvents(Histogram);
+
+impl CommitEvents {
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        let boundaries = Some(&COMMIT_EVENTS_BUCKETS[..]);
+        Self(telemetry.histogram("databases.transactions.events.duration", Some("s"), None, boundaries))
+    }
+
+    /// Measures the `events` of one commit from here until the result is dropped.
+    pub(crate) fn start(&self, limit: Duration, project: String, transaction: String, events: usize) -> SendingEvents {
+        let duration = self.0.clone();
+        SendingEvents { duration, started: Instant::now(), limit, project, transaction, events, sent: 0 }
+    }
+}
+
+/// The events of one commit being sent. Records its result once, when dropped, and logs how many
+/// events were not sent: those that failed, and those a stopping process did not get to.
+pub(crate) struct SendingEvents {
+    duration: Histogram,
+    started: Instant,
+    limit: Duration,
+    project: String,
+    transaction: String,
+    events: usize,
+    sent: usize,
+}
+
+impl SendingEvents {
+    /// One event was dealt with; `sent` when all its messages were.
+    pub(crate) fn ended(&mut self, sent: bool) {
+        self.sent += usize::from(sent);
+    }
+}
+
+impl Drop for SendingEvents {
+    fn drop(&mut self) {
+        let elapsed = self.started.elapsed();
+        let unsent = self.events - self.sent;
+        let result = match unsent {
+            0 if elapsed > self.limit => "late",
+            0 => "sent",
+            _ => "failed",
+        };
+        if unsent > 0 {
+            let (project, transaction, sent) = (&*self.project, &*self.transaction, self.sent);
+            tracing::error!(parent: None, project, transaction, unsent, sent, "a commit's events were not all sent");
+        }
+        self.duration.record(elapsed.as_secs_f64(), &[("result", result.into())]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry};
@@ -1063,6 +1163,7 @@ mod tests {
             duration: Duration::from_millis(30),
             pool_wait: Duration::ZERO,
             forwarded: None,
+            undelivered: None,
             auth: "none",
         }
     }
@@ -1098,8 +1199,8 @@ mod tests {
         assert!(!within_budget(&logged, 8, 10));
     }
 
-    /// What [`log_refused`] writes for an answer with `status` and `error`.
-    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+    /// What `log` writes.
+    fn written(log: impl FnOnce()) -> String {
         #[derive(Clone, Default)]
         struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
         impl std::io::Write for Log {
@@ -1111,15 +1212,35 @@ mod tests {
                 Ok(())
             }
         }
-        let log = Log::default();
-        let writer = log.clone();
+        let lines = Log::default();
+        let writer = lines.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-        tracing::subscriber::with_default(subscriber, || {
-            let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
-            log_refused(&served, "p1", "default", error.map(ErrorKind));
-        });
-        let logged = log.0.lock().unwrap().clone();
+        tracing::subscriber::with_default(subscriber, log);
+        let logged = lines.0.lock().unwrap().clone();
         String::from_utf8(logged).unwrap()
+    }
+
+    /// What [`log_refused`] writes for an answer with `status` and `error`.
+    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+        written(|| {
+            let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
+            log_refused(&served, "p1", "default", error.map(ErrorKind), None);
+        })
+    }
+
+    #[test]
+    fn a_slow_request_php_never_answered_says_why() {
+        let undelivered = crate::fallback::Undelivered { reason: "poolWait".into(), kind: "unconfirmed" };
+        let line = |undelivered| {
+            let served = Served { status: 503, undelivered, ..served(Some("/v1/account")) };
+            let (user, pools) = (UserSize::default(), utopia_pools::Timings::default());
+            written(|| log_if_slow(Duration::from_millis(1), &served, "p1", "default", &user, &pools))
+        };
+        let failed = line(Some(&undelivered));
+        let why = " status=503 forwarded=\"\" undelivered=\"poolWait\" undelivered_kind=\"unconfirmed\" total_ms=30 ";
+        assert!(failed.contains(why), "{failed}");
+        let answered = line(None);
+        assert!(answered.contains(" status=503 forwarded=\"\" total_ms=30 "), "{answered}");
     }
 
     #[test]

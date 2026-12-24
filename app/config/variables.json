@@ -1389,6 +1389,22 @@
                 "question": ""
             },
             {
+                "name": "_APP_CONNECTIONS_STORAGE_CODE",
+                "description": "DSN of the storage device for function and site code, sources and builds alike, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the same device as every other file. Existing code is not moved, and the Open Runtimes Orchestrator needs access to the bucket.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
+                "name": "_APP_CONNECTIONS_STORAGE_CODE_FALLBACK",
+                "description": "DSN of a second storage device for function and site code, for moving it to another bucket without downtime. Files are written to the device in use and looked up on this one when missing there; deleting removes them from both. First set it to the new bucket, then swap it with _APP_CONNECTIONS_STORAGE_CODE once every container has it, and empty it when all code is copied. Both must be object storage and hold files at the same paths, so _APP_STORAGE_S3_ENDPOINT, which puts the bucket name in the path, cannot be used.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
                 "name": "_APP_CONNECTIONS_STORAGE_CACHE",
                 "description": "DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.",
                 "introduction": "2.8.0",
@@ -2408,7 +2424,7 @@
             },
             {
                 "name": "_APP_RUST_MODULES",
-                "description": "Which modules the Rust API serves: `all` (the default) or `retired`, the modules with no PHP code left. With `retired`, Rust declines every other module and its fallback sends those requests to PHP.",
+                "description": "Which modules the Rust API serves: `all` (the default) or `retired`, the modules with no PHP code left. With `retired`, Rust declines every other module and its fallback sends those requests to PHP. In development, `ready` also serves the routes whose Rust version is not in use yet.",
                 "introduction": "",
                 "default": "all",
                 "required": false,

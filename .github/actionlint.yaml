@@ -1,0 +1,6 @@
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/.+" in invalid format'
+      - 'step must run script with "run" section or run action with "uses" section'
+      - 'unexpected key "queue" for "concurrency" section'

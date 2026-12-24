@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
+use appwrite_core::jobs::Jobs;
 use appwrite_core::platform::params::ObserveWrite;
 use utopia_async::sync::{Semaphore, SemaphorePermit};
 use utopia_database::database::readback::{Mismatch, Snapshot, Verdict};
@@ -94,7 +95,12 @@ impl Commit {
     /// The check of a replayed transaction, armed once its database transaction has committed.
     /// `created` is the row to read back when the commit created or upserted it. As on the single
     /// upsert route, an upsert counts as a create.
-    pub(crate) fn transaction(context: &impl ObserveWrite, created: Option<(&str, &str)>, sampled: bool) -> Self {
+    pub(crate) fn transaction(
+        context: &impl ObserveWrite,
+        created: Option<(&str, &str)>,
+        operations: usize,
+        sampled: bool,
+    ) -> Self {
         let context = context.write_observation();
         if context.config.edition != "cloud" || context.shadow || appwrite_core::shadow::dry_run().is_some() {
             return Self::default();
@@ -113,6 +119,7 @@ impl Commit {
             row_sequence: None,
             pre: None,
             skip: Some("response"),
+            transaction: Some(Transaction { project: context.project.sequence.parse().ok(), operations }),
         }))))
     }
 
@@ -138,107 +145,48 @@ impl Commit {
                 row_sequence: None,
                 pre: None,
                 skip: Some("response"),
+                transaction: None,
             });
         }
     }
 
+    /// Checks the row once the answer is sent.
     pub(crate) fn schedule(
         self,
         response: &mut Response,
         slot: Result<Slot, &'static str>,
         snapshot: Option<Snapshot>,
     ) {
-        let Some(mut outcome) = self.0.lock().unwrap_or_else(|e| e.into_inner()).take() else {
-            return;
-        };
-        let permit = match slot {
-            Ok(permit) => permit,
+        if let Some((mut outcome, slot, snapshot)) = self.ready(slot, snapshot) {
+            outcome.skip = Some("send");
+            // Queue only after transport flush.
+            response.after_send(outcome.check(slot, snapshot));
+        }
+    }
+
+    /// Checks the row from now on, in a job of its own that nothing waits for.
+    pub(crate) fn begin(self, jobs: &Jobs, slot: Result<Slot, &'static str>, snapshot: Option<Snapshot>) {
+        if let Some((outcome, slot, snapshot)) = self.ready(slot, snapshot) {
+            jobs.spawn(outcome.check(slot, snapshot));
+        }
+    }
+
+    /// The outcome to check with its permit and its snapshot. Without one of them it is recorded as skipped.
+    fn ready(self, slot: Result<Slot, &'static str>, snapshot: Option<Snapshot>) -> Option<(Outcome, Slot, Snapshot)> {
+        let mut outcome = self.0.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        let slot = match slot {
+            Ok(slot) => slot,
             Err(reason) => {
                 outcome.skip = Some(reason);
-                return;
+                return None;
             }
         };
         let Some(snapshot) = snapshot else {
             outcome.skip = Some("snapshot");
-            return;
+            return None;
         };
         outcome.pre = snapshot.grant_pre_state();
-        outcome.skip = Some("send");
-        response.after_send(async move {
-            let slot = permit;
-            outcome.skip = Some("cancelled");
-            // Queue only after transport flush. Never wait for capacity in the handler.
-            let Ok(Ok(_reader)) = utopia_async::timeout(Duration::from_millis(250), slot.readers.acquire()).await
-            else {
-                outcome.skip = None;
-                outcome.record("skipped", "capacity");
-                return;
-            };
-            // Freeze evidence before the first lookup. A later delete cannot explain an earlier miss.
-            if outcome.create.is_some() {
-                outcome.row_sequence = snapshot.single_insert_sequence();
-            }
-            let deleted = outcome.create.as_ref().and_then(|create| create.deleted.get().copied());
-            let proven = deleted.is_some()
-                && deleted == outcome.row_sequence
-                && matches!(snapshot.engine(), "mysql" | "mariadb" | "sqlite");
-            let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await
-            {
-                Ok(Ok((Verdict::Match, _, _))) => "match",
-                Ok(Ok((
-                    verdict @ (Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved),
-                    Some(detail),
-                    _,
-                ))) => {
-                    let word = match verdict {
-                        Verdict::DriftPreserved => "drift-preserved",
-                        Verdict::SameDate => "same-date",
-                        _ => "mismatch",
-                    };
-                    // The initial mismatch is final even if the diagnostic read fails or is cancelled.
-                    outcome.skip = None;
-                    outcome.count(word, "none");
-                    let mut log = MismatchLog {
-                        route: outcome.route,
-                        update: outcome.update,
-                        word,
-                        pre: outcome.pre,
-                        create: outcome.create.take(),
-                        receipt: outcome.receipt.take(),
-                        detail,
-                        recheck: "cancelled",
-                    };
-                    utopia_async::sleep(Duration::from_millis(50)).await;
-                    log.recheck = match utopia_async::timeout(Duration::from_secs(2), log.detail.changed()).await {
-                        Ok(Ok(true)) => "changed",
-                        Ok(Ok(false)) => "unchanged",
-                        Ok(Err(_)) | Err(_) => "error",
-                    };
-                    return;
-                }
-                Ok(Ok((Verdict::Changed, _, _))) => "changed",
-                Ok(Ok((Verdict::Missing, _, Some(missing))))
-                    if matches!(outcome.route, "createDocument" | "createRow") || outcome.create.is_some() =>
-                {
-                    // Once the first miss is known, cancellation or error must not hide it.
-                    outcome.recheck = Some("cancelled");
-                    utopia_async::sleep(Duration::from_millis(50)).await;
-                    let result = match utopia_async::timeout(Duration::from_secs(2), missing.still_missing()).await {
-                        Ok(Ok(true)) => "absent",
-                        Ok(Ok(false)) => "present",
-                        Ok(Err(_)) | Err(_) => "error",
-                    };
-                    outcome.recheck = Some(result);
-                    if proven && result == "absent" { "gone" } else { "missing" }
-                }
-                Ok(Ok((Verdict::Missing, _, _))) => "missing",
-                Ok(Ok((Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved, None, _)))
-                | Ok(Err(_))
-                | Err(_) => "error",
-            };
-            outcome.skip = None;
-            outcome.record(word, "none");
-        });
+        Some((outcome, slot, snapshot))
     }
 }
 
@@ -318,11 +266,92 @@ struct Outcome {
     row_sequence: Option<u64>,
     recheck: Option<&'static str>,
     skip: Option<&'static str>,
+    transaction: Option<Transaction>,
+}
+
+/// What the line of a committed transaction says beside the result of its check.
+#[derive(Clone, Copy)]
+struct Transaction {
+    project: Option<u64>,
+    operations: usize,
 }
 
 impl Outcome {
+    /// Reads the row back and records what it finds, once.
+    async fn check(mut self, slot: Slot, snapshot: Snapshot) {
+        self.skip = Some("cancelled");
+        // Never wait for capacity in the handler.
+        let Ok(Ok(_reader)) = utopia_async::timeout(Duration::from_millis(250), slot.readers.acquire()).await else {
+            self.skip = None;
+            self.record("skipped", "capacity");
+            return;
+        };
+        // Freeze evidence before the first lookup. A later delete cannot explain an earlier miss.
+        if self.create.is_some() {
+            self.row_sequence = snapshot.single_insert_sequence();
+        }
+        let deleted = self.create.as_ref().and_then(|create| create.deleted.get().copied());
+        let proven = deleted.is_some()
+            && deleted == self.row_sequence
+            && matches!(snapshot.engine(), "mysql" | "mariadb" | "sqlite");
+        let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await {
+            Ok(Ok((Verdict::Match, _, _))) => "match",
+            Ok(Ok((verdict @ (Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved), Some(detail), _))) => {
+                let word = match verdict {
+                    Verdict::DriftPreserved => "drift-preserved",
+                    Verdict::SameDate => "same-date",
+                    _ => "mismatch",
+                };
+                // The initial mismatch is final even if the diagnostic read fails or is cancelled.
+                self.skip = None;
+                self.count(word, "none");
+                let mut log = MismatchLog {
+                    route: self.route,
+                    update: self.update,
+                    word,
+                    pre: self.pre,
+                    create: self.create.take(),
+                    receipt: self.receipt.take(),
+                    detail,
+                    recheck: "cancelled",
+                };
+                utopia_async::sleep(Duration::from_millis(50)).await;
+                log.recheck = match utopia_async::timeout(Duration::from_secs(2), log.detail.changed()).await {
+                    Ok(Ok(true)) => "changed",
+                    Ok(Ok(false)) => "unchanged",
+                    Ok(Err(_)) | Err(_) => "error",
+                };
+                return;
+            }
+            Ok(Ok((Verdict::Changed, _, _))) => "changed",
+            Ok(Ok((Verdict::Missing, _, Some(missing))))
+                if matches!(self.route, "createDocument" | "createRow") || self.create.is_some() =>
+            {
+                // Once the first miss is known, cancellation or error must not hide it.
+                self.recheck = Some("cancelled");
+                utopia_async::sleep(Duration::from_millis(50)).await;
+                let result = match utopia_async::timeout(Duration::from_secs(2), missing.still_missing()).await {
+                    Ok(Ok(true)) => "absent",
+                    Ok(Ok(false)) => "present",
+                    Ok(Err(_)) | Err(_) => "error",
+                };
+                self.recheck = Some(result);
+                if proven && result == "absent" { "gone" } else { "missing" }
+            }
+            Ok(Ok((Verdict::Missing, _, _))) => "missing",
+            Ok(Ok((Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved, None, _)))
+            | Ok(Err(_))
+            | Err(_) => "error",
+        };
+        self.skip = None;
+        self.record(word, "none");
+    }
+
     fn count(&self, word: &'static str, reason: &'static str) {
         self.counter.add(1, &[("operation", self.route.into()), ("word", word.into()), ("reason", reason.into())]);
+        if let Some(Transaction { project, operations }) = self.transaction {
+            tracing::info!(parent: None, route = self.route, project_sequence = project, operations, word, reason, "database transaction committed");
+        }
     }
 
     fn record(&self, word: &'static str, reason: &'static str) {
@@ -412,6 +441,7 @@ mod receipts {
             row_sequence: None,
             recheck: None,
             skip: None,
+            transaction: None,
         };
         let line = |outcome: Outcome, word| {
             outcome.record(word, "none");

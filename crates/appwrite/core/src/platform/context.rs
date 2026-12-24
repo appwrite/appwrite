@@ -62,6 +62,9 @@ pub struct EventState {
     /// Events beyond the route's own, in order: one per document a transaction's commit wrote,
     /// each published as its own (`$queueForEvents` set and triggered once per document).
     pub batch: Vec<Emission>,
+    /// The transaction whose commit wrote the batch, which is then published before the answer, as an
+    /// action that triggers its own events does, rather than with the shutdown's.
+    pub batch_transaction: Option<String>,
     /// `setEvent()`: replaces the route's event pattern (empty after
     /// `reset()`: no event).
     pub event: Option<String>,

@@ -545,12 +545,16 @@ async fn php_serves_what_rust_declines() {
     }
 
     // Test for FAILURE
-    for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
-        let declining = platform(fallback, &[disabled], &[]).await;
+    for disabled in ["databases", route] {
+        let declining = platform(None, &[disabled], &[]).await;
         let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
     }
+    let unreachable = platform(Some("http://127.0.0.1:1".to_owned()), &[route], &[]).await;
+    let answer = support::get(&unreachable, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!((answer.status, answer.kind()), (503, "general_service_unavailable"), "{}", answer.raw);
+    assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
     // `_APP_RUST_FALLBACK_RETIRED`: the route's own refusal answers, though PHP would.
     for retired in ["databases", route] {
         let retiring = platform(Some(php.clone()), &[route], &[retired]).await;
@@ -656,7 +660,8 @@ async fn php_serves_requests_rust_has_no_route_for() {
     }
     let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
     let answer = support::send_json(&unreachable, "PATCH", unrouted, &headers, Some(&json!({}))).await;
-    assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
+    // PHP may have the route, so its absence here says nothing.
+    assert_eq!((answer.status, answer.kind()), (503, "general_service_unavailable"), "{}", answer.raw);
     assert!(sent.lock().unwrap().is_empty(), "unexpected extra request to PHP");
     remove_databases("unrouted");
 }
@@ -931,8 +936,82 @@ async fn a_slow_table_s_list_reads_its_total_after_its_page() {
     assert_eq!(answer.body["total"], 2, "{}", answer.raw);
     assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
     assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "the page was read before the total");
+
+    // With every connection taken and a quarter of the pool waiting, it is refused for the wait.
+    let pool = &pools["database_db_main"].pool;
+    let taken = futures_util::future::join_all((0..24).map(|_| pool.pop())).await;
+    assert!(taken.iter().all(|connection| connection.is_ok()));
+    let waiting = futures_util::future::join_all((0..6).map(|_| pool.pop()));
+    let asked = async {
+        utopia_async::sleep(std::time::Duration::from_millis(600)).await;
+        support::get(&platform, BOOKS, &keyed).await
+    };
+    let (_, answer) = futures_util::future::join(waiting, asked).await;
+    assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    let waited = "The request timed out while waiting for a database connection. Retry the request.";
+    assert_eq!(answer.body["message"], waited, "{}", answer.raw);
     assert!(sent.lock().unwrap().is_empty(), "PHP was asked");
     remove_databases("slow-table");
+}
+
+/// The edition's types for a database that could not take a request, and for a lost write.
+struct Handover;
+
+impl appwrite_core::platform::Hooks for Handover {
+    fn database_failure(
+        &self,
+        failure: appwrite_core::platform::DatabaseFailure,
+        _pool: Option<&str>,
+        may_have_applied: bool,
+    ) -> Option<appwrite_core::ErrorType> {
+        assert!(failure == appwrite_core::platform::DatabaseFailure::PoolExhausted && !may_have_applied);
+        Some(appwrite_core::ErrorType::GeneralCacheUnavailable)
+    }
+
+    fn handover_unconfirmed(&self, method: &str, route: &str) -> Option<appwrite_core::ErrorType> {
+        (method == "POST" && !route.ends_with("/query")).then_some(appwrite_core::ErrorType::GeneralUnknown)
+    }
+}
+
+/// A read PHP did not answer may be repeated, also one sent with `POST`; a write only when it never
+/// reached PHP. An edition with types of its own answers with them.
+#[utopia_async::test]
+async fn a_lost_read_may_be_repeated() {
+    let pools = support::pools("lost-handover").await;
+    support::seed(&pools).await;
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let query = "/v1/tablesdb/tables/tables/people/rows/query";
+    for (endpoint, reached) in [(support::silent_php(sent.clone()), true), (format!("http://{closed}"), false)] {
+        for (hooks, unavailable, unknown) in [
+            (
+                std::sync::Arc::new(appwrite_core::platform::DefaultHooks) as std::sync::Arc<_>,
+                (503, "general_service_unavailable"),
+                (405, "general_not_implemented"),
+            ),
+            (std::sync::Arc::new(Handover) as _, (503, "general_cache_unavailable"), (500, "general_unknown")),
+        ] {
+            let hooks: std::sync::Arc<dyn appwrite_core::platform::Hooks> = hooks;
+            let configure = |config: &mut appwrite_core::config::Config| {
+                config.fallback = Some(endpoint.clone());
+                config.routes_disabled = vec!["databases".to_owned()];
+            };
+            let redis = support::fake_redis(support::Commands::default());
+            let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+            let platform = support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+                .await
+                .module(&appwrite_databases::Databases);
+            let write = if reached { unknown } else { unavailable };
+            for (method, target, expected) in
+                [("GET", BOOKS, unavailable), ("POST", query, unavailable), ("POST", BOOKS, write)]
+            {
+                let answer = support::send(&platform, method, target, &[]).await;
+                assert_eq!((answer.status, answer.kind()), expected, "{method} {target}: {}", answer.raw);
+                assert_eq!(sent.lock().unwrap().drain(..).count(), usize::from(reached), "{method} {target}");
+            }
+        }
+    }
+    remove_databases("lost-handover");
 }
 
 /// `queries` as any PHP array: keys out of order, with gaps or not numbers make a map, not a

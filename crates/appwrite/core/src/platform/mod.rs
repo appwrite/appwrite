@@ -44,7 +44,7 @@ use crate::Result;
 use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::{Team, User};
-use crate::fallback::Fallback;
+use crate::fallback::{Fallback, Lost};
 use crate::queue::Broker;
 
 /// Boxed future returned by actions.
@@ -92,6 +92,8 @@ pub enum DatabaseFailure {
     CommitUnconfirmed,
     /// The connection to the database was refused or closed.
     Unreachable,
+    /// The proxy in front of the database had no connection to it in time.
+    ConnectionTimeout,
     /// The database gave up a write over a lock another writer held and rolled its transaction
     /// back.
     Contention,
@@ -104,11 +106,25 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
-/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
+/// Only Rust handlers can enter the HTTP router. Every variant describes SDK operations.
 #[derive(Clone, Copy)]
 pub enum Serve {
     Php,
+    /// PHP serves the route, and the Rust handler is complete: only a development process with
+    /// [`crate::config::Config::ready_routes`] serves it.
+    Ready(Action),
     Rust(Action),
+}
+
+impl Serve {
+    /// The handler of [`crate::action!`] as one PHP still serves.
+    #[doc(hidden)]
+    pub const fn ready(self) -> Self {
+        match self {
+            Serve::Rust(action) => Serve::Ready(action),
+            serve => serve,
+        }
+    }
 }
 
 /// A route and its labels (`Utopia\Platform\Action`). Declare it with [`crate::route!`].
@@ -502,6 +518,11 @@ impl Route {
         matches!(self.action, Serve::Rust(_))
     }
 
+    /// Whether the route has a Rust handler while PHP serves it ([`Serve::Ready`]).
+    pub fn is_ready(&self) -> bool {
+        matches!(self.action, Serve::Ready(_))
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -597,6 +618,9 @@ macro_rules! route {
         )
     };
     (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Ready($action:path) $(,)?) => {
+        $crate::action!($action $(, $params)?).ready()
+    };
     (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
     (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
@@ -774,6 +798,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
     fn credentials<'a>(&'a self, _context: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// The `$id` of the organization a console route acts on, when the edition names it other than
+    /// CE does (in the path, or a param of its own): its keys authenticate and its members' roles
+    /// apply. An empty ID is no organization. `None`, the default, resolves CE's.
+    fn organization(&self, _context: &Context) -> Option<String> {
+        None
     }
 
     /// The names `project`'s clients address it by: its session cookie, its device cookie and
@@ -1033,17 +1064,23 @@ pub trait Hooks: Send + Sync + 'static {
     /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
     /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
     /// whether an earlier write or transaction of the request may be stored
-    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// ([`utopia_database::adapter::pool::may_have_applied`]), and `pool` the name of the
+    /// connection pool the failure came from, where it is known.
     /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
-    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    fn database_failure(
+        &self,
+        _failure: DatabaseFailure,
+        _pool: Option<&str>,
+        _may_have_applied: bool,
+    ) -> Option<crate::ErrorType> {
         None
     }
 
     /// The type a request of `method` and `route` is answered with when it was handed to PHP
     /// ([`crate::fallback`]) and may have been served, but no answer came back: the connection
     /// broke or timed out. Its description is sent whatever its code is. For a route whose
-    /// request must not be repeated blindly. `None`, the default, answers with the refusal, as
-    /// for a request that was never sent.
+    /// request must not be repeated blindly. With `None`, the default, a read is answered as
+    /// unavailable, as a request that was never sent is, and a write with the refusal.
     fn handover_unconfirmed(&self, _method: &str, _route: &str) -> Option<crate::ErrorType> {
         None
     }
@@ -1170,6 +1207,8 @@ pub(in crate::platform) struct Routes {
     pub(in crate::platform) router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
+    /// The `GET` routes that only read ([`only_reads`]), by path.
+    reads: HashSet<&'static str>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
     disabled: HashSet<(Method, &'static str)>,
     /// The `_APP_RUST_ROUTES_DISABLED` entries no module or route registered so far matches.
@@ -1192,6 +1231,31 @@ impl Routes {
         self.router.get(id).map(|route| Arc::ptr_eq(route, &self.wildcard))
     }
 
+    /// The type a request handed to PHP ([`crate::fallback`]) is answered with when no answer came
+    /// back: that it was not applied and may be repeated, unless PHP may have received it and it
+    /// does more than read.
+    fn unanswered(&self, hooks: &dyn Hooks, lost: Lost, method: &str, route: &str) -> Option<crate::ErrorType> {
+        if lost == Lost::Unconfirmed {
+            if let Some(kind) = hooks.handover_unconfirmed(method, route) {
+                return Some(kind);
+            }
+            let read = match method {
+                "GET" | "HEAD" => self.reads.contains(route),
+                // A query too long for a URL.
+                "POST" => route.ends_with("/documents/query") || route.ends_with("/rows/query"),
+                _ => false,
+            };
+            if !read {
+                return None;
+            }
+        }
+        let api = route.trim_start_matches("/v1/").split('/').next();
+        let database = matches!(api, Some("databases" | "tablesdb" | "documentsdb" | "vectorsdb"));
+        // The type an edition has for a database that could not take the request.
+        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, None, false) } else { None };
+        Some(kind.unwrap_or(crate::ErrorType::GeneralServiceUnavailable))
+    }
+
     /// Has the wildcard answer `path`, so that no Rust route takes it for one of its params:
     /// `/v1/sites/frameworks` is not the site `frameworks`.
     fn leave_to_php(&mut self, method: &Method, path: &str) {
@@ -1199,6 +1263,14 @@ impl Routes {
             self.router.add(method.clone(), path, self.wildcard.clone());
         }
     }
+}
+
+/// Whether a repeated request of `route` does nothing the first did not: a `GET` of read scopes
+/// only. A sign-in callback is a `GET` too, but its code works once; it and its like are open to
+/// everyone or ask for a write scope.
+fn only_reads(route: &Route) -> bool {
+    let read = |scope: &&str| scope.ends_with(".read") || *scope == "account";
+    *route.method() == Method::GET && !route.scopes().is_empty() && route.scopes().iter().all(read)
 }
 
 /// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED` or `_APP_RUST_FALLBACK_RETIRED`) names
@@ -1219,6 +1291,7 @@ impl Platform {
             router: Router::new(),
             wildcard: Arc::new(hooks::wildcard::wildcard_route()),
             paths: Vec::new(),
+            reads: HashSet::new(),
             disabled: HashSet::new(),
             unmatched: state.config.routes_disabled.clone(),
             retired: HashSet::new(),
@@ -1235,7 +1308,11 @@ impl Platform {
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.rust_routes() {
+        let config = &self.state.config;
+        let ready = config.development && config.ready_routes;
+        let (served, php): (Vec<_>, Vec<_>) =
+            module.routes().into_iter().partition(|route| route.is_rust() || (ready && route.is_ready()));
+        for route in served {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method(), path = route.path(), "route switched off");
@@ -1248,6 +1325,9 @@ impl Platform {
                 routes.retired.insert((route.method().clone(), route.path()));
                 routes.retired_unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
             }
+            if only_reads(&route) {
+                routes.reads.insert(route.path());
+            }
             let route = Arc::new(route);
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.paths.push((route.method().clone(), path));
@@ -1258,7 +1338,7 @@ impl Platform {
                 routes.router.set_allow_override(false);
             }
         }
-        for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+        for route in php {
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.leave_to_php(route.method(), path);
             }
@@ -1307,9 +1387,10 @@ impl Platform {
                 }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
                 let answering = state.clone();
+                let routes = self.routes.clone();
                 let fallback = Fallback::new(endpoint, state.fallback.clone()).retiring(retired).answering(
-                    move |method, route| {
-                        let kind = answering.hooks.handover_unconfirmed(method, route)?;
+                    move |lost, method, route| {
+                        let kind = routes.unanswered(&*answering.hooks, lost, method, route)?;
                         Some(hooks::error::described(&answering, kind))
                     },
                 );

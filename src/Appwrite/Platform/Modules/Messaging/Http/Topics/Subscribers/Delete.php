@@ -14,6 +14,7 @@ use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Limit as LimitException;
+use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -88,10 +89,10 @@ class Delete extends Action
             default => throw new Exception(Exception::TARGET_PROVIDER_INVALID_TYPE),
         };
 
-        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $subscriberId, $topicId, $totalAttribute) {
+        $removed = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $subscriberId, $topicId, $totalAttribute): bool {
             // Only the request that removed the row uncounts it, so concurrent deletes count once
             if (!$dbForProject->deleteDocument('subscribers', $subscriberId)) {
-                return;
+                return false;
             }
 
             try {
@@ -104,10 +105,16 @@ class Delete extends Action
                     ),
                     APP_TOPICS_SUBQUERIES
                 ));
-            } catch (LimitException) {
-                // Already 0 after drift; the unsubscribe must still go through
+            } catch (LimitException|NotFoundException) {
+                // Already 0 after drift, or the topic was deleted meanwhile; the unsubscribe must still go through
             }
+
+            return true;
         });
+
+        if (!$removed) {
+            throw new Exception(Exception::SUBSCRIBER_NOT_FOUND);
+        }
 
         // Drop the user's live MQTT subscription once they hold no other subscriber row for the topic,
         // matching the subscribe gate (membership is per user, not per target).

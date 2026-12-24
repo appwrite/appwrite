@@ -287,12 +287,13 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Hooks run group by group, in the route's order: these groups'
             // come after every `api` hook.
             console_forbidden::console_forbidden(&context)?;
+            console_forbidden::console_only(&context)?;
             // A hook sent the response (`$response->isSent()`): no action
             // (`finalize` sends it).
             if context.sent.is_some() {
                 return Ok(Response::new());
             }
-            let super::Serve::Rust(action) = context.route.action() else {
+            let (super::Serve::Rust(action) | super::Serve::Ready(action)) = context.route.action() else {
                 return Err(crate::Error::internal("PHP route in Rust router"));
             };
             action(&mut context).await
@@ -326,6 +327,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
         log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
+        password: context.extensions.remove::<crate::telemetry::PasswordCheck>(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()

@@ -1,0 +1,2 @@
+<!-- An SVG Tiny handler -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><handler xmlns:ev="http://www.w3.org/2001/xml-events" type="application/ecmascript" ev:event="load">alert(1)</handler><listener event="load" handler="#h" observer="x"/></svg>

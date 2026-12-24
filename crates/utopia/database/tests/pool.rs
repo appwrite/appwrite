@@ -363,10 +363,13 @@ async fn test_an_exhausted_pool_fails_the_call_with_its_exception_marked() {
     assert_eq!(error.code(), 0);
     assert_eq!(error.message(), "Pool 'busy' could not provide a connection within 0s (size 1, active 1, idle 0)");
     assert!(utopia_database::adapter::pool::is_exhausted(&error));
+    assert_eq!(error.pool(), Some("busy"));
     connections.destroy(&held);
     down.store(true, Ordering::SeqCst);
     let refused = pool.list().await.unwrap_err();
     assert!(!utopia_database::adapter::pool::is_exhausted(&refused));
+    let wrapped = utopia_database::Error::database("list failed").with_previous(refused);
+    assert_eq!(wrapped.pool(), Some("busy"), "a wrapped failure still names its pool");
 }
 
 /// Within a request's [`tracking_writes`], a read leaves it clean, a write that got a connection
