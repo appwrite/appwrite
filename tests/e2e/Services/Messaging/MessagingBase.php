@@ -3075,22 +3075,45 @@ trait MessagingBase
         $this->assertEquals(201, $withFilesRead['headers']['status-code']);
 
         // Test for FAILURE
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $scheduled = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'targets' => [$targetId],
+            'title' => 'New blog post',
+            'body' => 'Check out the new blog post at http://localhost',
+            'image' => "{$bucketId}:{$fileId}",
+            'scheduledAt' => DateTime::addSeconds(new \DateTime(), 600),
+        ]);
+        $this->assertSame(201, $scheduled['headers']['status-code']);
+
+        $refusedAt = DateTime::addSeconds(new \DateTime(), 10);
         $missing = [
             'storage_bucket_not_found' => "missing:{$fileId}",
             'storage_file_not_found' => "{$bucketId}:missing",
         ];
         foreach ($missing as $type => $image) {
-            $response = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $withFilesRead['body']['$id'], [
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-                'x-appwrite-key' => $this->getProject()['apiKey'],
-            ], [
+            $response = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $scheduled['body']['$id'], $headers, [
                 'image' => $image,
+                'scheduledAt' => $refusedAt,
             ]);
 
             $this->assertSame(404, $response['headers']['status-code']);
             $this->assertSame($type, $response['body']['type']);
         }
+
+        // A refused update leaves the schedule alone, so nothing is sent at the refused time
+        $this->assertEventually(function () use ($scheduled, $refusedAt, $headers) {
+            $this->assertGreaterThan((new \DateTime($refusedAt))->getTimestamp() + 10, \time());
+
+            $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $scheduled['body']['$id'], $headers);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(MessageStatus::SCHEDULED, $response['body']['status']);
+            $this->assertSame($scheduled['body']['scheduledAt'], $response['body']['scheduledAt']);
+        }, 60000, 1000);
 
         // Create Push
         $response = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', [
