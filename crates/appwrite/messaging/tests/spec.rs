@@ -53,8 +53,10 @@ fn every_route_is_its_php_action() {
         ("Providers/Get.php", "RESOURCE_TYPE_PROVIDERS"),
         ("Topics/XList.php", "RESOURCE_TYPE_TOPICS"),
         ("Topics/Get.php", "RESOURCE_TYPE_TOPICS"),
+        ("Topics/Subscribers/Create.php", "RESOURCE_TYPE_SUBSCRIBERS"),
         ("Topics/Subscribers/XList.php", "RESOURCE_TYPE_SUBSCRIBERS"),
         ("Topics/Subscribers/Get.php", "RESOURCE_TYPE_SUBSCRIBERS"),
+        ("Topics/Subscribers/Delete.php", "RESOURCE_TYPE_SUBSCRIBERS"),
         ("Messages/XList.php", "RESOURCE_TYPE_MESSAGES"),
         ("Messages/Targets/XList.php", "RESOURCE_TYPE_MESSAGES"),
         ("Messages/Get.php", "RESOURCE_TYPE_MESSAGES"),
@@ -64,8 +66,8 @@ fn every_route_is_its_php_action() {
     for (route, (file, resource)) in routes.iter().zip(files) {
         let source = php(file);
         assert_eq!(quoted(&source, "->setHttpPath('"), [route.path()], "{file}");
-        assert!(source.contains("setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)"), "{file}");
-        assert_eq!(route.method().as_str(), "GET", "{file}");
+        let method = route.method();
+        assert!(source.contains(&format!("setHttpMethod(Action::HTTP_REQUEST_METHOD_{})", method.as_str())), "{file}");
         let name = source.split_once("function getName()").map(|(_, rest)| quoted(rest, "return '")[0].clone());
         assert_eq!(name.as_deref(), Some(route.name()), "{file}");
         let sdk = source.split_once("new Method(").map(|(_, rest)| quoted(rest, "name: '")[0].clone());
@@ -89,6 +91,10 @@ fn every_route_is_its_php_action() {
                 let name = param["name"].as_str().unwrap();
                 let validator = param["validator"].as_str().unwrap();
                 let argument = match validator {
+                    "CustomId" => {
+                        assert_eq!(param["injections"][0], "dbForProject", "{file}");
+                        "false, $dbForProject->getMaxUidLength()".to_owned()
+                    }
                     "UID" => {
                         assert_eq!(param["injections"][0], "dbForProject", "{file}");
                         "$dbForProject->getMaxUidLength()".to_owned()

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "16f8e401c50154afb36e7fa0a9f1e617",
+    "content-hash": "f49000ae8bcfd1482b35186e65040e34",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -2739,27 +2739,27 @@
         },
         {
             "name": "spomky-labs/pki-framework",
-            "version": "1.6.4",
+            "version": "1.6.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Spomky-Labs/pki-framework.git",
-                "reference": "7768557b0dfce77f4be5fa45085fedf195b3b589"
+                "reference": "4f6f5a392a0175e7a2dd90c040325b669bbcfd1f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/pki-framework/zipball/7768557b0dfce77f4be5fa45085fedf195b3b589",
-                "reference": "7768557b0dfce77f4be5fa45085fedf195b3b589",
+                "url": "https://api.github.com/repos/Spomky-Labs/pki-framework/zipball/4f6f5a392a0175e7a2dd90c040325b669bbcfd1f",
+                "reference": "4f6f5a392a0175e7a2dd90c040325b669bbcfd1f",
                 "shasum": ""
             },
             "require": {
                 "brick/math": "^0.10|^0.11|^0.12|^0.13|^0.14|^0.15|^0.16|^0.17|^0.18|^0.19|^0.20|^1.0",
                 "ext-mbstring": "*",
-                "php": ">=8.1"
+                "php": ">=8.1",
+                "symfony/polyfill-intl-normalizer": "^1.20"
             },
             "require-dev": {
                 "ext-gmp": "*",
                 "ext-openssl": "*",
-                "roave/security-advisories": "dev-latest",
                 "symfony/string": "^6.4|^7.0|^8.0",
                 "symfony/var-dumper": "^6.4|^7.0|^8.0"
             },
@@ -2822,7 +2822,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/pki-framework/issues",
-                "source": "https://github.com/Spomky-Labs/pki-framework/tree/1.6.4"
+                "source": "https://github.com/Spomky-Labs/pki-framework/tree/1.6.5"
             },
             "funding": [
                 {
@@ -2834,7 +2834,8 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:21:51+00:00"
+            "time": "2026-12-23T17:40:10+00:00",
+            "published-time": "2026-12-23T19:57:17+00:00"
         },
         {
             "name": "symfony/clock",
@@ -4469,16 +4470,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.6.1",
+            "version": "10.6.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "65e8fd8234fb9b7a68516d46b0a0ca600c526b7d"
+                "reference": "e1b3f0f64318419b8fc6e40babab3fbb3e849663"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/65e8fd8234fb9b7a68516d46b0a0ca600c526b7d",
-                "reference": "65e8fd8234fb9b7a68516d46b0a0ca600c526b7d",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/e1b3f0f64318419b8fc6e40babab3fbb3e849663",
+                "reference": "e1b3f0f64318419b8fc6e40babab3fbb3e849663",
                 "shasum": ""
             },
             "require": {
@@ -4536,10 +4537,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.6.1"
+                "source": "https://github.com/utopia-php/database/tree/10.6.3"
             },
-            "time": "2026-12-23T14:37:53+00:00",
-            "published-time": "2026-12-23T14:38:33+00:00"
+            "time": "2026-12-23T18:47:35+00:00",
+            "published-time": "2026-12-23T18:48:05+00:00"
         },
         {
             "name": "utopia-php/fetch",

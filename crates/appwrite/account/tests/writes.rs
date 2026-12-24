@@ -7,11 +7,14 @@ use appwrite_account::Account;
 use appwrite_core::auth::jwt;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::Module;
+use appwrite_core::validators::CustomId;
 use serde_json::{Value as Json, json};
 use support::{
     ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, key, messages, refused, remove_databases, send, stack,
+    stack_configured,
 };
 use utopia_database::{Document, Query, Value};
+use utopia_validators::object::Validator;
 
 #[utopia_async::test]
 async fn the_name_is_updated() {
@@ -166,9 +169,7 @@ async fn an_identity_is_deleted_by_its_user_alone() {
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0].0, "users.u1.identities.i1.delete");
     assert_eq!((&events[0].1["$id"], &events[0].1["userId"]), (&json!("i1"), &json!("u1")));
-    // PHP's `audits.resource` names `{request.$identityId}`, a param the
-    // route does not have: the resource never renders and no audit is queued.
-    assert_eq!(stack.audits().await, []);
+    assert_eq!(stack.audits().await, [("identity.delete".into(), "identity/i1".into(), "u1".into())]);
 
     for id in ["i1", "i2", "missing"] {
         let answer = send(&stack.platform, "DELETE", &format!("/v1/account/identities/{id}"), &[ADA]).await;
@@ -402,7 +403,7 @@ async fn a_jwt_stands_for_the_session_the_request_carries() {
     let long = stack.send("POST", "/v1/account/jwts", &[ADA], json!({"duration": 3601})).await;
     assert_eq!(refused(&long), (400, "general_argument_invalid"));
     let none = stack.send("POST", "/v1/account/jwts", &[ADA], json!({"duration": 0})).await;
-    assert_eq!(refused(&none), (500, "general_unknown"));
+    assert_eq!(refused(&none), (400, "general_argument_invalid"));
     let guest = send(&stack.platform, "POST", "/v1/account/jwts", &[]).await;
     assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
     assert!(guest.body.get("jwt").is_none());
@@ -559,4 +560,59 @@ async fn admin_mode_on_a_project_changes_no_account() {
     let own = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "Ada L."})).await;
     assert_eq!(own.status, 200, "{}", own.body);
     remove_databases("admin_mode");
+}
+
+/// A role leaves out the identifier `0`, so a user of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_user_cannot_have_the_id_zero() {
+    let auths = r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "123456"}, {"phone": "+15550003333", "otp": "123456"}]}"#;
+    let stack = stack_configured("zero", auths, |config| {
+        config.smtp_host = "maildev".to_owned();
+        config.sms_provider = "sms://user:secret@mock".to_owned();
+    })
+    .await;
+    let stored = async |collection| stack.db.count(collection, Vec::new(), None).await.unwrap();
+    let (users, tokens) = (stored("users").await, stored("tokens").await);
+    let body = |route: &str, id: &str, number: usize| match route {
+        "/v1/account/tokens/phone" => {
+            json!({"userId": id, "phone": format!("+1555000{number}{number}{number}{number}")})
+        }
+        "/v1/account" => {
+            json!({"userId": id, "email": format!("account{number}@example.com"), "password": "correct horse battery"})
+        }
+        _ => json!({"userId": id, "email": format!("{}{number}@example.com", route.rsplit('/').next().unwrap())}),
+    };
+    let routes =
+        ["/v1/account", "/v1/account/tokens/email", "/v1/account/tokens/magic-url", "/v1/account/tokens/phone"];
+    let mut answers = Vec::new();
+    for route in routes {
+        let answer = stack.send("POST", route, &[], body(route, "0", 1)).await;
+        answers.push((route, answer.status, answer.body["type"].clone(), answer.body["message"].clone()));
+    }
+    let message = format!("Invalid `userId` param: {}", CustomId.description());
+    let expected = routes.map(|route| (route, 400, json!("general_argument_invalid"), json!(message)));
+    assert_eq!(answers, expected);
+    assert_eq!((stored("users").await, stored("tokens").await), (users, tokens), "a refused user was stored");
+    for queue in ["v1-mails", "v1-messaging"] {
+        assert!(stack.queued(queue).await.is_empty(), "a refused user was sent a code in {queue}");
+    }
+    assert!(stack.events().await.is_empty(), "a refused user was announced");
+
+    for (place, route) in routes.into_iter().enumerate() {
+        for (number, id) in [(1, "0".repeat(place + 2)), (2, format!("0{place}a")), (3, "unique()".to_owned())] {
+            let answer = stack.send("POST", route, &[], body(route, &id, number)).await;
+            assert_eq!(answer.status, 201, "{route} {id}: {}", answer.body);
+        }
+    }
+    assert_eq!(stored("users").await, users + 12);
+
+    // An address or a number that has an account leaves the ID unused.
+    for (place, route) in routes.into_iter().enumerate().skip(1) {
+        let answer = stack.send("POST", route, &[], body(route, "0", 1)).await;
+        assert_eq!(answer.status, 201, "{route}: {}", answer.body);
+        let token = stack.document("tokens", answer.body["$id"].as_str().unwrap()).await;
+        assert_eq!(token.string("userId"), Some("0".repeat(place + 2)), "{route}");
+    }
+    assert_eq!(stored("users").await, users + 12);
+    remove_databases("zero");
 }

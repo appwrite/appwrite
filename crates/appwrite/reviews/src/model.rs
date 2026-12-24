@@ -12,8 +12,8 @@ const SEVERITIES: [&str; 4] = ["info", "minor", "major", "critical"];
 
 #[derive(Serialize)]
 pub(crate) struct LearningList {
-    pub learnings: Vec<Learning>,
     pub total: i64,
+    pub learnings: Vec<Learning>,
 }
 
 #[derive(Serialize)]
@@ -44,8 +44,8 @@ impl From<&Document> for Learning {
 
 #[derive(Serialize)]
 pub(crate) struct RepositoryList {
-    pub repositories: Vec<Repository>,
     pub total: i64,
+    pub repositories: Vec<Repository>,
 }
 
 #[derive(Serialize)]
@@ -91,8 +91,8 @@ impl From<&Document> for Repository {
 
 #[derive(Serialize)]
 pub(crate) struct EventList {
-    pub events: Vec<Event>,
     pub total: i64,
+    pub events: Vec<Event>,
 }
 
 #[derive(Serialize)]
@@ -130,8 +130,8 @@ impl Event {
 
 #[derive(Serialize)]
 pub(crate) struct ReviewList {
-    pub reviews: Vec<Review>,
     pub total: i64,
+    pub reviews: Vec<Review>,
 }
 
 #[derive(Serialize)]

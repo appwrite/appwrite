@@ -55,6 +55,8 @@ struct RowCapture {
     pre: RefCell<Option<GrantPreimage>>,
 }
 
+// Only a SQL engine reads grants before a write.
+#[cfg_attr(not(any(feature = "postgres", feature = "mariadb", feature = "sqlite")), allow(dead_code))]
 pub(super) enum GrantPreimage {
     Coherent,
     Drift(Vec<String>),
@@ -361,6 +363,8 @@ pub struct Mismatch {
     first: Document,
     fields: Vec<(&'static str, String)>,
     labels: Vec<Label>,
+    /// The row that differs is the one the written row links to.
+    linked: bool,
 }
 
 /// What is known of an attribute that differs, never its values.
@@ -397,6 +401,11 @@ impl Mismatch {
     /// The sequence of the row read back, as the write receipts name it.
     pub fn sequence(&self) -> Option<u64> {
         to_text(self.first.sequence()?).parse().ok()
+    }
+
+    /// Whether the row read back is the one the written row links to.
+    pub fn is_linked(&self) -> bool {
+        self.linked
     }
 
     /// The type and origin of each attribute among [`Mismatch::fields`], never values.
@@ -559,7 +568,10 @@ impl Snapshot {
             return Ok(parent);
         }
         // A subsequent change to one row cannot excuse a mismatch on the other.
-        let result = child.diagnose_one().await?;
+        let mut result = child.diagnose_one().await?;
+        if let Some(detail) = &mut result.1 {
+            detail.linked = true;
+        }
         Ok(if result.0 == Verdict::Match { parent } else { result })
     }
 
@@ -579,6 +591,7 @@ impl Snapshot {
             first,
             fields,
             labels,
+            linked: false,
         });
         Ok((verdict, detail, None))
     }

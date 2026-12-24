@@ -375,6 +375,10 @@ jobs:
           --output semgrep.sarif
           src/Appwrite app/controllers app/init
 
+      - name: Drop baselined findings from the SARIF
+        if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
+        run: node .semgrep/baseline.js sarif semgrep.json semgrep.sarif
+
       - name: Comment new findings on the PR
         if: always() && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -635,7 +639,7 @@ jobs:
     name: Extension / ${{ matrix.task }}
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build
+    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build/disk=${{ matrix.task == 'tests' && 150 || 100 }}gb
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -1286,7 +1290,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p utopia-database --all-features
 
-      - name: Test increments and decrements over HTTP against MariaDB
+      - name: Test the databases routes over HTTP against MariaDB and MySQL
         env:
           RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
           KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
@@ -1294,7 +1298,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers
 
   build-rust:
     name: Build / Rust
@@ -1846,7 +1850,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId/operations bulk
             /v1/tablesdb/transactions/:transactionId/operations transaction
             /v1/databases/transactions/:transactionId transaction
+            /v1/databases/transactions/:transactionId transactionPermissions
             /v1/tablesdb/transactions/:transactionId transaction
+            /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
