@@ -668,6 +668,55 @@ async fn only_an_incomplete_console_provider_uses_the_php_fallback() {
     remove_databases("oauth2_console_config");
 }
 
+/// A sign-in callback whose answer was lost is not called safe to repeat, as a read is: its code
+/// works once. Where PHP was never reached, nothing happened, and both are.
+#[utopia_async::test]
+async fn a_lost_callback_is_not_answered_as_a_read() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    let stack = stack("oauth2_lost", "{}").await;
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", silent.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in silent.incoming() {
+            let _ = stream.unwrap().read(&mut [0u8; 4096]);
+        }
+    });
+    let closed = format!("http://{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap());
+    let refused = (405, "general_not_implemented");
+    let unavailable = (503, "general_service_unavailable");
+    // The page for a path Rust has no route for.
+    let unrouted = (404, "");
+    for (endpoint, effect, unknown) in [(endpoint, refused, unrouted), (closed, unavailable, unavailable)] {
+        let platform = platform_configured(
+            &stack.pools,
+            stack.cache.clone(),
+            support::fake_redis(Commands::default()),
+            None,
+            "self-hosted",
+            Arc::new(DefaultHooks),
+            |config| {
+                config.fallback = Some(endpoint);
+                config.routes_disabled = vec!["account".to_owned()];
+            },
+        )
+        .await
+        .module(&appwrite_account::Account);
+        for (method, target, expected) in [
+            ("GET", "/v1/account", unavailable),
+            ("GET", "/v1/account/sessions/oauth2/callback/github/p1?code=c", effect),
+            ("GET", "/v1/account/sessions/oauth2/github/redirect?code=c", effect),
+            ("GET", "/v1/a-path-only-php-knows", unknown),
+            ("POST", "/v1/account", effect),
+        ] {
+            let answer = support::send(&platform, method, target, &[]).await;
+            assert_eq!(support::refused(&answer), expected, "{method} {target}");
+        }
+    }
+    remove_databases("oauth2_lost");
+}
+
 /// Keeps each request's method, path and user for its shutdown hook, which moves them to `finished`.
 #[derive(Default)]
 struct Keeping {
