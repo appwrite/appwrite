@@ -132,10 +132,19 @@ async fn a_path_or_ref_reaches_the_provider_whole() {
     let github = github(&endpoint).await;
     let _ = github.repository_content("o", "r", "my app/a#1?.json", "fix#12").await;
     let _ = github.latest_commit("o", "r", "feat/caf\u{e9} #1").await;
+    let _ = github.pull_request_from_branch("o", "r", "feat/#1&2").await;
+    let _ = github.repository_tree("o", "r", "feat/#1", true).await;
+    let mut bitbucket = Bitbucket::new(Arc::new(Cache::from_dyn(Arc::new(NoCache))));
+    bitbucket.set_endpoint(&endpoint);
+    bitbucket.initialize("", "", None, Some("token"), None).await.unwrap();
+    let _ = bitbucket.repository_content("o", "r", "a.json", "feat/#1").await;
 
     let requests = requests.lock().unwrap();
     assert!(requests[0].starts_with("GET /repos/o/r/contents/my%20app/a%231%3F.json?ref=fix%2312 "), "{}", requests[0]);
     assert!(requests[1].starts_with("GET /repos/o/r/commits/feat/caf%C3%A9%20%231?per_page=1 "), "{}", requests[1]);
+    assert!(requests[2].starts_with("GET /repos/o/r/pulls?head=o:feat%2F%231%262&state=open"), "{}", requests[2]);
+    assert!(requests[3].starts_with("GET /repos/o/r/git/trees/feat/%231?recursive=1 "), "{}", requests[3]);
+    assert!(requests[4].starts_with("GET /repositories/o/r/refs/branches/feat/%231 "), "{}", requests[4]);
 }
 
 #[tokio::test]

@@ -149,7 +149,12 @@ impl Bitbucket {
         if !reference.contains('/') {
             return Ok(reference.to_owned());
         }
-        let response = self.get(format!("/repositories/{owner}/{repository_name}/refs/branches/{reference}")).await?;
+        let response = self
+            .get(format!(
+                "/repositories/{owner}/{repository_name}/refs/branches/{}",
+                crate::git::encode_path(reference)
+            ))
+            .await?;
         let hash = match &response.body {
             Value::Array(_) => or(path(&response.body, &["target", "hash"]), ""),
             _ => s(""),

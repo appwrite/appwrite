@@ -629,7 +629,8 @@ impl Adapter for GitHub {
     async fn pull_request_from_branch(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
         let response = self
             .get(format!(
-                "/repos/{owner}/{repository_name}/pulls?head={owner}:{branch}&state=open&sort=updated&per_page=1"
+                "/repos/{owner}/{repository_name}/pulls?head={owner}:{}&state=open&sort=updated&per_page=1",
+                php_std::encoding::urlencode(branch.as_bytes())
             ))
             .await?;
         Ok(or(php::at_index(&response.body, 0), Value::Array(Array::new())))
@@ -1168,7 +1169,8 @@ impl Adapter for GitHub {
         recursive: bool,
     ) -> Result<Vec<Value>> {
         let suffix = if recursive { "?recursive=1" } else { "" };
-        let response = self.get(format!("/repos/{owner}/{repository_name}/git/trees/{branch}{suffix}")).await?;
+        let response =
+            self.get(format!("/repos/{owner}/{repository_name}/git/trees/{}{suffix}", encode_path(branch))).await?;
         if response.status == 404 {
             return Ok(Vec::new());
         }
