@@ -66,8 +66,9 @@ fn change(project: &Document, key: &str, changes: &[(&str, Option<String>)]) -> 
         Some(Value::Object(templates)) => templates,
         _ => Map::new(),
     };
-    let mut template = match templates.remove(key) {
-        Some(Value::Object(template)) => template,
+    // Stays in the map: taking it out would change the stored order, which the list shows.
+    let mut template = match templates.get(key) {
+        Some(Value::Object(template)) => template.clone(),
         _ => Map::new(),
     };
     for (field, value) in changes {
