@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Updating this policy allows you to control if email alert is sent upon session creation. When enabled, and user signs into their account, they will be sent an email notification. There is an exception, the first session after a new sign up does not trigger an alert, even if the policy is enabled.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

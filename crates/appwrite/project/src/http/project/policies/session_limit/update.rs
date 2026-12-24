@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Update the maximum number of sessions allowed per user. When the limit is hit, the oldest session will be deleted to make room for new one.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

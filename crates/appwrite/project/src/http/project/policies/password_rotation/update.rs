@@ -23,7 +23,7 @@ pub const ROUTE: Route = route!(
     description: "Require a password reset when an email/password sign-in uses a password older than the configured maximum age. Options left out keep their current value.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

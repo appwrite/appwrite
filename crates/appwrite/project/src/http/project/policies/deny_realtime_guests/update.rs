@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Configures if guests, connections without a signed-in user, may subscribe to realtime channels. When enabled, a guest can still connect and sign in over the connection, but cannot subscribe until it does.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
