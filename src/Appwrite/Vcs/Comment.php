@@ -114,8 +114,11 @@ class Comment
                 $text .= '| ' . \implode(' | ', \array_fill(0, \count($columns), ':-')) . " |\n";
 
                 foreach ($resources as $resourceId => $resource) {
+                    // An unescaped "|" ends the cell and shifts the rest of the row
+                    $name = \addcslashes((string) $resource['name'], '\\|');
+
                     $cells = [
-                        "**{$resource['name']}**",
+                        "**{$name}**",
                         $resource['commitHash'] === '' ? '' : '`' . \substr($resource['commitHash'], 0, 7) . '`',
                         $this->generateStatus($resource['status']),
                     ];

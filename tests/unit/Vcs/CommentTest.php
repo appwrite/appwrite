@@ -41,6 +41,25 @@ final class CommentTest extends TestCase
         $this->assertStringContainsString('| **Another Function** | `4e7a91c` | ', $text);
     }
 
+    public function testNameWithPipeStaysInItsCell(): void
+    {
+        $project = new Document(['$id' => 'project1', 'name' => 'Test Project', 'region' => 'default']);
+        $comment = new Comment(['consoleHostname' => 'localhost']);
+        $comment->addBuild($project, new Document(['$id' => 'docs', 'name' => 'Docs | Production']), 'site', 'ready', 'dep1', ['type' => 'logs'], 'https://docs.appwrite.network', 'cc9b0134304a79ee544b145f9ed3c1ca96e79b05');
+        $comment->addBuild($project, new Document(['$id' => 'sync', 'name' => 'Sync \\| Daily']), 'function', 'ready', 'dep2', ['type' => 'logs'], '', '4e7a91cd02b6f83a5d1c9e0b7f24a6830c5d19ab');
+
+        // The comment is read back and written again on the next build, so the name must not be escaped twice
+        $parsed = new Comment(['consoleHostname' => 'localhost']);
+        $parsed->parseComment($comment->generateComment());
+
+        foreach ([$comment, $parsed] as $written) {
+            $text = $written->generateComment();
+
+            $this->assertStringContainsString('| **Docs \\| Production** | `cc9b013` | ', $text);
+            $this->assertStringContainsString('| **Sync \\\\\\| Daily** | `4e7a91c` | ', $text);
+        }
+    }
+
     public function testSitesAndFunctionsShareRowShape(): void
     {
         $comment = new Comment(['consoleUrl' => 'https://cloud.appwrite.io/console', 'consoleHostname' => 'cloud.appwrite.io'], false);
