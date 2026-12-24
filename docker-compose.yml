@@ -978,8 +978,6 @@ services:
       - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
-      - _APP_MAINTENANCE_INACTIVE_INTERVAL
-      - _APP_MAINTENANCE_INACTIVE_LOOP
       - _APP_ALERTS_INTERVAL
 
   appwrite-worker-stats-usage:
@@ -1785,12 +1783,8 @@ services:
       - _APP_LOGGING_FORMAT
       - _APP_DATABASE_SHARED_TABLES
 
-  # The inactive cohort's maintenance scheduler in Rust. It shares the claim of the PHP scheduler's
-  # inactive loop, so beside it one of the two publishes and the other stands by. It gets only the
-  # variables the PHP scheduler gets, so the two agree on the region, the claim and the queue.
+  # The only scheduler of the inactive cohort's maintenance; appwrite-task-scheduler has the active cohort's.
   appwrite-task-schedule-maintenance:
-    profiles:
-      - task-schedule-maintenance
     restart: unless-stopped
     logging:
       driver: json-file

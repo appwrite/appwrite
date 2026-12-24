@@ -52,7 +52,7 @@ impl Cycle {
 }
 
 /// One schedule firing every interval of the cycle on the epoch grid, so every replica agrees on
-/// which slot a moment is. `Appwrite\Schedule\Source\Maintenance`.
+/// which slot a moment is.
 pub struct Slots(pub Cycle);
 
 impl Slots {
@@ -73,7 +73,7 @@ impl Source for Slots {
 }
 
 /// Hands each due moment to the maintenance queue, so a tick never waits on the database or the
-/// deletes queue. `Appwrite\Maintenance\Dispatcher`.
+/// deletes queue.
 pub struct Dispatcher {
     cycle: Cycle,
     region: String,
