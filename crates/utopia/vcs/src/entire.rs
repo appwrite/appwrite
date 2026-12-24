@@ -1248,7 +1248,7 @@ impl Entire {
     /// or else its name, filed under the named suite or a suite of its own.
     /// A suite of its own carries the run's state; a shared one is stated
     /// afterwards from all its runs, see [`Adapter::update_check`].
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
     fn check_runs(
         &self,
         branch: &str,

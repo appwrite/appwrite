@@ -203,8 +203,8 @@ pub fn hash_object(kind: ObjectKind, data: &[u8]) -> [u8; 20] {
 pub struct TreeEntry {
     /// Git mode (`0o040000`, `0o100644`, `0o100755`, `0o120000`).
     pub mode: u32,
-    /// Entry filename.
-    pub name: String,
+    /// Entry filename: any bytes but NUL and `/`, UTF-8 or not.
+    pub name: Vec<u8>,
     /// 20-byte SHA-1 OID.
     pub oid: [u8; 20],
 }
@@ -217,7 +217,7 @@ impl TreeEntry {
 
     /// Git sorts tree entries by raw bytes, with directory names sorted as if followed by `'/'`.
     fn sort_key(&self) -> Vec<u8> {
-        let mut key = self.name.as_bytes().to_vec();
+        let mut key = self.name.clone();
         if self.is_tree() {
             key.push(b'/');
         }
@@ -244,7 +244,7 @@ pub fn parse_tree(data: &[u8]) -> Result<Vec<TreeEntry>, GitError> {
             .iter()
             .position(|&b| b == 0)
             .ok_or_else(|| GitError::Corrupt("Malformed git tree entry (missing NUL)".to_owned()))?;
-        let name = String::from_utf8_lossy(&data[i..i + nul]).into_owned();
+        let name = data[i..i + nul].to_vec();
         i += nul + 1;
 
         if i + 20 > data.len() {
@@ -267,7 +267,7 @@ pub fn serialize_tree(mut entries: Vec<TreeEntry>) -> Vec<u8> {
         let mode_str = format!("{:o}", entry.mode);
         out.extend_from_slice(mode_str.as_bytes());
         out.push(b' ');
-        out.extend_from_slice(entry.name.as_bytes());
+        out.extend_from_slice(&entry.name);
         out.push(0);
         out.extend_from_slice(&entry.oid);
     }
@@ -276,10 +276,10 @@ pub fn serialize_tree(mut entries: Vec<TreeEntry>) -> Vec<u8> {
 
 /// Extracts the 20-byte root tree OID from a raw Git commit object body.
 pub fn parse_commit_tree(commit_data: &[u8]) -> Result<[u8; 20], GitError> {
-    let text = std::str::from_utf8(commit_data).map_err(|_| GitError::Corrupt("Non-UTF8 commit header".to_owned()))?;
-    for line in text.lines() {
-        if let Some(hex_oid) = line.strip_prefix("tree ") {
-            return decode_oid(hex_oid.trim());
+    // Only the header is read: an author or message may be in another encoding.
+    for line in commit_data.split(|&b| b == b'\n') {
+        if let Some(oid) = line.strip_prefix(b"tree ") {
+            return decode_oid(String::from_utf8_lossy(oid).trim());
         }
         if line.is_empty() {
             break;
@@ -333,7 +333,7 @@ pub fn build_tag_body(
 enum MergeNode {
     Existing { mode: u32, oid: [u8; 20] },
     NewBlob { mode: u32, data: Vec<u8> },
-    Dir(BTreeMap<String, MergeNode>),
+    Dir(BTreeMap<Vec<u8>, MergeNode>),
 }
 
 /// Merges `files` under `root_directory` into an optional existing root tree (`existing_tree_oid`
@@ -388,16 +388,16 @@ fn insert_file(
         return Err(GitError::InvalidPath("Path conflict between file and directory".to_owned()));
     };
     if rest.is_empty() {
-        children.insert(first.clone(), MergeNode::NewBlob { mode, data: content });
+        children.insert(first.clone().into_bytes(), MergeNode::NewBlob { mode, data: content });
         return Ok(());
     }
-    let child = match children.remove(first) {
+    let child = match children.remove(first.as_bytes()) {
         Some(MergeNode::Dir(sub)) => MergeNode::Dir(sub),
         Some(MergeNode::Existing { mode: 0o040000, oid }) => load_tree_node(oid, existing)?,
         _ => MergeNode::Dir(BTreeMap::new()),
     };
-    children.insert(first.clone(), child);
-    insert_file(children.get_mut(first).expect("just inserted"), rest, mode, content, existing)
+    let child = children.entry(first.clone().into_bytes()).or_insert(child);
+    insert_file(child, rest, mode, content, existing)
 }
 
 fn materialize_node(node: &MergeNode, out: &mut Vec<RawObject>, seen: &mut HashMap<[u8; 20], ()>) -> [u8; 20] {
@@ -757,7 +757,7 @@ pub struct DiscoveredRefs {
 /// When `fallback_base_branch` is provided and `branch` does not yet exist on the remote, the new
 /// commit inherits `fallback_base_branch`'s tree and parent commit (creating `branch` from it).
 /// Returns the new commit SHA (40 lowercase hex chars).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
 pub async fn push_files(
     client: &Client,
     remote: &SmartHttpRemote,

@@ -314,7 +314,7 @@ pub trait Adapter: Send + Sync {
     /// Sets a commit status (`error`, `failure`, `pending`, `success`).
     ///
     /// PHP: `updateCommitStatus($repositoryName, $SHA, $owner, ...)`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
     async fn update_commit_status(
         &self,
         repository_name: &str,
@@ -339,7 +339,7 @@ pub trait Adapter: Send + Sync {
     /// can repeat; empty, they default to the names.
     ///
     /// PHP: `updateCheck()`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
     async fn update_check(
         &self,
         owner: &str,
@@ -368,7 +368,7 @@ pub trait Adapter: Send + Sync {
     /// of one project. A provider without deployments ignores the report.
     ///
     /// PHP: `updateDeployment()` (`$environment` defaults to `preview`).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
     async fn update_deployment(
         &self,
         owner: &str,
