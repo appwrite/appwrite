@@ -2,33 +2,42 @@
 //! group's shutdown hook reading `maxSessions`; hooks.json `session-limit`).
 
 use serde_json::Value;
+use utopia_database::Query;
+use utopia_database::database::BATCH_SIZE;
 
 use super::Job;
 use crate::database::Databases;
 
 impl Job {
     /// The `session` group's limit: the user's oldest sessions beyond the
-    /// project's `maxSessions` are deleted.
+    /// project's `maxSessions` are deleted, in one step. One cleanup runs for a
+    /// user at a time ([`crate::cleanups::Cleanups`]).
     pub(super) async fn session_limit(&self) {
         let Some(user_id) = &self.session_user else { return };
         let limit = self.project.auths.get("maxSessions").and_then(Value::as_i64).unwrap_or(10);
         if limit == 0 {
             return;
         }
+        let Some(mut cleanup) = self.state.cleanups.start(&self.project.id, user_id, limit) else { return };
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
-        let Ok(Some(user)) = crate::database::documents::load_user(&db, user_id).await else { return };
-        let excess = user.sessions.len() as i64 - limit;
-        if excess <= 0 {
-            return;
-        }
-        for session in user.sessions.iter().take(excess as usize) {
-            if let Err(e) = db.delete_document("sessions", &session.id).await {
-                tracing::warn!(error = %e, "session limit delete failed");
+        while let Some(limit) = cleanup.take() {
+            let Ok(Some(user)) = crate::database::documents::load_user(&db, user_id).await else { break };
+            let excess = user.sessions.len().saturating_sub(limit.max(0) as usize);
+            if excess == 0 {
+                continue;
+            }
+            let ids: Vec<&str> = user.sessions.iter().take(excess).map(|session| session.id.as_str()).collect();
+            let result = db.delete_documents("sessions", vec![Query::equal("$id", ids)], BATCH_SIZE, None).await;
+            // Purged after an error too: the rows can be gone all the same.
+            let _ = db.purge_cached_document("users", user_id).await;
+            // The deleted sessions' live connections end too.
+            crate::platform::context::mqtt_revoke(&self.state, &self.project.id, user_id).await;
+            if let Err(e) = result {
+                // The user's next sign-in tries again.
+                tracing::warn!(error = %e, left = excess, "session limit delete failed");
+                break;
             }
         }
-        let _ = db.purge_cached_document("users", user_id).await;
-        // The deleted sessions' live connections end too.
-        crate::platform::context::mqtt_revoke(&self.state, &self.project.id, user_id).await;
     }
 }
