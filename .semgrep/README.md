@@ -98,7 +98,7 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | ROLE_GUESTS-scoped `Assoc` param of any name, in a class with no `ALLOWED_*` constant | **ERROR** `unbounded-map-to-outbound` |
 | Same param in a class declaring `ALLOWED_HEADERS` / `ALLOWED_QUERY` / `ALLOWED_COOKIES` / `ALLOWED_OPTIONS` / `ALLOWED_KEYS` | ok |
 | `BLOCKED_*` / `DENIED_*` / `DISALLOWED_*` / `FORBIDDEN_*` header or host list | **ERROR** `header-blocklist-filter` |
-| Guest-scoped POST/PUT/PATCH/DELETE with no `abuse` label (mock and `/v1/vcs/*/events` allowlisted) | **WARNING** `guest-write-without-abuse-limit` |
+| Guest-scoped POST/PUT/PATCH/DELETE with no `abuse` label (allowlisted: mock, signature-verified receivers (`/v1/vcs/*/events`, an `action()` that throws on a failed `JobsSecret::verify()`), and the OAuth2 callback that injects only request and response) | **WARNING** `guest-write-without-abuse-limit` |
 | Any read of `X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-Host` / `-Proto`, … (`getHeader`, `getHeaderLine`, `getHeaders()[…]`, `getServer`, Swoole `header[…]`) | **ERROR** `client-ip-header` |
 | `Request::getIP()`, unrelated `x-*` headers | ok |
 | Placeholder secret literal (`your-secret-key`, `your-api-key`, `changeme`, `insecure-secret`, …) outside Doctor, or another class's `PLACEHOLDER` as a `getEnv` default | **ERROR** `default-secret-placeholder` |
@@ -129,14 +129,14 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 
 | Pattern | Result |
 | --- | --- |
-| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers and `require_server(context)` actions allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
+| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers, `require_server(context)` actions, and the OAuth2 callback whose action only forwards to the redirect allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
 | Same route served by PHP, or whose `labels:` is a named constant | ok |
 | `set_status(false)`, `disable()` or `Databases::unchecked()` in a service crate, or `skip()` around `get_document` / `find` / `find_one` of a non-allowlisted name | **ERROR** `authorization-bypass` |
 | Same `skip()` inside `if context.is_key() \|\| context.is_privileged()`, of an allowlisted or variable collection, or `mod tests` | ok |
 | `secret`, `password`, `token`, `jwt`, `*_token`, … as a value or inline `{secret}` in `tracing::*!`, `println!`, `dbg!` | **ERROR** `credential-exposure` |
 | `serialize_entry("secret", &model.secret)` for every caller, or a credential rule in a `Model` outside `sensitive(…)` | **ERROR** `credential-exposure` |
 | The words in a log message, `token.id`, `has_secret = …`, `render.sensitive` / `hide_credentials` / `credential(…)` | ok |
-| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map | **ERROR** `forwarded-header-read` |
+| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map (a proxy relaying `X-Forwarded-For` with the socket address appended allowlisted) | **ERROR** `forwarded-header-read` |
 | `context.ip()`, `context.client_ip()`, `context.forwarded(…)` | ok |
 | `hyper_util` legacy client, `hyper::client::conn`, `reqwest`, `ureq`, `isahc`, `surf`, `curl`, … | **ERROR** `unshared-http-client` |
 | `utopia_client::Client` | ok |

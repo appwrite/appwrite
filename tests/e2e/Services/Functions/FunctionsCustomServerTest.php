@@ -1523,8 +1523,8 @@ final class FunctionsCustomServerTest extends Scope
                 $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
                 $project = $authorization->skip(fn () => $factory->platform()->getDocument('projects', $this->getProject()['$id']));
 
-                $locks = Locks::using($register->get('pools'));
-                $locks(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
+                $locks = new Locks($register->get('pools'));
+                $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
                     Coroutine::sleep(30);
                 }, 5.0);
             });
