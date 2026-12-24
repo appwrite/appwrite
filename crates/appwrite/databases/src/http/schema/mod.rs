@@ -11,6 +11,7 @@ mod job;
 mod model;
 pub(super) mod numbers;
 pub(super) mod relationships;
+pub(super) mod spatial;
 
 use super::database_fields::Field;
 use appwrite_core::database::LIMIT_COUNT;

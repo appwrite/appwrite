@@ -8,6 +8,7 @@ use appwrite_core::{Error, Result};
 use http::StatusCode;
 use php_std::types::ArrayKey;
 use php_std::value::Number;
+use utopia_database::adapter::Feature;
 use utopia_database::attribute::{Format, Patch, Update};
 use utopia_database::capability::Capability;
 use utopia_database::validator::index_dependency::IndexDependency;
@@ -20,7 +21,7 @@ use super::collections::{check_encrypted_size, check_encryption};
 use super::definitions::Owner;
 use super::indexes::{is_available, mark};
 use super::job::{Fields, Job, Operation};
-use super::{collection, database, formats, model, numbers};
+use super::{collection, database, formats, model, numbers, spatial};
 use crate::Api;
 use crate::unported::Unported;
 
@@ -86,6 +87,10 @@ pub(in crate::http) async fn add(
     let db = context.db()?;
     let parent = database(&db, database_id, true).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
+    let is_spatial = ["point", "linestring", "polygon"].contains(&kind);
+    if is_spatial && !data.adapter().has_feature(Feature::Spatial) {
+        return Err(Error::with_params(api.spatial_type_unsupported(), &[kind]));
+    }
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
     check_default(api, required, array, &default)?;
@@ -106,6 +111,9 @@ pub(in crate::http) async fn add(
         ("options", Value::Array(Array::default())),
     ] {
         column.put(name, value);
+    }
+    if required && is_spatial {
+        spatial::check_empty(api, &data, owner).await?;
     }
     let column = keep(context, api, &db, &data, owner, column).await?;
     announce(context, api, database_id, owner, column).await

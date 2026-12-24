@@ -71,7 +71,6 @@ pub(super) enum Field {
     ProjectKey,
     NewKey,
     RequiredFlag,
-    SpatialDefault(&'static str),
     ProjectCustomId,
     UpdateName { optional: bool },
     Enabled,
@@ -177,9 +176,6 @@ impl Parameter for Field {
             Self::TransactionId => json!({"default": null, "validator": "UID", "optional": true}),
             Self::KeyWithEmptyDefault => json!({"default": "", "validator": "Key"}),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
-            Self::SpatialDefault(kind) => json!({
-                "validator":kind,"default":null,"nullable":true,"optional":true,
-            }),
             Self::NewKey => json!({
                 "validator":"Key","default":null,"optional":true,"nullable":true,"injections":["dbForProject"],
             }),
@@ -755,6 +751,39 @@ impl utopia_validators::object::Validator for ColumnKey {
 
     fn is_valid(&self, value: &Value) -> bool {
         value.as_str().is_some_and(|key| self.0.accepts(key.as_bytes()))
+    }
+}
+
+/// `new Spatial($type)`, for coordinates: PHP's actions take no text here.
+struct Coordinates(utopia_database::validator::spatial::Spatial);
+
+impl utopia_validators::object::Validator for Coordinates {
+    fn description(&self) -> String {
+        self.0.description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value.is_array() && self.0.is_valid(&utopia_database::value::from_plain(php_std::Value::from_json(value)))
+    }
+}
+
+/// The default of a spatial column.
+pub(super) struct SpatialDefault(pub super::schema::spatial::Kind);
+
+impl Parameter for SpatialDefault {
+    fn metadata(&self) -> Value {
+        json!({"validator":self.0.validator(),"default":null,"nullable":true,"optional":true})
+    }
+}
+
+impl Input for SpatialDefault {
+    type Output = utopia_database::Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        use utopia_database::validator::spatial::Spatial;
+        let value =
+            sent(context, name, true, &utopia_validators::object::Nullable(Coordinates(Spatial::new(self.0.name()))))?;
+        Ok(utopia_database::value::from_plain(php_std::Value::from_json(&value)))
     }
 }
 

@@ -1503,6 +1503,18 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/url/:key,
         POST /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship,
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/point,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/point/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/line,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/line/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/polygon,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/polygon/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/point,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/point/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/line,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1649,6 +1661,7 @@ jobs:
           schema+='|UpdateBigIntFromEveryCreationPath|UpdateIntegerAttributeWidensRange|AttributeBooleanDefault|InvalidDocumentStructure|BigIntColumnBoundOutOfRangeStatesTheInt64Range'
           schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
           schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
+          schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'

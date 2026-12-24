@@ -165,6 +165,14 @@ impl Api {
         }
     }
 
+    /// `getSpatialTypeNotSupportedException()`.
+    pub fn spatial_type_unsupported(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeTypeNotSupported,
+            Api::Tables => ErrorType::ColumnTypeNotSupported,
+        }
+    }
+
     /// `getColumnLimitException()`.
     pub fn column_limit(self) -> ErrorType {
         match self {
