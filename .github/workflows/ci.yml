@@ -1319,6 +1319,9 @@ jobs:
           sparse-checkout: |
             .cargo
             crates
+            apps/task-schedule-alerts
+            apps/task-schedule-executions
+            apps/task-schedule-functions
             apps/task-stats-resources
             app/assets/security
             app/assets/fonts
