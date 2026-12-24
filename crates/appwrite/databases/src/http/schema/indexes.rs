@@ -1,17 +1,17 @@
 //! `Modules/Databases/Http/Databases/Collections/Indexes/{Create,Delete}.php`, which TablesDB's
 //! actions extend. The databases worker builds and drops the index.
 
-use appwrite_core::database::documents::sequence_text;
+use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules;
 use appwrite_core::{Error, ErrorType, Result};
 use http::StatusCode;
+use php_std::types::ArrayKey;
 use utopia_database::capability::Capability;
 use utopia_database::validator::index_definition::IndexDefinition;
 use utopia_database::value::{list, to_text};
 use utopia_database::{Database, Document, Kind, PermissionType, Query, Value};
 use utopia_http::Response;
-use utopia_query::ArrayKey;
 
 use super::definitions::Owner;
 use super::job::{Fields, Job, Operation};
@@ -121,7 +121,7 @@ pub(in crate::http) async fn create(
 /// the other.
 async fn unavailable(db: &Database, owner: Owner<'_>, columns: &[String]) -> Result<Option<String>> {
     let mut queries = owner.queries();
-    queries.push(Query::equal("key", columns.iter().map(String::as_str)));
+    queries.push(Query::equal("key", columns.to_vec()));
     queries.push(Query::limit(columns.len() as i64));
     let stored = db.authorization().skip(db.find("attributes", queries, PermissionType::Read)).await?;
     let available =
@@ -159,7 +159,7 @@ pub(in crate::http) async fn delete(
 
     owner.event(context, database_id);
     context.event_param("indexId", index.id());
-    context.event_payload(&model::index(api, &index)?);
+    context.event_payload(&rules::Payload(&model::index(api, &index)?));
     publish(context, api, owner, &index, Operation::DeleteIndex).await?;
     Ok(context.no_content())
 }

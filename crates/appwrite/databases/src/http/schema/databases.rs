@@ -2,6 +2,7 @@
 
 use std::sync::LazyLock;
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules;
 use appwrite_core::{Error, ErrorType, Result};
@@ -140,7 +141,7 @@ pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, id: &str) -
 
     context.event_param("databaseId", document.id());
     context.event_database(&document);
-    context.event_payload(&model::database(&document)?);
+    context.event_payload(&rules::Payload(&model::database(&document)?));
     Job {
         operation: Operation::DeleteDatabase,
         database: &document,

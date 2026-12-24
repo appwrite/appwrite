@@ -6,15 +6,15 @@ use appwrite_core::database::formats::{BIGINT_RANGE, FLOAT_RANGE, INT_RANGE};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::validators::LIMIT_ARRAY_PARAMS_SIZE;
 use appwrite_core::{Error, ErrorType, Result};
+use php_std::types::ArrayKey;
 use php_std::value::truthy;
 use serde_json::Value as Json;
 use utopia_database::database::{LENGTH_KEY, MAX_ARRAY_INDEX_LENGTH};
 use utopia_database::validator::datetime::Datetime;
 use utopia_database::validator::key::Key;
-use utopia_database::value::{from_plain, to_text};
+use utopia_database::value::{Array, from_plain, to_text};
 use utopia_database::{Attribute, Document, Index, Query, Value};
 use utopia_emails::EmailValidator;
-use utopia_query::{Array, ArrayKey};
 use utopia_validators::object::{Float, Integer, Ip, IpVersion, Text, Url, Validator};
 
 use crate::api::Parents;

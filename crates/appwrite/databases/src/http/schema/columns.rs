@@ -1,7 +1,9 @@
 //! `Modules/Databases/Http/Databases/Collections/Attributes/Delete.php`, which TablesDB's action
 //! extends. The databases worker drops the column.
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
+use appwrite_core::response::rules::Payload;
 use appwrite_core::{Error, Result};
 use utopia_database::capability::Capability;
 use utopia_database::validator::index_dependency::IndexDependency;
@@ -55,7 +57,7 @@ pub(in crate::http) async fn delete(
     context.event_param("attributeId", column.id());
     context.event_param("columnId", column.id());
     let payload = model::attribute(context, api, column.clone())?;
-    context.event_payload(&payload);
+    context.event_payload(&Payload(&payload));
     Job {
         operation: Operation::DeleteAttribute,
         database: owner.database,

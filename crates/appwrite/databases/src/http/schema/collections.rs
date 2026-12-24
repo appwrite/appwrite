@@ -1,12 +1,14 @@
 //! `Modules/Databases/Http/Databases/Collections/{Create,Update,Delete}.php`, which TablesDB's actions
 //! extend.
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules;
 use appwrite_core::{Error, ErrorType, Result};
 use http::StatusCode;
 use serde_json::Value as Json;
-use utopia_database::capability::{Capability, Feature};
+use utopia_database::adapter::Feature;
+use utopia_database::capability::Capability;
 use utopia_database::collection::Update as CollectionUpdate;
 use utopia_database::database::BATCH_SIZE;
 use utopia_database::validator::index_definition::IndexDefinition;
@@ -79,12 +81,12 @@ pub(in crate::http) async fn create(
             Collection::create(&*table, "", columns, indexes, Some(permissions), security, Default::default())?;
         data.create_collection(definition).await.map_err(|error| match error.kind() {
             Kind::Duplicate => api.already_exists(&id),
-            Kind::Index => Error::with_message(api.index_invalid(), error.message()),
+            Kind::Index => Error::with_message(api.index_invalid(), error.message().to_owned()),
             // Only the columns' count and width are left to refuse, and the message tells which.
-            Kind::Limit => Error::with_message(api.column_limit(), error.message()),
+            Kind::Limit => Error::with_message(api.column_limit(), error.message().to_owned()),
             _ => error.into(),
         })?;
-        Ok((column_documents, index_documents))
+        Ok::<_, Error>((column_documents, index_documents))
     }
     .await;
     let (column_documents, index_documents) = match created {
@@ -284,7 +286,7 @@ pub(in crate::http) async fn delete(
     context.event_database(&parent);
     context.event_param(api.group_param(), document.id());
     let payload = model::unmeasured_collection(context, api, &document)?;
-    context.event_payload(&payload);
+    context.event_payload(&rules::Payload(&payload));
     Job {
         operation: Operation::DeleteCollection,
         database: &parent,
