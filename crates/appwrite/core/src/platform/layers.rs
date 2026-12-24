@@ -408,6 +408,7 @@ where
             unfinished.finished();
             let matched = response.extensions_mut().remove::<Matched>();
             let forwarded = response.extensions_mut().remove::<crate::fallback::Forwarded>();
+            let undelivered = response.extensions_mut().remove::<crate::fallback::Undelivered>();
             let served = Served {
                 method: &method,
                 scheme: &scheme,
@@ -418,6 +419,7 @@ where
                 duration: start.elapsed(),
                 pool_wait: pools.wait(),
                 forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
+                undelivered: undelivered.as_ref(),
                 auth: &auth,
             };
             http.ended(&served);
@@ -1023,6 +1025,9 @@ mod tests {
             let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
             let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
             let response = service.call(request).await.unwrap();
+            let undelivered = response.extensions().get::<crate::fallback::Undelivered>().unwrap();
+            let kind = first_try.unwrap_or("unconfirmed");
+            assert_eq!((undelivered.reason.as_str(), undelivered.kind), ("disabled", kind), "{endpoint}");
             let answered = (response.status_code(), Fallback::declined(&response));
             assert_eq!(answered, (if unknown { 500 } else { 503 }, false), "{endpoint}");
             let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
