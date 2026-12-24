@@ -89,13 +89,13 @@ impl Module for Messaging {
 mod tests {
     use super::*;
 
-    /// `Modules/Messaging/Services/Http.php`: the routes served here, in the order it adds them.
+    /// `Modules/Messaging/Services/Http.php`: the routes with a Rust handler, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Messaging.routes();
         let routes: Vec<(&str, &str, &str, &str)> = routes
             .iter()
-            .filter(|route| route.is_rust())
+            .filter(|route| route.is_rust() || route.is_ready())
             .map(|route| (route.method().as_str(), route.path(), route.name(), route.sdk_method()))
             .collect();
         let expected = [
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn other_writes_are_documented_in_service_order_and_stay_on_php() {
         let routes = Messaging.routes();
-        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
+        let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust() && !route.is_ready()).collect();
         let expected = [
             "createMailgunProvider",
             "updateMailgunProvider",

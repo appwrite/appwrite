@@ -1,4 +1,4 @@
-//! Each route the module serves against the PHP action that serves it today
+//! Each route with a Rust handler against the PHP action of the same path
 //! (`src/Appwrite/Platform/Modules/Messaging/Http`): method and path, name, SDK method, scopes,
 //! groups, the `resourceType` label, no `usage.resource`, and the params in declaration order,
 //! for reads and subscribers with their validators.
@@ -72,7 +72,7 @@ fn every_route_is_its_php_action() {
         ("Messages/Push/Update.php", "RESOURCE_TYPE_MESSAGES"),
         ("Messages/Delete.php", "RESOURCE_TYPE_MESSAGES"),
     ];
-    let routes: Vec<_> = Messaging.rust_routes().collect();
+    let routes: Vec<_> = Messaging.routes().into_iter().filter(|route| route.is_rust() || route.is_ready()).collect();
     assert_eq!(routes.len(), files.len());
     for (route, (file, resource)) in routes.iter().zip(files) {
         let source = php(file);
