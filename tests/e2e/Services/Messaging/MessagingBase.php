@@ -3074,6 +3074,24 @@ trait MessagingBase
 
         $this->assertEquals(201, $withFilesRead['headers']['status-code']);
 
+        // Test for FAILURE
+        $missing = [
+            'storage_bucket_not_found' => "missing:{$fileId}",
+            'storage_file_not_found' => "{$bucketId}:missing",
+        ];
+        foreach ($missing as $type => $image) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $withFilesRead['body']['$id'], [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ], [
+                'image' => $image,
+            ]);
+
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame($type, $response['body']['type']);
+        }
+
         // Create Push
         $response = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', [
             'content-type' => 'application/json',
