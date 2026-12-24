@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use appwrite_core::database::project::Project;
 use appwrite_core::database::{Connections, Databases, filters};
+use appwrite_core::runtimes::Stages;
 use appwrite_runtimes::RuntimeRegistry;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -258,6 +259,7 @@ async fn world(scenario: Scenario) -> World {
         http_client: smart_http::http_client(),
         signing_key: "signing-key".into(),
         runtimes: RuntimeRegistry::for_arch(None, &[]),
+        stages: Stages::default(),
     };
     World { ctx, platform, project, requests, usage }
 }
@@ -335,6 +337,38 @@ async fn a_build_is_submitted_and_takes_over_the_activation() {
     );
     // The Jobs worker meters a build it finishes
     assert!(world.usage.lock().unwrap().is_empty());
+}
+
+/// The shipped schedule, enforced, with these dates for the function's runtime.
+async fn stages(dates: Json) -> Stages {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/config/runtime-stages.json");
+    Stages::load("enabled", file.as_ref(), &json!({ "node-22": dates }).to_string()).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_frozen_runtime_is_refused_before_the_provider_is_asked_for_anything() {
+    let mut world = world(Scenario::Healthy).await;
+    world.ctx.stages = stages(json!({ "frozenAt": "2026-01-01" })).await;
+    world.process().await.unwrap();
+
+    let deployment = world.read("deployments", "new").await;
+    assert_eq!(deployment["status"], "failed");
+    let logs = deployment["buildLogs"].as_str().unwrap();
+    assert!(logs.contains("Runtime \"node-22\" is frozen since January 1, 2026"), "{logs}");
+    assert_eq!(world.active().await, ["live", "other", "new"]);
+    assert!(world.sent("GET /api/v1/repositories/42").is_empty());
+    assert!(world.sent("POST /v1/jobs").is_empty());
+}
+
+#[tokio::test]
+async fn a_build_on_a_deprecated_runtime_starts_with_a_warning() {
+    let mut world = world(Scenario::Healthy).await;
+    world.ctx.stages = stages(json!({ "deprecatedAt": "2026-01-01" })).await;
+    world.process().await.unwrap();
+
+    let jobs = world.sent("POST /v1/jobs");
+    let command = jobs[0]["command"].as_str().unwrap();
+    assert!(command.starts_with("'echo' 'Warning: runtime \"node-22\" has reached its end of life"), "{command}");
 }
 
 #[tokio::test]

@@ -49,8 +49,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     } else {
         user.sessions.iter().find(|s| s.id == session_id)
     };
+    // A JWT that expires as it is issued cannot be signed.
     if duration <= 0 {
-        return Err(Error::internal("Invalid maxAge"));
+        return Err(Error::invalid_param("duration", "Value must be a valid range between 1 and 3,600"));
     }
     let token = context.session_jwt(&user.id, session.map(|s| s.id.as_str()).unwrap_or_default(), duration);
     Ok(context.created(&JwtModel { jwt: &token }))

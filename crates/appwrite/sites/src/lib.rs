@@ -56,6 +56,7 @@ mod tests {
             ("PUT", "/v1/sites/:siteId", "updateSite", "update"),
             ("DELETE", "/v1/sites/:siteId", "deleteSite", "delete"),
             ("GET", "/v1/sites/frameworks", "listFrameworks", "listFrameworks"),
+            ("GET", "/v1/sites/runtimes", "listRuntimes", "listRuntimes"),
             ("POST", "/v1/sites/:siteId/deployments", "createDeployment", "createDeployment"),
             ("POST", "/v1/sites/:siteId/deployments/template", "createTemplateDeployment", "createTemplateDeployment"),
             ("POST", "/v1/sites/:siteId/deployments/vcs", "createVcsDeployment", "createVcsDeployment"),
@@ -102,7 +103,7 @@ mod tests {
     fn routes_carry_the_php_labels() {
         for route in Sites.routes() {
             let groups: &[Group] = match route.name() {
-                "listFrameworks" | "listTemplates" | "getTemplate" => &[Group::Api],
+                "listFrameworks" | "listRuntimes" | "listTemplates" | "getTemplate" => &[Group::Api],
                 _ => GROUPS,
             };
             assert_eq!(route.groups(), groups, "{}", route.path());
@@ -202,7 +203,11 @@ mod tests {
                 "{}",
                 route.path()
             );
-            let scopes: &[&str] = if route.path().contains("/logs") { LOG_READ } else { READ };
+            let scopes: &[&str] = match route.name() {
+                "listRuntimes" => &["public"],
+                _ if route.path().contains("/logs") => LOG_READ,
+                _ => READ,
+            };
             assert_eq!(route.scopes(), scopes, "{}", route.path());
         }
     }

@@ -6,7 +6,7 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::{Attributes, Session, User};
+use appwrite_core::database::documents::{Attributes, User};
 use appwrite_core::params;
 use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_AUTH_SESSION,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create email password session",
     description: "/docs/references/account/create-session-email-password.md",
@@ -115,6 +115,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.authorization().add_role(&user_role(&user.id));
 
     let db = context.db()?;
+    context.commit();
     let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Json::Null);
     if policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
         // Every sign-in records the outcome; only the `sessions` option refuses the sign-in.
@@ -165,8 +166,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     session.put("$permissions", owner_permissions(&user.id));
     let session = db.create_document("sessions", session).await?;
     db.purge_cached_document("users", &user.id).await?;
-    let typed = Session::from(&session);
-    let response = base::respond(context, Issued { user: user.clone(), session, secret, expire }, device).await?;
-    base::session_alert(context, &user, &typed).await;
+    let issued = Issued { user: user.clone(), session: session.clone(), secret, expire };
+    let response = base::respond(context, issued, device).await?;
+    base::session_created(context, &user, &session).await;
     Ok(response)
 }

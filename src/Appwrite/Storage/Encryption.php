@@ -38,12 +38,10 @@ final readonly class Encryption
     private const int TAG_LENGTH = 16;
 
     /**
-     * @param Document $bucket the bucket the file was read from
-     * @param Document $project the project the bucket belongs to
+     * @param Document $project the project the file belongs to
      */
     public function __construct(
         private Document $file,
-        private Document $bucket,
         private Document $project,
         private Keys $projectKeys,
     ) {
@@ -68,16 +66,16 @@ final readonly class Encryption
     }
 
     /**
-     * The file's key, unwrapped from its envelope. A key wrapped by a project key only opens for the
-     * project, bucket and file it was created for.
+     * The file's key, unwrapped from its envelope. A key wrapped by a project key opens only with a
+     * key of the project the file belongs to.
      *
      * @param array{key: string, version?: string, projectKey?: mixed} $envelope
      */
-    public static function cipher(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
+    public static function cipher(array $envelope, Keys $projectKeys, Document $project, string $fileId): Cipher
     {
         // Present at all, as Rust reads it: a null projectKey must not fall back to the master key
         if (\array_key_exists('projectKey', $envelope)) {
-            return self::unwrap($envelope, $projectKeys, $project, $bucket, $fileId);
+            return self::unwrap($envelope, $projectKeys, $project, $fileId);
         }
 
         $wrapped = \base64_decode($envelope['key'], true);
@@ -152,7 +150,6 @@ final readonly class Encryption
             $this->file->getAttribute('metadata', [])['encryption'] ?? throw new Exception(Exception::GENERAL_SERVER_ERROR, 'File ' . $this->file->getId() . ' has no encryption key'),
             $this->projectKeys,
             $this->project,
-            $this->bucket,
             $this->file->getId(),
         );
     }
@@ -160,7 +157,7 @@ final readonly class Encryption
     /**
      * @param array{key: string, projectKey: mixed} $envelope
      */
-    private static function unwrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
+    private static function unwrap(array $envelope, Keys $projectKeys, Document $project, string $fileId): Cipher
     {
         $unexpected = \array_diff(\array_keys($envelope), self::FIELDS);
         if ($unexpected !== []) {
@@ -187,7 +184,6 @@ final readonly class Encryption
             OPENSSL_RAW_DATA,
             \substr($bytes, 0, self::IV_LENGTH),
             \substr($bytes, -self::TAG_LENGTH),
-            self::context($project, $bucket, $fileId),
         );
 
         if ($key === false) {
@@ -195,15 +191,6 @@ final readonly class Encryption
         }
 
         return new Cipher($key);
-    }
-
-    /**
-     * Binds a wrapped file key to the project, bucket and file it was created for, all ids that never
-     * change, taken from where the file is read rather than from its row.
-     */
-    private static function context(Document $project, Document $bucket, string $fileId): string
-    {
-        return 'appwrite/file-key/1|' . $project->getSequence() . '|' . $bucket->getSequence() . '|' . $fileId;
     }
 
     private function path(): string

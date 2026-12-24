@@ -104,6 +104,7 @@ fn main() -> ExitCode {
             http_client: smart_http::http_client(),
             signing_key,
             runtimes,
+            stages: state.runtime_stages,
         });
 
         start.finish();

@@ -42,6 +42,8 @@ pub const DEFAULT_SRID: i64 = 4326;
 pub const EARTH_RADIUS: i64 = 6_371_000;
 /// How deep relationships are populated (`Database::RELATION_MAX_DEPTH`).
 pub const RELATION_MAX_DEPTH: i64 = 3;
+/// How many levels of related documents one write may nest in a document.
+pub const RELATION_MAX_NESTING: usize = 32;
 /// How many related ids one query reads (`Database::RELATION_QUERY_CHUNK_SIZE`).
 pub const RELATION_QUERY_CHUNK_SIZE: i64 = 5_000;
 /// The metadata collection (`Database::METADATA`).

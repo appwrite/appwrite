@@ -6,5 +6,6 @@
 !Cargo.lock
 !crates
 !app/config/frameworks.json
+!app/config/runtime-stages.json
 !apps/worker-builds
 **/target

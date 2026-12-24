@@ -7,6 +7,8 @@ use Utopia\Validator\Validator;
 
 class ProjectId extends Validator
 {
+    private const string CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789-';
+
     /**
      * Constructor
      *
@@ -36,7 +38,7 @@ class ProjectId extends Validator
         }
 
         // Must start with a-z or 0-9, followed by a-z, 0-9, or hyphen
-        if (!\preg_match('/^[a-z0-9][a-z0-9-]*$/', $value)) {
+        if ($value === '' || $value[0] === '-' || \strspn($value, self::CHARACTERS) !== \strlen($value)) {
             return false;
         }
 

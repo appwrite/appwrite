@@ -12,10 +12,12 @@ use std::time::Instant;
 use appwrite_core::database::Databases;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::project::Project as CoreProject;
+use appwrite_core::runtimes::Stages;
 use appwrite_runtimes::RuntimeRegistry;
 use serde_json::Value as JsonValue;
 use utopia_cache::Cache;
 use utopia_client::Client;
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Error as DbError, PermissionType, Query, Value as DbValue, datetime};
 use utopia_queue::Publisher;
 use utopia_span::Span;
@@ -114,6 +116,8 @@ pub struct BuildsContext {
     pub signing_key: String,
     /// Resolves the runtime of messages queued before the API did.
     pub runtimes: RuntimeRegistry,
+    /// Refuses frozen runtimes and warns of deprecated ones.
+    pub stages: Stages,
 }
 
 impl BuildsContext {
@@ -268,6 +272,11 @@ impl BuildsContext {
 
         // Execute the core git/source work + jobs-service handoff.
         let run_result: Result<(), BuildError> = async {
+            // Before a template is pushed into the repository.
+            if let Some(reason) = self.stages.refusal(resource.runtime_key(), Timestamp::now(), &resource.collection) {
+                return Err(BuildError::user_facing("function_runtime_frozen", reason));
+            }
+
             let root_dir = smart_http::normalize_root_directory(&resource.provider_root_directory)
                 .map_err(|e| BuildError::user_facing("build_failed", e.to_string()))?;
 
@@ -470,6 +479,8 @@ impl BuildsContext {
                 payload.build_command.clone().unwrap_or_else(|| payload::build_command(resource, &deployment));
             let scopes = payload.scopes.as_deref().unwrap_or(&resource.scopes);
 
+            let notice = self.stages.build_notice(resource.runtime_key(), Timestamp::now(), &resource.collection);
+
             let job_req = jobs::build_job_request(
                 &self.config,
                 &self.signing_key,
@@ -480,6 +491,7 @@ impl BuildsContext {
                 &runtime,
                 spec,
                 &build_command,
+                notice.as_deref(),
                 scopes,
                 &variables,
                 timeout,
@@ -816,16 +828,21 @@ impl BuildsContext {
     ) -> Result<(), String> {
         span.set("deployment.status", "canceled");
         let mut attempts = 0;
+        let line = format!(
+            "\x1b[90m[{}] \x1b[90m[\x1b[0mappwrite\x1b[90m]\x1b[33m Build has been canceled. \x1b[0m\n",
+            now_hms()
+        );
         let updated = loop {
             let deployment = db_for_project
                 .get_document("deployments", deployment_id, Vec::new(), false)
                 .await
                 .map_err(|e| format!("Failed reading canceled deployment: {e}"))?;
-            let prev = deployment.string("buildLogs").unwrap_or_default();
-            let date = now_hms();
-            let logs = truncate_build_logs(&format!(
-                "{prev}\x1b[90m[{date}] \x1b[90m[\x1b[0mappwrite\x1b[90m]\x1b[33m Build has been canceled. \x1b[0m\n"
-            ));
+            let mut logs = deployment.string("buildLogs").unwrap_or_default();
+            // An attempt whose commit result is unknown may have added the line already.
+            if attempts == 0 || !logs.contains(&line) {
+                logs.push_str(&line);
+            }
+            let logs = truncate_build_logs(&logs);
             let mut updates = Document::empty();
             let _ = updates.set("buildLogs", DbValue::from(logs.as_str()));
             match db_for_project.update_document("deployments", deployment_id, updates).await {

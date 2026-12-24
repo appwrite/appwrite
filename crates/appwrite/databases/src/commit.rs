@@ -24,6 +24,7 @@ use appwrite_core::{Error, ErrorType, Result};
 use crate::Api;
 use crate::api::Parents;
 use crate::transaction::{fields, text};
+use crate::unported::Unported;
 use crate::write::{database_context_of, has_operator};
 
 /// What `stripResponseMetadata()` removes from a staged document.
@@ -310,6 +311,22 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
     Ok(Some(Plan { database, collections: collections.into_iter().map(|(_, parents)| parents).collect(), operations }))
 }
 
+/// Why [`plan`] declines `logs`: staged updates or upserts that set permissions, single or in bulk,
+/// are told apart.
+pub(crate) fn refused(logs: &[Document]) -> Unported {
+    let sets = |row: Array| row.get_str("$permissions").is_some();
+    let permissions = |log: &Document| {
+        let Some(data) = log.get("data").and_then(fields) else { return false };
+        match text(log.get("action")).as_str() {
+            "update" | "upsert" => sets(data),
+            "bulkUpsert" => data.values().filter_map(fields).any(sets),
+            "bulkUpdate" => data.get_str("data").and_then(fields).is_some_and(sets),
+            _ => false,
+        }
+    };
+    if logs.iter().any(permissions) { Unported::TransactionPermissions } else { Unported::Transaction }
+}
+
 /// The document of `collection` whose `$sequence` is `sequence`, read without authorization.
 async fn find(db: &Database, collection: &str, sequence: &str) -> Result<Document> {
     let queries = vec![Query::equal("$sequence", [sequence.to_owned()]), Query::limit(1)];
@@ -369,6 +386,24 @@ pub(crate) struct Failure<'a> {
     error: Box<utopia_database::Error>,
     operation: Option<&'a Operation>,
     missing_field: bool,
+}
+
+impl Failure<'_> {
+    /// Whether the commit's result is unknown.
+    pub fn unconfirmed(&self) -> bool {
+        std::iter::successors(Some(&*self.error), |error| error.previous()).any(|e| e.kind() == Kind::Unconfirmed)
+    }
+
+    /// What a commit refused as a conflict ran into. `None` for any other failure.
+    pub fn conflict(&self) -> Option<&'static str> {
+        if self.error.is_a(Kind::Duplicate) {
+            Some("duplicate")
+        } else if self.error.is_a(Kind::Conflict) {
+            Some("changed")
+        } else {
+            None
+        }
+    }
 }
 
 /// Run an upsert, or the create of the row `create` names. With a `slot`, keep the image it wrote

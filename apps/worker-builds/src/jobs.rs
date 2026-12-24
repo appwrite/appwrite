@@ -259,6 +259,7 @@ pub fn build_job_request(
     runtime: &RuntimeInfo,
     spec: SpecInfo,
     build_command: &str,
+    notice: Option<&str>,
     scopes: &[String],
     variables: &Variables,
     timeout_secs: i64,
@@ -510,10 +511,9 @@ pub fn build_job_request(
     } else {
         format!("'/usr/local/server/helpers/build.sh' {}", shell_quote(build_command))
     };
-    let command = match stage_cmd {
-        Some(stage) => format!("{stage} && {build_sh}"),
-        None => build_sh,
-    };
+    // A deprecated runtime still builds, and its build log says from when it won't.
+    let notice = notice.map(|notice| format!("'echo' {}", shell_quote(notice)));
+    let command = [stage_cmd, notice, Some(build_sh)].into_iter().flatten().collect::<Vec<_>>().join(" && ");
 
     // Environment variables: user vars first, then system vars overriding them, then storage defaults
     // (using PHP `+` semantics for storage_env so explicit user vars like npm_config_audit win).
@@ -738,6 +738,7 @@ mod tests {
             &runtime,
             SpecInfo { cpus: 0.5, memory: 512 },
             "npm run build",
+            Some("Node's end of life"),
             &[],
             &Variables { fingerprint: "secrets-hash".into(), ..Default::default() },
             900,
@@ -747,6 +748,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(req.id, "proj-1-dep-1-build");
+        assert_eq!(
+            req.command,
+            r"'echo' 'Node'\''s end of life' && '/usr/local/server/helpers/build.sh' 'npm run build'"
+        );
         // tanstack-start enforces 4096 MiB minimum build memory
         assert_eq!(req.memory, 4096);
         assert_eq!(req.environment.get("OPEN_RUNTIMES_BUILD_COMPRESSION").map(String::as_str), Some("skip"));

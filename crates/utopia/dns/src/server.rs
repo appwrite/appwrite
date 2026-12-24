@@ -8,7 +8,7 @@ use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, Value};
 
 use crate::Error;
 use crate::adapter::Adapter;
-use crate::message::{Message, RCODE_FORMERR, RCODE_NOTIMP, RCODE_SERVFAIL};
+use crate::message::{Edns, MAX_EDNS_SIZE, Message, RCODE_BADVERS, RCODE_FORMERR, RCODE_NOTIMP, RCODE_SERVFAIL};
 use crate::query::{Protocol, Query};
 use crate::resolver::Resolver;
 
@@ -27,6 +27,8 @@ pub type ErrorHandler = Box<dyn Fn(&Error) + Send + Sync>;
 ///
 /// - A packet whose header decodes but whose sections do not gets
 ///   `FORMERR`; one too short for a header gets no answer.
+/// - A query with [`Edns`] is answered with it, over UDP within what both
+///   sides can take; an EDNS version other than 0 gets `BADVERS`.
 /// - Opcodes other than `QUERY` get `NOTIMP`; a query without a question
 ///   gets `FORMERR`.
 /// - A resolver error, or a response that cannot be encoded, gets
@@ -161,16 +163,31 @@ impl<R: Resolver> Server<R> {
     }
 
     /// Encodes the response, or `SERVFAIL` when it cannot be encoded.
-    fn encode(&self, response: &mut Message, query: &Message, max: usize) -> Vec<u8> {
-        match response.encode(Some(max)) {
+    fn encode(&self, response: &mut Message, query: &Message, max: usize, edns: Option<&Edns>) -> Vec<u8> {
+        match packet(response, max, edns) {
             Ok(packet) => packet,
             Err(error) => {
                 self.report(&error);
                 *response = servfail(query);
-                response.encode(Some(max)).unwrap_or_default()
+                packet(response, max, edns).unwrap_or_default()
             }
         }
     }
+}
+
+fn packet(response: &Message, max: usize, edns: Option<&Edns>) -> Result<Vec<u8>, Error> {
+    match edns {
+        Some(edns) => response.encode_with_edns(Some(max), edns),
+        None => response.encode(Some(max)),
+    }
+}
+
+/// A response without records.
+fn refuse(query: &Message, response_code: u8, max: usize, edns: Option<&Edns>) -> Vec<u8> {
+    Message::response(query.header(), response_code)
+        .build()
+        .and_then(|response| packet(&response, max, edns))
+        .unwrap_or_default()
 }
 
 fn servfail(query: &Message) -> Message {
@@ -182,7 +199,7 @@ fn servfail(query: &Message) -> Message {
 
 impl<R: Resolver> Handler for Server<R> {
     async fn handle(&self, packet: &[u8], ip: &str, port: u16, protocol: Protocol) -> Vec<u8> {
-        let max = protocol.max_response_size();
+        let mut max = protocol.max_response_size();
         let started = Instant::now();
         let message = match Message::decode(packet) {
             Ok(message) => message,
@@ -198,17 +215,23 @@ impl<R: Resolver> Handler for Server<R> {
             }
         };
         self.duration.record(started.elapsed().as_secs_f64(), &[("phase", Value::from("decode"))]);
+        // Answer EDNS with EDNS, and send as much over UDP as both sides can take
+        let requested = Edns::from_message(&message);
+        let edns = requested.map(|requested| Edns { dnssec: requested.dnssec, ..Edns::default() });
+        if let Some(requested) = requested {
+            if protocol == Protocol::Udp {
+                max = max.max(usize::from(requested.size).min(MAX_EDNS_SIZE));
+            }
+            if requested.version != Edns::VERSION {
+                let edns = Edns { extended_response_code: RCODE_BADVERS >> 4, ..Edns::default() };
+                return refuse(&message, RCODE_BADVERS & 0xF, max, Some(&edns));
+            }
+        }
         if message.header().opcode != 0 {
-            return Message::response(message.header(), RCODE_NOTIMP)
-                .build()
-                .and_then(|r| r.encode(Some(max)))
-                .unwrap_or_default();
+            return refuse(&message, RCODE_NOTIMP, max, edns.as_ref());
         }
         let Some(question) = message.questions().first() else {
-            return Message::response(message.header(), RCODE_FORMERR)
-                .build()
-                .and_then(|r| r.encode(Some(max)))
-                .unwrap_or_default();
+            return refuse(&message, RCODE_FORMERR, max, edns.as_ref());
         };
         let ty = i64::from(question.ty);
         self.queries.add(1, &[("type", Value::Int(ty))]);
@@ -229,7 +252,7 @@ impl<R: Resolver> Handler for Server<R> {
         );
 
         let started = Instant::now();
-        let packet = self.encode(&mut response, &query.message, max);
+        let packet = self.encode(&mut response, &query.message, max, edns.as_ref());
         let code = i64::from(response.header().response_code);
         self.duration.record(
             started.elapsed().as_secs_f64(),

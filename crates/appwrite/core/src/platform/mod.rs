@@ -83,6 +83,20 @@ impl ReadAhead<'_> {
     }
 }
 
+/// A database failure an edition may answer with a type of its own ([`Hooks::database_failure`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatabaseFailure {
+    /// A database pool lent the request no connection in time.
+    PoolExhausted,
+    /// A commit was sent but its result could not be confirmed.
+    CommitUnconfirmed,
+    /// The connection to the database was refused or closed.
+    Unreachable,
+    /// The database gave up a write over a lock another writer held and rolled its transaction
+    /// back.
+    Contention,
+}
+
 /// Audit labels (`audits.event`, `audits.resource`).
 #[derive(Debug, Clone, Copy)]
 pub struct Audit {
@@ -233,6 +247,9 @@ pub struct Labels {
     /// `impersonation`: `None` refuses an impersonator's account writes
     /// only.
     pub impersonation: Option<Impersonation>,
+    /// `adminMode` = `allow`: a console user in admin mode on a project may call this account
+    /// write; without it, the write is refused.
+    pub admin_mode: bool,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -255,6 +272,9 @@ pub struct Labels {
     /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
     /// through the request's project database, the cache or the publishers.
     pub dry_run: bool,
+    /// Rust only: the refusals a live process answers on the route are logged
+    /// ([`crate::telemetry::log_refused`]).
+    pub log_refusals: bool,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
@@ -280,6 +300,7 @@ impl Labels {
         authentication: None,
         session_allow_active: false,
         impersonation: None,
+        admin_mode: false,
         error_page: false,
         any_origin: false,
         cache: false,
@@ -288,6 +309,7 @@ impl Labels {
         cache_params: None,
         cache_negotiate: &[],
         dry_run: false,
+        log_refusals: false,
         resource_type: None,
         usage_resource: "",
         read_ahead: None,
@@ -788,6 +810,12 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The platform the request's mail is sent for (`$platform`), whose name, logo and links it
+    /// carries, in place of CE's (`app/config/platform.php`).
+    fn mail_platform(&self, _context: &Context) -> Option<Value> {
+        None
+    }
+
     /// Headers the edition appends to CE's CORS allow and expose lists (`app/config/cors.php`).
     fn cors(&self) -> crate::network::CorsAdditions {
         crate::network::CorsAdditions::default()
@@ -816,6 +844,17 @@ pub trait Hooks: Send + Sync + 'static {
     /// document holds it or as its default. Cloud's `Site` model adds `analyticsEnabled` and
     /// `analyticsPropertyId`. None by default.
     fn site_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's `proxyRule` model adds after CE's, each rendered as the rule
+    /// document holds it or as its default. None by default.
+    fn rule_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's rule list filters and orders on besides CE's. None by default.
+    fn rule_filters(&self) -> &'static [crate::database::collections::Field] {
         &[]
     }
 
@@ -861,10 +900,11 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
-    /// Synchronous edition listeners for the PHP EmailVerified event. Invitation
-    /// acceptance invokes them after the transaction commits and before the response.
-    fn email_verified<'a>(&'a self, _project: &'a Project, _user: &'a User) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async { Ok(()) })
+    /// The listeners of the event bus, in the order they run, made once at boot
+    /// (`app/listeners.php`). An edition's list takes CE's from [`crate::bus::listeners`],
+    /// without the listeners it replaces, and adds its own after them.
+    fn listeners(&self) -> Vec<Box<dyn crate::bus::Listener>> {
+        crate::bus::listeners()
     }
 
     /// Sends a verified webhook this region has nothing to do for to the edition's other regions
@@ -889,12 +929,33 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Runs once the action of an `api` request succeeded, before its response is sent, which it may
+    /// add headers and cookies to: `context.user` is the one the action set. The client waits for it,
+    /// so it does nothing unless the request needs it. It cannot fail the request, whose writes are
+    /// made. Not called for a failed request, a response a hook sent or in shadow mode. Nothing by
+    /// default.
+    fn responding<'a>(&'a self, _context: &'a Context, _response: &'a mut Response) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
+    /// its context exists: `context.user` is the one the action set. Keep small owned values, not
+    /// the context. Not called for a failed request or in shadow mode, which run no such hook.
+    fn finishing(&self, _context: &Context) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+        None
+    }
+
     /// Runs after a successful `api` request's shutdown work, in the same background task: the
     /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
     /// has no shutdown work.
     fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
+
+    /// Runs for each slow answer of this process ([`crate::telemetry::slow`]), a failed one too,
+    /// before it is sent: an edition starts a task for what takes time. Not called for a request
+    /// PHP served, one without a project, or in shadow mode.
+    fn slow_answer(&self, _answer: SlowAnswer) {}
 
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
@@ -967,14 +1028,23 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
-    /// The type a request is answered with when a database pool lent it no connection in time
-    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
-    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
-    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
-    /// write). `may_have_applied` is whether a write or transaction of the request got a
-    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
-    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
-    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    /// The type a request that ended in `failure` ([`crate::Error::database_failure`]) is
+    /// answered with, for an edition with types of its own (Cloud's `Pool` throws
+    /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
+    /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
+    /// whether an earlier write or transaction of the request may be stored
+    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
+    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
+        None
+    }
+
+    /// The type a request of `method` and `route` is answered with when it was handed to PHP
+    /// ([`crate::fallback`]) and may have been served, but no answer came back: the connection
+    /// broke or timed out. Its description is sent whatever its code is. For a route whose
+    /// request must not be repeated blindly. `None`, the default, answers with the refusal, as
+    /// for a request that was never sent.
+    fn handover_unconfirmed(&self, _method: &str, _route: &str) -> Option<crate::ErrorType> {
         None
     }
 
@@ -1036,6 +1106,8 @@ pub struct Finished {
     pub params: Vec<(String, String)>,
     /// The request's authorization, shared by its databases.
     pub authorization: Arc<Authorization>,
+    /// What [`Hooks::finishing`] kept of the request.
+    pub kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 impl Finished {
@@ -1043,6 +1115,22 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A slow answer, as [`Hooks::slow_answer`] sees it.
+pub struct SlowAnswer {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    /// The request's plan ([`Hooks::plan`]).
+    pub plan: Option<Map<String, Value>>,
+    pub route: &'static str,
+    pub status: u16,
+    /// From the request's arrival to its answer.
+    pub total: std::time::Duration,
+    /// How long it held database connections, added up over those held at once.
+    pub connected: std::time::Duration,
+    /// How long it waited for them.
+    pub wait: std::time::Duration,
 }
 
 /// Where [`Hooks::credentials`] runs, in PHP's order.
@@ -1097,6 +1185,20 @@ impl Routes {
     fn disabled(&self, route: &Route) -> bool {
         self.disabled.contains(&(route.method().clone(), route.path()))
     }
+
+    /// Whether a registered `path` is one PHP serves ([`Routes::leave_to_php`]), if it is registered.
+    fn php_serves(&self, method: &Method, path: &str) -> Option<bool> {
+        let id = *self.router.routes(method.as_str())?.get(path.trim_start_matches('/'))?;
+        self.router.get(id).map(|route| Arc::ptr_eq(route, &self.wildcard))
+    }
+
+    /// Has the wildcard answer `path`, so that no Rust route takes it for one of its params:
+    /// `/v1/sites/frameworks` is not the site `frameworks`.
+    fn leave_to_php(&mut self, method: &Method, path: &str) {
+        if !path.contains(':') && self.php_serves(method, path).is_none() {
+            self.router.add(method.clone(), path, self.wildcard.clone());
+        }
+    }
 }
 
 /// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED` or `_APP_RUST_FALLBACK_RETIRED`) names
@@ -1125,7 +1227,8 @@ impl Platform {
         Self { state, routes: Arc::new(routes) }
     }
 
-    /// Registers only the Rust handlers of a module.
+    /// Registers the Rust handlers of a module and leaves the paths it declares for PHP to the
+    /// wildcard.
     ///
     /// # Panics
     ///
@@ -1148,7 +1251,16 @@ impl Platform {
             let route = Arc::new(route);
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.paths.push((route.method().clone(), path));
+                // An edition may serve what CE leaves to PHP.
+                let php = routes.php_serves(route.method(), path) == Some(true);
+                routes.router.set_allow_override(php);
                 routes.router.add(route.method().clone(), path, route.clone());
+                routes.router.set_allow_override(false);
+            }
+        }
+        for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+            for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                routes.leave_to_php(route.method(), path);
             }
         }
         tracing::info!(module = module.name(), "module registered");
@@ -1194,7 +1306,14 @@ impl Platform {
                     gauge.record(self.routes.retired_unmatched.len(), &[("status", "unknown".into())]);
                 }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
-                Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
+                let answering = state.clone();
+                let fallback = Fallback::new(endpoint, state.fallback.clone()).retiring(retired).answering(
+                    move |method, route| {
+                        let kind = answering.hooks.handover_unconfirmed(method, route)?;
+                        Some(hooks::error::described(&answering, kind))
+                    },
+                );
+                Some(Arc::new(fallback))
             }
             _ => None,
         };

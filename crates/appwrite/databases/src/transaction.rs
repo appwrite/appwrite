@@ -80,18 +80,6 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
     Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
 }
 
-/// How many operations are staged in `transaction`, counted up to `cap`
-/// (`findOne('transactionLogs', ...)` of the commit, and the logs it replays).
-pub(crate) async fn staged_count(
-    db: &Database,
-    transaction: &Document,
-    cap: i64,
-) -> std::result::Result<usize, utopia_database::Error> {
-    let queries = vec![Query::equal("transactionInternalId", [sequence_text(transaction)]), Query::limit(cap)];
-    let found = db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?;
-    Ok(found.len())
-}
-
 /// Whether `operations` stage anything in collection `table`: when none do,
 /// `TransactionState::listDocuments()` and `countDocuments()` read the stored rows as a plain
 /// list does. Any operation on the table counts, even one that stages nothing.
@@ -309,6 +297,10 @@ fn upsert(mut state: Staged, fields: Array, document_id: &str) -> Option<Staged>
         Staged::Deleted | Staged::None => {
             let mut document = Document::from_array_unchecked(fields);
             document.put("$id", Value::from(document_id));
+            // Staged without any, a new document reads with none, as it would once stored.
+            if document.get("$permissions").is_none_or(|value| matches!(value, Value::Null)) {
+                document.put("$permissions", Value::Array(Array::new()));
+            }
             Some(if matches!(state, Staged::Deleted) {
                 Staged::Created(document)
             } else {

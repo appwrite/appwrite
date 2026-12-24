@@ -4040,6 +4040,7 @@ dependencies = [
  "lru 0.19.2",
  "serde_json",
  "thiserror",
+ "tracing",
  "utopia-client",
 ]
 

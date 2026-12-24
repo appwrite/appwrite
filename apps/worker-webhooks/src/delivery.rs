@@ -149,7 +149,8 @@ pub async fn deliver_http(req: DeliveryRequest<'_>) -> DeliveryOutcome {
         .header("X-Appwrite-Webhook-Id", &webhook.id)
         .header("X-Appwrite-Webhook-Delivery-Id", delivery_id)
         .header("X-Appwrite-Webhook-Events", events.join(","))
-        .header("X-Appwrite-Webhook-Name", strip_control_characters(&webhook.name))
+        // As bytes: `http` refuses non-ASCII text from a string, and PHP sends the name as UTF-8.
+        .header("X-Appwrite-Webhook-Name", strip_control_characters(&webhook.name).into_bytes())
         .header("X-Appwrite-Webhook-User-Id", user_id)
         .header("X-Appwrite-Webhook-Project-Id", &project.id)
         .header("X-Appwrite-Webhook-Timestamp", &timestamp)

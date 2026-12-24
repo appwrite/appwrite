@@ -40,6 +40,8 @@ LABEL maintainer="team@appwrite.io"
 ARG VERSION=dev
 ENV _APP_VERSION=$VERSION
 
+# Read at startup when _APP_COMPUTE_RUNTIME_STAGES is `announce` or `enabled`.
+COPY app/config/runtime-stages.json /usr/src/code/app/config/runtime-stages.json
 COPY --from=builder /usr/local/bin/worker-builds /usr/local/bin/worker-builds
 
 ENTRYPOINT ["/usr/local/bin/worker-builds"]

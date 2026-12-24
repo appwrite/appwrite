@@ -67,6 +67,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     if probe {
         let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
         let trigger = format!(
@@ -203,6 +205,10 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // An insert has no request to compare with and no earlier value.
+                    assert!(line.contains("requested: None, stored_is_old: None"), "{line}");
+                    // The row is named by its sequence, as the write receipt names it.
+                    assert!(line.contains(" row_sequence=4 ") && !line.contains("linked_row_sequence"), "{line}");
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
@@ -210,6 +216,11 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                         assert!(drift.contains("updateRow") && drift.contains(r#"pre="drift""#));
                         assert!(drift.contains("grant_rows") && drift.contains("unchanged"));
                         assert!(!drift.contains("grant-marker") && !drift.contains("prior"));
+                        // The line carries the receipt of its write.
+                        for field in ["time_ms", "build", "project_sequence", "database_sequence", "table_sequence"] {
+                            assert!(drift.contains(&format!(" {field}=")), "{field}: {drift}");
+                        }
+                        assert!(drift.contains(" row_sequence=") && !drift.contains("linked_row_sequence"), "{drift}");
                         break;
                     }
                 }
@@ -224,11 +235,19 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     if probe {
         let output = log.0.lock().unwrap();
         let logs = String::from_utf8_lossy(&output);
-        assert!(logs.lines().any(|line| line.contains("updateRow")
-            && line.contains(r#"pre="coherent""#)
-            && line.contains(r#"word="match""#)));
-        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
-            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        // A row stored as written is only counted, and so is a committed update.
+        assert!(!logs.contains(r#"word="match""#));
+        for (route, logged) in [
+            ("updateDocument", false),
+            ("updateRow", false),
+            ("createDocument", true),
+            ("createRow", true),
+            ("upsertRow", true),
+            ("incrementDocumentAttribute", true),
+            ("decrementRowColumn", true),
+        ] {
+            let receipt = logs.lines().any(|line| line.contains(route) && line.contains("database write receipt"));
+            assert_eq!(receipt, logged, "{route}");
         }
     }
     assert_eq!(points().len(), expected);
@@ -585,7 +604,9 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
             let delete = format!("DELETE FROM {table} WHERE _uid = 'gone'");
             assert_eq!(sql.raw_mutation(&delete, Default::default()).await.unwrap(), 1);
         }
-        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+        let (found, detail) = snapshot.unwrap().diagnose().await.unwrap();
+        assert_eq!(found, verdict);
+        assert_eq!(detail.map(|detail| detail.is_linked()), (verdict == Verdict::Mismatch).then_some(true));
     }
     // A link by ID writes only the parent. Under nested sampling this
     // must produce a skipped sample even though the linked row exists.
@@ -642,7 +663,7 @@ async fn permission_change_with_preserved_date_is_a_mismatch() {
         result.unwrap();
         let original = db.get_document(table, id, vec![], false).await.unwrap();
         match verdict {
-            Verdict::DriftPreserved => unreachable!("insert snapshots have no locked grant pre-image"),
+            Verdict::DriftPreserved | Verdict::SameDate => unreachable!("insert snapshots have no locked pre-image"),
             Verdict::Match => {}
             Verdict::Mismatch if id == "dates" => {
                 let edit = format!(
@@ -923,5 +944,63 @@ async fn locked_patch_then_delete_is_changed() {
     let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
     assert_eq!(verdict, Verdict::Changed);
     assert!(detail.is_none());
+    support::remove_databases(test);
+}
+
+/// An update whose date the caller sent has its own verdict when a later one sends the same date.
+#[utopia_async::test]
+async fn an_update_knows_whether_its_date_was_sent() {
+    const SENT: &str = "2026-01-01T00:00:00.000+00:00";
+    let test = "readback-date-sent";
+    let seeded = support::seed(&support::pools(test).await).await;
+    let db = &seeded.db;
+    let change = |title: &str, date: Option<&str>| {
+        let mut patch = Document::default();
+        patch.put("title", Value::from(title));
+        if let Some(date) = date {
+            patch.put("$updatedAt", Value::from(date));
+        }
+        db.with_preserve_dates(true, db.update_document(&seeded.books, "dated", patch))
+    };
+    let mut item = support::document("dated", &["any"], &[("title", Value::from("Title"))]);
+    item.put("tags", support::strings(&["novel"]));
+    db.create_document(&seeded.books, item).await.unwrap();
+
+    let (first, snapshot) = capture_update(change("First", Some(SENT))).await;
+    first.unwrap();
+    change("Second", Some(SENT)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!((verdict, detail.unwrap().date_sent()), (Verdict::SameDate, Some(true)));
+
+    // A stored value from before the update stays a mismatch.
+    let (third, snapshot) = capture_update(change("Third", Some(SENT))).await;
+    third.unwrap();
+    change("Second", Some(SENT)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!((verdict, detail.unwrap().date_sent()), (Verdict::Mismatch, Some(true)));
+
+    // So does an attribute the request did not hold.
+    let (untouched, snapshot) = capture_update(change("Untouched", Some(SENT))).await;
+    untouched.unwrap();
+    let mut patch = Document::default();
+    patch.put("title", Value::from("Tagged"));
+    patch.put("tags", support::strings(&["other"]));
+    patch.put("$updatedAt", Value::from(SENT));
+    db.with_preserve_dates(true, db.update_document(&seeded.books, "dated", patch)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    let detail = detail.unwrap();
+    assert_eq!((verdict, detail.date_sent()), (Verdict::Mismatch, Some(true)));
+    assert_eq!(detail.fields().len(), 2);
+
+    // So does any other value without a sent date.
+    let (fourth, snapshot) = capture_update(change("Fourth", None)).await;
+    let date = fourth.unwrap().updated_at().unwrap().to_owned();
+    change("Fifth", Some(&date)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!((verdict, detail.unwrap().date_sent()), (Verdict::Mismatch, Some(false)));
+
+    let (last, snapshot) = capture_update(change("Last", Some(SENT))).await;
+    last.unwrap();
+    assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match);
     support::remove_databases(test);
 }

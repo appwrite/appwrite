@@ -141,7 +141,7 @@ final class EncryptionTest extends TestCase
         $key = \random_bytes(32);
         $iv = \random_bytes(12);
         $tag = '';
-        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($this->project(), 1), OPENSSL_RAW_DATA, $iv, $tag, 'appwrite/file-key/1|1|3|photo', 16);
+        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($this->project(), 1), OPENSSL_RAW_DATA, $iv, $tag, '', 16);
         $envelope = ['key' => \base64_encode($iv . $wrapped . $tag), 'projectKey' => '1:1'];
         $this->device->write($this->root . '/bucket/photo.png', new Stream((new Cipher($key))->encrypt('pixels', 0, true)), 'image/png');
         $database = $this->bucket([
@@ -240,7 +240,7 @@ final class EncryptionTest extends TestCase
     {
         $file = new Document($database->stored['bucket_3']['photo'] ?? $database->rows['bucket_3'][0]->getArrayCopy());
 
-        return new FileEncryption($file, $this->bucketDocument(), $this->project(), $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
+        return new FileEncryption($file, $this->project(), $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
     }
 
     /**
@@ -249,14 +249,6 @@ final class EncryptionTest extends TestCase
     private function project(): Document
     {
         return new Document(['$id' => 'project', '$sequence' => '1', 'encryptionKeyVersion' => 0]);
-    }
-
-    /**
-     * The bucket the doubles hold the file in.
-     */
-    private function bucketDocument(): Document
-    {
-        return new Document(['$id' => 'bucket', '$sequence' => '3']);
     }
 
     /**
