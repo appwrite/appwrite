@@ -286,7 +286,7 @@ test.describe('runtime lifecycle banner (mocked API)', () => {
       banner.getByRole('link', { name: 'Change runtime' }),
     ).toHaveAttribute(
       'href',
-      `/projects/${PROJECT_ID}/sites/${SITE_ID}/settings`,
+      `/projects/${PROJECT_ID}/sites/${SITE_ID}/settings/runtime`,
     )
     if (process.env.RUNTIME_BANNER_SCREENSHOT) {
       // Let the loading splash fade before capturing.
