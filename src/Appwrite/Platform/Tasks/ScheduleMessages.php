@@ -23,7 +23,6 @@ class ScheduleMessages extends Action
 {
     public const UPDATE_TIMER = 3; // seconds between reconciliations
 
-    /** @var callable(string, int, callable): mixed */
     private Locks $locks;
 
     public function __construct()
