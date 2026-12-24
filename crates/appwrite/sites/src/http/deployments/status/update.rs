@@ -53,18 +53,14 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         return Err(context.refuse(Unported::RepositoryReport));
     }
 
-    let now = Timestamp::now();
-    let started = Timestamp::of(deployment.get("buildStartedAt")).unwrap_or(now);
-    let duration = now.unix() - started.unix();
-
-    // The jobs worker appends to the build's log under this lock (`Deployments::lock()`), and would
-    // lose the closing line to a write it did not wait for.
+    // The jobs worker reads and writes the build's log and status under this lock
+    // (`Deployments::lock()`). Either would lose the other's change to a write it did not wait for.
     context.commit();
     let lock = format!("jobs-deployment:{}:{deployment_id}", context.project().sequence);
-    let canceled = context.locks().with_key(&lock, 30, Duration::from_secs(10), cancel(&db, &deployment, duration));
+    let canceled = context.locks().with_key(&lock, 30, Duration::from_secs(10), cancel(&db, &deployment_id));
     let deployment = match canceled.await? {
         Some(canceled) => canceled?,
-        None => cancel(&db, &deployment, duration).await?,
+        None => cancel(&db, &deployment_id).await?,
     };
     deployments::cancel(context, &deployment_id).await;
 
@@ -81,27 +77,31 @@ fn check_running(deployment: &Document) -> Result<()> {
     }
 }
 
-/// Marks the deployment canceled. When it is unknown whether that was stored, the deployment is
-/// read again.
-async fn cancel(db: &Database, deployment: &Document, duration: i64) -> Result<Document> {
-    match db.update_document("deployments", deployment.id(), canceled(deployment, duration)?).await {
-        Err(error) if crate::http::is_uncertain(&error) => {
-            let current = db.get_document("deployments", deployment.id(), Vec::new(), false).await?;
-            if current.is_empty() {
-                return Err(Error::new(ErrorType::DeploymentNotFound));
-            }
-            check_running(&current)?;
-            if current.string_or_empty("status") == "canceled" {
-                return Ok(current);
-            }
-            Ok(db.update_document("deployments", current.id(), canceled(&current, duration)?).await?)
+/// Marks the deployment canceled as it is now: the worker that held the lock may have added to its
+/// log, or completed it. When it is unknown whether that was stored, the deployment is read again.
+async fn cancel(db: &Database, deployment_id: &str) -> Result<Document> {
+    let mut is_retry = false;
+    loop {
+        let deployment = db.get_document("deployments", deployment_id, Vec::new(), false).await?;
+        if deployment.is_empty() {
+            return Err(Error::new(ErrorType::DeploymentNotFound));
         }
-        result => Ok(result?),
+        check_running(&deployment)?;
+        if is_retry && deployment.string_or_empty("status") == "canceled" {
+            return Ok(deployment);
+        }
+        match db.update_document("deployments", deployment_id, canceled(&deployment)?).await {
+            Err(error) if !is_retry && crate::http::is_uncertain(&error) => is_retry = true,
+            result => return Ok(result?),
+        }
     }
 }
 
 /// What marks a build canceled. No worker writes the closing line of its log, so it is added here.
-fn canceled(deployment: &Document, duration: i64) -> Result<Document> {
+fn canceled(deployment: &Document) -> Result<Document> {
+    let ended = Timestamp::now();
+    let started = Timestamp::of(deployment.get("buildStartedAt")).unwrap_or(ended);
+    let duration = ended.unix() - started.unix();
     let now = datetime::now();
     let time = now.get(11..19).unwrap_or_default();
     let logs = format!(

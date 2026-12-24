@@ -67,6 +67,9 @@ pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
     port
 }
 
+/// The locks another process holds, which [`fake_redis`] gives nobody else.
+pub static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
@@ -90,6 +93,7 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
         let name = args.first().map(|a| a.to_uppercase()).unwrap_or_default();
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
+            "SET" if HELD.lock().unwrap().contains(&args[1]) => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
             _ => b"+OK\r\n",
         };

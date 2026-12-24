@@ -668,6 +668,40 @@ async fn a_build_is_canceled() {
     assert_eq!(stack.stopped().len(), 1);
 }
 
+/// The worker holding the lock changes the deployment after the request has read it.
+#[utopia_async::test]
+async fn a_build_is_canceled_as_the_worker_before_left_it() {
+    let stack = Stack::new("cancel_race").await;
+    let project = stack.seeded.platform.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    for (id, status, logs) in [("adding", "building", "[one]\n[two]\n"), ("finished", "ready", "[one]\n[done]\n")] {
+        stack.deploy(id, &[]).await;
+        let lock = format!("jobs-deployment:{}:{id}", sequence_text(&project));
+        support::HELD.lock().unwrap().push(lock.clone());
+        let target = format!("/v1/sites/st1/deployments/{id}/status");
+        let worker = async {
+            while !stack.sent.lock().unwrap().iter().any(|sent| sent[0] == "SET" && sent[1] == lock) {
+                utopia_async::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            let update = Document::from_pairs([("status", Value::from(status)), ("buildLogs", logs.into())]).unwrap();
+            stack.seeded.project.update_document("deployments", id, update).await.unwrap();
+            // The worker's write purges the cache the API shares with it.
+            stack.platform.state().databases.cache().flush().await.unwrap();
+            support::HELD.lock().unwrap().retain(|held| *held != lock);
+        };
+        let (answer, ()) = futures_util::join!(stack.send("PATCH", &target, json!({})), worker);
+        let stored = stack.stored("deployments", id).await;
+        let stored = [stored.string_or_empty("status"), stored.string_or_empty("buildLogs")];
+        if status == "ready" {
+            assert_eq!(answer.refusal(), (400, "build_already_completed"));
+            assert_eq!(stored, [status, logs]);
+        } else {
+            assert_eq!((answer.status, stored[0].as_str()), (200, "canceled"), "{}", answer.body);
+            assert!(stored[1].starts_with(logs) && stored[1].contains("canceled"), "{}", stored[1]);
+        }
+    }
+    assert_eq!(stack.stopped(), ["DELETE /v1/jobs/p1-adding-build"]);
+}
+
 #[utopia_async::test]
 async fn a_deployment_is_deleted_and_taken_off_its_site() {
     let stack = Stack::new("deployment_delete").await;
