@@ -545,12 +545,16 @@ async fn php_serves_what_rust_declines() {
     }
 
     // Test for FAILURE
-    for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
-        let declining = platform(fallback, &[disabled], &[]).await;
+    for disabled in ["databases", route] {
+        let declining = platform(None, &[disabled], &[]).await;
         let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
     }
+    let unreachable = platform(Some("http://127.0.0.1:1".to_owned()), &[route], &[]).await;
+    let answer = support::get(&unreachable, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!((answer.status, answer.kind()), (503, "general_service_unavailable"), "{}", answer.raw);
+    assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
     // `_APP_RUST_FALLBACK_RETIRED`: the route's own refusal answers, though PHP would.
     for retired in ["databases", route] {
         let retiring = platform(Some(php.clone()), &[route], &[retired]).await;
@@ -656,7 +660,8 @@ async fn php_serves_requests_rust_has_no_route_for() {
     }
     let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
     let answer = support::send_json(&unreachable, "PATCH", unrouted, &headers, Some(&json!({}))).await;
-    assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
+    // PHP may have the route, so its absence here says nothing.
+    assert_eq!((answer.status, answer.kind()), (503, "general_service_unavailable"), "{}", answer.raw);
     assert!(sent.lock().unwrap().is_empty(), "unexpected extra request to PHP");
     remove_databases("unrouted");
 }

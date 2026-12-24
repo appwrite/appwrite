@@ -672,7 +672,9 @@ async fn a_lost_callback_is_not_answered_as_a_read() {
     let closed = format!("http://{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap());
     let refused = (405, "general_not_implemented");
     let unavailable = (503, "general_service_unavailable");
-    for (endpoint, effect) in [(endpoint, refused), (closed, unavailable)] {
+    // The page for a path Rust has no route for.
+    let unrouted = (404, "");
+    for (endpoint, effect, unknown) in [(endpoint, refused, unrouted), (closed, unavailable, unavailable)] {
         let platform = platform_configured(
             &stack.pools,
             stack.cache.clone(),
@@ -691,7 +693,7 @@ async fn a_lost_callback_is_not_answered_as_a_read() {
             ("GET", "/v1/account", unavailable),
             ("GET", "/v1/account/sessions/oauth2/callback/github/p1?code=c", effect),
             ("GET", "/v1/account/sessions/oauth2/github/redirect?code=c", effect),
-            ("GET", "/v1/a-path-only-php-knows", effect),
+            ("GET", "/v1/a-path-only-php-knows", unknown),
             ("POST", "/v1/account", effect),
         ] {
             let answer = support::send(&platform, method, target, &[]).await;
