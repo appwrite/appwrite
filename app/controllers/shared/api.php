@@ -22,6 +22,7 @@ use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
+use Appwrite\Utopia\Cache\ResponseCache;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -727,7 +728,7 @@ Http::init()
     ->inject('responseCache')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, callable $responseCache, Document $impersonatorUser, User $targetUser) {
+    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, ResponseCache $responseCache, Document $impersonatorUser, User $targetUser) {
 
         $response->setUser($targetUser);
         $response->setImpersonatorUser($impersonatorUser);
@@ -793,7 +794,7 @@ Http::init()
             $negotiated = ! empty($request->getNegotiatedParams());
             Span::add('storage.cache.key', $key);
             $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $key));
-            [$cache, $fallback] = $responseCache($key);
+            [$cache, $fallback] = $responseCache->get($key);
             Span::add('storage.cache.device', $fallback !== null);
             $timestamp = 60 * 60 * 24 * 180; // Temporarily increase the TTL to 180 day to ensure files in the cache are still fetched.
             $data = $cache->load($key, $timestamp);
@@ -1147,7 +1148,7 @@ Http::shutdown()
     ->inject('dbForProject')
     ->inject('authorization')
     ->inject('responseCache')
-    ->action(function (Route $route, array $params, Request $request, Response $response, Document $project, User $user, Database $dbForProject, Authorization $authorization, callable $responseCache) {
+    ->action(function (Route $route, array $params, Request $request, Response $response, Document $project, User $user, Database $dbForProject, Authorization $authorization, ResponseCache $responseCache) {
         if (! $route->getLabel('cache', false)) {
             return;
         }
@@ -1159,7 +1160,7 @@ Http::shutdown()
         }
 
         $key = $request->cacheIdentifier();
-        [$cache, $fallback] = $responseCache($key);
+        [$cache, $fallback] = $responseCache->get($key);
         $signature = md5($data['payload']);
         $now = DateTime::now();
         $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $key));
