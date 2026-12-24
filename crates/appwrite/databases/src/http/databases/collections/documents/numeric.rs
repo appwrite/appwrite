@@ -204,7 +204,7 @@ pub(crate) async fn change(
         &store,
         mutation,
         |doc| Some(doc),
-        None,
+        Default::default(),
         commit.observer(context, slot.is_ok()),
     );
     let (result, snapshot) = if slot.is_ok() {
