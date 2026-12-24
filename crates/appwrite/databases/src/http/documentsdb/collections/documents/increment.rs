@@ -28,7 +28,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("documentsdb.[databaseId].collections.[collectionId].documents.[documentId].update"),
     audit: Some(Audit { event: "documents.update", resource: "database/{request.databaseId}/collection/{request.collectionId}" }),
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..PRODUCT_LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", before_auth: Some(crate::write::before_auth), ..PRODUCT_LABELS },
     summary: "Increment document attribute",
     description: "/docs/references/documentsdb/increment-document-attribute.md",
     group: "documents",

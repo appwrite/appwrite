@@ -13,7 +13,7 @@ use utopia_database::{Array, Authorization, Database, Document, PermissionType, 
 use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
 
-use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid};
+use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid, Uid};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -130,7 +130,10 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
 
     let db = context.db()?;
     let mut checked = async {
-        let id = ProjectUid.read(context, "transactionId")?;
+        let id = match api {
+            Api::Collections | Api::Tables => ProjectUid.read(context, "transactionId")?,
+            Api::Documents | Api::Vectors => Uid.read(context, "transactionId")?,
+        };
         let operations = read_operations(context, api, "operations")?;
         batch(context, api, &db, id, operations).await
     }

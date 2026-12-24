@@ -23,7 +23,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].create"),
     audit: Some(Audit { event: "database.create", resource: "database/{response.$id}" }),
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{response.$id}", ..PRODUCT_LABELS },
+    labels: Labels { usage_resource: "database/{response.$id}", before_auth: Some(schema::database_route), ..PRODUCT_LABELS },
     summary: "Create database",
     description: "/docs/references/vectorsdb/create.md",
     group: "vectorsdb",

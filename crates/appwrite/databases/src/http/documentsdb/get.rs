@@ -17,7 +17,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "get",
     scopes: &["documentsdb.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}", ..PRODUCT_LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}", before_auth: Some(schema::database_route), ..PRODUCT_LABELS },
     summary: "Get database",
     description: "/docs/references/documentsdb/get.md",
     group: "documentsdb",

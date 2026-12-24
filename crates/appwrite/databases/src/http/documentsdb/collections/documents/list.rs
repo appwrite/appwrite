@@ -1,10 +1,12 @@
 use appwrite_core::platform::params::{Bool, Uid};
-use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::platform::{ActionContext, Context, Labels, Route};
+use appwrite_core::unported::refuse;
 use appwrite_core::{Result, params};
 use utopia_http::{Method, Response};
 
 use crate::http::databases::collections::documents::get::{ProductTransactionId, QUERY_LENGTH, ReadQueries};
 use crate::http::databases::collections::documents::list::{CacheTtl, Page, ProductDatabaseId, list};
+use crate::unported::Unported;
 use crate::{Api, GROUPS, PRODUCT_LABELS};
 
 params! { Params {
@@ -23,7 +25,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "listDocuments",
     scopes: &["documentsdb.documents.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..PRODUCT_LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", before_auth: Some(slow_query_log), ..PRODUCT_LABELS },
     summary: "List documents",
     description: "/docs/references/documentsdb/list-documents.md",
     group: "documents",
@@ -40,4 +42,12 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let page = Page { queries, transaction_id, total, ttl };
 
     list(context, Api::Documents, database_id, collection_id, page).await
+}
+
+/// Cloud's PHP serves this list with its own class, which also logs slow queries.
+fn slow_query_log(context: &mut Context) -> Result<()> {
+    if context.state.config.edition == "cloud" {
+        return Err(refuse(context, Unported::SlowQueryLog));
+    }
+    Ok(())
 }

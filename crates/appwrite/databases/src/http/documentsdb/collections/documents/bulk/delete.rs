@@ -24,7 +24,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     scopes: &["documentsdb.documents.write"],
     audit: Some(Audit { event: "documents.delete", resource: "database/{request.databaseId}/collection/{request.collectionId}" }),
     groups: GROUPS,
-    labels: Labels { abuse: DELETE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..PRODUCT_LABELS },
+    labels: Labels { abuse: DELETE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", before_auth: Some(crate::write::bulk_before_auth), ..PRODUCT_LABELS },
     summary: "Delete documents",
     description: "/docs/references/documentsdb/delete-documents.md",
     group: "documents",

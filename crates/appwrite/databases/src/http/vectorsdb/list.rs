@@ -1,9 +1,9 @@
 use appwrite_core::platform::params::{Bool, Text};
-use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::{Result, ok, params};
 use utopia_http::{Method, Response};
 
-use crate::http::schema::{CatalogQueries, Resource};
+use crate::http::schema::{self, CatalogQueries, Resource};
 use crate::{Api, GROUPS, PRODUCT_LABELS};
 
 params! { Params {
@@ -19,7 +19,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "list",
     scopes: &["vectorsdb.read"],
     groups: GROUPS,
-    labels: PRODUCT_LABELS,
+    labels: Labels { before_auth: Some(schema::database_route), ..PRODUCT_LABELS },
     summary: "List databases",
     description: "/docs/references/vectorsdb/list.md",
     group: "vectorsdb",

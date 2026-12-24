@@ -4,7 +4,7 @@ use appwrite_core::{Result, params};
 use utopia_http::{Method, Response};
 
 use crate::http::databases::transactions::GROUPS;
-use crate::http::databases::transactions::operations::{ProductOperations, stage};
+use crate::http::databases::transactions::operations::{ProductOperations, check_databases, stage};
 use crate::write::WRITE_LIMITS;
 use crate::{Api, PRODUCT_LABELS};
 
@@ -20,7 +20,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "createOperations",
     scopes: &["vectorsdb.documents.write"],
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, ..PRODUCT_LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, before_abuse: Some(|context| Box::pin(check_databases(context, Api::Vectors))), ..PRODUCT_LABELS },
     summary: "Create operations",
     description: "/docs/references/vectorsdb/create-operations.md",
     group: "transactions",
