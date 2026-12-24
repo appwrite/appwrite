@@ -36,7 +36,7 @@ pub(in crate::platform) async fn resolve(context: &mut Context, platform_db: &Da
 }
 
 /// The `projectIdFromPath` resource: the route's `projectId` when the
-/// request path is under `/v1/projects`.
+/// request path is under `/v1/projects` or `/v1/organization/projects`.
 pub(in crate::platform) fn from_path(context: &Context) -> String {
     path_project(&context.request.route_path(), &context.path_params)
 }
@@ -44,13 +44,17 @@ pub(in crate::platform) fn from_path(context: &Context) -> String {
 /// The project in the path when the request came by an old path, `/v1/projects/:projectId/…`,
 /// of a route that has moved elsewhere: it is served whatever project the request names.
 pub(in crate::platform) fn from_old_path(context: &Context) -> Option<String> {
-    let project_id = from_path(context);
-    (!project_id.is_empty() && !context.route.path().starts_with("/v1/projects/")).then_some(project_id)
+    Some(from_path(context)).filter(|project_id| !project_id.is_empty() && has_moved(context.route.path()))
+}
+
+/// Whether the route at `path`, its own, no longer names its project in the path.
+fn has_moved(path: &str) -> bool {
+    !path.starts_with("/v1/projects/") && !path.starts_with("/v1/organization/projects/")
 }
 
 fn path_project(path: &str, params: &[(String, Value)]) -> String {
-    let mut segments = path.split('/').filter(|s| !s.is_empty());
-    if segments.next() != Some("v1") || segments.next() != Some("projects") {
+    let segments: Vec<&str> = path.split('/').filter(|segment| !segment.is_empty()).collect();
+    if !matches!(segments[..], ["v1", "projects", ..] | ["v1", "organization", "projects", ..]) {
         return String::new();
     }
     match params.iter().find(|(k, _)| k == "projectId") {
@@ -110,7 +114,16 @@ mod tests {
         let params = vec![("projectId".to_owned(), Value::String("p1".to_owned()))];
         assert_eq!(path_project("/v1/projects/p1/keys", &params), "p1");
         assert_eq!(path_project("//v1//projects/p1", &params), "p1");
+        assert_eq!(path_project("/v1/organization/projects/p1", &params), "p1");
+        assert_eq!(path_project("/v1/organization/keys/p1", &params), "");
         assert_eq!(path_project("/v1/users", &params), "");
         assert_eq!(path_project("/v1/projects", &[]), "");
+    }
+
+    #[test]
+    fn only_a_moved_route_takes_its_project_from_an_old_path() {
+        assert!(has_moved("/v1/project/platforms"));
+        assert!(!has_moved("/v1/projects/:projectId/stages"));
+        assert!(!has_moved("/v1/organization/projects/:projectId"));
     }
 }
