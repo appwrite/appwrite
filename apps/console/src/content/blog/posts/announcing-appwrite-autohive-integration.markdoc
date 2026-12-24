@@ -2,7 +2,7 @@
 layout: post
 title: "Introducing the Appwrite integration for Autohive"
 description: The Appwrite integration is now in the Autohive Marketplace, so your team's Autohive agents can work with your Appwrite projects and ask before changing data.
-date: 2026-12-23
+date: 2026-12-24
 cover: /images/blog/announcing-appwrite-autohive-integration/cover.avif
 timeToRead: 4
 author: aditya-oberai
@@ -22,7 +22,7 @@ faqs:
   - question: "How do I see what an Autohive agent changed in my Appwrite project?"
     answer: "Open your project's **Activity** tab and click **Via MCP**. Each change the agent made shows up with the reason it gave, since the Appwrite MCP server requires one for every write. See [Record a reason](/docs/advanced/security/audit-logs#reason)."
   - question: "Does the Autohive integration work with self-hosted Appwrite?"
-    answer: "No. It connects to [Appwrite Cloud](/sign-in) through the hosted MCP server. For self-hosted Appwrite, use the [local MCP server](/docs/advanced/self-hosting/mcp) with an AI tool that runs it on your machine."
+    answer: "No. It connects to [Appwrite Cloud](/sign-up) through the hosted MCP server. For self-hosted Appwrite, use the [local MCP server](/docs/advanced/self-hosting/mcp) with an AI tool that runs it on your machine."
 ---
 
 A lot of the people who need your app's data aren't developers. Support needs to check whether a customer verified their email, and ops wants to see which function runs failed overnight. Getting those answers usually means pinging a developer who has to drop what they're doing, or giving someone a Console seat with more access than a quick lookup needs.
@@ -95,4 +95,4 @@ The Appwrite integration is in the Autohive Marketplace now. Connect your accoun
 - [Connect Autohive to Appwrite](/docs/tooling/ai/vibe-coding/autohive)
 - [Learn how the Appwrite MCP server works](/docs/tooling/ai/mcp-servers)
 - [Find Appwrite in the Autohive Marketplace](https://www.autohive.com/marketplace/integrations/appwrite-74091303)
-- [Sign up for Appwrite Cloud](/sign-in)
+- [Sign up for Appwrite Cloud](/sign-up)

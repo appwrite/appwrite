@@ -1,7 +1,7 @@
 ---
 layout: changelog
 title: "Connect Autohive agents to your Appwrite projects"
-date: 2026-12-23
+date: 2026-12-24
 cover: /images/blog/announcing-appwrite-autohive-integration/cover.avif
 tags: mcp, integrations
 ---

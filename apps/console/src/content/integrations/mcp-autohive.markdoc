@@ -2,7 +2,7 @@
 layout: integration
 title: MCP with Autohive
 description: Connect Autohive agents to your Appwrite projects and docs through the hosted Appwrite MCP server
-date: 2026-12-23
+date: 2026-12-24
 featured: true
 isPartner: true
 isNew: true
