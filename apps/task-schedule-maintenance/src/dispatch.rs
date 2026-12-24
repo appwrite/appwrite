@@ -73,7 +73,7 @@ impl Source for Slots {
 }
 
 /// Hands each due moment to the maintenance queue, so a tick never waits on the database or the
-/// deletes queue. `Appwrite\Maintenance\Dispatcher`.
+/// deletes queue.
 pub struct Dispatcher {
     cycle: Cycle,
     region: String,

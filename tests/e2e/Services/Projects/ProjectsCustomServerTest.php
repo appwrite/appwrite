@@ -6,7 +6,6 @@ namespace Tests\E2E\Services\Projects;
 
 use Appwrite\Event\Event;
 use Appwrite\Maintenance\Cohort;
-use Appwrite\Maintenance\Cycle;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
