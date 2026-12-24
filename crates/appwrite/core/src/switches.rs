@@ -1,5 +1,6 @@
 //! What a project can switch on and off: auth methods, services and protocols, from `app/config`.
 use crate::config::Config;
+use crate::platform::Hooks;
 use indexmap::IndexMap;
 use serde::Deserialize;
 
@@ -27,12 +28,15 @@ struct Entry {
 }
 
 impl Switches {
-    pub(crate) async fn load(config: &Config) -> Self {
-        Self {
+    pub(crate) async fn load(config: &Config, hooks: &dyn Hooks) -> Self {
+        let mut switches = Self {
             auth_methods: load(config, "app/config/auth-methods.json").await,
             services: load(config, "app/config/services.json").await,
             protocols: load(config, "app/config/protocols.json").await,
-        }
+        };
+        hooks.switches(&mut switches);
+
+        switches
     }
 }
 

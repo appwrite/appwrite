@@ -1,7 +1,6 @@
 use crate::http::project::inputs::{Enabled, Protocol};
 use crate::http::project::switch::switch;
 use crate::http::project::*;
-use crate::model::Project;
 use crate::unported::project_format;
 use appwrite_core::Result;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
@@ -32,5 +31,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let project = switch(ctx, "apis", &protocol.key, enabled).await?;
     ctx.event_param("protocolId", &protocol.id);
 
-    Ok(ctx.ok(&Project::new(&project, ctx.switches(), ctx.render())))
+    Ok(ctx.ok(&ctx.project_answer(&project)?))
 }
