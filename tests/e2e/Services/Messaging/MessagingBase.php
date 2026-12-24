@@ -2472,6 +2472,21 @@ trait MessagingBase
             'targetId' => $target['body']['$id'],
         ]);
 
+        // A subscriber is read and deleted only through the topic it belongs to
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        foreach ([Client::METHOD_GET, Client::METHOD_DELETE] as $method) {
+            $response = $this->client->call($method, '/messaging/topics/' . $topics['private']['$id'] . '/subscribers/' . $subscriber['body']['$id'], $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame(Exception::SUBSCRIBER_NOT_FOUND, $response['body']['type']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+
         $response = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
