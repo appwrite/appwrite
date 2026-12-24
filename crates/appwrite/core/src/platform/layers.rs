@@ -547,6 +547,7 @@ mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
     use super::*;
+    use crate::fallback::Lost;
 
     /// A shadow request whose long read was shed is answered with the server's busy answer, a
     /// 503 without a body, whatever the route made of the failure (here a 500, or a 200 that
@@ -981,7 +982,7 @@ mod tests {
     }
 
     /// Only a request PHP may have received has an unknown outcome, and it is never sent again. One
-    /// that reached no PHP on either try is refused.
+    /// that reached no PHP on either try was not applied.
     #[utopia_async::test]
     async fn an_unconfirmed_handover_is_answered_as_the_edition_says() {
         use http_body_util::BodyExt;
@@ -1004,9 +1005,12 @@ mod tests {
             let unknown = first_try.is_none();
             let telemetry = MemoryTelemetry::new();
             let mut fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None)).answering(
-                |method, route| {
-                    (method == "POST" && route == "/v1/users")
-                        .then(|| Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "\"unknown\""))
+                |lost, method, route| match lost {
+                    Lost::NotSent => {
+                        Some(Response::json_bytes(http::StatusCode::SERVICE_UNAVAILABLE, "\"unavailable\""))
+                    }
+                    Lost::Unconfirmed => (method == "POST" && route == "/v1/users")
+                        .then(|| Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "\"unknown\"")),
                 },
             );
             // Only here: a slow name lookup must not count as a request that was sent.
@@ -1017,13 +1021,14 @@ mod tests {
             let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
             let response = service.call(request).await.unwrap();
             let answered = (response.status_code(), Fallback::declined(&response));
-            assert_eq!(answered, if unknown { (500, false) } else { (405, true) }, "{endpoint}");
+            assert_eq!(answered, (if unknown { 500 } else { 503 }, false), "{endpoint}");
             let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
-            assert_eq!(body.as_ref(), if unknown { &b"\"unknown\""[..] } else { b"{}" }, "{endpoint}");
+            assert_eq!(body.as_ref(), if unknown { &b"\"unknown\""[..] } else { b"\"unavailable\"" }, "{endpoint}");
             assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), usize::from(unknown), "{endpoint}");
-            // A route the edition has no answer for keeps the refusal.
-            assert_eq!(answer(&mut service, "PUT", &[]).await, (405, true), "{endpoint}");
-            assert_eq!(answer(&mut service, "GET", &[]).await, (405, true), "{endpoint}");
+            // A lost request without an answer of its own keeps the refusal.
+            let other = if unknown { (405, true) } else { (503, false) };
+            assert_eq!(answer(&mut service, "PUT", &[]).await, other, "{endpoint}");
+            assert_eq!(answer(&mut service, "GET", &[]).await, other, "{endpoint}");
             assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), if unknown { 3 } else { 0 }, "{endpoint}");
             assert_eq!(outcomes(&telemetry), ["failed"; 3]);
             assert_eq!(retried(&telemetry), vec![first_try.map(str::to_owned); 3], "{endpoint}");

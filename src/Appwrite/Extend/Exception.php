@@ -51,6 +51,7 @@ class Exception extends \Exception
     public const string GENERAL_PHONE_DISABLED = 'general_phone_disabled';
     public const string GENERAL_PWNED_PASSWORDS_UNAVAILABLE = 'general_pwned_passwords_unavailable';
     public const string GENERAL_CACHE_UNAVAILABLE = 'general_cache_unavailable';
+    public const string GENERAL_SERVICE_UNAVAILABLE = 'general_service_unavailable';
     public const string GENERAL_EMBEDDING_UNAVAILABLE = 'general_embedding_unavailable';
     public const string GENERAL_EMBEDDING_TEXT_TOO_LONG = 'general_embedding_text_too_long';
     public const string GENERAL_ARGUMENT_INVALID = 'general_argument_invalid';

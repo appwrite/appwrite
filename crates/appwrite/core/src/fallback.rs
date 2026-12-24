@@ -13,12 +13,14 @@
 //! without hop-by-hop headers, and with the [`MARKER`] header. `Host` stays the client's, and the
 //! socket address is appended to `X-Forwarded-For`, whose leftmost entry PHP reads as the
 //! client's address, as behind Traefik. What the client gets: PHP's status, headers and body,
-//! buffered (the routes Rust serves answer JSON), with `X-Debug-Speed` measured here. When PHP
-//! cannot be reached in [`TIMEOUT`], or the request already carries the [`MARKER`] header (an
-//! endpoint that routes back to Rust), the refusal is the answer and the failure is logged. An
-//! edition may answer otherwise when PHP may have served the request
-//! ([`crate::platform::Hooks::handover_unconfirmed`]). Such a request is never sent again. Only one
-//! no connection came up for, so that nothing of it was sent, is tried once more.
+//! buffered (the routes Rust serves answer JSON), with `X-Debug-Speed` measured here.
+//!
+//! When no answer comes, the failure is logged. A request no connection came up for, so that
+//! nothing of it was sent, is tried once more, and then answered with a 503 that says it was not
+//! applied. One PHP may have received is never sent again: a read is answered with the same 503,
+//! and an edition may name the error of a write
+//! ([`crate::platform::Hooks::handover_unconfirmed`]). Otherwise the refusal is the answer, as it
+//! is when the request already carries the [`MARKER`] header (an endpoint that routes back to Rust).
 //!
 //! The `api` hooks a declined request ran are run again by PHP: a session's or key's access
 //! time, which only the first of them writes. A switched-off route is refused before any hook
@@ -120,9 +122,17 @@ impl Outcome {
     }
 }
 
-/// The answer to a request of this method and route that PHP may have served, if the edition has
-/// one ([`crate::platform::Hooks::handover_unconfirmed`]).
-type Unconfirmed = Box<dyn Fn(&str, &str) -> Option<Response> + Send + Sync>;
+/// How a request sent on ended without PHP's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// No connection came up, on the second try either.
+    NotSent,
+    /// PHP may have received it.
+    Unconfirmed,
+}
+
+/// The answer to a request of this method and route that ended so, in place of the refusal.
+type Answer = Box<dyn Fn(Lost, &str, &str) -> Option<Response> + Send + Sync>;
 
 /// Why PHP's answer is missing.
 enum Failure {
@@ -140,7 +150,7 @@ pub struct Fallback {
     requests: Counter,
     /// The routes, by method and path, whose fallback is retired.
     retired: HashSet<(String, &'static str)>,
-    unconfirmed: Option<Unconfirmed>,
+    answer: Option<Answer>,
 }
 
 impl Fallback {
@@ -153,13 +163,13 @@ impl Fallback {
             .with_trace_propagation(false)
             .with_connection_reuse(false);
         let endpoint = endpoint.trim_end_matches('/').to_owned();
-        Self { client, endpoint, requests, retired: HashSet::new(), unconfirmed: None }
+        Self { client, endpoint, requests, retired: HashSet::new(), answer: None }
     }
 
-    /// Answers a request PHP may have served with `answer`, where it has one, in place of the
-    /// refusal, whose [`HEADER`] says that nothing served it.
-    pub fn answering(mut self, answer: impl Fn(&str, &str) -> Option<Response> + Send + Sync + 'static) -> Self {
-        self.unconfirmed = Some(Box::new(answer));
+    /// Answers a request that ended without PHP's answer with `answer`, where it has one, in place
+    /// of the refusal, whose [`HEADER`] says that nothing serves the route.
+    pub fn answering(mut self, answer: impl Fn(Lost, &str, &str) -> Option<Response> + Send + Sync + 'static) -> Self {
+        self.answer = Some(Box::new(answer));
         self
     }
 
@@ -220,8 +230,13 @@ impl Fallback {
                 };
                 tracing::error!(kind, reason, route, "fallback to PHP failed");
                 self.count(Outcome::Failed, &reason, route, retried);
-                let answer = self.unconfirmed.as_ref().filter(|_| matches!(failure, Failure::Unconfirmed));
-                match answer.and_then(|answer| answer(request.method(), route)) {
+                let lost = match failure {
+                    Failure::Unconfirmed => Some(Lost::Unconfirmed),
+                    // What had no second try (a request that cannot be built) fails the same way again.
+                    Failure::NotSent(_) => retried.map(|_| Lost::NotSent),
+                };
+                let answer = lost.zip(self.answer.as_ref());
+                match answer.and_then(|(lost, answer)| answer(lost, request.method(), route)) {
                     Some(answer) => replaced(declined, answer, start),
                     None => declined,
                 }
