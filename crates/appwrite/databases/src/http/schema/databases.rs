@@ -15,9 +15,10 @@ use super::job::{Fields, Job, Operation};
 use super::{database, model, sequence_text};
 use crate::Api;
 
-/// The `collections` collection of `app/config/collections/databases.json`, read by PHP too.
+/// The `collections` collection of PHP's `app/config/collections/databases.json`. The crate has its
+/// own copy, as images are built without `app`; a test compares the two.
 static COLLECTIONS: LazyLock<serde_json::Value> = LazyLock::new(|| {
-    let source = include_str!("../../../../../../app/config/collections/databases.json");
+    let source = include_str!("databases.json");
     let mut config: serde_json::Value = serde_json::from_str(source).expect("databases.json is valid JSON");
     config["collections"].take()
 });
@@ -152,4 +153,13 @@ pub(in crate::http) async fn delete(context: &mut ActionContext<'_>, id: &str) -
     .publish(context)
     .await?;
     Ok(context.no_content())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_catalog_is_php_s() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/collections/databases.json");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), include_str!("databases.json"));
+    }
 }
