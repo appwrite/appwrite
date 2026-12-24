@@ -1515,6 +1515,12 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
         POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/documents,
+        PUT /v1/databases/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/rows,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1662,6 +1668,8 @@ jobs:
           schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
           schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
           schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
+          schema+='|Bulk(?:Update|Upsert|Delete|Operators|WritesRequireKeyOrPrivilegedUser)|BulkUpdateIntoAUniqueIndexIsAConflict|BulkUpsertOfARepeatedIdNamesTheId'
+          schema+='|Bulk(?:Update|Delete)WithJoinQueryRejected|Bulk(?:Update|Upsert|Delete)Operations'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'

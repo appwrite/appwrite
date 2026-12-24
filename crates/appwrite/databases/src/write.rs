@@ -70,7 +70,13 @@ impl PermissionsParam {
         PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &allowed))
     }
 
-    /// The refusal of a staged document's permissions (`normalizePermissions()`).
+    /// `new Permissions()`: any number of them.
+    pub(crate) fn unlimited() -> Self {
+        let allowed = [&PermissionType::ALL[..], &[PermissionType::Write]].concat();
+        PermissionsParam(utopia_database::validator::permissions::Permissions::new(0, &allowed))
+    }
+
+    /// The refusal of a document's permissions as a bad request.
     pub(crate) fn check_value(&self, value: &Value) -> Result<()> {
         if self.0.is_valid(value) {
             return Ok(());

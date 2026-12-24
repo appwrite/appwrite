@@ -354,6 +354,8 @@ pub struct Config {
     pub telemetry_endpoint: Option<String>,
     /// `_APP_TELEMETRY_SERVICE_NAME`.
     pub telemetry_service: String,
+    /// `_APP_LIMIT_DATABASE_BATCH`: the most documents a bulk write takes or answers with, without a plan.
+    pub database_batch: i64,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
@@ -645,6 +647,7 @@ impl Config {
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            database_batch: env_int("_APP_LIMIT_DATABASE_BATCH", 100).max(1),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             // Read raw so the literal "0" disables sampling.
             create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")

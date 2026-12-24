@@ -173,6 +173,11 @@ impl<'a> ActionContext<'a> {
         self.0.transaction_size_limit()
     }
 
+    /// The most documents a bulk write answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        self.0.database_batch_limit()
+    }
+
     /// Consume a value prepared by a request hook exactly once.
     pub fn take_extension<T: Send + Sync + 'static>(&mut self) -> Option<T> {
         self.0.extensions.remove::<T>()

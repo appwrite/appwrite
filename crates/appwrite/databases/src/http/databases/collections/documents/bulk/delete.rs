@@ -1,17 +1,19 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::http::database_fields::Field;
-use crate::write::DELETE_LIMITS;
-use crate::{GROUPS, LABELS};
+use crate::http::database_fields::{BulkQueries, Field};
+use crate::http::databases::collections::documents::bulk::{Target, delete};
+use crate::http::databases::collections::documents::get::TransactionId;
+use crate::write::{DELETE_LIMITS, WriteDatabaseId};
+use crate::{Api, GROUPS, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("queries", Field::DocumentQueries { example: true }, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
-    param!("transactionId", Field::ProjectTransactionId, "Transaction ID for staging the operation."),
+params! { Params {
+    database_id: param!("databaseId", WriteDatabaseId, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    queries: param!("queries", BulkQueries(Field::DocumentQueries { example: true }), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID for staging the operation."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -31,5 +33,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "documentList")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.deleteRows" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, queries, transaction_id } = params;
+    let target = Target { database_id, collection_id, transaction_id };
+    delete(context, Api::Collections, target, queries).await
+}

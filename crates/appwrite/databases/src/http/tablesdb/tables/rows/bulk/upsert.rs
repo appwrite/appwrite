@@ -1,17 +1,19 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::http::database_fields::Field;
-use crate::write::WRITE_LIMITS;
-use crate::{GROUPS, LABELS};
+use crate::http::database_fields::DocumentBatch;
+use crate::http::databases::collections::documents::bulk::{Target, upsert};
+use crate::http::databases::collections::documents::get::TransactionId;
+use crate::write::{WRITE_LIMITS, WriteDatabaseId};
+use crate::{Api, GROUPS, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID."),
-    param!("rows", Field::DocumentBatch(r#"[{"$id":"example1","username":"walter.obrien","email":"walter.obrien@example.com","fullName":"Walter O'Brien","age":30,"isAdmin":false}]"#), "Array of row data as JSON objects. May contain partial rows."),
-    param!("transactionId", Field::ProjectTransactionId, "Transaction ID for staging the operation."),
+params! { Params {
+    database_id: param!("databaseId", WriteDatabaseId, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
+    rows: param!("rows", DocumentBatch(r#"[{"$id":"example1","username":"walter.obrien","email":"walter.obrien@example.com","fullName":"Walter O'Brien","age":30,"isAdmin":false}]"#), "Array of row data as JSON objects. May contain partial rows."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID for staging the operation."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -31,5 +33,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(201, "rowList")],
     sdk_aliases: &[],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id, rows, transaction_id } = params;
+    let target = Target { database_id, collection_id: table_id, transaction_id };
+    upsert(context, Api::Tables, target, rows).await
+}
