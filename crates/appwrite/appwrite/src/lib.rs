@@ -33,6 +33,8 @@ pub use appwrite_notifications as notifications;
 pub use appwrite_ping as ping;
 #[cfg(feature = "presences")]
 pub use appwrite_presences as presences;
+#[cfg(feature = "project")]
+pub use appwrite_project as project;
 #[cfg(feature = "projects")]
 pub use appwrite_projects as projects;
 #[cfg(feature = "proxy")]

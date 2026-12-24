@@ -1365,6 +1365,7 @@ jobs:
             app/config/avatars
             app/config/scopes
             app/config/locale
+            app/config/templates
             app/config/storage/logos
             docs/references
 
@@ -1521,6 +1522,12 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
         POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/documents,
+        PUT /v1/databases/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId/rows,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/rows,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1693,6 +1700,8 @@ jobs:
           schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides|TakenKey)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
           schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
           schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
+          schema+='|Bulk(?:Update|Upsert|Delete|Operators|WritesRequireKeyOrPrivilegedUser)|BulkUpdateIntoAUniqueIndexIsAConflict|BulkUpsertOfARepeatedIdNamesTheId'
+          schema+='|Bulk(?:Update|Delete)WithJoinQueryRejected|Bulk(?:Update|Upsert|Delete)Operations'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
@@ -1874,6 +1883,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
             --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run the Project suite through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
+            --exclude-group abuseEnabled
+
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1890,12 +1909,13 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
-            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|ListTemplatesWithOldParams|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

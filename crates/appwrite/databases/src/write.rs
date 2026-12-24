@@ -70,7 +70,13 @@ impl PermissionsParam {
         PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &allowed))
     }
 
-    /// The refusal of a staged document's permissions (`normalizePermissions()`).
+    /// `new Permissions()`: any number of them.
+    pub(crate) fn unlimited() -> Self {
+        let allowed = [&PermissionType::ALL[..], &[PermissionType::Write]].concat();
+        PermissionsParam(utopia_database::validator::permissions::Permissions::new(0, &allowed))
+    }
+
+    /// The refusal of a document's permissions as a bad request.
     pub(crate) fn check_value(&self, value: &Value) -> Result<()> {
         if self.0.is_valid(value) {
             return Ok(());
@@ -146,6 +152,30 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     } else if matches!(context.route.name(), "updateDocument" | "updateRow" | "upsertDocument" | "upsertRow")
         && body.get("data").is_some_and(has_operator)
     {
+        Unported::Operator
+    } else {
+        return Ok(());
+    };
+    Err(appwrite_core::unported::refuse(context, reason))
+}
+
+/// [`before_auth`] of the bulk writes: Cloud serves those outside a transaction and without
+/// operators. A value sent as a JSON string could hide an operator, so PHP reads it.
+pub(crate) fn bulk_before_auth(context: &mut Context) -> Result<()> {
+    if context.state.config.edition != "cloud" || context.state.is_shadow() {
+        return Ok(());
+    }
+    let request = &context.request;
+    let body = request.payload_params();
+    let documents = |value: &Json| value.as_array().is_some_and(|items| items.iter().all(Json::is_object));
+    let reason = if body.contains_key("transactionId") || request.query("transactionId").is_some() {
+        Unported::Transaction
+    } else if (body.is_empty() && !request.body().is_empty())
+        || body.get("data").is_some_and(|value| !value.is_object())
+        || ["documents", "rows"].iter().any(|key| body.get(*key).is_some_and(|value| !documents(value)))
+    {
+        Unported::WriteShape
+    } else if ["data", "documents", "rows"].iter().any(|key| body.get(*key).is_some_and(has_operator)) {
         Unported::Operator
     } else {
         return Ok(());

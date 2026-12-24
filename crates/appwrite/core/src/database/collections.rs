@@ -446,6 +446,32 @@ pub const MESSAGES: Schema = Schema {
     ],
 };
 
+/// `Queries\Platforms`: the four identifiers are stored as `key`.
+pub const PLATFORMS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("name", STRING, false),
+        ("hostname", STRING, false),
+        ("bundleIdentifier", STRING, false),
+        ("applicationId", STRING, false),
+        ("packageIdentifierName", STRING, false),
+        ("packageName", STRING, false),
+    ],
+};
+
+/// `Queries\VideoProfiles`.
+pub const VIDEO_PROFILES: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("codec", STRING, false),
+        ("width", INTEGER, false),
+        ("height", INTEGER, false),
+        ("videoBitRate", INTEGER, false),
+        ("audioBitRate", INTEGER, false),
+        ("search", STRING, false),
+    ],
+};
+
 /// `Queries\Logs`: `Queries\Executions` without `trigger`.
 pub const LOGS: Schema = Schema {
     attributes: &[
@@ -568,8 +594,34 @@ pub const RUNTIMES: StaticSchema = StaticSchema {
     },
 };
 
+pub const FUNCTION_FRAMEWORKS: StaticSchema = StaticSchema {
+    collection: "frameworks",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 128),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
+pub const FUNCTION_TEMPLATES: StaticSchema = StaticSchema {
+    collection: "templates",
+    attributes: || {
+        vec![
+            Attribute::string("id", 128),
+            Attribute::string("name", 256),
+            Attribute::string("useCases", 128).array(true),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
 // The shared static query validator supplies the ID. Provider parameters are not filterable.
 pub const CONSOLE_OAUTH2_PROVIDERS: StaticSchema = StaticSchema { collection: "providers", attributes: Vec::new };
+
+/// Each policy has its own fields, so only the ID is shared.
+pub const POLICIES: StaticSchema = StaticSchema { collection: "policies", attributes: Vec::new };
 
 pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
     collection: "scopes",
