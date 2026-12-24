@@ -20,6 +20,7 @@ params! { Params {
 pub const ROUTE: Route = appwrite_core::route!(
     Method::PATCH, "/v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key",
     namespace: "tablesDB",
+    aliases: &["/v1/tablesdb/:databaseId/tables/:tableId/columns/:key/relationship"],
     name: "updateRelationshipColumn",
     sdk: "updateRelationshipColumn",
     scopes: &["tables.write", "collections.write", "columns.write", "attributes.write"],
