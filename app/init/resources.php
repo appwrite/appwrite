@@ -4,6 +4,8 @@ use Appwrite\Autogravity\Client as AutogravityClient;
 use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
@@ -34,7 +36,6 @@ use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Storage\Uploads;
@@ -58,6 +59,7 @@ use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Client\Psr18\StreamingClientInterface;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
@@ -415,14 +417,15 @@ $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $datab
     ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
 
+// Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+$container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
+
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
     $cache->setTelemetry($telemetry);
 
     return $cache;
 }, ['register', 'telemetry']);
-
-$container->set('cacheControlForStorage', fn () => fn (StorageCacheControl $config): string => \sprintf('private, max-age=%d', $config->maxAge));
 
 // Cloud replaces this with a Fastly purge of the video Surrogate-Key.
 // Self-hosted has no CDN in front of playback, so the default does nothing.
@@ -569,12 +572,6 @@ $container->set('promiseAdapter', fn ($register) => $register->get('promiseAdapt
 $container->set('vcsFactory', fn (Cache $cache) => new VcsFactory($cache, new Client(new CurlAdapter())), ['cache']);
 $container->set('installationTokens', fn () => new InstallationTokens(), []);
 $container->set('repositoryWebhooks', fn (VcsFactory $vcsFactory) => new RepositoryWebhooks($vcsFactory), ['vcsFactory']);
-
-$container->set('vcsProviders', fn (VcsFactory $vcsFactory) => fn () => $vcsFactory->getProviders(), ['vcsFactory']);
-
-$container->set('vcsConfigured', fn (VcsFactory $vcsFactory) => fn (string $provider) => $vcsFactory->isConfigured($provider), ['vcsFactory']);
-
-$container->set('vcsWebhookSecret', fn (VcsFactory $vcsFactory) => fn (string $provider) => $vcsFactory->getWebhookSecret($provider), ['vcsFactory']);
 
 $container->set('plan', fn () => []);
 

@@ -7,11 +7,109 @@
     ],
     "findings": [
         {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1020,
+            "text": "$getProjectDB, Locale $locale, array $localeCodes, Geo $geo, Event $queueForEvents, Bus $bus, Executor $executor, array $platform, callable $getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1020,
+            "text": "$getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1361,
+            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, Document $project, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1361,
+            "text": "$getIsResourceBlocked, array $platform, string $previewHostname, Document $project, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1621,
+            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1621,
+            "text": "$getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1657,
+            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1657,
+            "text": "$getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/shared/api.php",
+            "line": 646,
+            "text": "$timelimit, Authorization $authorization, array $pathParams) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/shared/api.php",
+            "line": 730,
+            "text": "$responseCache, Document $impersonatorUser, User $targetUser) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/shared/api.php",
+            "line": 1043,
+            "text": "$timelimit, Authorization $authorization, array $pathParams) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "app/controllers/shared/api.php",
+            "line": 1150,
+            "text": "$responseCache) {"
+        },
+        {
             "rule": "secret-compare-timing",
             "severity": "WARNING",
             "path": "app/controllers/shared/api.php",
-            "line": 1135,
+            "line": 1217,
             "text": "$signature !== $cacheLog->getAttribute('signature')) {"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
+            "line": 87,
+            "text": "\\preg_match('/[^\\p{L}\\p{N}\\s]/u', $value)) {"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/AvatarPhotos/Providers/Initials.php",
+            "line": 107,
+            "text": "\\preg_match('/^[\\p{L}\\p{N}]/u', $word) === 1,"
         },
         {
             "rule": "guest-write-without-abuse-limit",
@@ -21,6 +119,454 @@
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')"
         },
         {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/BigInt/Create.php",
+            "line": 88,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/BigInt/Update.php",
+            "line": 85,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Boolean/Create.php",
+            "line": 82,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Boolean/Update.php",
+            "line": 81,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Datetime/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Datetime/Update.php",
+            "line": 82,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Delete.php",
+            "line": 81,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Email/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Email/Update.php",
+            "line": 82,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Enum/Create.php",
+            "line": 85,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Enum/Update.php",
+            "line": 83,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Float/Create.php",
+            "line": 87,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Float/Update.php",
+            "line": 84,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Integer/Create.php",
+            "line": 87,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Integer/Update.php",
+            "line": 84,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/IP/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/IP/Update.php",
+            "line": 82,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Line/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Line/Update.php",
+            "line": 83,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Longtext/Create.php",
+            "line": 97,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Longtext/Update.php",
+            "line": 91,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Mediumtext/Create.php",
+            "line": 97,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Mediumtext/Update.php",
+            "line": 91,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Point/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Point/Update.php",
+            "line": 83,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Polygon/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Polygon/Update.php",
+            "line": 83,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Relationship/Create.php",
+            "line": 98,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Relationship/Update.php",
+            "line": 97,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/String/Create.php",
+            "line": 101,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/String/Update.php",
+            "line": 95,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Text/Create.php",
+            "line": 97,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Text/Update.php",
+            "line": 91,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/URL/Create.php",
+            "line": 93,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/URL/Update.php",
+            "line": 92,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Varchar/Create.php",
+            "line": 101,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/Varchar/Update.php",
+            "line": 95,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Create.php",
+            "line": 103,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization, array $plan): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Delete.php",
+            "line": 74,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Attribute/Decrement.php",
+            "line": 96,
+            "text": "$getDatabasesDB, Event $queueForEvents, Context $usage, array $plan, Authorization $authorization, User $user): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Attribute/Increment.php",
+            "line": 96,
+            "text": "$getDatabasesDB, Event $queueForEvents, Context $usage, array $plan, Authorization $authorization, User $user): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Bulk/Delete.php",
+            "line": 96,
+            "text": "$getDatabasesDB, Context $usage, Event $queueForEvents, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, array $plan, EventProcessor $eventProcessor, User $user, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Bulk/Update.php",
+            "line": 111,
+            "text": "$getDatabasesDB, Context $usage, Event $queueForEvents, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, array $plan, EventProcessor $eventProcessor, User $user, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Bulk/Upsert.php",
+            "line": 101,
+            "text": "$getDatabasesDB, Context $usage, Event $queueForEvents, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, array $plan, EventProcessor $eventProcessor, User $user, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Create.php",
+            "line": 156,
+            "text": "$getDatabasesDB, User $user, Event $queueForEvents, Context $usage, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, array $plan, Authorization $authorization, EventProcessor $eventProcessor, TransactionState $transactionState): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Delete.php",
+            "line": 105,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Get.php",
+            "line": 82,
+            "text": "$getDatabasesDB, Context $usage, TransactionState $transactionState, Authorization $authorization, User $user, Operations $operations = new Operations()): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Update.php",
+            "line": 109,
+            "text": "$getDatabasesDB, Event $queueForEvents, Context $usage, TransactionState $transactionState, array $plan, Authorization $authorization, User $user): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/Upsert.php",
+            "line": 118,
+            "text": "$getDatabasesDB, Event $queueForEvents, Context $usage, TransactionState $transactionState, array $plan, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Documents/XList.php",
+            "line": 96,
+            "text": "$getDatabasesDB, Context $usage, TransactionState $transactionState, Authorization $authorization, ?Http $utopia = null, Operations $operations = new Operations()): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Indexes/Create.php",
+            "line": 94,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Update.php",
+            "line": 84,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/XList.php",
+            "line": 41,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/databases/:databaseId/collections')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Create.php",
+            "line": 94,
+            "text": "$getDatabasesDB, Event $queueForEvents): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Transactions/Operations/Create.php",
+            "line": 91,
+            "text": "$getDatabasesDB, TransactionState $transactionState, array $plan, Authorization $authorization, User $user): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Transactions/Update.php",
+            "line": 142,
+            "text": "$getDatabasesDB, User $user, TransactionState $transactionState, DeletePublisher $publisherForDeletes, Event $queueForEvents, Context $usage, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, Authorization $authorization, EventProcessor $eventProcessor): void"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/databases')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/DocumentsDB/Collections/XList.php",
+            "line": 31,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/documentsdb/:databaseId/collections')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/DocumentsDB/XList.php",
+            "line": 25,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/documentsdb')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/TablesDB/Tables/Create.php",
+            "line": 81,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization, array $plan): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/TablesDB/Tables/Indexes/Create.php",
+            "line": 83,
+            "text": "$getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/TablesDB/Tables/XList.php",
+            "line": 32,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/tablesdb/:databaseId/tables')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/TablesDB/XList.php",
+            "line": 25,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/tablesdb')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Create.php",
+            "line": 89,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
             "rule": "guest-write-without-abuse-limit",
             "severity": "WARNING",
             "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Documents/Queries/Create.php",
@@ -28,11 +574,592 @@
             "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/vectorsdb/:databaseId/collections/:collectionId/documents/query')"
         },
         {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Update.php",
+            "line": 81,
+            "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/XList.php",
+            "line": 31,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vectorsdb/:databaseId/collections')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/XList.php",
+            "line": 25,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vectorsdb')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Workers/Databases.php",
+            "line": 66,
+            "text": "$getDatabasesDB, Realtime $queueForRealtime, ?StatsResourcesPublisher $publisherForStatsResources = null): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/Create.php",
+            "line": 114,
+            "text": "$locks"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/Status/Update.php",
+            "line": 84,
+            "text": "$locks,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/XList.php",
+            "line": 37,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/functions/:functionId/deployments')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Functions/Create.php",
+            "line": 194,
+            "text": "$timelimit,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Functions/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/functions')"
+        },
+        {
             "rule": "guest-write-without-abuse-limit",
             "severity": "WARNING",
             "path": "src/Appwrite/Platform/Modules/Functions/Http/Jobs/Event/Create.php",
             "line": 33,
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/jobs/event')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Workers/Builds.php",
+            "line": 109,
+            "text": "$getIsResourceBlocked,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Workers/Jobs.php",
+            "line": 192,
+            "text": "$locks,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Messages/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/messages')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Providers/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/providers')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Topics/Subscribers/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/topics/:topicId/subscribers')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Topics/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/topics')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Migrations/Http/Migrations/Appwrite/Report/Get.php",
+            "line": 69,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Migrations/Http/Migrations/XList.php",
+            "line": 31,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/migrations')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Organization/Http/Projects/XList.php",
+            "line": 41,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/organization/projects')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Organization/Http/Transfers/Status/Update.php",
+            "line": 98,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Projects/Http/Projects/Team/Update.php",
+            "line": 62,
+            "text": "$getProjectDB): void"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Projects/Http/Projects/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/projects')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Projects/Http/Schedules/Create.php",
+            "line": 115,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Proxy/Http/Rules/XList.php",
+            "line": 36,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/proxy/rules')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Learnings/Create.php",
+            "line": 65,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Learnings/XList.php",
+            "line": 57,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Pulls/Findings/Status/Update.php",
+            "line": 74,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Pulls/Findings/XList.php",
+            "line": 62,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Pulls/Reviews/XList.php",
+            "line": 59,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Usage/Create.php",
+            "line": 73,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Reviews/Events/Create.php",
+            "line": 62,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Reviews/Status/Update.php",
+            "line": 92,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Reviews/Tier/Update.php",
+            "line": 63,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Reviews/Http/Reviews/Usage/Create.php",
+            "line": 60,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Sites/Http/Deployments/Create.php",
+            "line": 120,
+            "text": "$locks,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Sites/Http/Deployments/Status/Update.php",
+            "line": 82,
+            "text": "$locks,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Sites/Http/Deployments/XList.php",
+            "line": 37,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/sites/:siteId/deployments')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Sites/Http/Sites/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/sites')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Bitbucket/Events/Create.php",
+            "line": 70,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Bitbucket/Events/Create.php",
+            "line": 71,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Entire/Events/Create.php",
+            "line": 73,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Entire/Events/Create.php",
+            "line": 74,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitea/Events/Create.php",
+            "line": 71,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitea/Events/Create.php",
+            "line": 72,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Authorize/External/Update.php",
+            "line": 79,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Authorize/External/Update.php",
+            "line": 80,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events/Create.php",
+            "line": 72,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events/Create.php",
+            "line": 73,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitlab/Events/Create.php",
+            "line": 70,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitlab/Events/Create.php",
+            "line": 71,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/Namespaces/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/installations/:installationId/namespaces')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/Repositories/Branches/XList.php",
+            "line": 36,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/github/installations/:installationId/providerRepositories/:providerRepositoryId/branches')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/Repositories/XList.php",
+            "line": 41,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/github/installations/:installationId/providerRepositories')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/installations')"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Origin/Events/Create.php",
+            "line": 79,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Origin/Events/Create.php",
+            "line": 80,
+            "text": "$deploymentsFactory,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Captions/Create.php",
+            "line": 100,
+            "text": "$timelimit,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Captions/Update.php",
+            "line": 104,
+            "text": "$timelimit,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Create.php",
+            "line": 99,
+            "text": "$timelimit,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Videos/Http/Videos/Renditions/Create.php",
+            "line": 88,
+            "text": "$timelimit,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Encryption.php",
+            "line": 59,
+            "text": "$getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Encryption.php",
+            "line": 59,
+            "text": "$getDeviceForFiles = null): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Interval.php",
+            "line": 36,
+            "text": "$getProjectDB, Certificate $publisherForCertificates): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Migrate.php",
+            "line": 49,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Schedule.php",
+            "line": 47,
+            "text": "$getIsResourceBlocked,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Schedule.php",
+            "line": 49,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/Schedule.php",
+            "line": 51,
+            "text": "$locks,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
+            "line": 42,
+            "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, Group $pools): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
+            "line": 42,
+            "text": "$getProjectDB, Telemetry $telemetry, Group $pools): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
+            "line": 40,
+            "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, Group $pools): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
+            "line": 40,
+            "text": "$getProjectDB, Telemetry $telemetry, Group $pools): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
+            "line": 47,
+            "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, callable $locks, Group $pools): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
+            "line": 47,
+            "text": "$getProjectDB, Telemetry $telemetry, callable $locks, Group $pools): void"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
+            "line": 47,
+            "text": "$locks, Group $pools): void"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
+            "line": 689,
+            "text": "\\preg_match('#(https://github\\.com/[^\\s]+/pull/\\d+)#', $line, $urlMatch)) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/TimeTravel.php",
+            "line": 47,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Workers/Deletes.php",
+            "line": 266,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Workers/Deletes.php",
+            "line": 267,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Workers/Deletes.php",
+            "line": 285,
+            "text": "$locks = null,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Workers/Migrations.php",
+            "line": 133,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Workers/Migrations.php",
+            "line": 134,
+            "text": "$getProjectDB,"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Workers/StatsResources.php",
+            "line": 44,
+            "text": "$getDatabasesDB,"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Template/Template.php",
+            "line": 180,
+            "text": "\\preg_match_all('!([A-Z][A-Z0-9]*(?=$|[A-Z][a-z0-9])|[A-Za-z][a-z0-9]+)!', $input, $matches);"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Template/Template.php",
+            "line": 198,
+            "text": "\\preg_replace('/(?<!^)([A-Z][a-z]|(?<=[a-z])[^a-z\\s]|(?<=[A-Z])[0-9_])/', '-$1', $input)));"
         }
     ]
 }

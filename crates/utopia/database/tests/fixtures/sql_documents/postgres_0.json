@@ -1742,7 +1742,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1753,7 +1753,13 @@
                     "n",
                     2.5,
                     "[\"u\"]",
-                    "doc5",
+                    "doc5"
+                ]
+            },
+            {
+                "op": "documents_upsert",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
                     "doc2",
@@ -1848,7 +1854,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = COALESCE(target.\"count\", 0) + ?, \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE(target.\"tags\", '[]'::jsonb) || ?::jsonb, \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = COALESCE(target.\"count\", 0) + ?, \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE(target.\"tags\", '[]'::jsonb) || ?::jsonb, \"title\" = EXCLUDED.\"title\"",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1860,6 +1866,14 @@
                     2.5,
                     null,
                     "doc5",
+                    5,
+                    "[\"v\"]"
+                ]
+            },
+            {
+                "op": "documents_upsert",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
                     "doc6",
@@ -1869,9 +1883,7 @@
                     "n",
                     2.5,
                     "[\"v\"]",
-                    "doc6",
-                    5,
-                    "[\"v\"]"
+                    "doc6"
                 ]
             },
             {
@@ -1893,7 +1905,7 @@
             },
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1977,7 +1989,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"note\" = CONCAT(COALESCE(target.\"note\", ''), ?), \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -1988,8 +2000,7 @@
                     "!",
                     2.5,
                     "[\"u\"]",
-                    "doc8",
-                    "!"
+                    "doc8"
                 ]
             }
         ],
@@ -2209,7 +2220,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = COALESCE(target.\"count\", 0) + ?, \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2221,8 +2232,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_increment",
-                    2
+                    "new_increment"
                 ]
             }
         ],
@@ -2297,7 +2307,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = CASE\n                        WHEN COALESCE(target.\"count\", 0) + CAST(? AS NUMERIC) > CAST(? AS NUMERIC) THEN COALESCE(target.\"count\", 0)\n                        ELSE COALESCE(target.\"count\", 0) + CAST(? AS NUMERIC)\n                    END, \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2309,10 +2319,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_incrementMax",
-                    2,
-                    100,
-                    2
+                    "new_incrementMax"
                 ]
             }
         ],
@@ -2385,7 +2392,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = COALESCE(target.\"count\", 0) - ?, \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2397,8 +2404,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_decrement",
-                    1
+                    "new_decrement"
                 ]
             }
         ],
@@ -2473,7 +2479,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = CASE\n                        WHEN COALESCE(target.\"count\", 0) - CAST(? AS NUMERIC) < CAST(? AS NUMERIC) THEN COALESCE(target.\"count\", 0)\n                        ELSE COALESCE(target.\"count\", 0) - CAST(? AS NUMERIC)\n                    END, \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2485,10 +2491,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_decrementMin",
-                    1,
-                    0,
-                    1
+                    "new_decrementMin"
                 ]
             }
         ],
@@ -2561,7 +2564,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = COALESCE(target.\"price\", 0) * ?, \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2573,8 +2576,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_multiply",
-                    2
+                    "new_multiply"
                 ]
             }
         ],
@@ -2649,7 +2651,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = CASE\n                        WHEN COALESCE(target.\"price\", 0) * CAST(? AS NUMERIC) > CAST(? AS NUMERIC) THEN COALESCE(target.\"price\", 0)\n                        ELSE COALESCE(target.\"price\", 0) * CAST(? AS NUMERIC)\n                    END, \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2661,10 +2663,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_multiplyMax",
-                    2,
-                    1000.5,
-                    2
+                    "new_multiplyMax"
                 ]
             }
         ],
@@ -2737,7 +2736,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = COALESCE(target.\"price\", 0) / ?, \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2749,8 +2748,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_divide",
-                    2
+                    "new_divide"
                 ]
             }
         ],
@@ -2826,7 +2824,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = CASE\n                        WHEN CAST(? AS NUMERIC) != 0 AND COALESCE(target.\"price\", 0) / CAST(? AS NUMERIC) < CAST(? AS NUMERIC) THEN COALESCE(target.\"price\", 0)\n                        ELSE COALESCE(target.\"price\", 0) / CAST(? AS NUMERIC)\n                    END, \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2838,11 +2836,7 @@
                     "n",
                     0,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_divideMin",
-                    2,
-                    2,
-                    0.1,
-                    2
+                    "new_divideMin"
                 ]
             }
         ],
@@ -2915,7 +2909,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = MOD(COALESCE(target.\"count\"::numeric, 0), ?::numeric), \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -2927,8 +2921,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_modulo",
-                    3
+                    "new_modulo"
                 ]
             }
         ],
@@ -3001,7 +2994,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = POWER(COALESCE(target.\"count\", 0), ?), \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3013,8 +3006,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_power",
-                    2
+                    "new_power"
                 ]
             }
         ],
@@ -3089,7 +3081,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = CASE WHEN COALESCE(target.\"count\", 0) <> 0 AND ? * LN(ABS(COALESCE(target.\"count\", 0))) > LN(?) THEN COALESCE(target.\"count\", 0) ELSE POWER(COALESCE(target.\"count\", 0), ?) END, \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3101,10 +3093,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_powerMax",
-                    2,
-                    1000,
-                    2
+                    "new_powerMax"
                 ]
             }
         ],
@@ -3179,7 +3168,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = CASE WHEN COALESCE(target.\"count\", 0) > 0 AND ? * LN(COALESCE(target.\"count\", 0)) > LN(?) THEN COALESCE(target.\"count\", 0) ELSE POWER(COALESCE(target.\"count\", 0), ?) END, \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3191,10 +3180,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_powerOddMax",
-                    3,
-                    1000,
-                    3
+                    "new_powerOddMax"
                 ]
             }
         ],
@@ -3267,7 +3253,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = CONCAT(COALESCE(target.\"title\", ''), ?)",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3279,7 +3265,6 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "!",
                     "!"
                 ]
             }
@@ -3354,7 +3339,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = REPLACE(COALESCE(target.\"title\", ''), ?, ?)",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3366,9 +3351,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "",
-                    "R",
-                    "r"
+                    ""
                 ]
             }
         ],
@@ -3440,7 +3423,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = NOT COALESCE(target.\"active\", FALSE), \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3523,7 +3506,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE(target.\"tags\", '[]'::jsonb) || ?::jsonb, \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3535,8 +3518,7 @@
                     "n",
                     2.5,
                     "[\"x\",\"y\"]",
-                    "new_arrayAppend",
-                    "[\"x\",\"y\"]"
+                    "new_arrayAppend"
                 ]
             }
         ],
@@ -3603,7 +3585,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = ?::jsonb || COALESCE(target.\"tags\", '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3615,8 +3597,7 @@
                     "n",
                     2.5,
                     "[\"w\"]",
-                    "new_arrayPrepend",
-                    "[\"w\"]"
+                    "new_arrayPrepend"
                 ]
             }
         ],
@@ -3686,7 +3667,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = (\n                    SELECT jsonb_agg(value ORDER BY idx)\n                    FROM (\n                        SELECT value, idx\n                        FROM jsonb_array_elements(target.\"tags\") WITH ORDINALITY AS t(value, idx)\n                        WHERE idx - 1 < ?\n                        UNION ALL\n                        SELECT ?::jsonb AS value, ? + 1 AS idx\n                        UNION ALL\n                        SELECT value, idx + 1\n                        FROM jsonb_array_elements(target.\"tags\") WITH ORDINALITY AS t(value, idx)\n                        WHERE idx - 1 >= ?\n                    ) AS combined\n                ), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3698,11 +3679,7 @@
                     "n",
                     2.5,
                     "[\"i\"]",
-                    "new_arrayInsert",
-                    1,
-                    "\"i\"",
-                    1,
-                    1
+                    "new_arrayInsert"
                 ]
             }
         ],
@@ -3769,7 +3746,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE((\n                    SELECT jsonb_agg(value)\n                    FROM jsonb_array_elements(target.\"tags\") AS value\n                    WHERE value != ?::jsonb\n                ), '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3781,8 +3758,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayRemove",
-                    "\"x\""
+                    "new_arrayRemove"
                 ]
             }
         ],
@@ -3848,7 +3824,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE((\n                    SELECT jsonb_agg(DISTINCT value)\n                    FROM jsonb_array_elements(target.\"tags\") AS value\n                ), '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3927,7 +3903,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE((\n                    SELECT jsonb_agg(value)\n                    FROM jsonb_array_elements(target.\"tags\") AS value\n                    WHERE value IN (SELECT jsonb_array_elements(?::jsonb))\n                ), '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -3939,8 +3915,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayIntersect",
-                    "[\"w\",\"i\",\"y\"]"
+                    "new_arrayIntersect"
                 ]
             }
         ],
@@ -4007,7 +3982,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE((\n                    SELECT jsonb_agg(value)\n                    FROM jsonb_array_elements(target.\"tags\") AS value\n                    WHERE value NOT IN (SELECT jsonb_array_elements(?::jsonb))\n                ), '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4019,8 +3994,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayDiff",
-                    "[\"w\"]"
+                    "new_arrayDiff"
                 ]
             }
         ],
@@ -4093,7 +4067,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE((\n                    SELECT jsonb_agg(value)\n                    FROM jsonb_array_elements(target.\"tags\") AS value\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = ?::jsonb\n                        WHEN 'notEqual' THEN value != ?::jsonb\n                        WHEN 'greaterThan' THEN (value::text)::numeric > trim(both '\"' from ?::text)::numeric\n                        WHEN 'greaterThanEqual' THEN (value::text)::numeric >= trim(both '\"' from ?::text)::numeric\n                        WHEN 'lessThan' THEN (value::text)::numeric < trim(both '\"' from ?::text)::numeric\n                        WHEN 'lessThanEqual' THEN (value::text)::numeric <= trim(both '\"' from ?::text)::numeric\n                        WHEN 'isNull' THEN value = 'null'::jsonb\n                        WHEN 'isNotNull' THEN value != 'null'::jsonb\n                        ELSE TRUE\n                    END\n                ), '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4105,14 +4079,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayFilter",
-                    "notEqual",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\"",
-                    "\"q\""
+                    "new_arrayFilter"
                 ]
             }
         ],
@@ -4185,7 +4152,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = EXCLUDED.\"date\", \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = COALESCE((\n                    SELECT jsonb_agg(value)\n                    FROM jsonb_array_elements(target.\"tags\") AS value\n                    WHERE CASE ?\n                        WHEN 'equal' THEN value = ?::jsonb\n                        WHEN 'notEqual' THEN value != ?::jsonb\n                        WHEN 'greaterThan' THEN (value::text)::numeric > trim(both '\"' from ?::text)::numeric\n                        WHEN 'greaterThanEqual' THEN (value::text)::numeric >= trim(both '\"' from ?::text)::numeric\n                        WHEN 'lessThan' THEN (value::text)::numeric < trim(both '\"' from ?::text)::numeric\n                        WHEN 'lessThanEqual' THEN (value::text)::numeric <= trim(both '\"' from ?::text)::numeric\n                        WHEN 'isNull' THEN value = 'null'::jsonb\n                        WHEN 'isNotNull' THEN value != 'null'::jsonb\n                        ELSE TRUE\n                    END\n                ), '[]'::jsonb), \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4197,14 +4164,7 @@
                     "n",
                     2.5,
                     "[]",
-                    "new_arrayFilterNull",
-                    "isNotNull",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null
+                    "new_arrayFilterNull"
                 ]
             }
         ],
@@ -4275,7 +4235,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = target.\"date\" + (? || ' days')::INTERVAL, \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4287,8 +4247,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_dateAddDays",
-                    3
+                    "new_dateAddDays"
                 ]
             }
         ],
@@ -4363,7 +4322,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (\"_uid\") DO UPDATE SET \"_permissions\" = EXCLUDED.\"_permissions\", \"_updatedAt\" = EXCLUDED.\"_updatedAt\", \"active\" = EXCLUDED.\"active\", \"count\" = EXCLUDED.\"count\", \"date\" = target.\"date\" - (? || ' days')::INTERVAL, \"note\" = EXCLUDED.\"note\", \"price\" = EXCLUDED.\"price\", \"tags\" = EXCLUDED.\"tags\", \"title\" = EXCLUDED.\"title\"",
+                "q": "INSERT INTO \"bdocs_postgres\".\"ns_docs\" AS \"target\" (\"_createdAt\", \"_permissions\", \"_uid\", \"_updatedAt\", \"active\", \"count\", \"date\", \"note\", \"price\", \"tags\", \"title\") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "b": [
                     "2024-05-05 05:05:05.000",
                     "[\"read(\\\"any\\\")\"]",
@@ -4375,8 +4334,7 @@
                     "n",
                     2.5,
                     "[\"p\",\"q\",\"p\"]",
-                    "new_dateSubDays",
-                    1
+                    "new_dateSubDays"
                 ]
             }
         ],

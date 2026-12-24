@@ -31,7 +31,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         return Err(Error::new(ErrorType::RuleNotFound));
     }
 
-    let model = Rule::with_certificate(&db, &rule).await?;
+    let model = Rule::with_certificate(&db, &rule, ctx.rule_attributes()).await?;
 
     Ok(ctx.ok(&model.render(ctx.render())))
 }

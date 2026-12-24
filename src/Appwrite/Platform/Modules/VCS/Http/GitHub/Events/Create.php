@@ -48,7 +48,6 @@ class Create extends Action
             ->desc('Create event')
             ->groups(['api', 'vcs'])
             ->label('scope', 'public')
-            ->inject('vcsWebhookSecret')
             ->inject('vcsFactory')
             ->inject('request')
             ->inject('response')
@@ -64,7 +63,6 @@ class Create extends Action
     }
 
     public function action(
-        callable $vcsWebhookSecret,
         VcsFactory $vcsFactory,
         Request $request,
         Response $response,
@@ -84,7 +82,7 @@ class Create extends Action
 
         $payload = $request->getRawPayload();
         $signature = $request->getHeaderLine('x-hub-signature-256', '');
-        $secretKey = $vcsWebhookSecret('github');
+        $secretKey = $vcsFactory->getWebhookSecret('github');
 
         $valid = !empty($secretKey) && $vcs->validateWebhookEvent($payload, $signature, $secretKey);
         Span::add('vcs.github.event.signature.valid', $valid);
@@ -315,7 +313,7 @@ class Create extends Action
         return $limit === null ? $found : \array_slice($found, 0, $limit);
     }
 
-    private function isProjectInCurrentRegion(Document $project): bool
+    protected function isProjectInCurrentRegion(Document $project): bool
     {
         try {
             $dsn = new DSN($project->getAttribute('database'));
@@ -363,6 +361,11 @@ class Create extends Action
         Span::add('vcs.github.event.branch', $providerBranch);
         Span::add('vcs.github.event.installation.id', $providerInstallationId);
 
+        // Create new deployment only on push (not committed by us) and not when branch is deleted
+        if ($providerBranchDeleted || $providerCommitAuthorEmail === APP_VCS_GITHUB_EMAIL) {
+            return;
+        }
+
         // Find associated repositories; code review has its own path, see queueReviews()
         $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::equal('resourceType', ['function', 'site'])], $dbForPlatform, $authorization);
 
@@ -381,11 +384,8 @@ class Create extends Action
             'providerInstallationId' => $providerInstallationId,
         ]));
 
-        // Create new deployment only on push (not committed by us) and not when branch is deleted
-        if ($providerCommitAuthorEmail !== APP_VCS_GITHUB_EMAIL && !$providerBranchDeleted) {
-            $providerAffectedFiles = $parsedPayload['affectedFiles'] ?? [];
-            $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
-        }
+        $providerAffectedFiles = $parsedPayload['affectedFiles'] ?? [];
+        $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
     }
 
     private function handlePullRequestEvent(

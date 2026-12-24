@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Messaging\Http\Messages;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -58,10 +59,11 @@ class XList extends Action
             ->inject('authorization')
             ->inject('response')
             ->inject('request')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response, Request $request)
+    public function action(array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response, Request $request, Searches $searches)
     {
         try {
             $queries = Query::parseQueries($queries);
@@ -92,8 +94,12 @@ class XList extends Action
             $cursor->setValue($cursorDocument);
         }
         try {
-            $messages = $dbForProject->find('messages', $queries);
-            $total = $includeTotal ? $dbForProject->count('messages', $queries, APP_LIMIT_COUNT) : 0;
+            [$messages, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $dbForProject->find('messages', $queries),
+                $includeTotal ? fn (): int => $dbForProject->count('messages', $queries, APP_LIMIT_COUNT) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }

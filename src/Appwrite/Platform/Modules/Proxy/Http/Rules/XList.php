@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Proxy\Http\Rules;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Proxy\Action;
 use Appwrite\SDK\AuthType;
@@ -60,6 +61,7 @@ class XList extends Action
             ->inject('project')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
@@ -71,6 +73,7 @@ class XList extends Action
         Document $project,
         Database $dbForPlatform,
         Authorization $authorization,
+        Searches $searches,
     ) {
         try {
             $queries = Query::parseQueries($queries);
@@ -106,8 +109,12 @@ class XList extends Action
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $rules = $authorization->skip(fn () => $dbForPlatform->find('rules', $queries));
-            $total = $total ? $authorization->skip(fn () => $dbForPlatform->count('rules', $filterQueries, APP_LIMIT_COUNT)) : 0;
+            [$rules, $total] = $searches->run(
+                $dbForPlatform,
+                $queries,
+                fn (): array => $authorization->skip(fn () => $dbForPlatform->find('rules', $queries)),
+                $total ? fn (): int => $authorization->skip(fn () => $dbForPlatform->count('rules', $filterQueries, APP_LIMIT_COUNT)) : null,
+            );
         } catch (QueryException $e) {
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }

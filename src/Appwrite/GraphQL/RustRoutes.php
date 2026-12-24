@@ -22,6 +22,9 @@ final class RustRoutes
     /** @var array<string, list<Route>> */
     private static array $modules = [];
 
+    /** @var list<Route> */
+    private static array $edition = [];
+
     /**
      * @return list<Route>
      */
@@ -44,6 +47,45 @@ final class RustRoutes
     public static function module(string $name): array
     {
         return self::$modules[$name] ??= self::load($name);
+    }
+
+    /**
+     * Names the edition's own routes for the schema, before the server starts: of the declarations
+     * in `$file`, in the exporter's format, only `$names`, each as `GET /v1/users/usage`.
+     *
+     * @param list<string> $names
+     */
+    public static function extend(string $file, array $names): void
+    {
+        $contents = \is_readable($file) ? \file_get_contents($file) : false;
+        if ($contents === false) {
+            throw new \RuntimeException("Cannot read the route declarations in {$file}.");
+        }
+
+        $declared = [];
+        foreach (\json_decode($contents, true, flags: JSON_THROW_ON_ERROR) as $module => $definitions) {
+            foreach ($definitions as $definition) {
+                $declared[$definition['method'] . ' ' . $definition['path']] = [$definition, $module];
+            }
+        }
+
+        $routes = [];
+        foreach ($names as $name) {
+            if (!isset($declared[$name])) {
+                throw new \RuntimeException("Missing the declaration of {$name} in {$file}.");
+            }
+            $routes[] = self::route(...$declared[$name]);
+        }
+
+        self::$edition = $routes;
+    }
+
+    /**
+     * @return list<Route>
+     */
+    public static function edition(): array
+    {
+        return self::$edition;
     }
 
     /**

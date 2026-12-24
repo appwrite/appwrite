@@ -9,8 +9,7 @@
 //! file's under file security, decides what is read; a download or view
 //! also takes a resource token (`?token=`) for the file.
 //!
-//! The preview serves cached previews and renders a resize; every other transformation is
-//! refused to PHP ([`unported`]). Bucket writes and push stay on PHP.
+//! All bucket, file, download, view and preview routes are served directly here.
 
 use appwrite_core::platform::{Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -73,17 +72,24 @@ macro_rules! route {
 }
 
 mod contract;
-mod device;
-mod formats;
+pub mod device;
+mod encryption;
+pub mod formats;
 mod http;
-mod mimes;
-mod model;
+pub mod mimes;
+pub mod model;
 mod read_ahead;
 mod response_cache;
-pub mod unported;
+pub mod schema;
 
 pub use device::{Credentials, Settings, UPLOADS};
-pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};
+pub use http::buckets::create::files_collection;
+pub use http::buckets::files::contents::{
+    DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER, MAX_OUTPUT_CHUNK_SIZE, disposition,
+};
+pub use http::buckets::files::upload::metadata::{apply_device_metadata, md5_hex, to_device_metadata};
+pub use http::buckets::files::upload::{Folder, UnrestrictedFilename, insert_bucket_after_root, path_extension};
+pub use http::buckets::max_file_size_limit;
 
 impl Module for Storage {
     fn name(&self) -> &'static str {

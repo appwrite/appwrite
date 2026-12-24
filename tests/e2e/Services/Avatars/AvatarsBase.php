@@ -419,7 +419,7 @@ trait AvatarsBase
         $response = $this->client->call(Client::METHOD_GET, '/avatars/favicon', [
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'url' => 'https://github.com/',
+            'url' => self::SCREENSHOT_URL,
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
@@ -429,7 +429,7 @@ trait AvatarsBase
         $response = $this->client->call(Client::METHOD_GET, '/avatars/favicon', [
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'url' => 'https://appwrite.io/',
+            'url' => self::SCREENSHOT_URL . '/index.html',
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);

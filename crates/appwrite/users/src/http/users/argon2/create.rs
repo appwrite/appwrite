@@ -5,7 +5,7 @@ use utopia_http::Response;
 
 use appwrite_core::Result;
 use appwrite_core::params;
-use appwrite_core::platform::params::{CustomId, Text};
+use appwrite_core::platform::params::{RoleId, Text};
 use appwrite_core::platform::{ActionContext, Route};
 
 use crate::http::users::import_user;
@@ -13,7 +13,7 @@ use crate::http::users::inputs::{Email, HashKind, ImportedPassword};
 use crate::{WRITE, audit};
 
 params! { Params {
-    user_id: param!("userId", CustomId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    user_id: param!("userId", RoleId, "User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
     email: param!("email", Email, "User email."),
     password: param!("password", ImportedPassword(HashKind::Argon2), "User password hashed using Argon2."),
     name: param!("name", Text(128, ""), "User name. Max length: 128 chars."),

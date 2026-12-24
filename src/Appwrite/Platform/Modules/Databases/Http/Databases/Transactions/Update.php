@@ -20,6 +20,7 @@ use Appwrite\Usage\Context;
 use Appwrite\Utopia\Cache\ListCache;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response as UtopiaResponse;
+use Swoole\Coroutine;
 use Utopia\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -33,6 +34,7 @@ use Utopia\Database\Exception\Relationship as RelationshipException;
 use Utopia\Database\Exception\Structure as StructureException;
 use Utopia\Database\Exception\Transaction as TransactionException;
 use Utopia\Database\Exception\Type as TypeException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -45,6 +47,11 @@ class Update extends Action
     private const int STATUS_ATTEMPTS = 3;
 
     private const int STATUS_BACKOFF_MICROSECONDS = 100_000;
+
+    /**
+     * The pauses before each further try to store `failed`.
+     */
+    private const array FAILED_RETRY_SECONDS = [1, 2, 4, 8, 16];
 
     public static function getName(): string
     {
@@ -194,7 +201,7 @@ class Update extends Action
                 throw new Exception(Exception::TRANSACTION_NOT_READY);
             }
 
-            // The transaction is claimed, so any failure from here on must mark it failed rather than leave it committing
+            // The transaction is claimed, so any failure from here on, except an unknown commit result, must mark it failed
             try {
                 $firstOperation = $authorization->skip(fn () => $dbForProject->findOne('transactionLogs', [
                     Query::equal('transactionInternalId', [$transaction->getSequence()]),
@@ -255,7 +262,7 @@ class Update extends Action
                     }
                 }
 
-                $commit = function () use ($dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
+                $commit = function () use ($authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
                     $state = [];
 
                     foreach ($operations as $operation) {
@@ -287,6 +294,13 @@ class Update extends Action
 
                         if ($action === 'delete' && $documentId) {
                             $doc = $dbForDatabases->getDocument($collectionId, $documentId);
+                            if ($doc->isEmpty()) {
+                                // A caller who may delete need not be a reader. Load only the event document
+                                // without caller authorization, never its related documents.
+                                $doc = $authorization->skip(fn () => $dbForDatabases->skipRelationships(
+                                    fn () => $dbForDatabases->getDocument($collectionId, $documentId)
+                                ));
+                            }
                             $operation['data'] = $doc->isEmpty() ? [] : $doc->getArrayCopy();
                             $data = $operation['data'];
                         }
@@ -306,7 +320,7 @@ class Update extends Action
                                 $this->handleUpdateOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
                                 break;
                             case 'upsert':
-                                $this->handleUpsertOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state);
+                                $this->handleUpsertOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state, $operation->getPermissions() !== []);
                                 break;
                             case 'delete':
                                 $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
@@ -359,39 +373,30 @@ class Update extends Action
                     $this->getPermissionListCaches($dbForProject, $authorization, $operations),
                     fn () => $dbForDatabases->getCache()->recordPurges(fn () => $dbForDatabases->withTransaction($commit)),
                 );
+            } catch (UnconfirmedException $e) {
+                // A transaction whose commit result is unknown keeps the status `committing`.
+                throw $e;
             } catch (NotFoundException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
 
                 throw new Exception($this->getNotFoundException(), previous: $e, params: [$currentDocumentId ?? 'unknown']);
             } catch (DuplicateException | ConflictException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::TRANSACTION_CONFLICT, previous: $e);
             } catch (RelationshipException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::RELATIONSHIP_VALUE_INVALID, $e->getMessage());
             } catch (StructureException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::DOCUMENT_INVALID_STRUCTURE, $e->getMessage());
             } catch (LimitException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 $type = $currentAttribute !== null && !$this->isCollectionsAPI()
                     ? Exception::COLUMN_LIMIT_EXCEEDED
                     : Exception::ATTRIBUTE_LIMIT_EXCEEDED;
                 throw new Exception($type, $e->getMessage());
             } catch (TypeException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 if ($currentAttribute === null) {
                     throw new Exception(Exception::ATTRIBUTE_TYPE_INVALID, $e->getMessage());
                 }
@@ -400,24 +405,20 @@ class Update extends Action
                 }
                 throw new Exception(Exception::ATTRIBUTE_TYPE_INVALID, \ucfirst($this->getAttributeKey()) . ' "' . $currentAttribute . '" is not a number');
             } catch (TransactionException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::TRANSACTION_FAILED, $e->getMessage());
             } catch (QueryException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
             } catch (AuthorizationException $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                $this->storeFailed($dbForProject, $authorization, $transaction);
                 throw new Exception(Exception::USER_UNAUTHORIZED, previous: $e);
             } catch (\Throwable $e) {
-                $authorization->skip(fn () => $dbForProject->updateDocument('transactions', $transactionId, new Document([
-                    'status' => 'failed',
-                ])));
+                // An adapter may report an unknown commit result as the cause of its own error
+                if (!$e->getPrevious() instanceof UnconfirmedException) {
+                    $this->storeFailed($dbForProject, $authorization, $transaction);
+                }
+
                 throw $e;
             }
 
@@ -744,6 +745,43 @@ class Update extends Action
     }
 
     /**
+     * Mark a transaction whose commit failed. When that cannot be stored, it is tried again after the answer, so the
+     * caller gets the commit's own error without waiting longer.
+     */
+    private function storeFailed(Database $dbForProject, Authorization $authorization, Document $transaction): void
+    {
+        $store = static fn (): Document => $authorization->skip(static fn (): Document => $dbForProject->updateDocument(
+            'transactions',
+            $transaction->getId(),
+            new Document(['status' => 'failed']),
+        ));
+
+        try {
+            $store();
+
+            return;
+        } catch (\Throwable) {
+        }
+
+        Coroutine::create(static function () use ($store, $transaction): void {
+            $reason = '';
+            foreach (self::FAILED_RETRY_SECONDS as $seconds) {
+                Coroutine::sleep($seconds);
+
+                try {
+                    $store();
+
+                    return;
+                } catch (\Throwable $error) {
+                    $reason = $error->getMessage();
+                }
+            }
+
+            Console::error("Transaction {$transaction->getId()} failed, but its status could not be stored: {$reason}");
+        });
+    }
+
+    /**
      * Handle create operation
      *
      * @param Database $dbForDatabases
@@ -829,6 +867,7 @@ class Update extends Action
      * @param array $data
      * @param \DateTime $createdAt
      * @param array &$state
+     * @param bool $defaultPermissions Whether the permissions in the data are the default ones of a new document
      * @return void
      * @throws \Utopia\Database\Exception
      */
@@ -838,13 +877,21 @@ class Update extends Action
         ?string $documentId,
         array $data,
         \DateTime $createdAt,
-        array &$state
+        array &$state,
+        bool $defaultPermissions
     ): void {
         if ($documentId) {
             $data['$id'] = $documentId;
         }
 
         $dependent = isset($state[$collectionId][$documentId]);
+
+        // The default permissions are only for a new document
+        if ($defaultPermissions && ($dependent || !$dbForDatabases->getAuthorization()->skip(fn () => $dbForDatabases->skipRelationships(
+            fn () => $dbForDatabases->getDocument($collectionId, $documentId)
+        ))->isEmpty())) {
+            unset($data['$permissions']);
+        }
 
         if ($dependent) {
             $existingDoc = $state[$collectionId][$documentId];

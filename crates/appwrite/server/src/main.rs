@@ -125,7 +125,7 @@ fn serve() {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use appwrite_server::MODULES;
+    use appwrite_server::{MODULES, Routing};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -196,22 +196,25 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Proxy, Reviews, Console reads and Storage and accepts `localhost`.
+        // Development also routes Locale, Proxy, Reviews, Console reads, Storage and S3 and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`)) && {guard}",
+            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Storage (retired from PHP) on the configured domains.
+        // The self-hosted file routes the same modules plus Storage, Locale and S3 (retired from PHP) on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
-        let expected = format!("{hosts} && ({} || PathPrefix(`/v1/storage`)) && {guard}", prefixes(&modules));
+        let expected = format!(
+            "{hosts} && ({} || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
+            prefixes(&modules)
+        );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_list_rule(&self_hosted, router)), expected, "{router}");
         }
@@ -229,8 +232,12 @@ mod tests {
             "/v1/functions",
             "/v1/sites",
             "/v1/health",
+            "/v1/projects",
             "/v1/avatars",
-            "/v1/locale",
+            "/v1/notifications",
+            "/v1/ping",
+            "/v1/presences",
+            "/v1/presences/:presenceId",
             "/v1/proxy",
             "/v1/reviews",
             "/v1/console/resources",
@@ -241,6 +248,17 @@ mod tests {
             "/v1/mock",
         ] {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
+        }
+    }
+
+    #[test]
+    fn every_module_has_its_own_order() {
+        let mut orders = std::collections::HashSet::new();
+        for (module, routing) in super::runtime_modules() {
+            let (Routing::Live(order) | Routing::Shadow(order) | Routing::Development(order)) = routing else {
+                continue;
+            };
+            assert!(orders.insert(order), "{} repeats order {order}", module.name());
         }
     }
 
@@ -270,11 +288,34 @@ mod tests {
         assert!(count > 0);
     }
 
+    /// `Platform::module` keeps a module's PHP paths without params from its Rust routes. Any other
+    /// PHP path a Rust route also matches would be answered by Rust.
+    #[test]
+    fn no_rust_route_takes_a_php_path() {
+        let catches = |rust: &str, php: &str| {
+            let (rust, php): (Vec<_>, Vec<_>) = (rust.split('/').collect(), php.split('/').collect());
+            rust.len() == php.len() && rust.iter().zip(&php).all(|(rust, php)| rust.starts_with(':') || rust == php)
+        };
+        let rust = super::routes(super::runtime_modules().map(|(module, _)| module));
+        assert!(catches("/v1/sites/:siteId", "/v1/sites/frameworks"));
+        for (module, routing) in MODULES {
+            for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+                for php in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                    let method = route.method().to_string();
+                    let kept = *routing != Routing::Php && !php.contains(':');
+                    let taken = rust.iter().find(|(m, path)| !kept && *m == method && catches(path, php));
+                    assert!(taken.is_none(), "{method} {php} is PHP's, but Rust's {taken:?} matches it");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_routes_command_lists_every_module_s_routes() {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
             "/v1/locale",
+            "/v1/projects/:projectId/stages",
             "/v1/avatars/qr",
             "/v1/avatars/initials",
             "/v1/avatars/flags/:code",
@@ -296,6 +337,13 @@ mod tests {
             "/v1/storage/buckets/:bucketId/files/:fileId",
             "/v1/health",
             "/v1/health/version",
+            "/v1/health/anti-virus",
+            "/v1/health/cache",
+            "/v1/health/pubsub",
+            "/v1/health/db",
+            "/v1/health/geo",
+            "/v1/health/time",
+            "/v1/health/usage",
             "/v1/functions/:functionId/executions",
             "/v1/reviews",
             "/v1/reviews/:reviewId",

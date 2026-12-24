@@ -247,6 +247,39 @@ class Get extends Action
 }
 PHP
 
+expect_error regular-expression bad-regex <<'PHP'
+<?php
+$valid = \preg_match('/^[a-z0-9-]+$/', $value) === 1;
+PHP
+
+expect_error list-search-param XList <<'PHP'
+<?php
+class XList extends Action
+{
+    public function __construct()
+    {
+        $this
+            ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET)
+            ->setHttpPath('/v1/things')
+            ->groups(['api', 'things'])
+            ->label('scope', 'things.read')
+            ->param('search', '', new Text(256), 'Search term.', true)
+            ->callback($this->action(...));
+    }
+}
+PHP
+
+expect_error callable-injection callable-injection <<'PHP'
+<?php
+class Create extends Action
+{
+    public function action(string $name, callable $getThing, Response $response): void
+    {
+        $response->json($getThing($name));
+    }
+}
+PHP
+
 expect_clean ok-house-patterns <<'PHP'
 <?php
 class Create extends Action
