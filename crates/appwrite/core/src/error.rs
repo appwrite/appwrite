@@ -229,6 +229,23 @@ error_types! {
     TargetProviderInvalidType => ("target_provider_invalid_type", 400, "Target has an invalid provider type."),
     MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
+    VideoNotFound => ("video_not_found", 404, "Video with the requested ID could not be found."),
+    VideoAlreadyExists => ("video_already_exists", 409, "A video with the same ID already exists in this project."),
+    VideoNotValid => ("video_not_valid", 400, "The requested file is not a valid video or audio file."),
+    VideoProfileNotFound => ("video_profile_not_found", 404, "Video profile with the requested ID could not be found."),
+    VideoCodecDisabled => ("video_codec_disabled", 400, "The requested video codec is not enabled on this instance."),
+    VideoCodecOutputUnsupported => ("video_codec_output_unsupported", 400, "The requested output format is not supported for this video codec."),
+    VideoRenditionNotFound => ("video_rendition_not_found", 404, "Video rendition with the requested ID could not be found."),
+    VideoRenditionAlreadyExists => ("video_rendition_already_exists", 409, "A rendition with the same profile and output already exists for this video. Delete it before creating again."),
+    VideoRenditionInProgress => ("video_rendition_in_progress", 409, "Cannot delete a video or rendition while a rendition is still being encoded. Wait for the job to finish, or wait until a stuck rendition is older than the retention window."),
+    VideoRenditionSegmentNotFound => ("video_rendition_segment_not_found", 404, "Video rendition segment with the requested ID could not be found."),
+    VideoCaptionNotFound => ("video_caption_not_found", 404, "Video caption with the requested ID could not be found."),
+    VideoCaptionNotValid => ("video_caption_not_valid", 400, "The requested file is not a valid caption file."),
+    VideoCaptionInProgress => ("video_caption_in_progress", 409, "Cannot delete a caption while it is processing. Wait for the job to finish, or wait until a stuck caption is older than the retention window."),
+    VideoCaptionSegmentNotFound => ("video_caption_segment_not_found", 404, "Video caption segment with the requested ID could not be found."),
+    VideoThumbnailNotFound => ("video_thumbnail_not_found", 404, "Video thumbnail with the requested ID could not be found."),
+    VideoTimelinesNotFound => ("video_timelines_not_found", 404, "Video timeline could not be found. The video may still be processing."),
+    VideoTimelineInProgress => ("video_timeline_in_progress", 409, "Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window."),
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP

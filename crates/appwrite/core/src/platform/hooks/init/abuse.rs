@@ -70,6 +70,27 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+impl Context {
+    /// `$timelimit($key, $limit, $seconds, $callback)`: a limit the action itself counts, once it
+    /// knows the request may do the work it paces. It is reported in `X-RateLimit-*`, and only read
+    /// with `_APP_OPTIONS_ABUSE=disabled` or in shadow mode. Unlike a route's own limits, it does
+    /// not pass when the limiter is out: PHP's exception ends the request.
+    pub async fn attempt(&mut self, key: String, limit: i64, seconds: i64) -> Result<()> {
+        let check = self.state.config.abuse && !self.state.is_shadow();
+        let now = Timestamp::now().unix();
+        let verdict = verdict(self.state.abuse.as_ref(), key, limit, seconds, check, now)
+            .await
+            .map_err(|error| Error::internal(error.to_string()))?;
+        self.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
+        self.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
+        self.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+        if check && verdict.limited {
+            return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
+        }
+        Ok(())
+    }
+}
+
 /// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
 /// counted (`check`) or only read, on `abuse` or on nothing.
 async fn verdict(

@@ -54,7 +54,7 @@ const CACHE_PARAMS: &[&str] = &[
 const OUTPUTS_AUTO: &[(&str, &str)] = &[("avif", "image/avif"), ("webp", "image/webp")];
 
 /// `storage-outputs`.
-const OUTPUTS: &[(&str, OutputFormat, &str)] = &[
+pub const OUTPUTS: &[(&str, OutputFormat, &str)] = &[
     ("jpg", OutputFormat::Jpeg, "image/jpeg"),
     ("jpeg", OutputFormat::Jpeg, "image/jpeg"),
     ("png", OutputFormat::Png, "image/png"),
@@ -310,7 +310,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let key = response_cache::identifier(
         context.request.uri(),
         &response_cache::keyed(context.request.params(), &negotiated),
-        CACHE_PARAMS,
+        Some(CACHE_PARAMS),
         context.request.header_or_empty("x-appwrite-project"),
     );
     let store = Store::of(&context.state.config.storage_cache, &context.project.id, &key)?;
@@ -593,7 +593,7 @@ fn resolution_exceeded(source: &[u8]) -> Error {
     )
 }
 
-fn limits() -> Limits {
+pub fn limits() -> Limits {
     let limit = |name: &str, default: u64| {
         utopia_system::env(name)
             .map(|value| php_std::format::str_to_float(value.trim().as_bytes()) as i64)

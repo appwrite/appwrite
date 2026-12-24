@@ -37,13 +37,13 @@ pub const UPDATE: i64 = 24 * 60 * 60;
 const CONTENT_TYPE: &str = "application/octet-stream";
 
 /// `$request->cacheIdentifier()`: the MD5 of the URI, the PHP serialization of the
-/// request's params (only `allowed`, the `X-Appwrite-Project` header as `project` unless a
+/// request's params (only `allowed`, when a route names them, the `X-Appwrite-Project` header as `project` unless a
 /// param sets it, sorted by key) and the cache buster, joined by `*`. Core's
 /// `cache_write::identifier`, which this must stay equal to.
-pub fn identifier(uri: &str, params: &Map<String, Value>, allowed: &[&str], project_header: &str) -> String {
+pub fn identifier(uri: &str, params: &Map<String, Value>, allowed: Option<&[&str]>, project_header: &str) -> String {
     let mut array: Array = Array::new();
     for (key, value) in params {
-        if !allowed.contains(&key.as_str()) {
+        if allowed.is_some_and(|allowed| !allowed.contains(&key.as_str())) {
             continue;
         }
         array.set(ArrayKey::normalize(Str::from(key.as_str())), php_std::Value::from_json(value));

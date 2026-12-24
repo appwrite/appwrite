@@ -229,12 +229,12 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Proxy, Reviews, Console reads, Storage and S3 and accepts `localhost`.
+        // Development also routes Locale, Proxy, Reviews, Console reads, Storage, S3 and Videos and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`)) && {guard}",
+            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/videos`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -279,6 +279,7 @@ mod tests {
             "/v1/console/templates/email",
             "/v1/console/scopes",
             "/v1/mock",
+            "/v1/videos",
         ] {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
         }
@@ -386,6 +387,10 @@ mod tests {
             "/v1/reviews/learnings",
             "/v1/reviews/repositories",
             "/v1/reviews/summary",
+            "/v1/videos",
+            "/v1/videos/codecs",
+            "/v1/videos/:videoId/outputs/hls/master.m3u8",
+            "/v1/videos/:videoId/outputs/dash/master.mpd",
             "/v1/console/resources",
             "/v1/console/variables",
             "/v1/console/oauth2-providers",

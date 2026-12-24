@@ -287,6 +287,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // Hooks run group by group, in the route's order: these groups'
             // come after every `api` hook.
             console_forbidden::console_forbidden(&context)?;
+            console_forbidden::videos_forbidden(&context)?;
             // A hook sent the response (`$response->isSent()`): no action
             // (`finalize` sends it).
             if context.sent.is_some() {

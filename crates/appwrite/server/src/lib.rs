@@ -65,7 +65,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&PhpService("project", http::project::ROUTES), Routing::Php),
     (&PhpService("advisor", http::advisor::ROUTES), Routing::Php),
     (&appwrite_reviews::Reviews, Routing::Shadow(12)),
-    (&PhpService("videos", http::videos::ROUTES), Routing::Php),
+    (&appwrite_videos::Videos, Routing::Shadow(21)),
     (&PhpService("alerts", http::alerts::ROUTES), Routing::Php),
 ];
 

@@ -1,0 +1,9 @@
+#EXTM3U
+#EXT-X-VERSION:4
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="eng",AUTOSELECT=YES,LANGUAGE="eng",URI="/v1/videos/rich/outputs/cmaf/renditions/c360/streams/1/playlist.m3u8?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"
+
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English (it's)",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,LANGUAGE="eng",URI="/v1/videos/rich/outputs/hls/captions/capeng/manifest?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Français",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,LANGUAGE="fra",URI="/v1/videos/rich/outputs/hls/captions/capfra/manifest?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00"
+
+#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360,NAME="640X360@890",CODECS="avc1.64001e,mp4a.40.2",SUBTITLES="subs",AUDIO="group_audio"
+/v1/videos/rich/outputs/cmaf/renditions/c360/streams/0/playlist.m3u8?project=console-project&environment=env+1&updatedAt=2026-01-02T03%3A04%3A05.000%2B00%3A00

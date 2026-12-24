@@ -1,0 +1,37 @@
+[package]
+name = "appwrite-videos"
+description = "Appwrite Videos service (/v1/videos) for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+# The storage devices, and the response cache its previews and these thumbnails share.
+appwrite-storage.workspace = true
+bytes.workspace = true
+http.workspace = true
+php-std.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+hex.workspace = true
+utopia-async.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-http.workspace = true
+utopia-image = { workspace = true, features = ["libwebp", "ravif", "libheif"] }
+utopia-query.workspace = true
+utopia-storage.workspace = true
+utopia-system.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+utopia-pools.workspace = true
+
+[lints]
+workspace = true
