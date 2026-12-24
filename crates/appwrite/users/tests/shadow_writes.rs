@@ -1230,6 +1230,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
         ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
         ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
         ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":0}"#),
         ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
     ] {
         let denied = rig.dry_run(method, path, body).await;
