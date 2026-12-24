@@ -3,6 +3,8 @@ use crate::unported::project_format;
 use appwrite_core::Result;
 use appwrite_core::platform::{ActionContext, Reply};
 
+params! { Params {} }
+
 pub const ROUTE: Route = route!(
     Method::GET, "/v1/project",
     namespace: "project", aliases: &["/v1/projects/:projectId"],
@@ -11,11 +13,11 @@ pub const ROUTE: Route = route!(
     summary: "Get project",
     description: "Get a project.",
     auth: &["Admin","Key"], content_type: "",
-    params: Empty, responses: &[ok!("project")],
+    params: Params, responses: &[ok!("project")],
     serve: Rust(action),
 );
 
-async fn action(ctx: &mut ActionContext<'_>) -> Result<Reply> {
+async fn action(ctx: &mut ActionContext<'_>, _: Params) -> Result<Reply> {
     let project = ctx.project_answer(&ctx.project().document)?;
 
     Ok(ctx.ok(&project))
