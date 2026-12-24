@@ -377,7 +377,12 @@ class Update extends Action
             $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
             $endpoint = "$protocol://{$platform['apiHostname']}/v1";
 
-            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?project={$project->getId()}&token={$jwt}";
+            // The provider or the device fetches the image with no headers, so the link names the environment
+            $address = empty($project->getAttribute('parentId'))
+                ? ['project' => $project->getId()]
+                : ['project' => $project->getAttribute('parentId'), 'environment' => $project->getAttribute('environmentId')];
+
+            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?" . \http_build_query([...$address, 'token' => $jwt]);
         }
 
         $message->setAttribute('data', $pushData);
