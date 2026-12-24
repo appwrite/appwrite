@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     params: Params,
     responses: &[(204, "none")],
     event: "users.[userId].identities.[identityId].delete",
-    audit: audit("identity.delete", "identity/{request.$identityId}"),
+    audit: audit("identity.delete", "identity/{request.identityId}"),
     dry_run: true,
     serve: Rust(action)
 );
