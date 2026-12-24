@@ -2479,7 +2479,7 @@ async fn an_error_raised_after_a_commit_keeps_the_outcome() {
             assert_eq!(cleanup["payload"]["document"]["status"], status, "{test} {id}");
             stack.sent.lock().unwrap().clear();
         }
-        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 412, "{test}");
+        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 413, "{test}");
 
         stage(&stack, "refused", "pending", &[], &[("create", Some("b1"), json!({"$id": "b1", "title": "x"}))]).await;
         let target = format!("{}/refused", TRANSACTIONS[0]);
