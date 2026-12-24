@@ -192,7 +192,7 @@ impl Transport {
     /// [`Transport::call`] against another base than the endpoint.
     pub async fn call_at(&self, endpoint: &str, call: Call) -> Result<Response> {
         let form = matches!(call.params, Params::Form(_));
-        let mut url = format!("{}{}", endpoint, call.path);
+        let mut url = format!("{endpoint}{}", encode_url(&call.path));
         let mut body: Option<Vec<u8>> = None;
         match &call.params {
             Params::Array(Value::Array(params)) if call.method == Method::Get && !params.is_empty() => {
@@ -286,6 +286,22 @@ fn query(params: &Value) -> String {
 }
 
 /// `http_build_query()` of a flat array of byte strings.
+/// `Utopia\Psr7\Uri::parse()`: what a path and its query cannot hold is encoded, and what is
+/// encoded already stays.
+fn encode_url(url: &str) -> String {
+    let mut out = String::with_capacity(url.len());
+    let bytes = url.as_bytes();
+    for (i, &byte) in bytes.iter().enumerate() {
+        let escaped = byte == b'%' && bytes.get(i + 1..i + 3).is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit));
+        if escaped || byte.is_ascii_alphanumeric() || b"_-.~!$&'()*+,;=:@/?#".contains(&byte) {
+            out.push(byte as char);
+        } else {
+            out.push_str(&php_std::encoding::rawurlencode(&[byte]));
+        }
+    }
+    out
+}
+
 fn form_encode(pairs: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
     for (key, value) in pairs {

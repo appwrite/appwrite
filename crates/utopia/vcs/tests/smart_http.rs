@@ -1,21 +1,25 @@
 //! Git Smart HTTP against a real `git`, over a local server.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use sha1::{Digest, Sha1};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::process::Command;
 use utopia_vcs::smart_http::{
-    FileEntry, SmartHttpRemote, TreeEntry, create_branch, create_tag, http_client, is_valid_directory, parse_tree,
-    pkt_line, push_files, serialize_tree,
+    FileEntry, GitError, ObjectMap, SmartHttpRemote, TreeEntry, create_branch, create_tag, decode_packfile,
+    http_client, is_valid_directory, merge_files_into_tree, parse_tree, pkt_line, push_files, serialize_tree,
 };
 
 #[test]
@@ -261,4 +265,117 @@ async fn pushing_the_same_files_again_adds_no_commit() {
     let first = repository.push("main", None, "app", &files).await;
     assert_eq!(repository.push("main", None, "app", &files).await, first);
     assert_eq!(repository.text(&["rev-list", "--count", "refs/heads/main"]).await, "2");
+}
+
+#[tokio::test]
+async fn a_dot_in_the_root_directory_is_not_a_directory_of_its_own() {
+    let repository = Repository::create().await;
+    repository.push("main", None, "a/./b/.", &[file("i.js", 0o100644, b"1\n")]).await;
+
+    assert_eq!(repository.text(&["ls-tree", "-r", "--name-only", "refs/heads/main"]).await, "a/b/i.js");
+    repository.git(&["fsck", "--full", "--strict"], b"").await;
+}
+
+#[test]
+fn a_file_git_would_not_check_out_is_refused() {
+    for segment in ["", ".", "..", ".git", ".GIT", "a/b", "a\0b"] {
+        let file = FileEntry { path: vec!["dir".to_owned(), segment.to_owned()], mode: 0o100644, content: vec![] };
+        let merged = merge_files_into_tree(None, &ObjectMap::new(), "", &[file]);
+        assert!(matches!(merged, Err(GitError::InvalidPath(_))), "{segment:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_branch_name_cannot_add_to_the_push_command() {
+    let repository = Repository::create().await;
+    let files = [file("a", 0o100644, b"a")];
+    for branch in ["a b", "a\0report-status", "a\nb"] {
+        let pushed = push_files(&http_client(), &repository.remote, branch, None, "", &files, "Push", "U", "u@u").await;
+        assert!(matches!(pushed, Err(GitError::InvalidPath(_))), "{branch:?}");
+    }
+    assert_eq!(repository.text(&["for-each-ref"]).await, "");
+}
+
+#[test]
+fn credentials_are_not_printed() {
+    let remote = SmartHttpRemote::from_url("https://git%40acme:pa%2Fss@git.test/a/b.git", vec![]);
+    assert_eq!(remote.headers[0].1, format!("Basic {}", php_std::encoding::base64_encode(b"git@acme:pa/ss")));
+    assert_eq!(format!("{remote:?}"), r#"SmartHttpRemote { url: "https://git.test/a/b.git", .. }"#);
+}
+
+/// A pack of one or more entries, each its header bytes and what follows them deflated.
+fn pack(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
+    let mut pack = b"PACK\0\0\0\x02".to_vec();
+    pack.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+    for (header, data) in entries {
+        pack.extend_from_slice(header);
+        let mut deflated = ZlibEncoder::new(Vec::new(), Compression::fast());
+        deflated.write_all(data).unwrap();
+        pack.extend_from_slice(&deflated.finish().unwrap());
+    }
+    let checksum = Sha1::digest(&pack);
+    pack.extend_from_slice(&checksum);
+    pack
+}
+
+#[test]
+fn a_delta_is_applied_to_its_base() {
+    // Blob "abc", then a delta on it: copy two bytes from offset 1, insert "d".
+    let blob: (&[u8], &[u8]) = (&[0x33], b"abc");
+    let distance = pack(&[blob]).len() - 32;
+    let objects = decode_packfile(&pack(&[blob, (&[0x67, distance as u8], b"\x03\x03\x91\x01\x02\x01d")])).unwrap();
+    assert!(objects.values().any(|(_, data)| data == b"bcd"));
+    assert_eq!(objects.len(), 2);
+}
+
+#[test]
+fn a_malformed_pack_is_an_error() {
+    let blob: (&[u8], &[u8]) = (&[0x33], b"abc");
+    let distance = (pack(&[blob]).len() - 32) as u8;
+    let packs = [
+        ("a delta that ends in a copy", pack(&[blob, (&[0x63, distance], b"\x03\x03\x91")])),
+        ("a copy past the base", pack(&[blob, (&[0x65, distance], b"\x03\x03\x91\x02\x09")])),
+        ("an insert past the delta", pack(&[blob, (&[0x64, distance], b"\x03\x03\x09a")])),
+        ("a delta on nothing", pack(&[(&[0x63, 5], b"\x03\x03\x91")])),
+        ("a delta of an endless size", pack(&[blob, (&[0x6c, distance], &[0xff; 12])])),
+        ("an object of 2^46 bytes", pack(&[(&[0xb0, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01], b"")])),
+        ("an object of an endless size", pack(&[(&[0xff; 16], b"")])),
+        ("an object over its size", pack(&[(&[0x31], &[0; 100_000])])),
+        ("an object under its size", pack(&[(&[0x3f], b"abc")])),
+        ("a missing entry", pack(&[(&[], b"")])),
+    ];
+    for (name, pack) in packs {
+        assert!(matches!(decode_packfile(&pack), Err(GitError::Corrupt(_))), "{name}");
+    }
+}
+
+#[test]
+fn a_pack_that_unpacks_to_too_much_is_refused() {
+    // 64 KiB, and a delta of a few bytes for each time it is copied.
+    let base = vec![0; 0x10000];
+    let blob: (&[u8], &[u8]) = (&[0xb0, 0x80, 0x20], &base);
+    let distance = pack(&[blob]).len() - 32;
+    let unpack = |copies: usize| {
+        let mut delta = varint(base.len());
+        delta.extend(varint(copies * base.len()));
+        delta.extend(std::iter::repeat_n(0x80, copies));
+        let mut header = vec![0xe0 | (delta.len() & 0x0f) as u8];
+        header.extend(varint(delta.len() >> 4));
+        header.extend([0x80 | ((distance >> 7) - 1) as u8, (distance & 0x7f) as u8]);
+        decode_packfile(&pack(&[blob, (&header, &delta)]))
+    };
+
+    assert_eq!(unpack(16).unwrap().len(), 2);
+    assert!(matches!(unpack(9_000), Err(GitError::Corrupt(message)) if message.contains("unpacks to more than")));
+}
+
+/// A size as a pack writes it: seven bits a byte, the lowest first.
+fn varint(mut size: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    while size > 0x7f {
+        out.push(0x80 | (size & 0x7f) as u8);
+        size >>= 7;
+    }
+    out.push(size as u8);
+    out
 }

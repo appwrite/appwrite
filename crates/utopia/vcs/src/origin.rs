@@ -172,7 +172,7 @@ impl Origin {
     /// The app JWT: EdDSA, `kid` and `iss` the app id, audience
     /// `origin-apps`.
     fn app_jwt(&self, private_key: &str, app_id: &str) -> Result<String> {
-        let secret = ed25519_secret_key(private_key)?;
+        let secret = jwt::ed25519_private_key(private_key, "Origin")?;
         let iat = time::now();
         let header = object([("alg", s("EdDSA")), ("kid", s(app_id)), ("typ", s("JWT"))]);
         let claims = object([
@@ -310,7 +310,7 @@ impl Origin {
             if php::string(&or(at(&key, "kid"), "")) != kid {
                 continue;
             }
-            if let Some(public) = ed25519_public_key(&php::string(&at(&key, "x"))) {
+            if let Some(public) = jwt::ed25519_public_key(&php::string(&at(&key, "x"))) {
                 return Ok(public);
             }
         }
@@ -324,7 +324,7 @@ impl Origin {
             .call(Call::get(format!("/app/installations/{installation_id}")).auth(self.app_bearer()))
             .await?;
         if response.status >= 400 {
-            return Err(request_failed("Failed to get installation {$installationId}", &response));
+            return Err(request_failed(&format!("Failed to get installation {installation_id}"), &response));
         }
         Ok(array_or_empty(response.body))
     }
@@ -422,7 +422,7 @@ impl Origin {
             let response =
                 self.transport.call(Call::get(path).auth(authorization.clone()).params(Value::Array(query))).await?;
             if response.status >= 400 {
-                return Err(request_failed("Failed to list {$field}", &response));
+                return Err(request_failed(&format!("Failed to list {field}"), &response));
             }
             let body = array_or_empty(response.body);
             let page = match at(&body, field) {
@@ -444,7 +444,7 @@ impl Origin {
             .get(format!("{}/check-runs/{}", Self::repository_path(owner, repository_name), raw(check_run_id)), None)
             .await?;
         if response.status >= 400 {
-            return Err(request_failed("Failed to get check run {$checkRunId}", &response));
+            return Err(request_failed(&format!("Failed to get check run {check_run_id}"), &response));
         }
         Ok(array_or_empty(response.body))
     }
@@ -458,7 +458,7 @@ impl Origin {
             )
             .await?;
         if response.status >= 400 {
-            return Err(request_failed("Failed to get check suite {$checkSuiteId}", &response));
+            return Err(request_failed(&format!("Failed to get check suite {check_suite_id}"), &response));
         }
         Ok(array_or_empty(response.body))
     }
@@ -1150,7 +1150,7 @@ impl Origin {
             )
             .await?;
         if response.status >= 400 {
-            return Err(request_failed("Failed to delete installation {$installationId}", &response));
+            return Err(request_failed(&format!("Failed to delete installation {installation_id}"), &response));
         }
         Ok(true)
     }
@@ -1354,89 +1354,6 @@ fn output(run: &CheckRun) -> Option<Value> {
     Some(output)
 }
 
-/// `preg_replace('/-----[A-Z ]+-----|\s+/', '', $pem)`: a PEM's base64 body.
-fn pem_body(pem: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(pem.len());
-    let mut i = 0;
-    while i < pem.len() {
-        if pem[i..].starts_with(b"-----") {
-            let run = pem[i + 5..].iter().take_while(|b| b.is_ascii_uppercase() || **b == b' ').count();
-            if run > 0 && pem[i + 5 + run..].starts_with(b"-----") {
-                i += 10 + run;
-                continue;
-            }
-        }
-        if matches!(pem[i], b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') {
-            i += 1;
-            continue;
-        }
-        out.push(pem[i]);
-        i += 1;
-    }
-    out
-}
-
-/// The libsodium Ed25519 secret key a configured private key stands for: a
-/// PKCS#8 PEM, a base64 32-byte seed or a base64 64-byte secret key.
-fn ed25519_secret_key(private_key: &str) -> Result<Vec<u8>> {
-    let key = php_std::string::trim(private_key.as_bytes(), b" \t\n\r\0\x0B");
-    let seed = if php::contains(key, b"-----BEGIN") {
-        let der = php_std::encoding::base64_decode(&pem_body(key), true)
-            .ok_or_else(|| Error::exception("Failed to decode the Origin private key PEM.", 0))?;
-        let marker = b"\x04\x22\x04\x20";
-        let seed = der.windows(4).position(|w| w == marker).map(|at| {
-            let start = at + 4;
-            der[start..(start + 32).min(der.len())].to_vec()
-        });
-        match seed {
-            Some(seed) if seed.len() == 32 => seed,
-            _ => return Err(Error::exception("The Origin private key is not an Ed25519 PKCS#8 key.", 0)),
-        }
-    } else {
-        let translated: Vec<u8> = key
-            .iter()
-            .map(|b| match b {
-                b'-' => b'+',
-                b'_' => b'/',
-                other => *other,
-            })
-            .collect();
-        let decoded = php_std::encoding::base64_decode(&translated, true)
-            .ok_or_else(|| Error::exception("Failed to decode the Origin private key.", 0))?;
-        if decoded.len() == 64 {
-            return Ok(decoded);
-        }
-        if decoded.len() != 32 {
-            return Err(Error::exception("The Origin private key has an unexpected length.", 0));
-        }
-        decoded
-    };
-    jwt::ed25519_secret_key(&seed).ok_or_else(|| Error::exception("The Origin private key is not an Ed25519 key.", 0))
-}
-
-/// The raw Ed25519 public key a verification key stands for: an SPKI PEM,
-/// or base64/base64url raw bytes.
-fn ed25519_public_key(signature_key: &[u8]) -> Option<Vec<u8>> {
-    let key = php_std::string::trim(signature_key, b" \t\n\r\0\x0B");
-    if php::contains(key, b"-----BEGIN") {
-        let der = php_std::encoding::base64_decode(&pem_body(key), true)?;
-        let marker = b"\x03\x21\x00";
-        let at = der.windows(3).position(|w| w == marker)?;
-        let start = at + 3;
-        let public = der[start..(start + 32).min(der.len())].to_vec();
-        return (public.len() == 32).then_some(public);
-    }
-    let translated: Vec<u8> = key
-        .iter()
-        .map(|b| match b {
-            b'-' => b'+',
-            b'_' => b'/',
-            other => *other,
-        })
-        .collect();
-    php_std::encoding::base64_decode(&translated, true).filter(|d| d.len() == 32)
-}
-
 /// `preg_match('/^[0-9a-f]{40}([0-9a-f]{24})?$/i', $ref)`: a full commit
 /// SHA (a final newline allowed, as `$` allows it).
 fn is_sha(reference: &str) -> bool {
@@ -1564,7 +1481,7 @@ impl Adapter for Origin {
             return Err(Error::RepositoryNotFound("Repository not found.".into()));
         }
         if response.status >= 400 {
-            return Err(request_failed("Failed to get repository {$repositoryName}", &response));
+            return Err(request_failed(&format!("Failed to get repository {repository_name}"), &response));
         }
         Ok(normalize_repository(array_or_empty(response.body)))
     }
@@ -1679,7 +1596,7 @@ impl Adapter for Origin {
     /// assembles it) with Ed25519 over its lowercase hex SHA-256; the header
     /// may carry several space-separated `v1ed,<base64>` signatures.
     fn validate_webhook_event(&self, payload: &[u8], signature: &[u8], signature_key: &[u8]) -> bool {
-        let Some(public) = ed25519_public_key(signature_key) else { return false };
+        let Some(public) = jwt::ed25519_public_key(signature_key) else { return false };
         use sha2::Digest as _;
         let digest = crate::webhook::hex(&sha2::Sha256::digest(payload));
         let trimmed = php_std::string::trim(signature, b" \t\n\r\0\x0B");
@@ -2029,7 +1946,7 @@ impl Adapter for Origin {
             )
             .await?;
         if response.status >= 400 {
-            return Err(request_failed("Failed to update check run {$checkRunId}", &response));
+            return Err(request_failed(&format!("Failed to update check run {check_run_id}"), &response));
         }
         let body = array_or_empty(response.body);
         Ok(self.normalize_check_run(&array_or_empty(at(&body, "checkRun")), owner, repository_name))

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use utopia_cache::{Cache, Memory, None as NoCache};
-use utopia_vcs::{Adapter, Bitbucket, Error, GitHub, GitLab};
+use utopia_vcs::{Adapter, Bitbucket, Error, Git, GitHub, GitLab, Gitea};
 
 /// Answers every request with `status` and `body`, recording request heads.
 async fn serve(status: u16, body: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
@@ -25,6 +25,9 @@ async fn serve(status: u16, body: &'static str) -> (String, Arc<Mutex<Vec<String
                 }
             }
             seen.lock().unwrap().push(String::from_utf8_lossy(&head).into_owned());
+            // A Git remote without refs, whatever the API answers.
+            let git = seen.lock().unwrap().last().is_some_and(|head| head.contains("/info/refs?"));
+            let body = if git { "001f# service=git-receive-pack\n00000000" } else { body };
             let answer = format!(
                 "HTTP/1.1 {status} Answer\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
@@ -120,4 +123,31 @@ async fn a_pull_requests_fork_status_comes_from_the_provider() {
             assert_eq!(pull_request.to_json()["external"], serde_json::json!(external), "{}", adapter.name());
         }
     }
+}
+
+/// A space ends a request line, and `#` and `?` end a path: in a name they are neither.
+#[tokio::test]
+async fn a_path_or_ref_reaches_the_provider_whole() {
+    let (endpoint, requests) = serve(200, "{}").await;
+    let github = github(&endpoint).await;
+    let _ = github.repository_content("o", "r", "my app/a#1?.json", "fix#12").await;
+    let _ = github.latest_commit("o", "r", "feat/caf\u{e9} #1").await;
+
+    let requests = requests.lock().unwrap();
+    assert!(requests[0].starts_with("GET /repos/o/r/contents/my%20app/a%231%3F.json?ref=fix%2312 "), "{}", requests[0]);
+    assert!(requests[1].starts_with("GET /repos/o/r/commits/feat/caf%C3%A9%20%231?per_page=1 "), "{}", requests[1]);
+}
+
+#[tokio::test]
+async fn gogs_does_not_add_a_file_to_a_missing_branch() {
+    // Its API can only write to the default branch, so another is pushed to. The remote has none.
+    let (endpoint, requests) = serve(200, "{}").await;
+    let mut gogs = Gitea::gogs(Arc::new(Cache::from_dyn(Arc::new(NoCache))));
+    gogs.set_endpoint(&endpoint);
+    gogs.initialize("", "", None, Some("token"), None).await.unwrap();
+
+    let error = gogs.create_file("o", "r", "a.txt", b"a", "Add", "typo").await.unwrap_err();
+    assert!(error.to_string().contains("branch typo not found"), "{error}");
+    let requests = requests.lock().unwrap();
+    assert!(!requests.iter().any(|request| request.starts_with("POST")), "{requests:?}");
 }
