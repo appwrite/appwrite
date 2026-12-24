@@ -228,7 +228,7 @@ pub(crate) async fn update(
             let writes = done.writes;
             let events = context.events();
             events.batch = replay::emissions(&target, api, &plan, done).await;
-            events.batch_before_answer = true;
+            events.batch_transaction = Some(id.to_owned());
             let sequence = sequence_text(&plan.database);
             context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
         }
