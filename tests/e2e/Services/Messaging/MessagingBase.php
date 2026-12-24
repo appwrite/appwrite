@@ -2484,10 +2484,15 @@ trait MessagingBase
             $this->assertSame(Exception::SUBSCRIBER_NOT_FOUND, $response['body']['type']);
         }
 
-        // Topic IDs ignore case, so another spelling is the same topic
-        $subscriberPath = '/messaging/topics/' . \strtoupper($topics['public']['$id']) . '/subscribers/' . $subscriber['body']['$id'];
-        $response = $this->client->call(Client::METHOD_GET, $subscriberPath, $headers);
-        $this->assertSame(200, $response['headers']['status-code']);
+        // Whether the case of an ID counts depends on the database: a subscriber is found under another spelling when its topic is
+        $spelling = \strtoupper($topics['public']['$id']);
+        $topic = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $spelling, $headers);
+        $this->assertContains($topic['headers']['status-code'], [200, 404]);
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $spelling . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertSame($topic['headers']['status-code'], $response['headers']['status-code']);
+
+        $topicId = $topic['headers']['status-code'] === 200 ? $spelling : $topics['public']['$id'];
+        $subscriberPath = '/messaging/topics/' . $topicId . '/subscribers/' . $subscriber['body']['$id'];
 
         // One of several concurrent requests removes the subscriber, the others no longer find it
         $request = [Client::METHOD_DELETE, $subscriberPath, \array_merge([
