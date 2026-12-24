@@ -79,20 +79,6 @@
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
         },
         {
-            "rule": "guest-route-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "crates/appwrite/account/src/http/account/sessions/oauth2/callback/create.rs",
-            "line": 13,
-            "text": "const ROUTE: Route = route!( POST \"/v1/account/sessions/oauth2/callback/:provider/:projectId\","
-        },
-        {
-            "rule": "forwarded-header-read",
-            "severity": "ERROR",
-            "path": "crates/appwrite/core/src/fallback.rs",
-            "line": 265,
-            "text": "request.header_line(\"x-forwarded-for\");"
-        },
-        {
             "rule": "unshared-http-client",
             "severity": "ERROR",
             "path": "crates/appwrite/core/src/platform/pwned.rs",
