@@ -20,6 +20,7 @@
 !app/config/alerts.json
 !app/config/auth-methods.json
 !app/config/function-frameworks.json
+!app/config/runtime-stages.json
 !app/config/services.json
 !app/config/sdk-security.json
 !app/config/frameworks.json
