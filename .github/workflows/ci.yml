@@ -1691,7 +1691,7 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Console \
             --filter 'testGetConsoleResource|testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
 
-      - name: Run runtime lists on Rust
+      - name: Run Functions and Sites catalog lists through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
@@ -1699,8 +1699,10 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
-            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

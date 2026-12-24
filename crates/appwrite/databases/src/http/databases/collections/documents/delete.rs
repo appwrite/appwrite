@@ -131,7 +131,7 @@ pub(crate) async fn delete(
         &databases_db,
         delete,
         |_| None,
-        Some(document.id()),
+        crate::receipt::Row { id: Some(document.id()), ..Default::default() },
         |_, _| {},
     )
     .await;

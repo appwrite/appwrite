@@ -71,6 +71,8 @@ struct Patch {
     counter_time: Option<String>,
     /// The row stayed locked from the pre-image read through commit.
     locked: bool,
+    /// The caller sent the update's date.
+    date_sent: bool,
 }
 
 // A sampled one-way write can mutate at most one other row. Its image
@@ -311,13 +313,14 @@ pub(super) fn observe_update(
     collection: &Collection,
     old: &Document,
     requested: &Document,
+    date_sent: bool,
     pre: Option<GrantPreimage>,
 ) {
-    observe_patch(db, collection, old, Some(requested), None, pre);
+    observe_patch(db, collection, old, Some(requested), date_sent, None, pre);
 }
 
 pub(super) fn observe_counter(db: &Database, collection: &Collection, old: &Document, time: &str) {
-    observe_patch(db, collection, old, None, Some(time), None);
+    observe_patch(db, collection, old, None, false, Some(time), None);
 }
 
 fn observe_patch(
@@ -325,6 +328,7 @@ fn observe_patch(
     collection: &Collection,
     old: &Document,
     requested: Option<&Document>,
+    date_sent: bool,
     time: Option<&str>,
     pre: Option<GrantPreimage>,
 ) {
@@ -336,6 +340,7 @@ fn observe_patch(
             requested: requested.cloned().unwrap_or_default(),
             counter_time: time.map(str::to_owned),
             locked,
+            date_sent,
         };
         slot.replace(Some((db.clone(), collection.clone(), db.tenant(), patch, db.adapter().engine_name())));
     });
@@ -350,6 +355,9 @@ pub enum Verdict {
     DriftPreserved,
     /// Same version with different contents.
     Mismatch,
+    /// Same version, and the caller sent the date. Only attributes the request held differ, and
+    /// none has its value from before the update. A later update with the same date looks like this.
+    SameDate,
     /// Replaced or updated since the write.
     Changed,
     /// The writer found no row after an insert or an unlocked PATCH.
@@ -391,6 +399,11 @@ impl Mismatch {
     /// Whether the update held its row lock until commit; `None` for an insert.
     pub fn row_locked(&self) -> Option<bool> {
         self.snapshot.row_locked()
+    }
+
+    /// Whether the caller sent the update's date; `None` for an insert.
+    pub fn date_sent(&self) -> Option<bool> {
+        self.snapshot.patch.as_ref().map(|patch| patch.date_sent)
     }
 
     /// Comparison branches and differing keys, never values.
@@ -572,7 +585,12 @@ impl Snapshot {
         if let Some(detail) = &mut result.1 {
             detail.linked = true;
         }
-        Ok(if result.0 == Verdict::Match { parent } else { result })
+        let keep = match result.0 {
+            Verdict::Match => true,
+            Verdict::Mismatch | Verdict::Missing => false,
+            _ => parent.0 == Verdict::SameDate,
+        };
+        Ok(if keep { parent } else { result })
     }
 
     async fn diagnose_one(self) -> Result<(Verdict, Option<Mismatch>, Option<Self>)> {
@@ -586,13 +604,8 @@ impl Snapshot {
         }
         let (mut fields, mut labels) = (Vec::new(), Vec::new());
         let verdict = self.compare(first.clone(), &mut fields, &mut labels).await?;
-        let detail = matches!(verdict, Verdict::Mismatch | Verdict::DriftPreserved).then_some(Mismatch {
-            snapshot: self,
-            first,
-            fields,
-            labels,
-            linked: false,
-        });
+        let detail = matches!(verdict, Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved)
+            .then_some(Mismatch { snapshot: self, first, fields, labels, linked: false });
         Ok((verdict, detail, None))
     }
 
@@ -803,6 +816,11 @@ impl Snapshot {
             Verdict::DriftPreserved
         } else if fields.iter().all(|(kind, _)| *kind == "relationship") {
             Verdict::Changed
+        } else if self.patch.as_ref().is_some_and(|patch| patch.locked && patch.date_sent)
+            && fields.iter().all(|(kind, _)| *kind == "attribute")
+            && labels.iter().all(|label| label.requested == Some(true) && label.stored_is_old == Some(false))
+        {
+            Verdict::SameDate
         } else {
             Verdict::Mismatch
         })

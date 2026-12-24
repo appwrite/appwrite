@@ -118,6 +118,8 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | `str_*`, `explode`, `ctype_*`, an existing validator | ok |
 | `->param('search', …)` in a module `XList.php` | **ERROR** `list-search-param` |
 | Search passed as `Query.search()` in the `queries` param | ok |
+| `callable` / `Closure` param on an `action()` method or an `->action(function (…) {})` hook, under `Platform/` and controllers | **ERROR** `callable-injection` |
+| An injected object (`VcsFactory $vcsFactory`); a `callable` param on a private method | ok |
 | `Permission::write/update/delete/create(Role::any() / Role::guests())` (migration history and mock excluded) | **WARNING** `permissive-write-permission` |
 
 ## Rules
@@ -149,6 +151,7 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | `php.appwrite.request-path-to-filesystem` | ERROR | Request-derived value reaching filesystem / include calls (taint). |
 | `php.appwrite.regular-expression` | ERROR | Regular-expression functions. Existing sites are in the baseline. |
 | `php.appwrite.list-search-param` | ERROR | A separate `search` param on a list endpoint. Shipped endpoints are in the baseline. |
+| `php.appwrite.callable-injection` | ERROR | A `callable` / `Closure` injected into an action. Existing injections are in the baseline. |
 | `php.appwrite.guest-write-without-abuse-limit` | WARNING | Guest-reachable writes with no abuse limit. |
 | `php.appwrite.weak-secret-env-default` | WARNING | Secret env vars with a non-empty literal default. |
 | `php.appwrite.secret-compare-timing` | WARNING | Secret comparisons without `hash_equals()`. |

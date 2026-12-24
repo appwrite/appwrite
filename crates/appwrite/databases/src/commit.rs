@@ -393,6 +393,17 @@ impl Failure<'_> {
     pub fn unconfirmed(&self) -> bool {
         std::iter::successors(Some(&*self.error), |error| error.previous()).any(|e| e.kind() == Kind::Unconfirmed)
     }
+
+    /// What a commit refused as a conflict ran into. `None` for any other failure.
+    pub fn conflict(&self) -> Option<&'static str> {
+        if self.error.is_a(Kind::Duplicate) {
+            Some("duplicate")
+        } else if self.error.is_a(Kind::Conflict) {
+            Some("changed")
+        } else {
+            None
+        }
+    }
 }
 
 /// Run an upsert, or the create of the row `create` names. With a `slot`, keep the image it wrote

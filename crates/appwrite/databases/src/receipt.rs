@@ -3,8 +3,8 @@
 //! DELETE identifies the direct target only. Cascades and other onDelete changes
 //! to related rows are outside this receipt.
 //!
-//! A committed update of a document or row is counted without a log line. Its receipt is on the
-//! line of a readback that is not a match.
+//! A committed update of a document or row is counted, and logged only if its request sent the
+//! date. Its receipt is also on the line of a readback that is not a match.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,8 +35,17 @@ pub(crate) struct Committed {
 /// Filled once the write has committed and its row is known.
 pub(crate) type Slot = Arc<OnceLock<Committed>>;
 
+/// What the route knows of the row before the write.
+#[derive(Default)]
+pub(crate) struct Row<'a> {
+    pub id: Option<&'a str>,
+    /// The request sent the update's date.
+    pub date_sent: bool,
+}
+
 struct Receipt {
     committed: Slot,
+    date_sent: bool,
     build: String,
     correlation: Option<String>,
     counter: utopia_telemetry::Counter,
@@ -89,7 +98,7 @@ impl Receipt {
             row,
             correlation: self.correlation.clone(),
         });
-        if !matches!(self.operation, "updateDocument" | "updateRow") {
+        if self.date_sent || !matches!(self.operation, "updateDocument" | "updateRow") {
             self.log(time, "committed", row);
         }
     }
@@ -106,6 +115,7 @@ impl Receipt {
             correlation = self.correlation.as_deref(),
             sequence_missing = self.project.is_none() || self.database.is_none() || self.table.is_none() || row.is_none(),
             outcome,
+            date_sent = (self.date_sent && outcome == "committed").then_some(true),
             "database write receipt"
         );
     }
@@ -137,7 +147,7 @@ pub(crate) async fn record_with_commit<T>(
     db: &Database,
     write: impl Future<Output = Result<T>>,
     readback: fn(&T) -> Option<&Document>,
-    row_id: Option<&str>,
+    row: Row<'_>,
     confirmed: impl Fn(Option<&str>, &Slot) + Send + Sync + 'static,
 ) -> Result<T> {
     let context = context.write_observation();
@@ -147,7 +157,9 @@ pub(crate) async fn record_with_commit<T>(
     let receipt = Arc::new(Receipt {
         committed: Slot::default(),
         build: context.config.version.clone(),
-        correlation: row_id
+        date_sent: row.date_sent,
+        correlation: row
+            .id
             .and_then(|id| correlation(&context.config.openssl_key_v1, &context.project.id, &parents.table, id)),
         counter: context.telemetry.counter(COMMITTED, Some("{write}"), None),
         operation: context.operation,
@@ -184,6 +196,7 @@ mod tests {
         let telemetry = MemoryTelemetry::new();
         let receipt = Receipt {
             committed: Slot::default(),
+            date_sent: false,
             build: "test".into(),
             correlation: None,
             counter: telemetry.counter(COMMITTED, Some("{write}"), None),
@@ -217,22 +230,25 @@ mod tests {
     }
 
     #[test]
-    fn a_committed_update_is_counted_and_not_logged() {
+    fn a_committed_update_is_counted_and_logged_only_with_a_sent_date() {
         let log = Log::default();
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
         let _guard = tracing::subscriber::set_default(subscriber);
-        for (operation, logged) in [
-            ("updateDocument", false),
-            ("updateRow", false),
-            ("incrementRowColumn", true),
-            ("createRow", true),
-            ("upsertRow", true),
-            ("deleteRow", true),
+        for (operation, date_sent, logged) in [
+            ("updateDocument", false, 0),
+            ("updateRow", false, 0),
+            ("updateDocument", true, 1),
+            ("updateRow", true, 1),
+            ("incrementRowColumn", false, 1),
+            ("createRow", false, 1),
+            ("upsertRow", false, 1),
+            ("deleteRow", false, 1),
         ] {
             let telemetry = MemoryTelemetry::new();
             let receipt = || Receipt {
                 committed: Slot::default(),
+                date_sent,
                 build: "test".into(),
                 correlation: None,
                 counter: telemetry.counter(COMMITTED, Some("{write}"), None),
@@ -254,7 +270,10 @@ mod tests {
 
             let known = receipt();
             known.observe(CommitOutcome::Committed, &Value::from("7"));
-            assert_eq!(lines().contains("committed"), logged, "{operation}");
+            known.finish(None);
+            let committed = lines();
+            assert_eq!(committed.matches("committed").count(), logged, "{operation}: {committed}");
+            assert_eq!(committed.contains("date_sent=true"), date_sent, "{operation}: {committed}");
             assert_eq!(known.committed.get().unwrap().row, Some(7));
             assert_eq!(telemetry.points(Kind::Counter, COMMITTED).unwrap().len(), 1);
 
@@ -264,7 +283,7 @@ mod tests {
             cancelled.observe(CommitOutcome::Committed, &Value::Null);
             assert!(committed.get().is_none());
             drop(cancelled);
-            assert_eq!(lines().contains("committed"), logged, "{operation}");
+            assert_eq!(lines().matches("committed").count(), logged, "{operation}");
             assert_eq!(committed.get().unwrap().row, None);
         }
     }
