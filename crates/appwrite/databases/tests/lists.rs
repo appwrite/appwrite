@@ -947,6 +947,7 @@ impl appwrite_core::platform::Hooks for Handover {
     fn database_failure(
         &self,
         failure: appwrite_core::platform::DatabaseFailure,
+        _pool: Option<&str>,
         may_have_applied: bool,
     ) -> Option<appwrite_core::ErrorType> {
         assert!(failure == appwrite_core::platform::DatabaseFailure::PoolExhausted && !may_have_applied);

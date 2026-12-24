@@ -1223,7 +1223,7 @@ impl Routes {
         let api = route.trim_start_matches("/v1/").split('/').next();
         let database = matches!(api, Some("databases" | "tablesdb" | "documentsdb" | "vectorsdb"));
         // The type an edition has for a database that could not take the request.
-        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, false) } else { None };
+        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, None, false) } else { None };
         Some(kind.unwrap_or(crate::ErrorType::GeneralServiceUnavailable))
     }
 
