@@ -691,7 +691,8 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// a handler that owns what it captures (`async move |due| …`). A store that times out or
     /// drops its connection does not end the loop: it counts as
     /// `schedule.error.total{stage="store"}`, the tick goes uncommitted and is delivered again,
-    /// and the loop retries a tick later.
+    /// and the loop retries a tick later. One that stays out of reach for longer than a lease
+    /// does: the loop returns the error.
     ///
     /// `stop` is the shutdown signal: any future that completes with `()`, such as a
     /// cancellation token's, a `Notify`'s, or `async { tokio::signal::ctrl_c().await.ok(); }`
@@ -716,6 +717,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         mut stop: Pin<&mut impl Future<Output = ()>>,
     ) -> Result<(), Error> {
         let mut pause = Duration::ZERO;
+        let mut unreachable_since = None;
         loop {
             // Stopping wins over a pause that has also run out.
             tokio::select! {
@@ -725,14 +727,17 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
 
             match self.turn(handler).await {
-                Ok(true) => {}
+                Ok(true) => unreachable_since = None,
                 Ok(false) => {
+                    unreachable_since = None;
                     pause = self.tick;
                     continue;
                 }
                 // A store that cannot be reached is an outage to ride out, not a reason to stop:
                 // the window stays uncommitted and is delivered again, and the lease fences
-                // whichever instance leads once the store answers.
+                // whichever instance leads once the store answers. Past a lease it is returned:
+                // a timeout does not make the connection reopen, so one that has gone silent
+                // would fail every retry.
                 Err(Error::Redis(error))
                     if error.is_io_error()
                         || error.is_connection_dropped()
@@ -741,6 +746,10 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 {
                     self.metrics.error("store");
                     self.clear_pending();
+                    let now = self.now();
+                    if now - *unreachable_since.get_or_insert(now) > self.lease {
+                        return Err(Error::Redis(error));
+                    }
                     pause = self.tick;
                     continue;
                 }
