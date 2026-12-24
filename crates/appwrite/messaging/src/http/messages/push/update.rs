@@ -90,6 +90,8 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         (None, None) => None,
     };
 
+    // Only an empty text that was sent does: "0" is a channel.
+    let clears_channel = channel_id.as_deref() == Some("");
     let text = |text: Option<String>| text.map(|text| Value::from(text.as_str()));
     let sent = [
         ("title", text(title)),
@@ -114,8 +116,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
             fields.set(key.into(), value);
         }
     }
-    // An empty channel clears it.
-    if fields.get_str("channelId").is_some_and(|channel| !channel.truthy()) {
+    if clears_channel {
         fields.remove(&"channelId".into());
     }
 
