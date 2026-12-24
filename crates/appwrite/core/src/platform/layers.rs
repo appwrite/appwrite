@@ -343,11 +343,13 @@ where
 pub(super) struct TelemetryLayer {
     http: HttpInstruments,
     slow: Duration,
+    /// Whose [`super::Hooks::answered`] runs, if any.
+    hooks: Option<Arc<dyn super::Hooks>>,
 }
 
 impl TelemetryLayer {
-    pub(super) fn new(http: HttpInstruments, slow: Duration) -> Self {
-        Self { http, slow }
+    pub(super) fn new(http: HttpInstruments, slow: Duration, hooks: Option<Arc<dyn super::Hooks>>) -> Self {
+        Self { http, slow, hooks }
     }
 }
 
@@ -355,7 +357,7 @@ impl<S> Layer<S> for TelemetryLayer {
     type Service = Telemetry<S>;
 
     fn layer(&self, inner: S) -> Telemetry<S> {
-        Telemetry { http: self.http.clone(), slow: self.slow, inner }
+        Telemetry { http: self.http.clone(), slow: self.slow, hooks: self.hooks.clone(), inner }
     }
 }
 
@@ -363,6 +365,7 @@ impl<S> Layer<S> for TelemetryLayer {
 pub(super) struct Telemetry<S> {
     http: HttpInstruments,
     slow: Duration,
+    hooks: Option<Arc<dyn super::Hooks>>,
     inner: S,
 }
 
@@ -393,6 +396,7 @@ where
             path: request.path().to_owned(),
             project: request.header("x-appwrite-project").unwrap_or_default().to_owned(),
             pools: Arc::new(Timings::default()),
+            hooks: self.hooks.clone(),
         };
         let active = http.started(&method, &scheme);
         let pools = unfinished.pools.clone();
@@ -405,7 +409,7 @@ where
         );
         Box::pin(async move {
             let mut response = response.await?;
-            unfinished.finished();
+            let hooks = unfinished.finished();
             let matched = response.extensions_mut().remove::<Matched>();
             let forwarded = response.extensions_mut().remove::<crate::fallback::Forwarded>();
             let served = Served {
@@ -454,6 +458,9 @@ where
                 }
             }
             let matched = matched.unwrap_or_default();
+            if served.forwarded.is_none() {
+                answered(hooks.as_deref(), &matched.project, &pools);
+            }
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
             telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
@@ -476,11 +483,23 @@ struct Unfinished {
     path: String,
     project: String,
     pools: Arc<Timings>,
+    hooks: Option<Arc<dyn super::Hooks>>,
 }
 
 impl Unfinished {
-    fn finished(&mut self) {
+    fn finished(&mut self) -> Option<Arc<dyn super::Hooks>> {
         self.slow = Duration::ZERO;
+        self.hooks.take()
+    }
+}
+
+/// Runs [`super::Hooks::answered`]. One that panics is reported, and the request ends as it would.
+fn answered(hooks: Option<&dyn super::Hooks>, project: &str, pools: &Timings) {
+    let Some(hooks) = hooks else { return };
+    let answered = super::Answered { project, pools };
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| hooks.answered(&answered))) {
+        let error = super::lifecycle::panicked(panic.as_ref()).message;
+        tracing::error!(%error, "A hook for an ended request panicked");
     }
 }
 
@@ -494,6 +513,7 @@ impl Drop for Unfinished {
             &self.project,
             &self.pools,
         );
+        answered(self.hooks.take().as_deref(), &self.project, &self.pools);
     }
 }
 
@@ -1140,7 +1160,7 @@ mod tests {
     fn a_request_dropped_mid_flight_is_no_longer_active() {
         let telemetry = MemoryTelemetry::new();
         let mut service =
-            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: false });
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO, None).layer(Inner { answer: false });
         let mut future = service.call(request());
         assert!((&mut future).now_or_never().is_none());
         assert_eq!(active(&telemetry), 1.0);
@@ -1153,7 +1173,7 @@ mod tests {
     fn a_completed_request_is_recorded_and_no_longer_active() {
         let telemetry = MemoryTelemetry::new();
         let mut service =
-            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: true });
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO, None).layer(Inner { answer: true });
         assert!(service.call(request()).now_or_never().is_some());
         assert_eq!(active(&telemetry), 0.0);
         assert_eq!(telemetry.values(Kind::Histogram, "http.server.request.duration").unwrap().len(), 1);

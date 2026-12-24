@@ -988,6 +988,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// PHP served, one without a project, or in shadow mode.
     fn slow_answer(&self, _answer: SlowAnswer) {}
 
+    /// Runs for each request of this process once it is answered, or dropped by its client before
+    /// that, with the time its database connections were held. It runs before the answer is sent,
+    /// so it only takes note, and what tasks of the request do later is not in it. Not called for a
+    /// request PHP served or in shadow mode.
+    fn answered(&self, _answered: &Answered<'_>) {}
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
@@ -1152,6 +1158,13 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A request that ended, as [`Hooks::answered`] sees it.
+pub struct Answered<'a> {
+    /// The project's id: the one the request names, when it was dropped. Empty without a project.
+    pub project: &'a str,
+    pub pools: &'a utopia_pools::Timings,
 }
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
@@ -1402,7 +1415,11 @@ impl Platform {
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
-            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::TelemetryLayer::new(
+                state.http.clone(),
+                state.config.slow_request,
+                (!state.is_shadow()).then(|| state.hooks.clone()),
+            ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))
