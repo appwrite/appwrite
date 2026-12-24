@@ -849,3 +849,108 @@ async fn hashed_body_ignores_invalid_precomputed_sha256() {
     assert_eq!(hashed.sha256, sha256_hex(b"hello world"));
     assert_eq!(hashed.length, 11);
 }
+
+#[utopia_async::test]
+async fn hashed_body_offloads_large_unsigned_payload() {
+    let raw = Bytes::from(vec![0x5Au8; BLOCKING_HASH_THRESHOLD + 1024]);
+    let expected = sha256_hex(&raw);
+    let hashed = Hashed::body(Body::from(raw.clone())).await.unwrap();
+    assert_eq!(hashed.sha256, expected);
+    assert_eq!(hashed.length, raw.len() as u64);
+}
+
+#[utopia_async::test]
+async fn complete_multipart_checks_200_error_and_whitespace_xml() {
+    struct MpClient {
+        fail: std::sync::atomic::AtomicBool,
+    }
+    #[async_trait]
+    impl Client for MpClient {
+        async fn send(&self, _request: &Request) -> std::result::Result<Response, TransportError> {
+            if self.fail.load(std::sync::atomic::Ordering::Relaxed) {
+                Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml; charset=utf-8")
+                    .with_header("x-amz-request-id", "req-mp-err")
+                    .with_body(
+                        b"   \n<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>OperationAborted</Code><Message>assembly failed</Message></Error>"
+                            .as_slice(),
+                    ))
+            } else {
+                Ok(Response::new(200)
+                    .with_header("Content-Type", "text/xml; charset=utf-8")
+                    .with_body(
+                        b"  \n\t<?xml version=\"1.0\" encoding=\"UTF-8\"?><CompleteMultipartUploadResult><ETag>\"done\"</ETag></CompleteMultipartUploadResult>"
+                            .as_slice(),
+                    ))
+            }
+        }
+    }
+
+    let client = Arc::new(MpClient { fail: std::sync::atomic::AtomicBool::new(true) });
+    let device = S3::new("root", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(client.clone());
+
+    let mut parts = IndexMap::new();
+    parts.insert(1, Part::Etag("\"p1\"".into()));
+    let err = device.complete_multipart_upload("obj.bin", "u1", &parts).await.unwrap_err();
+    match err {
+        Error::Remote { code, error_code, message } => {
+            assert_eq!(code, 200);
+            assert_eq!(error_code.as_deref(), Some("OperationAborted"));
+            assert!(message.contains("assembly failed"), "{message}");
+            assert!(message.contains("req-mp-err"), "{message}");
+        }
+        other => panic!("expected Remote error, got {other:?}"),
+    }
+
+    client.fail.store(false, std::sync::atomic::Ordering::Relaxed);
+    device.complete_multipart_upload("obj.bin", "u1", &parts).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn copy_object_handles_whitespace_xml_200_not_found_and_zero_size_fallback() {
+    struct CopyClient {
+        mode: std::sync::atomic::AtomicU8,
+    }
+    #[async_trait]
+    impl Client for CopyClient {
+        async fn send(&self, request: &Request) -> std::result::Result<Response, TransportError> {
+            match self.mode.load(std::sync::atomic::Ordering::Relaxed) {
+                0 => Ok(Response::new(200).with_header("Content-Type", "application/xml; charset=utf-8").with_body(
+                    b" \n <?xml version=\"1.0\"?><CopyObjectResult><ETag>\"ok\"</ETag></CopyObjectResult>".as_slice(),
+                )),
+                1 => Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(b"<Error><Code>NoSuchKey</Code><Message>gone</Message></Error>".as_slice())),
+                _ => match request.method {
+                    Method::Put => Ok(Response::new(400).with_header("Content-Type", "application/xml").with_body(
+                        b"<Error><Code>InvalidArgument</Code><Message>Copy source too large</Message></Error>"
+                            .as_slice(),
+                    )),
+                    Method::Head => Ok(Response::new(200).with_header("Content-Length", "0")),
+                    _ => Ok(Response::new(405)),
+                },
+            }
+        }
+    }
+
+    let client = Arc::new(CopyClient { mode: std::sync::atomic::AtomicU8::new(0) });
+    let device = S3::new("root", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(client.clone());
+
+    assert!(device.copy_object("root/a.bin", "root/b.bin").await.unwrap());
+
+    client.mode.store(1, std::sync::atomic::Ordering::Relaxed);
+    let err = device.copy_object("root/a.bin", "root/b.bin").await.unwrap_err();
+    assert!(matches!(err, Error::NotFound { .. }), "expected NotFound, got {err:?}");
+
+    client.mode.store(2, std::sync::atomic::Ordering::Relaxed);
+    let err = device.copy_object("root/a.bin", "root/b.bin").await.unwrap_err();
+    assert!(matches!(err, Error::Remote { .. }), "expected clean Remote error on zero-size fallback, got {err:?}");
+}

@@ -604,17 +604,21 @@ impl S3 {
             body.push_str(&format!("<Part><ETag>{etag}</ETag><PartNumber>{key}</PartNumber></Part>"));
         }
         body.push_str("</CompleteMultipartUpload>");
-        self.call(
-            Method::Post,
-            &write_uri(path),
-            Hashed::from(Bytes::from(body)),
-            &[("uploadId".into(), upload_id.to_owned())],
-            &[("content-type", "application/xml")],
-            &[],
-            true,
-            false,
-        )
-        .await?;
+        let response = self
+            .call(
+                Method::Post,
+                &write_uri(path),
+                Hashed::from(Bytes::from(body)),
+                &[("uploadId".into(), upload_id.to_owned())],
+                &[("content-type", "application/xml")],
+                &[],
+                true,
+                false,
+            )
+            .await?;
+        // S3 returns 200 OK headers while assembling parts and reports mid-assembly
+        // failures as an `<Error>` XML body, so success requires a non-empty `<ETag>`.
+        check_xml_etag(&response, "Unexpected S3 complete multipart response")?;
         Ok(())
     }
 
@@ -674,9 +678,7 @@ impl S3 {
         match self.call(Method::Put, &uri, Hashed::empty(), &[], &[], &amz, true, false).await {
             Ok(response) => {
                 // S3 reports CopyObject failures in a 200 body, so success is the ETag.
-                if response.body.decoded().and_then(|b| b.get("ETag")).is_none() {
-                    return Err(Error::remote("Unexpected S3 copy response"));
-                }
+                check_xml_etag(&response, "Unexpected S3 copy response")?;
                 return Ok(true);
             }
             Err(err) if is_copy_source_too_large(&err) => {}
@@ -686,11 +688,14 @@ impl S3 {
         let info = self.info(source).await?;
         let size =
             info.get("content-length").map(|s| php_std::format::str_to_int(s.as_bytes())).unwrap_or(0).max(0) as u64;
+        if size == 0 {
+            return Err(Error::remote("Unable to determine source object size for multipart copy"));
+        }
         let content_type = info.get("content-type").cloned().unwrap_or_default();
         let upload_id = self.create_multipart_upload(target, &content_type).await?;
         let result = async {
             let mut parts = IndexMap::new();
-            let total = size.div_ceil(MAX_COPY_OBJECT_SIZE).max(1);
+            let total = size.div_ceil(MAX_COPY_OBJECT_SIZE);
             for part in 1..=total {
                 let start = (part - 1) * MAX_COPY_OBJECT_SIZE;
                 let end = size.min(start + MAX_COPY_OBJECT_SIZE) - 1;
@@ -707,12 +712,8 @@ impl S3 {
                         false,
                     )
                     .await?;
-                let etag = response
-                    .body
-                    .decoded()
-                    .and_then(|b| b.text("ETag"))
-                    .ok_or_else(|| Error::remote("Missing ETag in S3 response"))?;
-                parts.insert(part as i64, Part::Etag(etag.to_owned()));
+                let etag = check_xml_etag(&response, "Missing ETag in S3 response")?;
+                parts.insert(part as i64, Part::Etag(etag));
             }
             self.complete_multipart_upload(target, &upload_id, &parts).await
         }
@@ -876,8 +877,11 @@ impl S3 {
             return Err(s3_error(&body, response.status, &response_headers));
         }
         let content_type = response_headers.get("content-type").map(String::as_str).unwrap_or_default();
-        let is_xml =
-            content_type == "application/xml" || (body.starts_with(b"<?xml") && content_type != "image/svg+xml");
+        let media_type = content_type.split(';').next().unwrap_or_default().trim();
+        let trimmed = php_std::string::ltrim(&body, b" \t\n\r\0\x0B");
+        let is_xml = media_type.eq_ignore_ascii_case("application/xml")
+            || media_type.eq_ignore_ascii_case("text/xml")
+            || (trimmed.starts_with(b"<?xml") && !media_type.eq_ignore_ascii_case("image/svg+xml"));
         let body = if decode && is_xml {
             let decoded = xml::parse(&body).map(|root| root.decode());
             match decoded {
@@ -1453,12 +1457,36 @@ fn format_amz_date(dt: OffsetDateTime) -> String {
 fn is_copy_source_too_large(err: &Error) -> bool {
     match err {
         Error::Remote { code: 400, error_code, message } => {
+            let lower = message.to_ascii_lowercase();
             error_code.as_deref() == Some("EntityTooLarge")
-                || message.contains("5368709120")
-                || message.contains("maximum allowable size for a copy source")
+                || lower.contains("5368709120")
+                || lower.contains("maximum allowable size for a copy source")
+                || lower.contains("copy source too large")
+                || lower.contains("exceeds the maximum")
         }
         _ => false,
     }
+}
+
+/// Verifies an S3 200 OK XML response that may carry an embedded `<Error>` body
+/// (`CompleteMultipartUpload`, `CopyObject`, `UploadPartCopy`), returning its `<ETag>`.
+fn check_xml_etag(response: &S3Response, unexpected_msg: &str) -> Result<String> {
+    let Some(decoded) = response.body.decoded() else {
+        return Err(Error::remote(unexpected_msg));
+    };
+    if let Some(code) = decoded.text("Code").filter(|c| !c.is_empty() && *c != "0") {
+        let message = decoded.text("Message").filter(|m| !m.is_empty() && *m != "0").unwrap_or("S3 request failed");
+        let suffix = request_id_suffix(&response.headers);
+        if code == "NoSuchKey" {
+            return Err(Error::NotFound { message: format!("{message}{suffix}"), code: i64::from(response.status) });
+        }
+        return Err(Error::Remote {
+            message: format!("{message}{suffix}"),
+            code: i64::from(response.status),
+            error_code: Some(code.to_owned()),
+        });
+    }
+    decoded.text("ETag").filter(|e| !e.is_empty()).map(str::to_owned).ok_or_else(|| Error::remote(unexpected_msg))
 }
 
 /// `http_build_query($parameters, '', '&', PHP_QUERY_RFC3986)` of flat
@@ -1609,6 +1637,8 @@ fn merge_headers(headers: &[(String, String)]) -> IndexMap<String, String> {
 
 /// Hex SHA-256 of an empty payload (`""`).
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+/// Offload in-memory body hashing to the blocking pool at or above 256 KiB.
+const BLOCKING_HASH_THRESHOLD: usize = 256 * 1024;
 
 /// A request payload with the digests its signature covers: optional base64
 /// MD5 (`Content-MD5`, required for XML POSTs such as `DeleteObjects`), hex
@@ -1642,7 +1672,13 @@ impl Hashed {
         if let Some(bytes) = data.memory_bytes() {
             let sha256 = match data.precomputed_sha256() {
                 Some(hash) => hash.to_owned(),
-                None => sha256_hex(&bytes),
+                None if bytes.len() < BLOCKING_HASH_THRESHOLD => sha256_hex(&bytes),
+                None => {
+                    let owned = bytes.clone();
+                    utopia_async::spawn_blocking(move || sha256_hex(&owned))
+                        .await
+                        .map_err(|err| Error::Storage(format!("Failed to hash S3 body: {err}")))?
+                }
             };
             return Ok(Hashed { sha256, md5: None, length: bytes.len() as u64, payload: Payload::from(bytes) });
         }
@@ -1706,6 +1742,18 @@ fn decode_cursor(cursor: &str) -> Option<(String, String)> {
     Some((string("key")?, string("upload")?))
 }
 
+fn request_id_suffix(headers: &IndexMap<String, String>) -> String {
+    let ids: Vec<String> = [("request-id", "x-amz-request-id"), ("id-2", "x-amz-id-2")]
+        .into_iter()
+        .filter_map(|(label, header)| {
+            let value = headers.get(header).map(String::as_str).unwrap_or_default();
+            // array_filter() drops "" and "0".
+            (!value.is_empty() && value != "0").then(|| format!("{label}: {value}"))
+        })
+        .collect();
+    if ids.is_empty() { String::new() } else { format!(" [{}]", ids.join(", ")) }
+}
+
 /// The error an S3 error response stands for.
 fn s3_error(body: &[u8], status: u16, headers: &IndexMap<String, String>) -> Error {
     let mut code = None;
@@ -1718,15 +1766,7 @@ fn s3_error(body: &[u8], status: u16, headers: &IndexMap<String, String>) -> Err
         code = root.child_text("Code").filter(|c| !c.is_empty() && c != "0");
         message = root.child_text("Message").filter(|m| !m.is_empty() && m != "0");
     }
-    let ids: Vec<String> = [("request-id", "x-amz-request-id"), ("id-2", "x-amz-id-2")]
-        .into_iter()
-        .filter_map(|(label, header)| {
-            let value = headers.get(header).map(String::as_str).unwrap_or_default();
-            // array_filter() drops "" and "0".
-            (!value.is_empty() && value != "0").then(|| format!("{label}: {value}"))
-        })
-        .collect();
-    let suffix = if ids.is_empty() { String::new() } else { format!(" [{}]", ids.join(", ")) };
+    let suffix = request_id_suffix(headers);
     let status = i64::from(status);
     // HEAD error responses carry no body, so the status is the only signal.
     if status == 404 || code.as_deref() == Some("NoSuchKey") {
