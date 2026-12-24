@@ -13,6 +13,10 @@ The scheduler takes over from the PHP inactive loop in two steps, each one rever
 
 To roll back, set the variable to `enabled` (or remove it) and restart the PHP scheduler, then stop this one: it releases the claim as it stops. Never stop this one while the PHP loop is disabled, or inactive projects get no maintenance.
 
+## Failures
+
+A run that fails (Redis or the queue unreachable, or a connection that went silent) ends the process with an error span and exit code 1, so it needs a restart policy. The restarted process resumes at the watermark in Redis and catches up on up to one period of missed slots. Each published slot writes a `schedule.maintenance.publish` span, one every five minutes at the default interval: none for longer than that means it stopped.
+
 ## Build and test
 
 ```sh

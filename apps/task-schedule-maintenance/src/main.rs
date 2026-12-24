@@ -11,17 +11,18 @@
 //! Configuration is [`config::Config`]: the environment, over the YAML file named as the first
 //! argument, if there is one. A value that is not valid stops the scheduler at its start.
 //!
-//! Spans go to stdout through utopia-span: `process.start`, `process.stop`, and
-//! `schedule.maintenance.error` for a run that ended on a failure.
+//! Spans go to stdout through utopia-span: `process.start`, `process.stop`, one
+//! `schedule.maintenance.publish` per slot, and `schedule.maintenance.error` for the failure that
+//! ended the process.
 
 mod config;
 mod dispatch;
 
-use std::pin::pin;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::Value;
 use utopia_queue::Publisher;
 use utopia_schedule::{Options, RedisStore, Scheduler, SystemClock};
 use utopia_span::{Failure, Span, Stdout};
@@ -37,8 +38,6 @@ const KEY: &str = "schedule-maintenance-";
 /// How long a crashed leader holds the claim: a stopped one releases it. Well above a tick and a
 /// catch-up burst.
 const LEASE: Duration = Duration::from_secs(60);
-/// How long a run that failed waits before the next.
-const BACKOFF: Duration = Duration::from_secs(60);
 /// How long exit waits for in-flight Sentry envelopes to finish sending.
 const SENTRY_FLUSH: Duration = Duration::from_secs(2);
 
@@ -56,7 +55,7 @@ fn main() -> ExitCode {
     Span::set_exporters(appwrite_worker::exporters(&config.worker));
     let start = span(&config, "process.start");
     let code = match serve(&config, &start) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(failure) => {
             start.finish_with(None, Some(failure));
             ExitCode::FAILURE
@@ -68,8 +67,12 @@ fn main() -> ExitCode {
 
 /// Connects, finishes `start`, and publishes until the process is told to stop. An error is what
 /// kept the scheduler from starting.
-fn serve(config: &Config, start: &Span) -> Result<(), Failure> {
-    let telemetry = telemetry(config).map_err(|error| Failure::from_error(&error))?;
+fn serve(config: &Config, start: &Span) -> Result<ExitCode, Failure> {
+    // Metrics are not worth stopping maintenance for.
+    let telemetry = telemetry(config).unwrap_or_else(|error| {
+        span(config, "telemetry.error").finish_with(None, Some(Failure::from_error(&error)));
+        None
+    });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -80,9 +83,7 @@ fn serve(config: &Config, start: &Span) -> Result<(), Failure> {
         let metrics: &dyn Telemetry = telemetry.as_ref().map_or(&NoTelemetry, |telemetry| telemetry);
         let (scheduler, publisher) = connect(config, cycle, metrics).await?;
         start.finish();
-        run(config, scheduler, Dispatcher::new(cycle, config.region()), &publisher, stop).await;
-        span(config, "process.stop").finish();
-        Ok(())
+        Ok(run(config, scheduler, Dispatcher::new(cycle, config.region()), &publisher, stop).await)
     });
     drop(runtime);
     // Exports what was recorded since the last minute's export.
@@ -138,34 +139,35 @@ async fn connect(config: &Config, cycle: Cycle, telemetry: &dyn Telemetry) -> Re
     Ok((scheduler.with_telemetry(telemetry), publisher))
 }
 
-/// Publishes the due slots until `stop`. A run that fails (Redis or the queue is unreachable) is
-/// tried again after [`BACKOFF`]; the scheduler keeps its token, so it does not sit out its own
-/// stale claim.
+/// Publishes the due slots until `stop`. A run that fails (Redis or the queue is unreachable) ends
+/// the process, as it does the other Rust schedulers: a connection that went silent never reopens by
+/// itself, and the restarted process resumes at the watermark in Redis.
 async fn run(
     config: &Config,
     mut scheduler: Loop,
     mut dispatcher: Dispatcher,
     publisher: &Publisher,
     stop: impl Future<Output = ()>,
-) {
+) -> ExitCode {
     let queue = config.queue.name.as_str();
-    let publish = async |message| {
+    let publish = async |message: Value| {
         publisher.publish(queue, &message).await?;
+        let published = span(config, "schedule.maintenance.publish");
+        published.set("due", message["due"].as_i64().unwrap_or_default());
+        published.set("slot", message["slot"].as_i64().unwrap_or_default());
+        published.finish();
         Ok(())
     };
 
-    let mut stop = pin!(stop);
-    loop {
-        let handler = async |due| dispatcher.dispatch(due, &publish).await;
-        let Err(error) = scheduler.run(handler, &mut stop).await else {
-            return;
-        };
-        span(config, "schedule.maintenance.error").finish_with(None, Some(Failure::from_error(&error)));
-
-        tokio::select! {
-            biased;
-            () = &mut stop => return,
-            () = tokio::time::sleep(BACKOFF) => {}
+    let handler = async |due| dispatcher.dispatch(due, &publish).await;
+    match scheduler.run(handler, stop).await {
+        Ok(()) => {
+            span(config, "process.stop").finish();
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            span(config, "schedule.maintenance.error").finish_with(None, Some(Failure::from_error(&error)));
+            ExitCode::FAILURE
         }
     }
 }
