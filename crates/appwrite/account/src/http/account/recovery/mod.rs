@@ -157,7 +157,7 @@ pub(crate) async fn reset(
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| serde_json::json!({}));
-        if proofs::in_history(kind, options, password.to_owned(), user.history_strings()).await? {
+        if proofs::in_history(proofs::user_hash(&kind, &options)?, password.to_owned(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
     }
