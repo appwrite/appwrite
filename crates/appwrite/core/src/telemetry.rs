@@ -1076,35 +1076,45 @@ impl CommitEvents {
         Self(telemetry.histogram("databases.transactions.events.duration", Some("s"), None, boundaries))
     }
 
-    /// Measures one commit's events from here until [`SendingEvents::finish`], or until it is dropped.
-    pub(crate) fn start(&self, limit: Duration) -> SendingEvents {
-        SendingEvents { duration: self.0.clone(), started: Instant::now(), limit, sent: false }
+    /// Measures the `events` of one commit from here until the result is dropped.
+    pub(crate) fn start(&self, limit: Duration, project: String, transaction: String, events: usize) -> SendingEvents {
+        let duration = self.0.clone();
+        SendingEvents { duration, started: Instant::now(), limit, project, transaction, events, sent: 0 }
     }
 }
 
-/// The events of one commit being sent. Records its result once, when dropped.
+/// The events of one commit being sent. Records its result once, when dropped, and logs how many
+/// events were not sent: those that failed, and those a stopping process did not get to.
 pub(crate) struct SendingEvents {
     duration: Histogram,
     started: Instant,
     limit: Duration,
-    sent: bool,
+    project: String,
+    transaction: String,
+    events: usize,
+    sent: usize,
 }
 
 impl SendingEvents {
-    /// The job reached its end; `sent` when every event was.
-    pub(crate) fn finish(mut self, sent: bool) {
-        self.sent = sent;
+    /// One event was dealt with; `sent` when all its messages were.
+    pub(crate) fn ended(&mut self, sent: bool) {
+        self.sent += usize::from(sent);
     }
 }
 
 impl Drop for SendingEvents {
     fn drop(&mut self) {
         let elapsed = self.started.elapsed();
-        let result = match self.sent {
-            false => "failed",
-            true if elapsed > self.limit => "late",
-            true => "sent",
+        let unsent = self.events - self.sent;
+        let result = match unsent {
+            0 if elapsed > self.limit => "late",
+            0 => "sent",
+            _ => "failed",
         };
+        if unsent > 0 {
+            let (project, transaction, sent) = (&*self.project, &*self.transaction, self.sent);
+            tracing::error!(parent: None, project, transaction, unsent, sent, "a commit's events were not all sent");
+        }
         self.duration.record(elapsed.as_secs_f64(), &[("result", result.into())]);
     }
 }
