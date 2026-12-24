@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
@@ -439,6 +440,39 @@ async fn update(
     result
 }
 
+/// [`Database::with_transaction`], whose result stands when an error is raised after its commit:
+/// that error is only logged.
+pub(crate) async fn with_transaction<T, F, Fut>(db: &Database, mut callback: F) -> utopia_database::Result<T>
+where
+    F: FnMut() -> Fut + Send,
+    Fut: Future<Output = utopia_database::Result<T>> + Send,
+    T: Send,
+{
+    let kept = Mutex::new(None);
+    let keep = |value| *kept.lock().unwrap_or_else(PoisonError::into_inner) = value;
+    let outcome = db
+        .with_transaction(|| {
+            // Each attempt starts over.
+            keep(None);
+            let run = callback();
+            let keep = &keep;
+            async move {
+                keep(Some(run.await?));
+                Ok(())
+            }
+        })
+        .await;
+    let result = kept.lock().unwrap_or_else(PoisonError::into_inner).take();
+    match (outcome, result) {
+        (Ok(()), result) => Ok(result.expect("a committed transaction has a result")),
+        (Err(error), Some(result)) if db.failed_after_commit(&error) => {
+            tracing::error!(kind = ?error.kind(), "a transaction committed, but a hook after its commit failed");
+            Ok(result)
+        }
+        (Err(error), _) => Err(error),
+    }
+}
+
 /// The operations of the plan, in one transaction as the caller. `readback` is the operation
 /// whose row is kept to be read back.
 pub(crate) async fn replay<'a>(
@@ -450,136 +484,132 @@ pub(crate) async fn replay<'a>(
     let current = AtomicUsize::new(usize::MAX);
     let missing_field = AtomicBool::new(false);
     let keep_documents = plan.needs_upserts();
-    let outcome = db
-        .with_transaction(|| {
-            let (current, missing_field) = (&current, &missing_field);
-            async move {
-                // Rebuild state on every retry. Only upserts need the previous document.
-                current.store(usize::MAX, Ordering::Relaxed);
-                missing_field.store(false, Ordering::Relaxed);
-                let mut state = ReplayState::new();
-                let mut events = Vec::with_capacity(plan.operations.len());
-                let mut writes = 0;
-                let mut snapshot = None;
-                for (index, operation) in plan.operations.iter().enumerate() {
-                    current.store(index, Ordering::Relaxed);
-                    let table = &plan.collections[operation.collection].table;
-                    let id = operation.document_id.as_str();
-                    let key = (operation.collection, Cow::Borrowed(id));
-                    let prior = state.remove(&key);
-                    let dependent = prior.is_some();
-                    let stamp = (!dependent || matches!(operation.action, Action::Create))
-                        .then(|| operation.created_at.clone());
-                    let slot = (readback == Some(index)).then_some(&mut snapshot);
-                    let written = match &operation.action {
-                        Action::BulkCreate(documents) | Action::BulkUpsert(documents) => {
-                            let upsert = matches!(operation.action, Action::BulkUpsert(_));
-                            let mut documents = documents.clone();
-                            if upsert {
-                                merge_upserts(operation.collection, &mut documents, &state)?;
+    let outcome = with_transaction(db, || {
+        let (current, missing_field) = (&current, &missing_field);
+        async move {
+            // Rebuild state on every retry. Only upserts need the previous document.
+            current.store(usize::MAX, Ordering::Relaxed);
+            missing_field.store(false, Ordering::Relaxed);
+            let mut state = ReplayState::new();
+            let mut events = Vec::with_capacity(plan.operations.len());
+            let mut writes = 0;
+            let mut snapshot = None;
+            for (index, operation) in plan.operations.iter().enumerate() {
+                current.store(index, Ordering::Relaxed);
+                let table = &plan.collections[operation.collection].table;
+                let id = operation.document_id.as_str();
+                let key = (operation.collection, Cow::Borrowed(id));
+                let prior = state.remove(&key);
+                let dependent = prior.is_some();
+                let stamp =
+                    (!dependent || matches!(operation.action, Action::Create)).then(|| operation.created_at.clone());
+                let slot = (readback == Some(index)).then_some(&mut snapshot);
+                let written = match &operation.action {
+                    Action::BulkCreate(documents) | Action::BulkUpsert(documents) => {
+                        let upsert = matches!(operation.action, Action::BulkUpsert(_));
+                        let mut documents = documents.clone();
+                        if upsert {
+                            merge_upserts(operation.collection, &mut documents, &state)?;
+                        }
+                        let mut collect = |(document, old): (Document, Option<Document>)| {
+                            operation.record_bulk_write(&mut state, keep_documents, &document, old)?;
+                            events.push((index, Some(document)));
+                            Ok(())
+                        };
+                        writes += if upsert {
+                            let write = db.upsert_documents(table, documents, BATCH_SIZE, Some(&mut collect), None);
+                            db.with_request_timestamp(None, write).await?
+                        } else {
+                            let write = db.create_documents(table, documents, BATCH_SIZE, Some(&mut collect));
+                            db.with_request_timestamp(stamp, write).await?
+                        };
+                        continue;
+                    }
+                    Action::BulkUpdate(queries) => {
+                        let mut collect = |(document, old): (Document, Option<Document>)| {
+                            operation.record_bulk_write(&mut state, keep_documents, &document, old)?;
+                            events.push((index, Some(document)));
+                            Ok(())
+                        };
+                        let patch = operation.document(None)?;
+                        let update = db.update_documents(table, patch, queries.clone(), BATCH_SIZE, Some(&mut collect));
+                        writes += db.with_request_timestamp(None, update).await?;
+                        continue;
+                    }
+                    Action::BulkDelete(queries) => {
+                        // The batch re-read locks matching rows until replay finishes.
+                        // A stale snapshot aborts the entire transaction, including this delete.
+                        let mut deleted = |document: Document| {
+                            let key = (operation.collection, Cow::Owned(document.id().to_owned()));
+                            if state.remove(&key).is_none() {
+                                check_timestamp(&document, &operation.created_at)?;
                             }
-                            let mut collect = |(document, old): (Document, Option<Document>)| {
-                                operation.record_bulk_write(&mut state, keep_documents, &document, old)?;
-                                events.push((index, Some(document)));
-                                Ok(())
-                            };
-                            writes += if upsert {
-                                let write = db.upsert_documents(table, documents, BATCH_SIZE, Some(&mut collect), None);
-                                db.with_request_timestamp(None, write).await?
+                            events.push((index, Some(document)));
+                            Ok(())
+                        };
+                        let delete = db.delete_documents(table, queries.clone(), BATCH_SIZE, Some(&mut deleted));
+                        writes += db.with_request_timestamp(None, delete).await?;
+                        continue;
+                    }
+                    Action::Create => {
+                        let create = db.create_document(table, operation.document(None)?);
+                        insert(slot, db.with_request_timestamp(stamp, create), Some((table.as_str(), id))).await?
+                    }
+                    Action::Update => {
+                        let write = db.update_document(table, id, operation.document(None)?);
+                        // As a single PATCH does, compare the grant rows of a table's row too.
+                        let row = (api == Api::Tables).then_some((table.as_str(), id));
+                        let document = update(slot, db.with_request_timestamp(stamp, write), row).await?;
+                        if document.is_empty() && !dependent {
+                            return Err(utopia_database::Error::new(Kind::NotFound, ""));
+                        }
+                        document
+                    }
+                    Action::Upsert => {
+                        let upsert = db.upsert_document(table, operation.document(prior)?);
+                        insert(slot, db.with_request_timestamp(stamp, upsert), None).await?
+                    }
+                    Action::Change { increase, attribute, value, bound } => {
+                        let change = async {
+                            if *increase {
+                                db.increase_document_attribute(table, id, attribute, value.clone(), bound.clone()).await
                             } else {
-                                let write = db.create_documents(table, documents, BATCH_SIZE, Some(&mut collect));
-                                db.with_request_timestamp(stamp, write).await?
-                            };
-                            continue;
-                        }
-                        Action::BulkUpdate(queries) => {
-                            let mut collect = |(document, old): (Document, Option<Document>)| {
-                                operation.record_bulk_write(&mut state, keep_documents, &document, old)?;
-                                events.push((index, Some(document)));
-                                Ok(())
-                            };
-                            let patch = operation.document(None)?;
-                            let update =
-                                db.update_documents(table, patch, queries.clone(), BATCH_SIZE, Some(&mut collect));
-                            writes += db.with_request_timestamp(None, update).await?;
-                            continue;
-                        }
-                        Action::BulkDelete(queries) => {
-                            // The batch re-read locks matching rows until replay finishes.
-                            // A stale snapshot aborts the entire transaction, including this delete.
-                            let mut deleted = |document: Document| {
-                                let key = (operation.collection, Cow::Owned(document.id().to_owned()));
-                                if state.remove(&key).is_none() {
-                                    check_timestamp(&document, &operation.created_at)?;
-                                }
-                                events.push((index, Some(document)));
-                                Ok(())
-                            };
-                            let delete = db.delete_documents(table, queries.clone(), BATCH_SIZE, Some(&mut deleted));
-                            writes += db.with_request_timestamp(None, delete).await?;
-                            continue;
-                        }
-                        Action::Create => {
-                            let create = db.create_document(table, operation.document(None)?);
-                            insert(slot, db.with_request_timestamp(stamp, create), Some((table.as_str(), id))).await?
-                        }
-                        Action::Update => {
-                            let write = db.update_document(table, id, operation.document(None)?);
-                            // As a single PATCH does, compare the grant rows of a table's row too.
-                            let row = (api == Api::Tables).then_some((table.as_str(), id));
-                            let document = update(slot, db.with_request_timestamp(stamp, write), row).await?;
-                            if document.is_empty() && !dependent {
-                                return Err(utopia_database::Error::new(Kind::NotFound, ""));
+                                db.decrease_document_attribute(table, id, attribute, value.clone(), bound.clone()).await
                             }
-                            document
+                        };
+                        let result = update(slot, db.with_request_timestamp(stamp, change), None).await;
+                        // Both the field and the document can be missing. Check visibility as
+                        // the caller while earlier operations are still in the transaction.
+                        if result.as_ref().is_err_and(|e| e.is_a(Kind::NotFound))
+                            && !db.get_document(table, id, Vec::new(), false).await?.is_empty()
+                        {
+                            missing_field.store(true, Ordering::Relaxed);
                         }
-                        Action::Upsert => {
-                            let upsert = db.upsert_document(table, operation.document(prior)?);
-                            insert(slot, db.with_request_timestamp(stamp, upsert), None).await?
+                        result?
+                    }
+                    Action::Delete => {
+                        // Lock the event snapshot until deletion. Only this read is internal.
+                        let read = db.get_document(table, id, Vec::new(), true);
+                        let stored = db.authorization().skip(read).await?;
+                        let done = db.with_request_timestamp(stamp, db.delete_document(table, id)).await?;
+                        if !done && !dependent {
+                            return Err(utopia_database::Error::new(Kind::NotFound, ""));
                         }
-                        Action::Change { increase, attribute, value, bound } => {
-                            let change = async {
-                                if *increase {
-                                    db.increase_document_attribute(table, id, attribute, value.clone(), bound.clone())
-                                        .await
-                                } else {
-                                    db.decrease_document_attribute(table, id, attribute, value.clone(), bound.clone())
-                                        .await
-                                }
-                            };
-                            let result = update(slot, db.with_request_timestamp(stamp, change), None).await;
-                            // Both the field and the document can be missing. Check visibility as
-                            // the caller while earlier operations are still in the transaction.
-                            if result.as_ref().is_err_and(|e| e.is_a(Kind::NotFound))
-                                && !db.get_document(table, id, Vec::new(), false).await?.is_empty()
-                            {
-                                missing_field.store(true, Ordering::Relaxed);
-                            }
-                            result?
+                        writes += 1;
+                        if !stored.is_empty() {
+                            events.push((index, Some(stored)));
                         }
-                        Action::Delete => {
-                            // Lock the event snapshot until deletion. Only this read is internal.
-                            let read = db.get_document(table, id, Vec::new(), true);
-                            let stored = db.authorization().skip(read).await?;
-                            let done = db.with_request_timestamp(stamp, db.delete_document(table, id)).await?;
-                            if !done && !dependent {
-                                return Err(utopia_database::Error::new(Kind::NotFound, ""));
-                            }
-                            writes += 1;
-                            if !stored.is_empty() {
-                                events.push((index, Some(stored)));
-                            }
-                            continue;
-                        }
-                    };
-                    state.insert(key, if keep_documents { written } else { Document::empty() });
-                    writes += 1;
-                    events.push((index, None));
-                }
-                Ok(Replayed { writes, events, snapshot })
+                        continue;
+                    }
+                };
+                state.insert(key, if keep_documents { written } else { Document::empty() });
+                writes += 1;
+                events.push((index, None));
             }
-        })
-        .await;
+            Ok(Replayed { writes, events, snapshot })
+        }
+    })
+    .await;
     match outcome {
         Ok(done) => Ok(done),
         Err(error) => Err(Failure {
@@ -715,4 +745,70 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
         });
     }
     emissions
+}
+
+#[cfg(test)]
+#[path = "../../../utopia/database/tests/probe/mod.rs"]
+mod probe;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use utopia_database::database::Hook;
+    use utopia_database::event::Domain;
+    use utopia_database::{Attribute, Collection, Error};
+
+    use super::*;
+
+    /// Refuses every purge of a document.
+    struct Refused(AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl utopia_database::hook::Lifecycle for Refused {
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if matches!(event, Domain::DocumentPurged { .. }) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                return Err(Error::database("refused by the hook"));
+            }
+            Ok(())
+        }
+    }
+
+    /// A transaction that ran twice returns what its second run did, also when an error follows its
+    /// commit.
+    #[utopia_async::test]
+    async fn a_repeated_transaction_returns_its_last_result() {
+        let adapter = Arc::new(probe::Probe::new("repeated"));
+        let cache = utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
+        let db = Database::new(adapter.clone(), Arc::new(cache));
+        db.authorization().disable();
+        db.create(None).await.unwrap();
+        let attributes = vec![Attribute::integer("run")];
+        let runs = Collection::create("runs", "runs", attributes, vec![], None, false, Default::default());
+        db.create_collection(runs.unwrap()).await.unwrap();
+        let row = |run: i64| Document::from_pairs([("$id", Value::from("r1")), ("run", Value::Int(run))]).unwrap();
+        db.create_document("runs", row(0)).await.unwrap();
+        let refused = Arc::new(Refused(AtomicUsize::new(0)));
+        db.add_hook(Hook::lifecycle(refused.clone())).unwrap();
+
+        let runs = AtomicUsize::new(0);
+        let result = with_transaction(&db, || {
+            let run = runs.fetch_add(1, Ordering::SeqCst) as i64 + 1;
+            let (db, adapter) = (&db, &adapter);
+            async move {
+                db.update_document("runs", "r1", row(run)).await?;
+                if run == 1 {
+                    adapter.fail_commits(vec![Error::transaction("the connection was lost")]);
+                }
+                Ok(run)
+            }
+        })
+        .await;
+
+        assert_eq!(result.unwrap(), 2);
+        assert_eq!((runs.into_inner(), refused.0.load(Ordering::SeqCst)), (2, 1));
+        let stored = db.get_document("runs", "r1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("run"), Some(&Value::Int(2)));
+    }
 }
