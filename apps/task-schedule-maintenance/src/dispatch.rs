@@ -52,7 +52,7 @@ impl Cycle {
 }
 
 /// One schedule firing every interval of the cycle on the epoch grid, so every replica agrees on
-/// which slot a moment is. `Appwrite\Schedule\Source\Maintenance`.
+/// which slot a moment is.
 pub struct Slots(pub Cycle);
 
 impl Slots {

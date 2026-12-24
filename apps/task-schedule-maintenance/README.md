@@ -2,16 +2,7 @@
 
 The maintenance scheduler of the inactive cohort in Rust, on [`utopia-schedule`](../../crates/utopia/schedule): every five minutes it publishes one slot of the inactive period to the maintenance queue, so each inactive project is maintained once per period.
 
-Replicas elect a leader through a claim in Redis, and only the leader publishes. The claim (`schedule-maintenance-<region>`) and the message are the ones of the inactive loop of the PHP `schedule-maintenance` task, so the two can run side by side: whichever holds the claim publishes, and the other stands by and takes over from the stored watermark. The active cohort stays with the PHP task.
-
-## Rollout
-
-The scheduler takes over from the PHP inactive loop in two steps, each one reversible:
-
-1. **Standby.** Deploy it beside the PHP scheduler, with the same region, interval, lock connection and maintenance queue. In the self-hosted stack: `docker compose --profile task-schedule-maintenance up -d`. One of the two holds the claim and publishes; the other waits. The holder is the token's hostname in `redis-cli HGET schedule-maintenance-<region> token`.
-2. **Takeover.** Set `_APP_MAINTENANCE_INACTIVE_LOOP=disabled` on the PHP scheduler and restart it. It keeps scheduling the active cohort. The Rust scheduler takes the claim, within a minute if the PHP one was killed while it held it, and goes on from the stored watermark. Check that the token names it and that `coveredUntil` in the same hash advances.
-
-To roll back, set the variable to `enabled` (or remove it) and restart the PHP scheduler, then stop this one: it releases the claim as it stops. Never stop this one while the PHP loop is disabled, or inactive projects get no maintenance.
+Replicas elect a leader through a claim in Redis (`schedule-maintenance-<region>`), and only the leader publishes; the others stand by and take over from the stored watermark. This is the only scheduler of the inactive cohort: without it, inactive projects get no maintenance. The active cohort stays with the PHP `schedule-maintenance` task.
 
 ## Build and test
 
@@ -20,7 +11,7 @@ cargo build --manifest-path apps/task-schedule-maintenance/Cargo.toml
 cargo test --manifest-path apps/task-schedule-maintenance/Cargo.toml
 ```
 
-In the development stack the service sits behind a profile: `docker compose --profile task-schedule-maintenance up -d`. The compose service passes only what the PHP scheduler receives there (`_APP_REDIS_*`), so both resolve the same region, claim and queue; the connection variables below are for deployments whose PHP side reads them too, as Appwrite Cloud's does.
+The compose service passes only `_APP_REDIS_*`, as the maintenance worker's does, so both use the same queue; the connection variables below are for deployments whose maintenance worker reads them too, as Appwrite Cloud's does.
 
 ## Configuration
 
