@@ -12,6 +12,8 @@ class PasswordStrength extends Password
     private const string UPPERCASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     private const string LOWERCASE = 'abcdefghijklmnopqrstuvwxyz';
     private const string DIGITS = '0123456789';
+    // Invisible, and whitespace to PCRE; kept out of the symbol count.
+    private const string VOWEL_SEPARATOR = "\u{180E}";
     private const array NUMBERS = [
         \IntlChar::CHAR_CATEGORY_DECIMAL_DIGIT_NUMBER,
         \IntlChar::CHAR_CATEGORY_LETTER_NUMBER,
@@ -107,7 +109,8 @@ class PasswordStrength extends Password
 
         foreach (\mb_str_split($value) as $character) {
             $isNumber = \in_array(\IntlChar::charType($character), self::NUMBERS, true);
-            if (!\IntlChar::isalpha($character) && !$isNumber && !\IntlChar::isUWhiteSpace($character)) {
+            $isSpace = \IntlChar::isUWhiteSpace($character) || $character === self::VOWEL_SEPARATOR;
+            if (!\IntlChar::isalpha($character) && !$isNumber && !$isSpace) {
                 return true;
             }
         }
