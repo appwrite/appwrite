@@ -4355,6 +4355,27 @@ trait ProjectBase
         }
     }
 
+    public function testSettingsRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            [Client::METHOD_GET, '/project', []],
+            [Client::METHOD_PUT, '/project/labels', ['labels' => []]],
+            [Client::METHOD_PATCH, '/project/protocols/graphql', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/services/avatars', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/auth-methods/anonymous', ['enabled' => true]],
+        ] as [$method, $path, $params]) {
+            $response = $client->call($method, $path, $headers, $params);
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+            $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $path);
+        }
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
