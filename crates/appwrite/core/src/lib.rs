@@ -26,6 +26,7 @@
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
 //! | [`span`]      | `app/init/span.php`: server errors to Sentry, `_APP_LOGGING_CONFIG` |
+//! | [`task`]      | `Utopia\Platform` tasks: operator commands                |
 //! | [`unported`]  | (Rust only) refusing what the Rust API has no port of yet  |
 //!
 //! Service modules (Users, Teams, ...) live in their own crates and plug into
@@ -61,6 +62,7 @@ pub mod shadow;
 pub mod share;
 pub mod span;
 pub mod specification;
+pub mod task;
 pub mod telemetry;
 pub mod template;
 pub mod unported;
