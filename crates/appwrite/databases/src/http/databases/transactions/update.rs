@@ -12,7 +12,6 @@ use utopia_database::{Document, Value};
 use utopia_http::{Method, Response};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::event::delete_message;
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::telemetry::{CommitState, TransactionCommits};
@@ -215,44 +214,51 @@ pub(crate) async fn update(
                 Err(_) => utopia_async::sleep(Duration::from_millis(100 * attempt)).await,
             }
         }
-        // After the status, as in `Update.php`: the events read their rows one by one.
-        if let Some((target, plan, done)) = replayed {
-            let writes = done.writes;
-            context.events().batch = replay::emissions(&target, api, &plan, done).await;
-            let sequence = sequence_text(&plan.database);
-            context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
-        }
-        match stored {
+        let committed = match stored {
             Some(done) if !done.is_empty() => done,
             _ => {
                 let mut committed = found;
                 committed.put("status", Value::from("committed"));
                 committed
             }
+        };
+        // In the order of `Update.php`: the status, the cleanup, then the events, which read their rows
+        // one by one.
+        queue_cleanup(context, &committed).await;
+        if let Some((target, plan, done)) = replayed {
+            let writes = done.writes;
+            let events = context.events();
+            events.batch = replay::emissions(&target, api, &plan, done).await;
+            events.batch_before_answer = true;
+            let sequence = sequence_text(&plan.database);
+            context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
         }
+        committed
     } else {
         let outcome = claim(&db, trusted, id, "rolled_back", None, &writing).await;
         if writing.load(Ordering::SeqCst) {
             context.commit();
         }
-        match outcome? {
+        let rolled_back = match outcome? {
             Claim::Taken(rolled_back) => rolled_back,
             Claim::Settled | Claim::Staged => return Err(Error::new(ErrorType::TransactionNotReady)),
-        }
+        };
+        queue_cleanup(context, &rolled_back).await;
+        rolled_back
     };
-
-    // The worker removes what the transaction staged: its `$sequence` goes as a string.
-    let mut cleanup = claimed.clone();
-    cleanup.put("$sequence", Value::from(sequence_text(&claimed).as_str()));
-    let document = php_std::Value::Array(cleanup.plain_copy()).to_json();
-    let message = delete_message(&context.project().message_payload(), "document", document);
-    context.events().deletes.push(message);
 
     let mut response = super::render(&claimed)?;
     if let Some((check, slot, snapshot)) = readback {
         check.schedule(&mut response, slot, snapshot);
     }
     Ok(response)
+}
+
+/// `queueCleanup()`: the worker removes what the transaction staged. Its `$sequence` goes as a string.
+async fn queue_cleanup(context: &ActionContext<'_>, transaction: &Document) {
+    let mut cleanup = transaction.clone();
+    cleanup.put("$sequence", Value::from(sequence_text(transaction).as_str()));
+    context.enqueue_delete("document", php_std::Value::Array(cleanup.plain_copy()).to_json()).await;
 }
 
 fn status(status: &str) -> Document {

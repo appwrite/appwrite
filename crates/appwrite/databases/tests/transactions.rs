@@ -21,7 +21,7 @@ use support::{
 };
 use utopia_cache::{Adapter, Memory};
 use utopia_database::adapter::pool::Pooled;
-use utopia_database::{Query, Value};
+use utopia_database::{Attribute, Collection, Query, Value};
 use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -2429,6 +2429,146 @@ impl<T: utopia_database::hook::Lifecycle + 'static> appwrite_core::platform::Hoo
     ) -> appwrite_core::Result<()> {
         db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
         Ok(())
+    }
+}
+
+/// A commit publishes its events before it answers: the cleanup, then each row's events in the order
+/// of the operations. A rollback publishes its cleanup. Nothing is published again afterwards.
+#[utopia_async::test]
+async fn a_commit_publishes_its_events_before_it_answers() {
+    let stack = serving("tx-events-first").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let changes = [
+        ("update", Some("b1"), json!({"title": "first"})),
+        ("create", Some("n1"), json!({"$id": "n1", "title": "second"})),
+        ("delete", Some("b2"), json!({})),
+    ];
+    stage(&stack, "changed", "pending", &[], &changes).await;
+    stage(&stack, "undone", "pending", &[], &changes).await;
+    stage(&stack, "empty", "pending", &[], &[]).await;
+
+    for (id, body, status, events) in [
+        ("changed", json!({"commit": true}), "committed", 3),
+        ("undone", json!({"rollback": true}), "rolled_back", 0),
+        ("empty", json!({"commit": true}), "committed", 0),
+    ] {
+        stack.sent.lock().unwrap().clear();
+        let target = format!("{}/{id}", TRANSACTIONS[0]);
+        let settled = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&body)).await;
+        let answered = stack.sent.lock().unwrap().clone();
+        assert_eq!(settled.status, 200, "{id}: {}", settled.raw);
+        support::settle().await;
+        let later = stack.sent.lock().unwrap().clone();
+
+        for sent in [answered, later] {
+            let sent: support::Arguments = Arc::new(std::sync::Mutex::new(sent));
+            let cleanups = messages(&sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+            let [cleanup] = &cleanups[..] else { panic!("{id}: {cleanups:?}") };
+            assert_eq!(cleanup["payload"]["document"]["status"], status, "{id}");
+            let published = messages(&sent, "PUBLISH", "realtime");
+            let names: Vec<_> = published
+                .iter()
+                .map(|message| message["data"]["events"][0].as_str().unwrap().rsplit('.').next().unwrap().to_owned())
+                .collect();
+            assert_eq!(names, ["update", "create", "delete"][..events], "{id}");
+            let sent = sent.lock().unwrap();
+            let place = |key: &str| sent.iter().position(|args| args.get(1).is_some_and(|name| name == key));
+            if events > 0 {
+                assert!(place("utopia-queue.queue.v1-deletes") < place("realtime"), "{id}");
+            }
+        }
+    }
+    remove_databases("tx-events-first");
+}
+
+/// A broker that takes every message but a function's: that one panics, or waits until `released`.
+struct Stuck {
+    panics: bool,
+    released: AtomicBool,
+    functions: AtomicUsize,
+}
+
+impl appwrite_core::queue::Broker for Stuck {
+    fn publish<'a>(
+        &'a self,
+        queue: &'a str,
+        _payload: &'a serde_json::Value,
+    ) -> appwrite_core::platform::BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            if queue == "v1-functions" {
+                self.functions.fetch_add(1, SeqCst);
+                assert!(!self.panics, "the broker panicked");
+                while !self.released.load(SeqCst) {
+                    utopia_async::sleep(Duration::from_millis(10)).await;
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+/// An edition whose jobs go to `Stuck`.
+struct StuckEdition(Arc<Stuck>);
+
+impl appwrite_core::platform::Hooks for StuckEdition {
+    fn broker<'a>(
+        &'a self,
+        _config: &'a appwrite_core::config::Config,
+    ) -> appwrite_core::platform::BoxFuture<
+        'a,
+        Result<Option<Arc<dyn appwrite_core::queue::Broker>>, appwrite_core::platform::BootError>,
+    > {
+        Box::pin(async { Ok(Some(self.0.clone() as Arc<dyn appwrite_core::queue::Broker>)) })
+    }
+}
+
+/// An answer waits for its commit's events for a limited time, and a failure to publish them does
+/// not change it. What is still being sent counts as the process's work.
+#[utopia_async::test]
+async fn a_commit_answers_when_its_events_cannot_be_published() {
+    for (test, panics) in [("tx-events-slow", false), ("tx-events-panic", true)] {
+        let pools = pools_of(test, 1).await;
+        let seeded = support::seed(&pools).await;
+        let events = vec![Attribute::string("events", 256).array(true)];
+        let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+        seeded.db.create_collection(functions.unwrap()).await.unwrap();
+        let listener = document(
+            "listener",
+            &["any"],
+            &[("events", support::strings(&["databases.*.collections.*.documents.*.update"]))],
+        );
+        seeded.db.create_document("functions", listener).await.unwrap();
+        let broker = Arc::new(Stuck { panics, released: AtomicBool::new(false), functions: AtomicUsize::new(0) });
+        let sent = support::Arguments::default();
+        let redis = support::recording_redis(Default::default(), sent.clone());
+        let hooks = Arc::new(StuckEdition(broker.clone()));
+        let state =
+            support::state_configured(&pools, Arc::new(Memory::new()), redis, None, "self-hosted", hooks, |_| {}).await;
+        let jobs = state.jobs.clone();
+        let platform = Platform::new(Arc::new(state)).module(&appwrite_databases::Databases);
+        let stack = Stack { platform, seeded, sent };
+        transaction_collections(&stack.seeded.db).await;
+        let key = key(&["documents.read", "documents.write"]);
+        let keyed = [("x-appwrite-key", key.as_str())];
+        stage(&stack, "t1", "pending", &[], &[("update", Some("b1"), json!({"title": "stored"}))]).await;
+
+        let target = format!("{}/t1", TRANSACTIONS[0]);
+        let started = std::time::Instant::now();
+        let settled = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&json!({"commit": true}))).await;
+        let waited = started.elapsed().as_secs();
+        assert_eq!((settled.status, &settled.body["status"]), (200, &json!("committed")), "{test}: {}", settled.raw);
+        assert_eq!(broker.functions.load(SeqCst), 1, "{test}");
+        assert!(if panics { waited < 5 } else { (10..15).contains(&waited) }, "{test}: {waited} s");
+
+        let soon = || std::time::Instant::now() + Duration::from_secs(1);
+        assert_eq!(jobs.finish(soon()).await, usize::from(!panics), "{test}: still being sent");
+        broker.released.store(true, SeqCst);
+        assert_eq!(jobs.finish(soon()).await, 0, "{test}");
+        assert_eq!(broker.functions.load(SeqCst), 1, "{test}: sent once");
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], "committed", "{test}");
+        assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "stored", "{test}");
+        remove_databases(test);
     }
 }
 
