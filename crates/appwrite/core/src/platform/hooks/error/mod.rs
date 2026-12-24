@@ -13,7 +13,7 @@ use serde_json::Value;
 use utopia_http::Response;
 
 use crate::VERSION;
-use crate::error::Error;
+use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::{Hooks, State};
 use crate::response::ErrorModel;
@@ -80,6 +80,13 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
     json(state, error)
 }
 
+/// Error JSON of `kind` with its description, also where [`Error::public_message`] masks its code.
+pub(in crate::platform) fn described(state: &State, kind: ErrorType) -> Response {
+    let error = Error::new(kind);
+    failed(state, None, &error);
+    render(state, &error, kind.description())
+}
+
 /// Logs and reports a server error ([`crate::span`]); a client error is neither.
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
     // A shadow request whose long read was shed is answered as shed, and the read was counted
@@ -101,9 +108,13 @@ fn reported(error: &Error) -> bool {
 }
 
 fn json(state: &State, error: &Error) -> Response {
+    render(state, error, error.public_message())
+}
+
+fn render(state: &State, error: &Error, message: &str) -> Response {
     let status = error.status();
     let model = ErrorModel {
-        message: error.public_message(),
+        message,
         code: status,
         kind: error.kind.name(),
         version: VERSION,
@@ -154,7 +165,7 @@ fn xml_escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{COMMIT_UNCONFIRMED, CustomType, ErrorType, POOL_EXHAUSTED};
+    use crate::error::{COMMIT_UNCONFIRMED, CONTENTION, CustomType, ErrorType, POOL_EXHAUSTED};
     use crate::platform::{DatabaseFailure, DefaultHooks};
 
     static UNAVAILABLE: CustomType =
@@ -210,6 +221,25 @@ mod tests {
         let own = edition(&Refusing, unconfirmed(), true);
         assert_eq!(
             (own.kind.name(), own.status(), own.public_message()),
+            ("database_outcome_unknown", 503, "Read back.")
+        );
+    }
+
+    /// A write rolled back over a lock leaves the request's flag as it was: an edition answers it
+    /// as not applied, and as unknown once something of the request was committed before.
+    #[test]
+    fn an_edition_answers_a_write_rolled_back_over_a_lock_by_what_was_applied_before() {
+        let lost = || Error::with_code(ErrorType::Custom(&CONTENTION), "Deadlock detected", 500);
+        let ce = edition(&DefaultHooks, lost(), true);
+        assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
+        let rolled_back = edition(&Refusing, lost(), false);
+        assert_eq!(
+            (rolled_back.kind.name(), rolled_back.status(), rolled_back.public_message()),
+            ("database_unavailable", 503, "Retry.")
+        );
+        let after_a_commit = edition(&Refusing, lost(), true);
+        assert_eq!(
+            (after_a_commit.kind.name(), after_a_commit.status(), after_a_commit.public_message()),
             ("database_outcome_unknown", 503, "Read back.")
         );
     }

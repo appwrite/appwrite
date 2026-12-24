@@ -35,7 +35,7 @@ use std::time::Duration;
 use probe::Probe;
 use utopia_database::adapter::pool::{Lane, Pool, Pooled, ReadWritePool};
 use utopia_database::adapter::{
-    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
+    Adapter, Casting, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
 };
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
@@ -387,6 +387,29 @@ async fn test_a_write_that_got_a_connection_may_have_applied() {
         assert!(!may_have_applied(), "refused for an exhausted pool");
         connections.reclaim(&held);
         let _ = pool.delete("gone").await;
+        assert!(may_have_applied(), "a write that got a connection");
+    })
+    .await;
+}
+
+/// A read that goes to the write pool stores nothing: one for another permission than read, or
+/// one that locks what it reads, leaves the request clean, and a write after it does not.
+#[utopia_async::test]
+async fn test_a_read_on_the_write_pool_has_applied_nothing() {
+    use utopia_database::PermissionType;
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections_of("read-for-update", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections);
+    let books = collection("books");
+    tracking_writes(async {
+        let _ = pool.find(&books, vec![], Find { for_permission: PermissionType::Update, ..Find::default() }).await;
+        assert!(!may_have_applied(), "a find for update permission");
+        let _ = pool.find(&books, vec![], Find { for_update: true, ..Find::default() }).await;
+        assert!(!may_have_applied(), "a find that locks");
+        let _ = pool.get_document(&books, "b", vec![], true).await;
+        assert!(!may_have_applied(), "a document read that locks");
+        let _ = pool.delete_document(&books, "b").await;
         assert!(may_have_applied(), "a write that got a connection");
     })
     .await;
@@ -1338,6 +1361,16 @@ async fn test_writes_route_to_the_write_pool_and_make_reads_sticky() {
 }
 
 #[utopia_async::test]
+async fn test_the_first_cast_leaves_the_reads_on_the_read_pool() {
+    let (pool, write, read) = read_write();
+    pool.set_sticky(true).set_sticky_duration(5000);
+    Casting::cast_datetime(&pool, "2026-01-01 00:00:00").unwrap_err();
+    pool.ping().await.unwrap();
+    assert!(read.calls().contains(&"ping"));
+    assert_eq!(checkouts(&write), 0, "a cast is no write");
+}
+
+#[utopia_async::test]
 async fn test_sticky_duration_expiry_and_disabled_stickiness_route_reads_normally() {
     let (pool, write, read) = read_write();
     pool.set_sticky_duration(1);
@@ -1563,6 +1596,28 @@ fn test_engine_answers_need_no_connection_once_a_handle_checked_one_out() {
         assert_eq!(checkouts(&probe), checked_out, "an engine answer was asked of a connection");
         release_tx.send(()).unwrap();
         holder.await.unwrap();
+    });
+}
+
+/// A handle that never set the schema mode keeps the connections' own while every connection is
+/// out, instead of taking the pool for one without defined attributes.
+#[test]
+fn test_the_schema_mode_of_the_connections_is_known_while_every_connection_is_out() {
+    without_freezing(|| async {
+        for schemaless in [false, true] {
+            let probe = Arc::new(Probe::new("mongo").schemaless());
+            probe.set_own_schemaless(schemaless);
+            let connections = waiting_pool(&probe);
+            Pool::new(connections.clone()).warm().await.unwrap();
+            let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+            let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+            let holder = hold(&connections, entered_tx, release_rx);
+            entered_rx.await.unwrap();
+
+            assert_eq!(Pool::new(connections).supports(Capability::DefinedAttributes), !schemaless);
+            release_tx.send(()).unwrap();
+            holder.await.unwrap();
+        }
     });
 }
 

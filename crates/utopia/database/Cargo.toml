@@ -72,6 +72,7 @@ xxhash-rust = { workspace = true, optional = true }
 
 [dev-dependencies]
 indexmap.workspace = true
+tracing-subscriber.workspace = true
 
 [package.metadata.utopia]
 category = "data"

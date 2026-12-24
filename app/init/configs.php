@@ -1,6 +1,8 @@
 <?php
 
+use Appwrite\Functions\RuntimeStages;
 use Utopia\Config\Config;
+use Utopia\System\System;
 
 $json = static fn (string $file): array => \json_decode((string) \file_get_contents(__DIR__ . '/../config/' . $file), true, 512, JSON_THROW_ON_ERROR);
 
@@ -24,6 +26,11 @@ require_once __DIR__ . '/../config/storage/resource_limits.php';
 Config::setParam('runtimes', include __DIR__ . '/../config/runtimes.php');
 Config::setParam('runtimes-v2', include __DIR__ . '/../config/runtimes-v2.php');
 Config::setParam('template-runtimes', include __DIR__ . '/../config/template-runtimes.php');
+Config::setParam('runtime-stages', RuntimeStages::load(
+    System::getEnv('_APP_COMPUTE_RUNTIME_STAGES', 'disabled'),
+    __DIR__ . '/../config/runtime-stages.json',
+    System::getEnv('_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES', ''),
+));
 Config::setParam('events', $json('events.json'));
 Config::setParam('auth', include __DIR__ . '/../config/auth.php');
 Config::setParam('protocols', $json('protocols.json'));

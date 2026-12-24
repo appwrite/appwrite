@@ -47,6 +47,7 @@ pub(crate) async fn issue(
     };
     let token = token_document(context, &user_id, internal, kind, hash, expire);
     let unchecked = db.authorization();
+    context.commit();
     let created = match deliverable {
         true => {
             unchecked
@@ -133,7 +134,6 @@ pub(crate) async fn reset(
     use appwrite_core::auth::proofs;
     use appwrite_core::validators::personal_data_ok;
     use appwrite_core::{Error, ErrorType};
-    use utopia_database::Kind;
     use utopia_database::datetime::Timestamp;
 
     let user = User::from(&profile);
@@ -157,7 +157,7 @@ pub(crate) async fn reset(
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| serde_json::json!({}));
-        if proofs::in_history(kind, options, password.to_owned(), user.history_strings()).await? {
+        if proofs::in_history(proofs::user_hash(&kind, &options)?, password.to_owned(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
     }
@@ -177,6 +177,7 @@ pub(crate) async fn reset(
 
     let db = context.db()?;
     let console = context.project().is_console();
+    context.commit();
     let spent = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let user = user.clone();
@@ -194,10 +195,7 @@ pub(crate) async fn reset(
             let mut claimed = false;
             if !locked.boolean("emailVerification").unwrap_or(false) && !guarded {
                 let mut revoked = user.clone();
-                unchecked
-                    .skip(revoked.revoke_credentials(&db, console, "email"))
-                    .await
-                    .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
+                unchecked.skip(revoked.revoke_credentials(&db, console, "email")).await?;
                 claimed = true;
             }
             crate::changes::delete_recovery_tokens(&db, &user.sequence).await?;

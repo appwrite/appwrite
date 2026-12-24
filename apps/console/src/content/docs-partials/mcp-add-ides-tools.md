@@ -21,6 +21,9 @@ You can add the MCP server to various AI tools and code editors:
 {% cards_item href="/docs/tooling/ai/vibe-coding/zenflow" title="Zenflow" icon="zenflow" %}
 {% /cards_item %}
 
+{% cards_item href="/docs/tooling/ai/vibe-coding/autohive" title="Autohive" icon="autohive" %}
+{% /cards_item %}
+
 {% cards_item href="/docs/tooling/ai/agents/vscode" title="VS Code" icon="vscode" %}
 {% /cards_item %}
 
@@ -58,6 +61,9 @@ You can add the MCP server to various AI tools and code editors:
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/vibe-coding/zenflow" title="Zenflow" icon="zenflow" %}
+{% /cards_item %}
+
+{% cards_item href="/docs/tooling/ai/vibe-coding/autohive" title="Autohive" icon="autohive" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/vscode" title="VS Code" icon="vscode" %}

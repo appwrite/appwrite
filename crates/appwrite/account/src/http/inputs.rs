@@ -2,7 +2,7 @@
 use appwrite_core::auth::proofs;
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
-use appwrite_core::validators::{CustomId, Password, PasswordDictionary, PasswordStrength, Phone, uid};
+use appwrite_core::validators::{CustomId, Password, PasswordDictionary, PasswordStrength, Phone, RoleId, uid};
 use appwrite_core::{Error, Result};
 use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
@@ -28,6 +28,7 @@ macro_rules! string_input {
 }
 
 string_input!(Custom, CustomId, json!({"validator":"CustomId","default":"","injections":["dbForProject"]}));
+string_input!(NewUserId, RoleId, json!({"validator":"CustomId","default":"","injections":["dbForProject"]}));
 string_input!(PasswordInput, Password::default(), json!({"validator":"Password","default":""}));
 string_input!(PhoneInput, Phone::default(), json!({"validator":"Phone","default":""}));
 string_input!(EmailInput, EmailValidator::default(), json!({"validator":"Email","default":""}));

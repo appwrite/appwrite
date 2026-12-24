@@ -1,12 +1,16 @@
 //! The OAuth2 sign-in with the mock provider: its start, the callback, the redirect that signs
 //! in with a session or a token, the extension that refreshes the provider's tokens, and the
 //! refusals. The provider's requests reach the Mock module's routes of an in-process platform.
+//!
+//! The deadlock test needs `tests/compat/database/services.sh up`; without a server it is skipped,
+//! except in CI's `database-crate` job.
 
 mod support;
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use appwrite_core::database::Connections;
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform};
 use appwrite_core::shadow::Shadow;
@@ -14,12 +18,15 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, CountingCache, Stack, get, platform_configured, pools, recording_redis,
-    remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
+    Answer, Arguments, Commands, CountingCache, Log, Stack, bearer, document, get, platform_configured, pools,
+    recording_redis, refusals, remove_databases, seed, send, send_json, settle, stack, stack_over, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
 use utopia_client::{Client, Error, Request, Response};
+use utopia_database::adapter::pool::Pooled;
+use utopia_database::adapter::sql::driver::Config;
+use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Document, PermissionType, Query, Value};
 
 /// Sends the provider's requests to [`PLATFORM`], as the Rust container's own port 80 serves them.
@@ -439,6 +446,130 @@ async fn a_provider_secret_that_cannot_be_decrypted_ends_the_flow() {
     remove_databases("oauth2_unreadable_secret");
 }
 
+/// A project whose provider was switched off.
+struct ProviderOff;
+
+impl Hooks for ProviderOff {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        let project = Arc::make_mut(&mut context.project);
+        project.oauth_providers["mockEnabled"] = json!(false);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[utopia_async::test]
+async fn a_refused_sign_in_logs_its_kind_and_nothing_of_the_request() {
+    let (log, _guard) = Log::capture();
+    let stack = stack("oauth2_refusal_kind", "{}").await;
+    let off = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(ProviderOff),
+        |_| {},
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Fprivatepage";
+    for (platform, sent, same_browser, refusal) in [
+        (&stack.platform, "&code=privatecode", false, "user_oauth2_state_invalid"),
+        (&stack.platform, "&error=privateerror&error_description=privatetext", true, "user_oauth2_provider_error"),
+        (&stack.platform, "", true, "code_missing"),
+        (&off, "&code=privatecode", true, "project_provider_disabled"),
+    ] {
+        let started = get(&stack.platform, start, &[]).await;
+        let state = query(location(&started))["state"].as_str().unwrap().to_owned();
+        let nonce = cookie(&started, "a_oauth2_p1");
+        let nonces = format!("a_oauth2_p1={nonce}");
+        let headers = if same_browser { vec![("cookie", nonces.as_str())] } else { Vec::new() };
+        let encoded = php_std::encoding::urlencode(state.as_bytes());
+        log.take();
+        let target = format!("/v1/account/sessions/oauth2/mock/redirect?state={encoded}{sent}");
+        let answer = get(platform, &target, &headers).await;
+        assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
+
+        let logged = log.take();
+        assert_eq!(refusals(&logged), [format!("project=p1 provider=\"mock\" refusal=\"{refusal}\"")]);
+        for private in ["private", "localhost", nonce.as_str(), state.as_str()] {
+            assert!(!logged.contains(private), "{private} in {logged}");
+        }
+    }
+    remove_databases("oauth2_refusal_kind");
+}
+
+#[utopia_async::test]
+async fn a_sign_in_refused_for_an_existing_account_logs_which_check_refused_it() {
+    const ADDRESS: &str = "useroauth@localhost.test";
+    let (log, _guard) = Log::capture();
+    let stack = stack_with_mock("oauth2_refusal_case", "{}").await;
+    let _ = PLATFORM.set(stack.platform.clone());
+    appwrite_account::oauth2::install_client(Client::with_adapter(Loopback));
+    let ada = bearer("u1", "s1");
+    let signed_in = [("x-appwrite-jwt", ada.as_str())];
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Fprivatepage";
+    let refused = async |headers: &[(&str, &str)], case: &str| {
+        log.take();
+        let answer = sign_in(&stack.platform, start, headers).await;
+        assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
+        assert!(location(&answer).contains("user_already_exists"), "{}", location(&answer));
+        let logged = log.take();
+        let expected = format!("project=p1 provider=\"mock\" refusal=\"user_already_exists\" case=\"{case}\"");
+        assert_eq!(refusals(&logged), [expected]);
+        for private in ["private", "localhost", "abcdef", ada.as_str()] {
+            assert!(!logged.contains(private), "{private} in {logged}");
+        }
+    };
+
+    // Cy's messaging target holds the address the provider names, and no account has it.
+    let cy = stack.document("users", "u3").await;
+    let mut target = Document::default();
+    target.put("$id", Value::from("taken"));
+    target.put("userId", Value::from("u3"));
+    target.put("userInternalId", cy.sequence().unwrap().clone());
+    target.put("providerType", Value::from("email"));
+    target.put("identifier", Value::from(ADDRESS));
+    stack.db.create_document("targets", target).await.unwrap();
+    refused(&[], "new_account").await;
+
+    // Ada has no address, so the sign-in would fill in the provider's.
+    let left = stack.db.find_one("users", vec![Query::equal("email", [ADDRESS])]).await.unwrap();
+    stack.db.delete_document("users", left.id()).await.unwrap();
+    let mut address = Document::default();
+    address.put("email", Value::Null);
+    stack.db.update_document("users", "u1", address).await.unwrap();
+    refused(&signed_in, "storing").await;
+
+    // The provider's identity is Cy's, who has no address, and Bob's account has the one it names.
+    stack.db.delete_document("targets", "taken").await.unwrap();
+    for (user, email) in [("u3", Value::Null), ("u2", Value::from(ADDRESS))] {
+        let mut address = Document::default();
+        address.put("email", email);
+        stack.db.update_document("users", user, address).await.unwrap();
+    }
+    let fields = [
+        ("userId", Value::from("u3")),
+        ("userInternalId", cy.sequence().unwrap().clone()),
+        ("provider", Value::from("mock")),
+        ("providerUid", Value::from("1")),
+        ("providerEmail", Value::from("cy@example.com")),
+    ];
+    stack.db.create_document("identities", document("linked", &["any"], &fields)).await.unwrap();
+    refused(&[], "missing_address").await;
+    refused(&signed_in, "caller_identity").await;
+
+    // Another identity of Cy's has the address, then only Bob's account.
+    let mut other = Document::default();
+    other.put("providerUid", Value::from("2"));
+    other.put("providerEmail", Value::from(ADDRESS));
+    stack.db.update_document("identities", "linked", other).await.unwrap();
+    refused(&signed_in, "caller_address").await;
+    stack.db.delete_document("identities", "linked").await.unwrap();
+    refused(&signed_in, "caller_address").await;
+    remove_databases("oauth2_refusal_case");
+}
+
 /// Cloud gives the Console its provider settings from the process environment. Model a
 /// split deployment without changing the environment shared by the test process.
 struct ConsoleProviders;
@@ -523,6 +654,55 @@ async fn only_an_incomplete_console_provider_uses_the_php_fallback() {
     remove_databases("oauth2_console_config");
 }
 
+/// A sign-in callback whose answer was lost is not called safe to repeat, as a read is: its code
+/// works once. Where PHP was never reached, nothing happened, and both are.
+#[utopia_async::test]
+async fn a_lost_callback_is_not_answered_as_a_read() {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    let stack = stack("oauth2_lost", "{}").await;
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", silent.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in silent.incoming() {
+            let _ = stream.unwrap().read(&mut [0u8; 4096]);
+        }
+    });
+    let closed = format!("http://{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap());
+    let refused = (405, "general_not_implemented");
+    let unavailable = (503, "general_service_unavailable");
+    // The page for a path Rust has no route for.
+    let unrouted = (404, "");
+    for (endpoint, effect, unknown) in [(endpoint, refused, unrouted), (closed, unavailable, unavailable)] {
+        let platform = platform_configured(
+            &stack.pools,
+            stack.cache.clone(),
+            support::fake_redis(Commands::default()),
+            None,
+            "self-hosted",
+            Arc::new(DefaultHooks),
+            |config| {
+                config.fallback = Some(endpoint);
+                config.routes_disabled = vec!["account".to_owned()];
+            },
+        )
+        .await
+        .module(&appwrite_account::Account);
+        for (method, target, expected) in [
+            ("GET", "/v1/account", unavailable),
+            ("GET", "/v1/account/sessions/oauth2/callback/github/p1?code=c", effect),
+            ("GET", "/v1/account/sessions/oauth2/github/redirect?code=c", effect),
+            ("GET", "/v1/a-path-only-php-knows", unknown),
+            ("POST", "/v1/account", effect),
+        ] {
+            let answer = support::send(&platform, method, target, &[]).await;
+            assert_eq!(support::refused(&answer), expected, "{method} {target}");
+        }
+    }
+    remove_databases("oauth2_lost");
+}
+
 /// Keeps each request's method, path and user for its shutdown hook, which moves them to `finished`.
 #[derive(Default)]
 struct Keeping {
@@ -595,4 +775,145 @@ async fn an_edition_keeps_what_its_shutdown_hook_needs_of_a_live_success() {
     settle().await;
     assert!(hooks.kept.lock().unwrap().is_empty());
     remove_databases("oauth2_finishing");
+}
+
+/// The schema Appwrite keeps its tables in.
+const SCHEMA: &str = "appwrite";
+
+async fn mariadb() -> Result<Sql, utopia_database::Error> {
+    let config = Config::mysql("127.0.0.1", 16306).user("root").password("password");
+    Sql::connect(Engine::MariaDb, config).await
+}
+
+/// What `request` answers when its transaction loses one deadlock while it revokes credentials.
+///
+/// Another transaction holds the targets, waits until the request, which holds the user, waits
+/// for one of them, and then asks for the user. It has changed more rows, so MariaDB ends the
+/// request's transaction, not this one.
+async fn lose_a_deadlock(stack: &Stack, request: impl Future<Output = Answer>) -> Answer {
+    let other = mariadb().await.unwrap();
+    let watch = mariadb().await.unwrap();
+    let table = |name: &str| format!("`{SCHEMA}`.`{}_{name}`", stack.db.namespace());
+    let mut other = other.driver_connection().lock().await;
+    let mut watch = watch.driver_connection().lock().await;
+    for statement in [
+        format!("CREATE TABLE `{SCHEMA}`.`heavy` (`n` INT) ENGINE=InnoDB"),
+        "START TRANSACTION".to_owned(),
+        format!("INSERT INTO `{SCHEMA}`.`heavy` SELECT `seq` FROM `{SCHEMA}`.`seq_1_to_1000`"),
+        format!("UPDATE {} SET `_uid` = `_uid`", table("targets")),
+    ] {
+        other.batch(&statement).await.unwrap();
+    }
+    let id = other.query("SELECT CONNECTION_ID() AS id", &[]).await.unwrap();
+    let id = utopia_database::value::to_text(&id.rows[0][0]);
+    let waiting = format!(
+        "SELECT 1 FROM information_schema.INNODB_LOCK_WAITS w JOIN information_schema.INNODB_TRX t \
+         ON t.trx_id = w.blocking_trx_id WHERE t.trx_mysql_thread_id = {id}"
+    );
+    let deadlocks =
+        "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'INNODB_DEADLOCKS'";
+    let count = |rows: &[Vec<Value>]| utopia_database::value::to_text(&rows[0][0]).parse::<u64>().unwrap();
+    let before = count(&watch.query(deadlocks, &[]).await.unwrap().rows);
+    let cross = async {
+        // InnoDB refreshes this table only when nobody has read it for 100 ms.
+        for _ in 0..50 {
+            utopia_async::sleep(Duration::from_millis(200)).await;
+            if !watch.query(&waiting, &[]).await.unwrap().rows.is_empty() {
+                other.batch(&format!("UPDATE {} SET `_uid` = `_uid`", table("users"))).await.expect("not the victim");
+                other.batch("ROLLBACK").await.unwrap();
+                return true;
+            }
+        }
+        other.batch("ROLLBACK").await.unwrap();
+        false
+    };
+    let (answer, waited) = utopia_async::join!(request, cross);
+    assert!(waited, "the request never waited for the targets: {} {}", answer.status, answer.body);
+    let after = count(&watch.query(deadlocks, &[]).await.unwrap().rows);
+    assert!(after > before, "no deadlock: {} {}", answer.status, answer.body);
+    other.batch(&format!("DROP TABLE `{SCHEMA}`.`heavy`")).await.unwrap();
+    answer
+}
+
+/// A user nobody verified, with a password, a session and a phone's target: what a claim revokes.
+async fn unverified(stack: &Stack, id: &str, email: &str) {
+    let fields = [("email", Value::from(email)), ("password", Value::from("registered"))];
+    let sequence = support::user(&stack.db, id, &fields).await;
+    credentials(stack, id, &sequence).await;
+}
+
+async fn credentials(stack: &Stack, id: &str, sequence: &str) {
+    let old = support::session(&format!("old-{id}"), id, sequence, &[]);
+    stack.db.create_document("sessions", old).await.unwrap();
+    let phone = [
+        ("userId", Value::from(id)),
+        ("userInternalId", Value::from(sequence)),
+        ("providerType", Value::from("sms")),
+        ("identifier", Value::from(format!("+1555{sequence}").as_str())),
+    ];
+    stack.db.create_document("targets", document(&format!("phone-{id}"), &["any"], &phone)).await.unwrap();
+}
+
+/// The account `id` was claimed once: one new session, and nothing of what it was registered with.
+async fn assert_claimed_once(stack: &Stack, events: &[(String, Json)], id: &str) {
+    let user = stack.document("users", id).await;
+    assert_eq!(user.boolean("emailVerification"), Some(true), "{id}");
+    assert_eq!(user.string("password"), None, "{id}");
+    let sessions = sessions(stack, id).await;
+    assert_eq!(sessions.len(), 1, "{id}: {sessions:?}");
+    assert_ne!(sessions[0].0, format!("old-{id}"));
+    assert!(stack.document("targets", &format!("phone-{id}")).await.is_empty(), "{id}");
+    let revoked = format!("users.{id}.sessions.delete");
+    assert_eq!(events.iter().filter(|(event, _)| *event == revoked).count(), 1, "{id}: {events:?}");
+}
+
+/// A transaction that loses a deadlock while it revokes credentials runs again: the claim of an
+/// account by a provider's address, and by a code sent to it.
+#[utopia_async::test(threads = 4)]
+async fn a_deadlock_while_credentials_are_revoked_repeats_the_transaction() {
+    if let Err(error) = std::net::TcpStream::connect(("127.0.0.1", 16306)) {
+        assert_ne!(std::env::var("GITHUB_JOB").as_deref(), Ok("database-crate"), "MariaDB missing: {error}");
+        eprintln!("skipping MariaDB: {error}");
+        return;
+    }
+    let server = mariadb().await.unwrap();
+    // The schema's name is fixed, so one that exists is somebody else's, or left by a failed run.
+    let found = format!("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '{SCHEMA}'");
+    let found = server.driver_connection().lock().await.query(&found, &[]).await.unwrap();
+    assert!(found.rows.is_empty(), "MariaDB already has a database named {SCHEMA}: not touching it");
+    let test = "deadlocks";
+    let mut pools = pools(test).await;
+    let connect = || async { Ok::<_, utopia_database::Error>(Pooled::new(mariadb().await?)) };
+    let channel = utopia_pools::Channel::new();
+    let pool = utopia_pools::Pool::new(channel, "database_db_main", 1, connect, 1.0).unwrap();
+    pools.insert("database_db_main".to_owned(), Connections { pool });
+    let stack = stack_over(pools, "{}", |config| config.smtp_host = "maildev".to_owned()).await;
+    let _ = PLATFORM.set(stack.platform.clone());
+    appwrite_account::oauth2::install_client(Client::with_adapter(Loopback));
+
+    unverified(&stack, "adopted", "useroauth@localhost.test").await;
+    let start =
+        "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Ffail";
+    let by_address = lose_a_deadlock(&stack, sign_in(&stack.platform, start, &[])).await;
+
+    unverified(&stack, "coded", "coded@example.com").await;
+    let minting = support::key(&["sessions.write", "users.write"]);
+    let headers = [("x-appwrite-key", minting.as_str())];
+    let token = stack.send("POST", "/v1/account/tokens/email", &headers, json!({"email": "coded@example.com"})).await;
+    assert_eq!((token.status, &token.body["userId"]), (201, &json!("coded")), "{}", token.body);
+    let redeem = json!({"tokenId": token.body["$id"], "secret": token.body["secret"]});
+    let request = stack.send("POST", "/v1/account/sessions/token", &[], redeem);
+    let by_code = lose_a_deadlock(&stack, request).await;
+
+    let answers = [&by_address, &by_code].map(|answer| (answer.status, answer.body.to_string()));
+    assert_eq!((by_address.status, by_code.status), (301, 201), "{answers:?}");
+    assert!(location(&by_address).starts_with("http://localhost/ok"), "{}", location(&by_address));
+    assert_eq!(stack.dispatched.verified(), ["adopted", "coded"]);
+    let events = stack.events().await;
+    assert_claimed_once(&stack, &events, "adopted").await;
+    assert_claimed_once(&stack, &events, "coded").await;
+
+    let drop = format!("DROP DATABASE `{SCHEMA}`");
+    server.driver_connection().lock().await.batch(&drop).await.unwrap();
+    remove_databases(test);
 }

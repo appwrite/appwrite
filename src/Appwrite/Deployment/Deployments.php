@@ -8,6 +8,7 @@ use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Vcs\Validator\Directory;
 use Executor\Executor;
@@ -37,6 +38,7 @@ use Utopia\Database\Role;
 use Utopia\DSN\DSN;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Device;
+use Utopia\Storage\Device\Fallback;
 use Utopia\Storage\Device\Local;
 use Utopia\Storage\DeviceType;
 use Utopia\System\System;
@@ -326,6 +328,7 @@ readonly class Deployments
         // Refused before it is queued: the deployment is left failed with the
         // reason, the active deployment stays live and no job is submitted.
         try {
+            static::assertBuildable($resource);
             $this->admit($resource, $deployment);
         } catch (\Throwable $error) {
             $buildLogs = $error instanceof Exception && $error->getCode() < 500
@@ -406,6 +409,25 @@ readonly class Deployments
         }
 
         return $deployment;
+    }
+
+    /**
+     * Refuses a build on a frozen runtime version. Every build passes here
+     * before admit(), which an edition may override without calling the parent.
+     * It reads the runtime from the resource it is given, so a migration can
+     * build a frozen resource on its new runtime before saving the switch.
+     *
+     * @throws Exception
+     */
+    final protected static function assertBuildable(Document $resource): void
+    {
+        $sites = $resource->getCollection() === 'sites';
+
+        RuntimeStages::current()->assertBuildable(
+            $resource->getAttribute($sites ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $sites ? 'sites' : 'functions',
+        );
     }
 
     /**
@@ -660,6 +682,18 @@ readonly class Deployments
         if ($command !== '') {
             $build->argument($command);
         }
+        // A deprecated runtime still builds, and its build log says from when it won't.
+        $notice = RuntimeStages::current()->buildNotice(
+            $resource->getAttribute($isSite ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $isSite ? 'sites' : 'functions',
+        );
+        $steps = \array_values(\array_filter([
+            $stage,
+            $notice === null ? null : (new Command('echo'))->argument($notice),
+            $build,
+        ]));
+
         $env = self::variables($project, $resource, $deployment, $runtime, $cpus, $memory, $endpoint, $timeout) + [
             'OPEN_RUNTIMES_BUILD_INPUT_DIR' => '/mnt/code/source',
             'OPEN_RUNTIMES_BUILD_COMPRESSION' => static::compression(),
@@ -675,7 +709,7 @@ readonly class Deployments
         return [
             'id' => static::id($projectId, $deploymentId),
             'image' => $runtime['image'],
-            'command' => ($stage === null ? $build : Command::and($stage, $build))->toString(),
+            'command' => (\count($steps) === 1 ? $steps[0] : Command::and(...$steps))->toString(),
             'cpu' => $cpus,
             'memory' => $memory,
             'timeoutSeconds' => $timeout,
@@ -934,6 +968,10 @@ readonly class Deployments
         $cacheKey = static::cacheKey($projectId, $resource->getId(), $runtime['image'] ?? '');
         $cachePath = static::cachePath($projectId, $cacheKey);
         $device = static::device($projectId);
+        if ($device instanceof Fallback) {
+            // The sidecar is given one bucket, so a cache only the other one has cannot be pulled.
+            $device = $device->getDevice();
+        }
 
         $volume = System::getEnv('_APP_BUILDS_VOLUME', 'appwrite-builds');
         $outputDirectory = static::outputDirectory($projectId, $deploymentId);
@@ -980,9 +1018,10 @@ readonly class Deployments
     }
 
     /**
-     * Map a builds device path to the s3://bucket/key artifact URL the sidecar
-     * uploads to, resolving the bucket from the same configuration getDevice()
-     * reads so artifact writes and device reads land on the same object. An
+     * Map a code device path (a build, its cache or a source) to the
+     * s3://bucket/key artifact URL the sidecar uploads to, resolving the
+     * bucket from the same configuration getDevice() reads so artifact
+     * writes and device reads land on the same object. An
      * S3 device with an explicit endpoint (S3-compatible stores such as MinIO)
      * is path-style and already keys objects under its bucket, so the path is
      * the URL as is; a virtual-host device passes paths verbatim, so the
@@ -996,10 +1035,11 @@ readonly class Deployments
         $s3AccessSecret = System::getEnv('_APP_STORAGE_S3_SECRET', '');
         $s3Bucket = System::getEnv('_APP_STORAGE_S3_BUCKET', '');
         $hasS3Configuration = $s3AccessKey !== '' && $s3AccessSecret !== '' && $s3Bucket !== '';
-        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE', '');
-        $usesS3Configuration = $hasS3Configuration && ($connection === '' || \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true));
+        $codeConnection = System::getEnv('_APP_CONNECTIONS_STORAGE_CODE', '');
+        $connection = $codeConnection !== '' ? $codeConnection : System::getEnv('_APP_CONNECTIONS_STORAGE', '');
+        $usesS3Configuration = $codeConnection === '' && $hasS3Configuration && ($connection === '' || \in_array($configuredDevice, [DeviceType::S3, DeviceType::AwsS3], true));
 
-        if ($usesS3Configuration && \in_array($type, [DeviceType::S3, DeviceType::AwsS3], true) && System::getEnv('_APP_STORAGE_S3_ENDPOINT', '') !== '') {
+        if (\in_array($type, [DeviceType::S3, DeviceType::AwsS3], true) && System::getEnv('_APP_STORAGE_S3_ENDPOINT', '') !== '') {
             $bucket = '';
         } elseif (! $usesS3Configuration && $connection !== '') {
             $bucket = \trim((new DSN($connection))->getPath() ?? '', '/');

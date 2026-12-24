@@ -184,6 +184,7 @@ pub(crate) async fn save(
     write::prepare(api, &mut data, parents.collection.clone(), &mut catalog, privileged).await?;
     write::remove_readonly(api, &mut data, privileged);
     let new_document = Document::new(data.clone())?;
+    let date_sent = new_document.updated_at().is_some();
 
     let writes = write::writes(&parents.collection, &[&data], &mut catalog).await?;
     let database_sequence = parents.database_sequence();
@@ -275,7 +276,7 @@ pub(crate) async fn save(
                 &databases_db,
                 mutation,
                 |doc| Some(doc),
-                None,
+                crate::receipt::Row { date_sent, ..Default::default() },
                 commit.observer(context, slot.is_ok()),
             );
             let (result, snapshot) = if slot.is_ok() {
@@ -308,7 +309,7 @@ pub(crate) async fn save(
                 &databases_db,
                 mutation,
                 |doc| Some(doc),
-                None,
+                Default::default(),
                 commit.observer(context, slot.is_ok()),
             );
             let (result, snapshot) = if slot.is_ok() {
@@ -324,6 +325,7 @@ pub(crate) async fn save(
     }
     let updated = match updated {
         Ok(updated) => updated,
+        Err(error) if write::lost_lock(&error) => return Err(Error::contention(&error)),
         Err(error) => {
             let refusals = Refusals {
                 api,

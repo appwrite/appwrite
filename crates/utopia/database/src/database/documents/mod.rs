@@ -21,6 +21,8 @@
 mod cache;
 pub(crate) mod cached;
 mod create;
+#[cfg(all(test, feature = "sqlite"))]
+mod created_sequence_tests;
 mod cursors;
 mod delete;
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]

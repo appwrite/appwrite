@@ -59,7 +59,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         let proof = proofs::proof();
         let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
         let options = user.hash_options.clone().unwrap_or_else(|| json!({}));
-        if proofs::in_history(kind, options, password.clone(), user.history_strings()).await? {
+        if proofs::in_history(proofs::user_hash(&kind, &options)?, password.clone(), user.history_strings()).await? {
             return Err(Error::new(ErrorType::UserPasswordRecentlyUsed));
         }
     }
@@ -89,6 +89,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
 
     let db = context.db()?;
+    context.commit();
     if context.project().auth_bool("invalidateSessions", true)
         && let Some(current) = context.session().map(|s| s.id.clone())
     {

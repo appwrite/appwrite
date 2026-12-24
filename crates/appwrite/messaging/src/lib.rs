@@ -5,7 +5,8 @@
 //! route keeps the PHP contract: path, parameters and validators (in declaration order), groups,
 //! scopes, labels, status codes, errors and response models.
 //!
-//! The writes, which create, schedule and send messages, stay on PHP.
+//! Of the writes, adding and removing a topic's subscriber. The others, which change providers and
+//! topics, and create, schedule and send messages, stay on PHP.
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -32,6 +33,7 @@ macro_rules! route {
         scopes: $scopes:expr,
         $(event: $event:literal, audit: ($audit:literal, $resource_id:literal),)?
         resource: $resource:literal,
+        $(log_refusals: $log_refusals:literal,)?
         summary: $summary:literal,
         description: $description:literal,
         group: $group:literal,
@@ -52,7 +54,11 @@ macro_rules! route {
             $(event: Some($event),
             audit: Some(appwrite_core::platform::Audit { event: $audit, resource: $resource_id }),)?
             groups: $crate::GROUPS,
-            labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
+            labels: $crate::Labels {
+                resource_type: Some($resource),
+                $(log_refusals: $log_refusals,)?
+                ..$crate::Labels::NONE
+            },
             summary: $summary,
             description: $description,
             group: $group,
@@ -86,7 +92,7 @@ impl Module for Messaging {
 mod tests {
     use super::*;
 
-    /// `Modules/Messaging/Services/Http.php`: the reads, in the order it adds them.
+    /// `Modules/Messaging/Services/Http.php`: the routes served here, in the order it adds them.
     #[test]
     fn routes_keep_their_order() {
         let routes = Messaging.routes();
@@ -100,8 +106,15 @@ mod tests {
             ("GET", "/v1/messaging/providers/:providerId", "getProvider", "getProvider"),
             ("GET", "/v1/messaging/topics", "listTopics", "listTopics"),
             ("GET", "/v1/messaging/topics/:topicId", "getTopic", "getTopic"),
+            ("POST", "/v1/messaging/topics/:topicId/subscribers", "createSubscriber", "createSubscriber"),
             ("GET", "/v1/messaging/topics/:topicId/subscribers", "listSubscribers", "listSubscribers"),
             ("GET", "/v1/messaging/topics/:topicId/subscribers/:subscriberId", "getSubscriber", "getSubscriber"),
+            (
+                "DELETE",
+                "/v1/messaging/topics/:topicId/subscribers/:subscriberId",
+                "deleteSubscriber",
+                "deleteSubscriber",
+            ),
             ("GET", "/v1/messaging/messages", "listMessages", "listMessages"),
             ("GET", "/v1/messaging/messages/:messageId/targets", "listTargets", "listTargets"),
             ("GET", "/v1/messaging/messages/:messageId", "getMessage", "getMessage"),
@@ -110,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_are_documented_in_service_order_and_stay_on_php() {
+    fn other_writes_are_documented_in_service_order_and_stay_on_php() {
         let routes = Messaging.routes();
         let writes: Vec<_> = routes.iter().filter(|route| !route.is_rust()).collect();
         let expected = [
@@ -150,8 +163,6 @@ mod tests {
             "createTopic",
             "updateTopic",
             "deleteTopic",
-            "createSubscriber",
-            "deleteSubscriber",
             "createEmail",
             "createSMS",
             "createPush",
@@ -169,13 +180,13 @@ mod tests {
         }
     }
 
-    /// Write declarations stay on PHP. Only reads are served by Rust.
+    /// Only writes have an event and an audit.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Messaging.routes() {
             assert_eq!(route.groups(), [Group::Api, Group::Messaging], "{}", route.path());
             assert_eq!(route.namespace(), "messaging", "{}", route.path());
-            if route.is_rust() {
+            if *route.method() == Method::GET {
                 assert!(route.event().is_none() && route.audit().is_none(), "{}", route.path());
             } else {
                 let scope = match route.labels().resource_type {

@@ -14,7 +14,9 @@ import {
  * (`ssoOrg`), for single sign-on into the Console.
  */
 export async function enableSSOAddon(
-  params: EnableAddonParams & { target: AddonTarget },
+  params: EnableAddonParams & {
+    target: Exclude<AddonTarget, { scope: 'domain' }>
+  },
 ): Promise<EnableAddonResult> {
   const { target } = params
   // Like the other add-ons, it resolves with the add-on, or with a payment to

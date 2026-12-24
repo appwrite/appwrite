@@ -9,7 +9,7 @@ use appwrite_core::platform::{ActionContext, Audit, Limit, Part, Route};
 use appwrite_core::response::MembershipModel;
 use appwrite_core::{Error, ErrorType, Result, ok, params};
 use futures_util::FutureExt;
-use utopia_database::{Database, Document, Kind, Role, Value, datetime::Timestamp};
+use utopia_database::{Database, Document, Role, Value, datetime::Timestamp};
 use utopia_http::Response;
 
 params! { Params {
@@ -97,8 +97,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if let Some(session) = session {
         context.fallback_session(&mut response, &session.encoded);
         context.set_cookies(&mut response, &context.store().key, &session.encoded, session.expire.unix());
-        // PHP populates targetUser for the audit and event at shutdown.
+        // PHP populates targetUser for the audit and event at shutdown, an API key's event too.
         // Leave an existing session and its impersonator intact.
+        context.events().actor = Some(user.message_payload());
         context.set_user(user);
     }
     Ok(response)
@@ -216,9 +217,7 @@ async fn accept(
             if let Some((attribute, provider, address, verified)) = proof {
                 if session.is_some() && verified != Some(true) {
                     let proven = if provider == "phone" { "sms" } else { "email" };
-                    auth.skip(locked.revoke_credentials(db, console, proven).boxed())
-                        .await
-                        .map_err(|_| utopia_database::Error::new(Kind::Exception, "Credential revocation failed"))?;
+                    auth.skip(locked.revoke_credentials(db, console, proven).boxed()).await?;
                     claimed = true;
                 }
                 let mut changes = Document::default();

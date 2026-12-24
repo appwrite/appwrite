@@ -1,7 +1,7 @@
 use crate::http::proxy::{AUTH, GROUPS};
 use crate::model::{Rule, RuleList, RuleRow, belongs_to_project};
 use appwrite_core::database::collections;
-use appwrite_core::platform::params::{Bool, Input, Parameter, QueryList, Text};
+use appwrite_core::platform::params::{Bool, ExtendedQueries, Input, Parameter, QueryList, Text};
 use appwrite_core::platform::{ActionContext, Context, Labels, Reply, Route};
 use appwrite_core::{Error, ErrorType, Result, ok, params, route};
 use utopia_database::Query;
@@ -26,7 +26,7 @@ impl Input for DeprecatedSearch {
 }
 
 params! { Params {
-    queries: param!("queries", QueryList(&collections::RULES, "Rules"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: domain, type, trigger, deploymentResourceType, deploymentResourceId, deploymentId, deploymentVcsProviderBranch"),
+    queries: param!("queries", ExtendedQueries(QueryList(&collections::RULES, "Rules"), |hooks| hooks.rule_filters()), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/databases#querying-documents). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: domain, type, trigger, deploymentResourceType, deploymentResourceId, deploymentId, deploymentVcsProviderBranch"),
     total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
     search: param!("search", DeprecatedSearch, "Search term to filter your list results. Max length: 256 chars."),
 } }
@@ -68,13 +68,14 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let (rows, total) = authorization.skip(ctx.search_page::<RuleRow>(&db, "rules", queries, total)).await?;
     let render = ctx.render();
+    let attributes = ctx.rule_attributes();
     let mut rules = Vec::with_capacity(rows.len());
     for row in rows {
         if !belongs_to_project(&row.0, project) {
             return Err(Error::new(ErrorType::RuleNotFound));
         }
-        rules.push(Rule::with_certificate(&db, &row.0).await?.render(render));
+        rules.push(Rule::with_certificate(&db, &row.0, attributes).await?.render(render));
     }
 
-    Ok(ctx.ok(&RuleList { rules, total }))
+    Ok(ctx.ok(&RuleList { total, rules }))
 }

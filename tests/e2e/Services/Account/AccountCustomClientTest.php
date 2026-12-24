@@ -6915,6 +6915,71 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals($response['body']['users'][0]['email'], $email);
     }
 
+    public function testANewUserCannotHaveTheIdZero(): void
+    {
+        $this->ensurePhoneAuthEnabled();
+        $project = $this->getProject();
+        $headers = [
+            'host' => \parse_url($this->endpoint, PHP_URL_HOST),
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ];
+        $asServer = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+        $countUsers = function (string $attribute, string $value) use ($asServer): int {
+            $response = $this->client->call(Client::METHOD_GET, '/users', $asServer, [
+                'queries' => [Query::equal($attribute, [$value])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+
+            return $response['body']['total'];
+        };
+
+        // The proxy may send these routes to the Rust API, so the PHP API is asked directly too
+        $clients = ['proxy' => $this->client, 'php' => (new Client())->setEndpoint('http://appwrite/v1')];
+        foreach ($clients as $name => $client) {
+            $unique = $name . \uniqid();
+            $number = '+1' . \substr(\str_replace('.', '', (string) \microtime(true)) . \getmypid() . \random_int(100, 999), -9);
+            $requests = [
+                '/account' => ['email' => "zero-{$unique}@localhost.test", 'password' => 'correct horse battery'],
+                '/account/tokens/email' => ['email' => "zero-email-{$unique}@localhost.test"],
+                '/account/tokens/magic-url' => ['email' => "zero-magic-{$unique}@localhost.test"],
+                '/account/tokens/phone' => ['phone' => $number],
+            ];
+
+            foreach ($requests as $path => $params) {
+                $attribute = \array_key_first($params);
+
+                /**
+                 * Test for FAILURE
+                 */
+                $response = $client->call(Client::METHOD_POST, $path, $headers, ['userId' => '0', ...$params]);
+                $this->assertSame(400, $response['headers']['status-code'], "{$name} {$path}");
+                $this->assertSame('general_argument_invalid', $response['body']['type'], "{$name} {$path}");
+                $this->assertStringStartsWith('Invalid `userId` param: ', $response['body']['message'], "{$name} {$path}");
+                $this->assertSame(0, $countUsers($attribute, $params[$attribute]), "{$name} {$path}");
+
+                /**
+                 * Test for SUCCESS
+                 */
+                $response = $client->call(Client::METHOD_POST, $path, $headers, ['userId' => 'unique()', ...$params]);
+                $this->assertSame(201, $response['headers']['status-code'], "{$name} {$path}");
+                if ($path === '/account') {
+                    continue;
+                }
+
+                // The address or the number has an account now, so the ID is not used
+                $response = $client->call(Client::METHOD_POST, $path, $headers, ['userId' => '0', ...$params]);
+                $this->assertSame(201, $response['headers']['status-code'], "{$name} {$path}");
+                $this->assertSame(1, $countUsers($attribute, $params[$attribute]), "{$name} {$path}");
+            }
+        }
+    }
+
     public function testCreatePhone(): void
     {
         $number = '+123456789';
@@ -11889,6 +11954,7 @@ final class AccountCustomClientTest extends Scope
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
+            'user-agent' => 'curl/8.4.0',
         ]), [
             'email' => $email,
         ]);
@@ -11905,6 +11971,10 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
         $this->assertNotEmpty($lastEmail['subject']);
         $this->assertNotEmpty($lastEmail['text']);
+
+        // The user agent names no device or OS, so the email leaves the client out
+        $this->assertStringContainsString('you can safely ignore this email.', (string) $lastEmail['html']);
+        $this->assertStringNotContainsString('This reset was requested using', (string) $lastEmail['html']);
 
         preg_match_all("/\b\d{6}\b/", $lastEmail['text'], $matches);
         $otp = $matches[0][0] ?? '';
@@ -11933,6 +12003,8 @@ final class AccountCustomClientTest extends Scope
         });
         $this->assertNotEmpty($lastEmail);
         $this->assertStringContainsStringIgnoringCase($phrase, $lastEmail['text']);
+        $this->assertStringContainsString('This reset was requested using <strong>Chrome</strong> on', (string) $lastEmail['html']);
+        $this->assertStringNotContainsString('UNKNOWN', (string) $lastEmail['html']);
 
         /**
          * Test for SUCCESS - unknown email does not reveal account existence
@@ -15994,5 +16066,65 @@ final class AccountCustomClientTest extends Scope
         $this->assertSame(201, $session['headers']['status-code']);
 
         return [$user['body'], $session['cookies']['a_session_' . $project['$id']]];
+    }
+
+    public function testAdminModeChangesNoAccount(): void
+    {
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-mode' => 'admin',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ];
+
+        foreach ([
+            [Client::METHOD_DELETE, '/account', []],
+            [Client::METHOD_PATCH, '/account/prefs', ['prefs' => ['theme' => 'dark']]],
+            [Client::METHOD_PATCH, '/account/name', ['name' => 'Renamed']],
+            [Client::METHOD_POST, '/account/mfa/authenticators/totp', []],
+            [Client::METHOD_POST, '/account/targets/push', ['targetId' => Id::unique(), 'identifier' => 'token']],
+            [Client::METHOD_POST, '/account/verifications/email', ['url' => 'http://localhost/verify']],
+        ] as [$method, $path, $params]) {
+            $response = $this->client->call($method, $path, $headers, $params);
+            $this->assertSame(400, $response['headers']['status-code'], $method . ' ' . $path);
+            $this->assertSame(Exception::GENERAL_BAD_REQUEST, $response['body']['type'], $method . ' ' . $path);
+            $this->assertSame('Admin mode is not allowed for account changes', $response['body']['message'], $method . ' ' . $path);
+        }
+
+        // An API key sent with the session changes nothing; a key alone is not signed in as a user.
+        $key = \array_diff_key($headers, ['cookie' => '']) + ['x-appwrite-key' => $this->getProject()['apiKey']];
+        foreach ([
+            [Client::METHOD_POST, '/account/sessions/anonymous'],
+            [Client::METHOD_DELETE, '/account/targets/' . Id::unique() . '/push'],
+        ] as [$method, $path]) {
+            $response = $this->client->call($method, $path, $key + ['x-appwrite-session' => $this->getRoot()['session']]);
+            $this->assertSame(400, $response['headers']['status-code'], $method . ' ' . $path);
+            $this->assertSame('Admin mode is not allowed for account changes', $response['body']['message'], $method . ' ' . $path);
+        }
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . Id::unique() . '/push', $key);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::USER_TARGET_NOT_FOUND, $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', $key, [
+            'userId' => Id::unique(),
+            'email' => \uniqid() . 'admin.mode@localhost.test',
+            'password' => 'password',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        foreach (['/account/jwts', '/account/devices'] as $path) {
+            $response = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $response['headers']['status-code'], $path);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/account', $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($this->getRoot()['$id'], $response['body']['$id']);
+        $this->assertSame($this->getRoot()['name'], $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_HEAD, '/account', $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
     }
 }

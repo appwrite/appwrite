@@ -1,0 +1,106 @@
+---
+layout: article
+title: Autohive
+description: Connect Autohive agents to the Appwrite MCP server so your team's agents can look up data, change resources with approval, and search the Appwrite docs.
+faqs:
+  - question: Do I need an API key to connect Autohive to Appwrite?
+    answer: No. Autohive connects to the hosted Appwrite MCP server with OAuth. You sign in to Appwrite Cloud and authorize Autohive, so there is no API key to create or rotate.
+  - question: Can I limit which Appwrite projects Autohive can access?
+    answer: Yes. On the Authorize Autohive screen, choose specific projects under Project access and specific organizations under Organization access. Expand Customize access to switch on Read-only or to choose Read or Read + Write for each type of resource.
+  - question: Can I review changes before an Autohive agent makes them?
+    answer: Yes. Switch on Requires approval for the Run Appwrite write operation action. The agent then pauses before each change and shows the operation, its arguments, and its reason until someone approves or declines it.
+  - question: Does the Autohive integration work with self-hosted Appwrite?
+    answer: No. The Autohive integration connects to Appwrite Cloud through the hosted MCP server. For self-hosted Appwrite, use the local MCP server with an AI tool that runs it on your machine.
+---
+
+[Autohive](https://www.autohive.com) is an agentic AI platform where teams build, share, and manage AI agents across their business. The Appwrite integration in the Autohive Marketplace connects those agents to the [Appwrite MCP server](/docs/tooling/ai/mcp-servers), so an agent can look up users, inspect databases and storage, change resources with your approval, and search the Appwrite documentation.
+
+{% info title="Appwrite Cloud only" %}
+The Autohive integration connects to Appwrite Cloud through the hosted MCP server. For self-hosted Appwrite, use the [local MCP server](/docs/advanced/self-hosting/mcp) with an AI tool that runs it on your machine.
+{% /info %}
+
+{% section #connect-account step=1 title="Connect your Appwrite account" %}
+
+Connect your Appwrite account once, and every agent with access to that account can use Appwrite.
+
+1. In Autohive, open **Integrations** from your workspace navigation.
+2. Search for **Appwrite** and open the integration.
+3. On the **Accounts** tab, click **Add account** beside your plan or a workspace. Plan owners manage plan accounts, and workspace members can connect workspace accounts.
+
+![Appwrite integration in Autohive with the Accounts tab open](/images/docs/mcp/autohive/integration-accounts.avif)
+
+Sign in to Appwrite Cloud in the authorization window that opens, then review the **Authorize Autohive** screen:
+
+- **Project access** sets which projects Autohive can reach. Choose specific projects to keep agents out of the rest.
+- **Organization access** sets which organizations Autohive can reach.
+- **Customize access** limits what Autohive can do. Switch on **Read-only** to allow viewing data only, or choose **Read** or **Read + Write** for each type of resource.
+
+{% only_light %}
+![Authorize Autohive screen in Appwrite with project access limited to one project](/images/docs/mcp/autohive/authorize.avif)
+{% /only_light %}
+{% only_dark %}
+![Authorize Autohive screen in Appwrite with project access limited to one project](/images/docs/mcp/autohive/dark/authorize.avif)
+{% /only_dark %}
+
+Click **Authorize**. Appwrite returns you to Autohive, and the account appears on the **Accounts** tab.
+
+{% /section %}
+
+{% section #add-to-agent step=2 title="Add Appwrite to an agent" %}
+
+1. Open the agent that should work with Appwrite, then open **Agent settings**.
+2. Under **Add integrations and agents**, click **Add integrations** and select **Appwrite**.
+3. Choose which actions the agent can use, and switch on **Requires approval** for any action that a person should review before it runs.
+4. Click **Save updates**.
+
+![Appwrite integration in Autohive agent settings with approval required for write operations](/images/docs/mcp/autohive/agent-settings.avif)
+
+The integration has six actions:
+
+| Action | What it does |
+| --- | --- |
+| Get Appwrite context | Summarizes your account and the projects the connection can access |
+| Search Appwrite tools | Finds the Appwrite operation for a task, such as listing users or updating a row |
+| Run Appwrite read operation | Runs an operation that reads data, such as listing or getting resources |
+| Run Appwrite write operation | Runs an operation that changes your project, such as creating, updating, or deleting resources. The agent must confirm the write and give a reason for it |
+| Search Appwrite docs | Searches the Appwrite documentation |
+| Send feedback about the Appwrite MCP server | Reports a problem with the MCP server to the Appwrite team, such as a tool that failed or a gap in the docs |
+
+{% info title="Keep reads separate from changes" %}
+For an agent that only answers questions, leave **Run Appwrite write operation** and **Send feedback about the Appwrite MCP server** disabled. For an agent that makes changes, switch on **Requires approval** for **Run Appwrite write operation**, so a person reviews every change before it runs.
+{% /info %}
+
+{% /section %}
+
+{% section #test step=3 title="Test the integration" %}
+
+Open a new chat with the agent and ask about your project. Name the project in your prompt so the agent knows where to look. If the project uses [environments](/docs/advanced/environments), name the environment too.
+
+**Example prompts:**
+
+- `List the Appwrite projects I can access and summarize the services in each`
+- `Look up jane@example.com in my storefront project. Is their email verified?`
+- `List the storage buckets in my storefront project and their maximum file sizes`
+- `Which function executions failed in my storefront project today?`
+- `How do I set up real-time subscriptions in Appwrite?`
+
+![Autohive agent looking up a user in an Appwrite project](/images/docs/mcp/autohive/chat-lookup.avif)
+
+{% /section %}
+
+{% section #approve-changes step=4 title="Approve changes" %}
+
+When an action requires approval, the agent pauses before it runs and shows an **Action preview** in the chat. For **Run Appwrite write operation**, the preview lists the Appwrite operation, the project ID, the arguments, and the reason the agent gives for the change. The request also waits in your **Action box**. Click **Approve** to run the change, or **Decline** to cancel it.
+
+![Action preview in Autohive awaiting approval for an Appwrite write operation](/images/docs/mcp/autohive/approval.avif)
+
+After the change runs, it appears in the **Activity** tab of your project with the agent's reason. Click **Via MCP** to show only the changes made through the MCP server. [Learn more about reasons](/docs/tooling/ai/mcp-servers#reasons).
+
+{% only_light %}
+![Activity tab in the Appwrite Console showing a change made through the MCP server with its reason](/images/docs/mcp/autohive/activity.avif)
+{% /only_light %}
+{% only_dark %}
+![Activity tab in the Appwrite Console showing a change made through the MCP server with its reason](/images/docs/mcp/autohive/dark/activity.avif)
+{% /only_dark %}
+
+{% /section %}

@@ -428,6 +428,12 @@ async fn team_updates_check_access_and_replace_only_the_requested_fields() {
         assert_eq!(result.body, json!({"flags":[true,false]}));
         assert_eq!(get(&platform, prefs, &[ADA]).await.body, result.body);
     }
+    let nested = r#"{"prefs":{"panel":{},"order":[],"deep":{"inner":{}}}}"#;
+    let result = send_body(&platform, "PUT", prefs, &owner, nested.into()).await;
+    assert_eq!(result.status, 200);
+    assert_eq!(result.body, json!({"panel":{},"order":[],"deep":{"inner":{}}}));
+    let restored = send_body(&platform, "PUT", prefs, &owner, replace.into()).await;
+    assert_eq!(restored.status, 200);
     let invalid = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{"$id":42}}"#.into()).await;
     assert_eq!(invalid.refusal(), (400, "document_invalid_structure"));
     assert_eq!(get(&platform, prefs, &[ADA]).await.body, json!({"flags":[true,false]}));
@@ -456,6 +462,21 @@ async fn deleting_a_team_cleans_up_only_its_memberships() {
     remove_databases("team-delete");
 }
 
+/// A team that is gone by the time it is deleted was not found.
+#[utopia_async::test]
+async fn deleting_a_team_that_is_already_gone_is_not_found() {
+    let pools = pools("team-delete-gone").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let path = "/v1/teams/team1";
+    // The API has read the team, and another connection removes it.
+    assert_eq!(get(&api, path, &[ADA]).await.status, 200);
+    assert!(db.delete_document("teams", "team1").await.unwrap());
+    let gone = support::send(&api, "DELETE", path, &[ADA]).await;
+    assert_eq!(gone.refusal(), (404, "team_not_found"));
+    remove_databases("team-delete-gone");
+}
+
 #[utopia_async::test]
 async fn team_creation_is_atomic_and_server_keys_do_not_join() {
     let platform = serving("team-create", "{}").await;
@@ -480,4 +501,25 @@ async fn team_creation_is_atomic_and_server_keys_do_not_join() {
     assert_eq!(server.body["total"], 0);
     assert_ne!(server.body["$id"], "unique()");
     remove_databases("team-create");
+}
+
+/// A role leaves out the identifier `0`, so a team of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_team_cannot_have_the_id_zero() {
+    let platform = serving("team-zero", "{}").await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let json = ("content-type", "application/json");
+    let as_key = ("x-appwrite-key", writer.as_str());
+    let body = |id: &str| json!({"teamId": id, "name": "Zero"}).to_string();
+    let before = get(&platform, "/v1/teams", &[as_key]).await.body["total"].clone();
+    for caller in [ADA, as_key] {
+        let answer = support::send_body(&platform, "POST", "/v1/teams", &[caller, json], body("0").into()).await;
+        assert_eq!(answer.refusal(), (400, "general_argument_invalid"), "{}", answer.body);
+    }
+    assert_eq!(get(&platform, "/v1/teams", &[as_key]).await.body["total"], before, "a refused team was stored");
+    for id in ["00", "0a", "unique()"] {
+        let answer = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], body(id).into()).await;
+        assert_eq!(answer.status, 201, "{id}: {}", answer.body);
+    }
+    remove_databases("team-zero");
 }

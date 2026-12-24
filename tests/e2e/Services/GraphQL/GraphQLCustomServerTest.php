@@ -139,7 +139,7 @@ final class GraphQLCustomServerTest extends Scope
         $graphQLPayload = [
             'query' => $query,
             'variables' => [
-                'url' => 'https://www.google.com/',
+                'url' => self::SCREENSHOT_URL,
             ],
         ];
 
@@ -952,6 +952,26 @@ final class GraphQLCustomServerTest extends Scope
     {
         $execution = $this->setupExecution();
         $this->assertNotEmpty($execution);
+    }
+
+    public function testCreateExecutionAnswersInGraphQLForEveryAcceptHeader(): void
+    {
+        $deployment = $this->setupDeployment();
+
+        foreach (['application/json', 'multipart/form-data', '*/*'] as $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/graphql', \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], $this->getHeaders()), [
+                'query' => $this->getQuery(self::CREATE_EXECUTION),
+                'variables' => ['functionId' => $deployment['resourceId']],
+            ]);
+
+            $this->assertSame(200, $execution['headers']['status-code'], $accept);
+            $this->assertArrayNotHasKey('errors', $execution['body'], $accept);
+            $this->assertNotEmpty($execution['body']['data']['functionsCreateExecution']['_id'], $accept);
+        }
     }
 
     /**

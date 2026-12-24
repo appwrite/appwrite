@@ -1023,13 +1023,13 @@ trait MessagingBase
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
         ];
-        $keyword = ID::unique();
+        $keyword = Id::unique();
 
         /**
          * Test for SUCCESS
          */
         $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
-            'topicId' => ID::unique(),
+            'topicId' => Id::unique(),
             'name' => 'orders',
             'description' => 'Order updates tagged ' . $keyword,
         ]);
@@ -1074,7 +1074,7 @@ trait MessagingBase
         $this->assertSame('', $topic['body']['description']);
 
         $plain = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
-            'topicId' => ID::unique(),
+            'topicId' => Id::unique(),
             'name' => 'plain',
         ]);
 
@@ -1085,7 +1085,7 @@ trait MessagingBase
          * Test for FAILURE
          */
         $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
-            'topicId' => ID::unique(),
+            'topicId' => Id::unique(),
             'name' => 'too-long',
             'description' => \str_repeat('a', 1025),
         ]);
@@ -2472,12 +2472,37 @@ trait MessagingBase
             'targetId' => $target['body']['$id'],
         ]);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], \array_merge([
+        // A subscriber is read and deleted only through the topic it belongs to
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        foreach ([Client::METHOD_GET, Client::METHOD_DELETE] as $method) {
+            $response = $this->client->call($method, '/messaging/topics/' . $topics['private']['$id'] . '/subscribers/' . $subscriber['body']['$id'], $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame(Exception::SUBSCRIBER_NOT_FOUND, $response['body']['type']);
+        }
 
-        $this->assertEquals(204, $response['headers']['status-code']);
+        // Whether the case of an ID counts depends on the database: a subscriber is found under another spelling when its topic is
+        $spelling = \strtoupper($topics['public']['$id']);
+        $topic = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $spelling, $headers);
+        $this->assertContains($topic['headers']['status-code'], [200, 404]);
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $spelling . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertSame($topic['headers']['status-code'], $response['headers']['status-code']);
+
+        $topicId = $topic['headers']['status-code'] === 200 ? $spelling : $topics['public']['$id'];
+        $subscriberPath = '/messaging/topics/' . $topicId . '/subscribers/' . $subscriber['body']['$id'];
+
+        // One of several concurrent requests removes the subscriber, the others no longer find it
+        $request = [Client::METHOD_DELETE, $subscriberPath, \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), []];
+        $responses = $this->client->callConcurrently(\array_fill(0, 8, $request));
+        $statuses = \array_map(fn (array $response): int => $response['headers']['status-code'], $responses);
+        \sort($statuses);
+        $this->assertSame([204, ...\array_fill(0, 7, 404)], $statuses);
 
         $topic = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $topics['public']['$id'], [
             'content-type' => 'application/json',
@@ -2536,6 +2561,63 @@ trait MessagingBase
             'queries' => [Query::equal('targetId', [$orphanTarget['body']['$id']])->toString()],
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testDeleteSubscriberWithDeletedTarget(): void
+    {
+        $userId = $this->getUser()['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $provider = $this->client->call(Client::METHOD_POST, '/messaging/providers/sendgrid', $headers, [
+            'providerId' => Id::unique(),
+            'name' => 'Sendgrid-deleted-target',
+            'apiKey' => 'my-apikey',
+            'from' => 'sender-email@my-domain.com',
+        ]);
+        $this->assertEquals(201, $provider['headers']['status-code']);
+
+        $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
+            'topicId' => Id::unique(),
+            'name' => 'deleted-target',
+        ]);
+        $this->assertEquals(201, $topic['headers']['status-code']);
+        $topicPath = '/messaging/topics/' . $topic['body']['$id'];
+
+        $target = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'email',
+            'providerId' => $provider['body']['$id'],
+            'identifier' => 'random-email-deleted-target@mail.org',
+        ]);
+        $this->assertEquals(201, $target['headers']['status-code']);
+
+        $subscriber = $this->client->call(Client::METHOD_POST, $topicPath . '/subscribers', $headers, [
+            'subscriberId' => Id::unique(),
+            'targetId' => $target['body']['$id'],
+        ]);
+        $this->assertEquals(201, $subscriber['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $topicPath, $headers);
+        $this->assertEquals(1, $response['body']['emailTotal']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/targets/' . $target['body']['$id'], $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        // 404 when the deletes worker removed the subscriber first
+        $response = $this->client->call(Client::METHOD_DELETE, $topicPath . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertContains($response['headers']['status-code'], [204, 404]);
+
+        $response = $this->client->call(Client::METHOD_GET, $topicPath . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        $this->assertEventually(function () use ($topicPath, $headers) {
+            $response = $this->client->call(Client::METHOD_GET, $topicPath, $headers);
+            $this->assertEquals(0, $response['body']['emailTotal']);
+        });
     }
 
     public function testDeleteTopic(): void

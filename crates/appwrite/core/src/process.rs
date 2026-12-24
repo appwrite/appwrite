@@ -7,9 +7,13 @@
 //! before it exits) goes between those calls.
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
-use crate::platform::State;
+use crate::jobs::Jobs;
+use crate::platform::{BoxFuture, State};
 use tower::Service;
 use utopia_http::{Body, Request, ServerOptions};
 
@@ -120,7 +124,7 @@ fn server_options(configured: ServerOptions, shadow: bool) -> ServerOptions {
 
 /// The options the environment configures (`_APP_RUST_MAX_CONCURRENCY`,
 /// `_APP_RUST_MAX_BODY_MEMORY`), as a shadow process or a live one runs with them.
-fn options(shadow: bool) -> ServerOptions {
+pub(crate) fn options(shadow: bool) -> ServerOptions {
     // Most requests carry no body, so the concurrency cap alone does not
     // bound memory (4,096 × 12 MiB is 48 GiB). Request bodies in memory
     // are bounded together instead: past 1 GiB, a request gets a 503.
@@ -134,6 +138,10 @@ fn options(shadow: bool) -> ServerOptions {
             // req/s, and each rejection was a 503. 4,096 still bounds a flood.
             max_concurrency: crate::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
             max_body_memory: body_memory.max(MAX_BODY as i64) as usize,
+            // A request PHP is serving gets its answer: cut off here, it goes on in PHP and its
+            // client never learns the result. The pod's `terminationGracePeriodSeconds` has to
+            // hold this, its `preStop` and what the binary flushes afterwards.
+            shutdown_grace: crate::fallback::TIMEOUT + Duration::from_secs(5),
             ..ServerOptions::default()
         },
         shadow,
@@ -141,7 +149,8 @@ fn options(shadow: bool) -> ServerOptions {
 }
 
 /// Serves `service` on the port of `state`'s configuration until the process is told to stop
-/// (`SIGTERM` or Ctrl-C), then lets the requests in flight finish.
+/// (`SIGTERM` or Ctrl-C), then lets the requests in flight and the work done after their answers
+/// ([`crate::jobs`]) finish.
 pub async fn serve<A>(state: &State, service: A) -> std::io::Result<()>
 where
     A: Service<Request, Error = Infallible> + Clone + Send + 'static,
@@ -149,7 +158,34 @@ where
     A::Future: Send + 'static,
 {
     let addr = SocketAddr::from(([0, 0, 0, 0], state.config.port));
-    utopia_http::serve(addr, service, options(state.shadow.is_some()), shutdown_signal()).await
+    let options = options(state.shadow.is_some());
+    let grace = options.shutdown_grace;
+    finishing(&state.jobs, grace, shutdown_signal(), |stop| utopia_http::serve(addr, service, options, stop)).await
+}
+
+/// Runs the server `serve` makes until `stop`, then waits for `jobs`. The server's own wait and
+/// this one end `grace` after `stop` together.
+async fn finishing<'a, F>(
+    jobs: &Jobs,
+    grace: Duration,
+    stop: impl Future<Output = ()> + Send + 'a,
+    serve: impl FnOnce(BoxFuture<'a, ()>) -> F,
+) -> std::io::Result<()>
+where
+    F: Future<Output = std::io::Result<()>>,
+{
+    let stopped = Arc::new(OnceLock::new());
+    let at = stopped.clone();
+    let served = serve(Box::pin(async move {
+        stop.await;
+        let _ = at.set(Instant::now());
+    }))
+    .await;
+    let left = jobs.finish(*stopped.get_or_init(Instant::now) + grace).await;
+    if left > 0 {
+        tracing::warn!(left, "stopped before all work after the answers was done");
+    }
+    served
 }
 
 /// Ends a process whose server stopped with `served`: exports the metrics and sends the errors
@@ -178,12 +214,18 @@ async fn shutdown_signal() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
     use utopia_http::ServerOptions;
 
     use super::{
-        ALLOCATOR_OPTIONS, MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, SHADOW_MAX_CONCURRENCY, max_concurrency,
-        mi_option_set, server_options, tune_allocator,
+        ALLOCATOR_OPTIONS, MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, SHADOW_MAX_CONCURRENCY, finishing,
+        max_concurrency, mi_option_set, server_options, tune_allocator,
     };
+    use crate::jobs::Jobs;
+    use crate::platform::BoxFuture;
 
     unsafe extern "C" {
         fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
@@ -246,5 +288,47 @@ mod tests {
         let shadow = server_options(configured, true);
         assert!(shadow.cancel_on_disconnect);
         assert_eq!(shadow.max_concurrency, SHADOW_MAX_CONCURRENCY);
+    }
+
+    /// Stops a server with no requests in flight that `jobs` belongs to; returns how long it took.
+    async fn stop(jobs: &Jobs, grace: Duration) -> Duration {
+        let started = Instant::now();
+        let serve = |stop: BoxFuture<'static, ()>| async move {
+            stop.await;
+            Ok(())
+        };
+        finishing(jobs, grace, async {}, serve).await.expect("served");
+        started.elapsed()
+    }
+
+    #[utopia_async::test]
+    async fn a_stopping_server_finishes_the_work_after_an_answer() {
+        let (jobs, done) = (Jobs::default(), Arc::new(AtomicBool::new(false)));
+        let finished = done.clone();
+        jobs.spawn(async move {
+            utopia_async::sleep(Duration::from_millis(300)).await;
+            finished.store(true, Ordering::SeqCst);
+        });
+        let took = stop(&jobs, Duration::from_secs(30)).await;
+        assert!(done.load(Ordering::SeqCst));
+        assert!(took < Duration::from_secs(10), "{took:?}");
+    }
+
+    #[utopia_async::test]
+    async fn a_stopping_server_leaves_work_that_does_not_end_at_the_deadline() {
+        let jobs = Jobs::default();
+        jobs.spawn(std::future::pending());
+        let took = stop(&jobs, Duration::from_millis(300)).await;
+        assert!(took >= Duration::from_millis(300) && took < Duration::from_secs(10), "{took:?}");
+        assert_eq!(jobs.finish(Instant::now()).await, 1);
+    }
+
+    #[utopia_async::test]
+    async fn work_that_panics_does_not_hold_a_stopping_server() {
+        let jobs = Jobs::default();
+        jobs.spawn(async { panic!("the work failed") });
+        let took = stop(&jobs, Duration::from_secs(30)).await;
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert_eq!(jobs.finish(Instant::now()).await, 0);
     }
 }

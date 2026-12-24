@@ -5,13 +5,15 @@
 //! both share PostgreSQL, Redis, queues and caches.
 //!
 //! Usage:
-//!   appwrite-rust            start the server
+//!   appwrite-rust            start the server; a word that names no command exits with 1
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust spec-routes print route metadata for SDK generation
 //!   appwrite-rust specs --mode=normal|preview [--platform=client|server|console]
 //!   appwrite-rust specs --mode=mocks [--platform=client|server|console] print one OpenAPI document
 //!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
+//!   appwrite-rust vars       print the server's environment variables
+//!   appwrite-rust version    print the server's version
 
 mod spec;
 
@@ -19,6 +21,7 @@ use std::sync::Arc;
 
 use appwrite_core::config::Config;
 use appwrite_core::platform::{DefaultHooks, Module, Platform, State};
+use appwrite_core::task::Task;
 use appwrite_server::{Routing, runtime_modules};
 
 #[global_allocator]
@@ -41,7 +44,11 @@ fn main() {
             }
         }
         "traefik" => println!("{}", traefik()),
-        _ => serve(),
+        "" => serve(),
+        name => match appwrite_core::task::find(appwrite_server::task::TASKS, name) {
+            Some(task) => run(task),
+            None => unknown(name),
+        },
     }
 }
 
@@ -93,6 +100,32 @@ fn matcher(routes: &[(String, &str)]) -> String {
         lines.push("))".to_owned());
     }
     lines.join("\n")
+}
+
+/// A word that names no command: the commands are listed and the process exits with 1.
+fn unknown(name: &str) {
+    eprintln!("Unknown command: {name}\n\nCommands:");
+    let builtin = [
+        ("health", "Exit 0 when the local server answers"),
+        ("routes", "Print the routes served by this binary"),
+        ("spec-routes", "Print route metadata for SDK generation"),
+        ("specs", "Print one OpenAPI document"),
+        ("traefik", "Print the Traefik matcher of the routes the router sends here"),
+    ];
+    let tasks = appwrite_server::task::TASKS.iter().map(|task| (task.name(), task.description()));
+    for (name, description) in builtin.into_iter().chain(tasks) {
+        eprintln!("  {name:<12} {description}");
+    }
+    std::process::exit(1);
+}
+
+/// Runs an operator command to its end; an error is printed and exits with 1.
+fn run(task: &dyn Task) {
+    let arguments: Vec<String> = std::env::args().skip(2).collect();
+    if let Err(error) = appwrite_core::process::runtime(1).block_on(task.run(&arguments)) {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
 }
 
 fn serve() {
@@ -196,23 +229,23 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Proxy, Reviews, Console reads and Storage and accepts `localhost`.
+        // Development also routes Locale, Proxy, Reviews, Console reads, Storage and S3 and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`)) && {guard}",
+            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Storage and Locale (retired from PHP) on the configured domains.
+        // The self-hosted file routes the same modules plus Storage, Locale and S3 (retired from PHP) on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -287,6 +320,28 @@ mod tests {
             }
         }
         assert!(count > 0);
+    }
+
+    /// `Platform::module` keeps a module's PHP paths without params from its Rust routes. Any other
+    /// PHP path a Rust route also matches would be answered by Rust.
+    #[test]
+    fn no_rust_route_takes_a_php_path() {
+        let catches = |rust: &str, php: &str| {
+            let (rust, php): (Vec<_>, Vec<_>) = (rust.split('/').collect(), php.split('/').collect());
+            rust.len() == php.len() && rust.iter().zip(&php).all(|(rust, php)| rust.starts_with(':') || rust == php)
+        };
+        let rust = super::routes(super::runtime_modules().map(|(module, _)| module));
+        assert!(catches("/v1/sites/:siteId", "/v1/sites/frameworks"));
+        for (module, routing) in MODULES {
+            for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+                for php in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                    let method = route.method().to_string();
+                    let kept = *routing != Routing::Php && !php.contains(':');
+                    let taken = rust.iter().find(|(m, path)| !kept && *m == method && catches(path, php));
+                    assert!(taken.is_none(), "{method} {php} is PHP's, but Rust's {taken:?} matches it");
+                }
+            }
+        }
     }
 
     #[test]

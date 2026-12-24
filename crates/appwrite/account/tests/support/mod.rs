@@ -67,12 +67,22 @@ pub fn fake_redis(commands: Commands) -> u16 {
 
 /// [`fake_redis`], keeping every argument of each command in `arguments` too.
 pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
+    serving_redis(commands, arguments, b"+OK\r\n")
+}
+
+/// [`fake_redis`], whose rate limits (scripts that answer the hits so far) are all used up.
+pub fn exhausted_redis() -> u16 {
+    serving_redis(Commands::default(), Arguments::default(), b":1000000\r\n")
+}
+
+/// A fake Redis that answers a script with `script`.
+fn serving_redis(commands: Commands, arguments: Arguments, script: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (commands, arguments) = (commands.clone(), arguments.clone());
-            std::thread::spawn(move || redis_session(stream, commands, arguments));
+            std::thread::spawn(move || redis_session(stream, commands, arguments, script));
         }
     });
     port
@@ -88,7 +98,7 @@ pub fn messages(arguments: &Arguments, command: &str, key: &str) -> Vec<Json> {
         .collect()
 }
 
-fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
+fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments, script: &[u8]) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -113,6 +123,7 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
             "GET" => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
             "LPUSH" => b":1\r\n",
+            "EVAL" | "EVALSHA" => script,
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
@@ -291,7 +302,7 @@ fn filtered(key: &str, filter: &str) -> Attribute {
     attribute
 }
 
-fn strings(values: &[&str]) -> Value {
+pub fn strings(values: &[&str]) -> Value {
     utopia_database::value::list(values.iter().map(|v| Value::from(*v)))
 }
 
@@ -960,7 +971,15 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
 
 /// [`stack`] with the mock OAuth2 provider's routes too.
 pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
-    let pools = pools(test).await;
+    stack_over(pools(test).await, auths, |_| {}).await
+}
+
+/// [`stack_with_mock`] over `pools`, its configuration changed by `configure` first.
+pub async fn stack_over(
+    pools: HashMap<String, Connections>,
+    auths: &str,
+    configure: impl FnOnce(&mut Config),
+) -> Stack {
     let (console, db) = seed(&pools, auths).await;
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
@@ -968,7 +987,7 @@ pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
     let dispatched = Dispatched::default();
     let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
     let metrics = Arc::new(MemoryTelemetry::new());
-    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), |_| {})
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
         .await
         .module(&appwrite_account::Account)
         .module(&appwrite_account::mock::Mock);
@@ -988,6 +1007,16 @@ impl Stack {
             expected
                 .iter()
                 .all(|(name, value)| point.attributes.iter().any(|(n, v)| n == name && *v == (*value).into()))
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
+    /// The requests to `route` counted (`rust.writes.results`) as the console's, or as another project's.
+    pub fn counted_for(&self, route: &str, console: bool) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
+        let expected = [("http.route", route.into()), ("console", console.into())];
+        let counted = |point: &&utopia_telemetry::Point| {
+            expected.iter().all(|(name, value)| point.attributes.iter().any(|(n, v)| n == name && v == value))
         };
         points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
@@ -1087,4 +1116,42 @@ pub fn key(scopes: &[&str]) -> String {
 pub fn deleted_cookies(name: &str, attributes: &str) -> String {
     let gone = "deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Max-Age=0; path=/";
     format!("{name}_legacy={gone}{attributes}; HttpOnly, {name}={gone}{attributes}; HttpOnly; SameSite=None")
+}
+
+/// What the process logs while the guard lives.
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    pub fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// What was logged since the last call.
+    pub fn take(&self) -> String {
+        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The fields of each OAuth2 refusal in `logged`.
+pub fn refusals(logged: &str) -> Vec<String> {
+    logged
+        .lines()
+        .filter_map(|line| line.split_once("OAuth2 sign-in refused "))
+        .map(|(_, fields)| fields.to_owned())
+        .collect()
 }

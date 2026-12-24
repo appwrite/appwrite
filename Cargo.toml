@@ -11,7 +11,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
-exclude = ["apps/task-stats-resources"]
+exclude = [
+    "apps/task-schedule-alerts",
+    "apps/task-schedule-executions",
+    "apps/task-schedule-functions",
+    "apps/task-stats-resources",
+]
 
 [workspace.package]
 version = "0.1.0"

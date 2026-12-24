@@ -1389,6 +1389,22 @@
                 "question": ""
             },
             {
+                "name": "_APP_CONNECTIONS_STORAGE_CODE",
+                "description": "DSN of the storage device for function and site code, sources and builds alike, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the same device as every other file. Existing code is not moved, and the Open Runtimes Orchestrator needs access to the bucket.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
+                "name": "_APP_CONNECTIONS_STORAGE_CODE_FALLBACK",
+                "description": "DSN of a second storage device for function and site code, for moving it to another bucket without downtime. Files are written to the device in use and looked up on this one when missing there; deleting removes them from both. First set it to the new bucket, then swap it with _APP_CONNECTIONS_STORAGE_CODE once every container has it, and empty it when all code is copied. Both must be object storage and hold files at the same paths, so _APP_STORAGE_S3_ENDPOINT, which puts the bucket name in the path, cannot be used.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": ""
+            },
+            {
                 "name": "_APP_CONNECTIONS_STORAGE_CACHE",
                 "description": "DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.",
                 "introduction": "2.8.0",
@@ -1460,6 +1476,24 @@
                 "description": "Deprecated since 1.7.0. The maximum number of seconds allowed as a timeout value when building a new function. The default value is 2700 seconds.",
                 "introduction": "0.13.0",
                 "default": "2700",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES",
+                "description": "The runtime lifecycle schedule that ships with Appwrite (app/config/runtime-stages.json). 'enabled' enforces it: from a version's deprecation date it can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. 'announce' only reports it, in the runtimes lists, build logs and Console, and refuses nothing. The default value is 'disabled'.",
+                "introduction": "2.9.0",
+                "default": "disabled",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES",
+                "description": "Replaces the lifecycle schedule of individual runtime versions, as a JSON object keyed by runtime version with \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version, for example to freeze a version early. Applies when _APP_COMPUTE_RUNTIME_STAGES is 'enabled' or 'announce'. Empty by default.",
+                "introduction": "2.9.0",
+                "default": "",
                 "required": false,
                 "question": "",
                 "filter": ""
@@ -2102,6 +2136,15 @@
                 "description": "How often, in seconds, the scheduler runs maintenance for each project not accessed in the last 30 days or never accessed. Projects are spread across five-minute slices, so use a multiple of 300; a value under 600 gives a single slice that reaches every inactive project on each run. The scheduler dispatches each slice to the maintenance worker, which defers a slice while the deletes queue is backed up; a slice still deferred after a full interval gives way to its next run. The default value is 604800 seconds (7 days).",
                 "introduction": "2.6.0",
                 "default": "604800",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_MAINTENANCE_INACTIVE_LOOP",
+                "description": "Whether the PHP scheduler runs the maintenance of projects not accessed in the last 30 days or never accessed. Set to 'disabled' only while the task-schedule-maintenance service runs, which then schedules those projects alone; with neither, they get no maintenance. The default value is 'enabled'.",
+                "introduction": "2.9.0",
+                "default": "enabled",
                 "required": false,
                 "question": "",
                 "filter": ""

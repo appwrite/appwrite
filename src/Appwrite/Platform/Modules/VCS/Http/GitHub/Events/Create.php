@@ -48,7 +48,6 @@ class Create extends Action
             ->desc('Create event')
             ->groups(['api', 'vcs'])
             ->label('scope', 'public')
-            ->inject('vcsWebhookSecret')
             ->inject('vcsFactory')
             ->inject('request')
             ->inject('response')
@@ -64,7 +63,6 @@ class Create extends Action
     }
 
     public function action(
-        callable $vcsWebhookSecret,
         VcsFactory $vcsFactory,
         Request $request,
         Response $response,
@@ -84,7 +82,7 @@ class Create extends Action
 
         $payload = $request->getRawPayload();
         $signature = $request->getHeaderLine('x-hub-signature-256', '');
-        $secretKey = $vcsWebhookSecret('github');
+        $secretKey = $vcsFactory->getWebhookSecret('github');
 
         $valid = !empty($secretKey) && $vcs->validateWebhookEvent($payload, $signature, $secretKey);
         Span::add('vcs.github.event.signature.valid', $valid);

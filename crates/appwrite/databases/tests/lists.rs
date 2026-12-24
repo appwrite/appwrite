@@ -545,12 +545,16 @@ async fn php_serves_what_rust_declines() {
     }
 
     // Test for FAILURE
-    for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
-        let declining = platform(fallback, &[disabled], &[]).await;
+    for disabled in ["databases", route] {
+        let declining = platform(None, &[disabled], &[]).await;
         let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
     }
+    let unreachable = platform(Some("http://127.0.0.1:1".to_owned()), &[route], &[]).await;
+    let answer = support::get(&unreachable, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!((answer.status, answer.kind()), (503, "general_service_unavailable"), "{}", answer.raw);
+    assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
     // `_APP_RUST_FALLBACK_RETIRED`: the route's own refusal answers, though PHP would.
     for retired in ["databases", route] {
         let retiring = platform(Some(php.clone()), &[route], &[retired]).await;
@@ -656,7 +660,8 @@ async fn php_serves_requests_rust_has_no_route_for() {
     }
     let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
     let answer = support::send_json(&unreachable, "PATCH", unrouted, &headers, Some(&json!({}))).await;
-    assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
+    // PHP may have the route, so its absence here says nothing.
+    assert_eq!((answer.status, answer.kind()), (503, "general_service_unavailable"), "{}", answer.raw);
     assert!(sent.lock().unwrap().is_empty(), "unexpected extra request to PHP");
     remove_databases("unrouted");
 }
@@ -852,6 +857,146 @@ async fn a_list_counts_its_total_while_it_reads_the_page() {
         }
         remove_databases(&test);
     }
+}
+
+/// Times out the first lists of `table`, as many as `left`, after their page is read.
+struct TimesOut {
+    table: String,
+    left: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for TimesOut {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        use utopia_database::event::Domain;
+        let listed = matches!(event, Domain::DocumentFound { collection, .. } if *collection == self.table);
+        if listed && self.left.try_update(SeqCst, SeqCst, |left| left.checked_sub(1)).is_ok() {
+            return Err(utopia_database::Error::new(utopia_database::Kind::Timeout, "Query timed out"));
+        }
+        Ok(())
+    }
+}
+
+/// An edition that opens each database as server-ce does, watched by [`TimesOut`] and [`Overlap`].
+struct Slowed(std::sync::Arc<TimesOut>, std::sync::Arc<Overlap>);
+
+impl appwrite_core::platform::Hooks for Slowed {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.1.clone()))?;
+            }
+            Ok(opened)
+        })
+    }
+}
+
+/// Once three of a table's lists timed out, the next still answers its page and total, read one
+/// after the other, and PHP is asked for none of them.
+#[utopia_async::test]
+async fn a_slow_table_s_list_reads_its_total_after_its_page() {
+    let pools = support::pools_of("slow-table", 24).await;
+    let seeded = support::seed(&pools).await;
+    let times_out = std::sync::Arc::new(TimesOut { table: seeded.books.clone(), left: 3.into() });
+    let overlap = std::sync::Arc::new(Overlap {
+        table: seeded.books.clone(),
+        wait: std::time::Duration::from_millis(200),
+        counted: Default::default(),
+        overlapped: Default::default(),
+    });
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let php = support::fake_php(sent.clone());
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let hooks = std::sync::Arc::new(Slowed(times_out, overlap.clone()));
+    let configure = |config: &mut appwrite_core::config::Config| config.fallback = Some(php);
+    let platform = support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+
+    for _ in 0..3 {
+        let answer = support::get(&platform, BOOKS, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    }
+    overlap.overlapped.lock().unwrap().clear();
+    // The total of a list that timed out may have been counted with no page waiting for it.
+    let _ = utopia_async::timeout(std::time::Duration::ZERO, overlap.counted.notified()).await;
+    let answer = support::get(&platform, BOOKS, &keyed).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["total"], 2, "{}", answer.raw);
+    assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
+    assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "the page was read before the total");
+    assert!(sent.lock().unwrap().is_empty(), "PHP was asked");
+    remove_databases("slow-table");
+}
+
+/// The edition's types for a database that could not take a request, and for a lost write.
+struct Handover;
+
+impl appwrite_core::platform::Hooks for Handover {
+    fn database_failure(
+        &self,
+        failure: appwrite_core::platform::DatabaseFailure,
+        may_have_applied: bool,
+    ) -> Option<appwrite_core::ErrorType> {
+        assert!(failure == appwrite_core::platform::DatabaseFailure::PoolExhausted && !may_have_applied);
+        Some(appwrite_core::ErrorType::GeneralCacheUnavailable)
+    }
+
+    fn handover_unconfirmed(&self, method: &str, route: &str) -> Option<appwrite_core::ErrorType> {
+        (method == "POST" && !route.ends_with("/query")).then_some(appwrite_core::ErrorType::GeneralUnknown)
+    }
+}
+
+/// A read PHP did not answer may be repeated, also one sent with `POST`; a write only when it never
+/// reached PHP. An edition with types of its own answers with them.
+#[utopia_async::test]
+async fn a_lost_read_may_be_repeated() {
+    let pools = support::pools("lost-handover").await;
+    support::seed(&pools).await;
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let query = "/v1/tablesdb/tables/tables/people/rows/query";
+    for (endpoint, reached) in [(support::silent_php(sent.clone()), true), (format!("http://{closed}"), false)] {
+        for (hooks, unavailable, unknown) in [
+            (
+                std::sync::Arc::new(appwrite_core::platform::DefaultHooks) as std::sync::Arc<_>,
+                (503, "general_service_unavailable"),
+                (405, "general_not_implemented"),
+            ),
+            (std::sync::Arc::new(Handover) as _, (503, "general_cache_unavailable"), (500, "general_unknown")),
+        ] {
+            let hooks: std::sync::Arc<dyn appwrite_core::platform::Hooks> = hooks;
+            let configure = |config: &mut appwrite_core::config::Config| {
+                config.fallback = Some(endpoint.clone());
+                config.routes_disabled = vec!["databases".to_owned()];
+            };
+            let redis = support::fake_redis(support::Commands::default());
+            let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+            let platform = support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+                .await
+                .module(&appwrite_databases::Databases);
+            let write = if reached { unknown } else { unavailable };
+            for (method, target, expected) in
+                [("GET", BOOKS, unavailable), ("POST", query, unavailable), ("POST", BOOKS, write)]
+            {
+                let answer = support::send(&platform, method, target, &[]).await;
+                assert_eq!((answer.status, answer.kind()), expected, "{method} {target}: {}", answer.raw);
+                assert_eq!(sent.lock().unwrap().drain(..).count(), usize::from(reached), "{method} {target}");
+            }
+        }
+    }
+    remove_databases("lost-handover");
 }
 
 /// `queries` as any PHP array: keys out of order, with gaps or not numbers make a map, not a

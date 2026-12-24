@@ -15,6 +15,7 @@
 //! | [`event`]     | `Appwrite\Event` publishers                               |
 //! | [`executions`] | `Appwrite\Execution\Store` (executions in ClickHouse)   |
 //! | [`fallback`]  | (Rust only) PHP serves what Rust declines, `_APP_RUST_FALLBACK_ENDPOINT` |
+//! | [`jobs`]      | (Rust only) the work a process does after its answers     |
 //! | [`locale`]    | translations (`app/init.php` `Locale` setup, request locale) |
 //! | [`network`]   | `Appwrite\Network` (CORS, origin, IP)                     |
 //! | [`response`]  | `Appwrite\Utopia\Response` and models                     |
@@ -25,6 +26,7 @@
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`share`]     | (Rust only) how much of a database pool one project's lists hold |
 //! | [`span`]      | `app/init/span.php`: server errors to Sentry, `_APP_LOGGING_CONFIG` |
+//! | [`task`]      | `Utopia\Platform` tasks: operator commands                |
 //! | [`unported`]  | (Rust only) refusing what the Rust API has no port of yet  |
 //!
 //! Service modules (Users, Teams, ...) live in their own crates and plug into
@@ -44,6 +46,7 @@ pub mod event;
 pub mod executions;
 pub mod fallback;
 pub mod geo;
+pub mod jobs;
 pub mod locale;
 pub mod locking;
 pub mod mail;
@@ -54,11 +57,13 @@ pub mod profiling;
 pub mod queue;
 pub mod request;
 pub mod response;
+pub mod runtimes;
 pub mod searches;
 pub mod shadow;
 pub mod share;
 pub mod span;
 pub mod specification;
+pub mod task;
 pub mod telemetry;
 pub mod template;
 pub mod unported;
@@ -67,7 +72,7 @@ pub mod validators;
 pub use error::{CustomType, Error, ErrorType};
 
 /// Stable API version reported in error responses (`APP_VERSION_STABLE`).
-pub const VERSION: &str = "2.8.1";
+pub const VERSION: &str = "2.8.2";
 
 /// Result alias used across Appwrite crates.
 pub type Result<T, E = Error> = std::result::Result<T, E>;

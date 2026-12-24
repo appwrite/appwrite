@@ -8,16 +8,16 @@
 
 ---
 
-- [Ruby](/docs/products/functions/runtimes#ruby)
-- `ruby-3.3`
+- [Java](/docs/products/functions/runtimes#java)
+- `java-27`
 - Mar 2027
 - May 2027
 - Jul 2027
 
 ---
 
-- [Java](/docs/products/functions/runtimes#java)
-- `java-27`
+- [Ruby](/docs/products/functions/runtimes#ruby)
+- `ruby-3.3`
 - Mar 2027
 - May 2027
 - Jul 2027
@@ -53,6 +53,14 @@
 - Dec 2027
 - Feb 2028
 - Apr 2028
+
+---
+
+- [Ruby](/docs/products/functions/runtimes#ruby)
+- `ruby-3.4`
+- Mar 2028
+- May 2028
+- Jul 2028
 
 ---
 
@@ -109,6 +117,14 @@
 - Jan 2029
 - Mar 2029
 - May 2029
+
+---
+
+- [Ruby](/docs/products/functions/runtimes#ruby)
+- `ruby-4.0`
+- Mar 2029
+- May 2029
+- Jul 2029
 
 ---
 
