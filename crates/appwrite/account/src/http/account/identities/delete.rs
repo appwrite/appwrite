@@ -40,6 +40,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(identity) = documents::get::<Identity>(&db, "identities", &identity_id).await? else {
         return Err(Error::new(ErrorType::UserIdentityNotFound));
     };
+    context.commit();
     db.delete_document("identities", &identity_id).await?;
     context.event_param("userId", identity.user_id.clone().unwrap_or_default());
     context.event_param("identityId", identity.id.clone());
