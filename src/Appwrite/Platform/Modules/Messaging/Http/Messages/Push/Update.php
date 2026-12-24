@@ -13,6 +13,7 @@ use Appwrite\Platform\Modules\Messaging\Http\Messages\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -136,7 +137,7 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|string|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
+    public function action(string $messageId, ?array $topics, ?array $users, ?array $targets, ?string $title, ?string $body, null|array|string|\stdClass $data, ?string $action, ?string $image, ?string $icon, ?string $sound, ?string $color, ?string $tag, ?int $badge, ?bool $draft, ?string $scheduledAt, ?bool $contentAvailable, ?bool $critical, ?string $priority, ?string $channelId, ?bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Project $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
     {
         $data = $this->normalizeJsonObject($data);
 
@@ -377,12 +378,7 @@ class Update extends Action
             $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
             $endpoint = "$protocol://{$platform['apiHostname']}/v1";
 
-            // The provider or the device fetches the image with no headers, so the link names the environment
-            $address = empty($project->getAttribute('parentId'))
-                ? ['project' => $project->getId()]
-                : ['project' => $project->getAttribute('parentId'), 'environment' => $project->getAttribute('environmentId')];
-
-            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?" . \http_build_query([...$address, 'token' => $jwt]);
+            $pushData['image']['url'] = "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?" . \http_build_query([...$project->getAddress(), 'token' => $jwt]);
         }
 
         $message->setAttribute('data', $pushData);
