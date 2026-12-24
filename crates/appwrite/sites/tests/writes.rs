@@ -74,6 +74,7 @@ impl Stack {
             ("i2", "p1", "github"),
             ("foreign", "p2", "github"),
             ("gitea", "p1", "gitea"),
+            ("gitlab", "p1", "gitlab"),
             ("entire", "p1", "entire"),
         ] {
             let fields = [
@@ -384,8 +385,11 @@ async fn a_site_is_created() {
         assert_eq!(answer.refusal(), refusal, "{changes}: {}", answer.body);
     }
     // PHP may have the credentials of a provider this process has none for.
-    let link = json!({"installationId": "i1", "providerRepositoryId": "77", "providerBranch": "main"});
-    assert_eq!(unported(&stack.send("POST", "/v1/sites", site(link)).await), Some("providerCredentials"));
+    for installation in ["i1", "gitlab"] {
+        let link = json!({"installationId": installation, "providerRepositoryId": "77", "providerBranch": "main"});
+        let answer = stack.send("POST", "/v1/sites", site(link)).await;
+        assert_eq!(unported(&answer), Some("providerCredentials"), "{installation}");
+    }
     assert_eq!(stack.rows().await, before, "a refused write changed the databases");
 
     let answer = stack.send("POST", "/v1/sites", site(json!({"scopes": ["users.read"], "description": "Mine"}))).await;

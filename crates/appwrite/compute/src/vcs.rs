@@ -16,7 +16,9 @@ pub fn is_configured(config: &Config, installation: &Document) -> bool {
     let vcs = &config.vcs;
     match installation.string_or_empty("provider").as_str() {
         "github" => !vcs.github_app_id.is_empty() && !vcs.github_private_key.expose().is_empty(),
-        "gitea" => !vcs.gitea_endpoint.is_empty(),
+        "gitea" => !vcs.gitea_endpoint.is_empty() && !vcs.gitea_webhook_secret.expose().is_empty(),
+        "gitlab" => !vcs.gitlab_webhook_secret.expose().is_empty(),
+        "bitbucket" => !vcs.bitbucket_webhook_secret.expose().is_empty(),
         "origin" => !vcs.origin_client_id.is_empty() && !vcs.origin_private_key.expose().is_empty(),
         "entire" => !vcs.entire_plugin.is_empty() && !vcs.entire_private_key.expose().is_empty(),
         _ => true,
