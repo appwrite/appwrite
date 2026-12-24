@@ -1,21 +1,23 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Description, Required, STRING_SIZE, Size, StrictFlag, TextDefault};
+use crate::http::schema::columns::New;
+use crate::http::schema::{self, AttributeKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID. You can create a new table using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("key", Field::ProjectKey, "Attribute Key."),
-    param!("size", Field::StringSize { optional: false }, "Attribute size for text attributes, in number of characters."),
-    param!("required", Field::RequiredFlag, "Is attribute required?"),
-    param!("default", Field::TextDefault { optional: true }, "Default value for attribute when not provided. Cannot be set when attribute is required."),
-    param!("array", Field::OptionalStrictFlag, "Is attribute an array?"),
-    param!("encrypt", Field::OptionalStrictFlag, "Toggle encryption for the attribute. Encryption enhances security by not storing any plain text values in the database. However, encrypted attributes cannot be queried."),
-    param!("description", Field::Description, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new table using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    key: param!("key", AttributeKey, "Attribute Key."),
+    size: param!("size", Size(STRING_SIZE), "Attribute size for text attributes, in number of characters."),
+    required: param!("required", Required, "Is attribute required?"),
+    default: param!("default", TextDefault(true), "Default value for attribute when not provided. Cannot be set when attribute is required."),
+    array: param!("array", StrictFlag, "Is attribute an array?"),
+    encrypt: param!("encrypt", StrictFlag, "Toggle encryption for the attribute. Encryption enhances security by not storing any plain text values in the database. However, encrypted attributes cannot be queried."),
+    description: param!("description", Description, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -36,5 +38,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeString")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createStringColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key, size, required, default, array, encrypt, description } = params;
+    let new = New { kind: "string", size, key, required, default, array, encrypt, description };
+    schema::columns::create(context, Api::Collections, &database_id, &collection_id, new).await
+}

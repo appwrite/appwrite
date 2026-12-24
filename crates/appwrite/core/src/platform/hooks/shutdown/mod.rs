@@ -93,7 +93,8 @@ pub(in crate::platform) struct Job {
     bucket: Option<Box<event::BucketContext>>,
     /// The events a commit wrote, one per document.
     batch: Vec<Emission>,
-    batch_before_answer: bool,
+    /// The transaction whose events are published before the answer.
+    batch_transaction: Option<String>,
     /// Whether an event or message of this job could not be sent.
     unsent: Arc<AtomicBool>,
     created_users: Vec<(String, Bytes)>,
@@ -244,7 +245,7 @@ pub(in crate::platform) fn prepare(
         database: context.events.database,
         bucket: context.events.bucket,
         batch: context.events.batch,
-        batch_before_answer: context.events.batch_before_answer,
+        batch_transaction: context.events.batch_transaction,
         unsent: Arc::default(),
         created_users,
         functions_changed: listened.functions,
@@ -357,8 +358,8 @@ impl Job {
             // (an overwrite's) must not be undone by a write still pending.
             self.cache_write().await;
         }
-        if self.batch_before_answer {
-            self.batch_first().await;
+        if let Some(transaction) = self.batch_transaction.take() {
+            self.batch_first(transaction).await;
         }
         let jobs = self.state.jobs.clone();
         jobs.spawn(self.run());
@@ -366,7 +367,7 @@ impl Job {
 
     /// Publishes the batch in a job of its own, which the answer waits for up to [`BATCH_WAIT`].
     /// Neither a slow broker nor a failed job changes the answer: the writes are stored.
-    async fn batch_first(&mut self) {
+    async fn batch_first(&mut self, transaction: String) {
         let batch = std::mem::take(&mut self.batch);
         if batch.is_empty() {
             return;
@@ -374,11 +375,10 @@ impl Job {
         let (mut job, rows, id) = (self.clone(), batch.len(), &self.project.id);
         // The rest of this request's work counts on its own.
         job.unsent = Arc::default();
-        let measured = self.state.commit_events.start(BATCH_WAIT);
+        let mut events = self.state.commit_events.start(BATCH_WAIT, id.clone(), transaction, rows);
         let sending = self.state.jobs.spawn(async move {
             let project = job.project.message_payload();
-            job.dispatch_batch(&project, &project, batch).await;
-            measured.finish(!job.unsent.load(Ordering::Relaxed));
+            job.dispatch_batch(&project, &project, batch, |sent| events.ended(sent)).await;
         });
         match utopia_async::timeout(BATCH_WAIT, sending).await {
             Ok(Ok(())) => {}
@@ -449,10 +449,17 @@ impl Job {
         for (queue, message) in &self.queued {
             self.publish(queue, message).await;
         }
-        self.dispatch_batch(project_payload, trimmed, batch).await;
+        self.dispatch_batch(project_payload, trimmed, batch, |_| {}).await;
     }
 
-    async fn dispatch_batch(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
+    /// `ended` is told after each event whether all its messages were sent.
+    async fn dispatch_batch(
+        &self,
+        project_payload: &Value,
+        trimmed: &Value,
+        batch: Vec<Emission>,
+        mut ended: impl FnMut(bool),
+    ) {
         if batch.is_empty() {
             return;
         }
@@ -471,6 +478,7 @@ impl Job {
                     tracing::warn!(error = %e, pattern = emission.event, "event generation failed");
                 }
             }
+            ended(!job.unsent.swap(false, Ordering::Relaxed));
         }
     }
 
@@ -521,7 +529,7 @@ impl Job {
 
         // The batch was moved out before dispatch. Reuse one job for all document events
         // without changing the request context used by audit, usage and edition hooks.
-        self.dispatch_batch(&project_payload, &trimmed, batch).await;
+        self.dispatch_batch(&project_payload, &trimmed, batch, |_| {}).await;
 
         self.audit().await;
         self.usage().await;

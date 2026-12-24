@@ -31,7 +31,7 @@ It is a function of its input: it reads no file, opens no connection and never b
 Whatever goes in, what comes out
 
 - runs no script, and holds no element or attribute that could;
-- loads nothing. Images stay when they are bitmaps inside the document;
+- holds no address to load anything from. Images stay when they are bitmaps inside the document;
 - leads nowhere, unless links are allowed;
 - is well-formed, and the same tree to an XML parser and to an HTML parser, so nothing in it turns into something else in a page;
 - draws at most a million elements, counting what `<use>`, patterns, masks, markers and filters repeat, so a kilobyte cannot hang the browser that opens it;
@@ -57,7 +57,7 @@ assert_eq!(
 
 ## Put a drawing into a page
 
-A drawing that is a file of its own, or in an `<img>`, only styles itself. In the markup of a page its `<style>` would apply to that page too: turn stylesheets off for that. Its `id`s are then the page's as well, and a `var(--name)` in it takes the page's value: this library changes neither.
+A drawing that is a file of its own, or in an `<img>`, only styles itself. In the markup of a page its `<style>` would apply to that page too: turn stylesheets off for that. Its `id`s are then the page's as well, and a `var(--name)` in it takes the page's value: this library changes neither, so that a page can color its icons. If the page's own CSS defines that variable as a `url()`, the drawing can make the browser load that address, though it cannot choose one.
 
 ```rust
 use utopia_svg::Sanitizer;

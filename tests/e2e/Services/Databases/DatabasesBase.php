@@ -2830,6 +2830,7 @@ trait DatabasesBase
             ]);
             $this->assertEquals(200, $encrypted['headers']['status-code']);
             $this->assertEquals(150, $encrypted['body']['size']);
+            $this->assertTrue($encrypted['body']['encrypt']);
 
             $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
                 $this->getRecordIdParam() => Id::unique(),
@@ -2848,6 +2849,7 @@ trait DatabasesBase
             ]);
             $this->assertEquals(200, $plain['headers']['status-code']);
             $this->assertEquals(10, $plain['body']['size']);
+            $this->assertFalse($plain['body']['encrypt']);
         }
     }
 
@@ -3306,6 +3308,7 @@ trait DatabasesBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals($this->getSchemaParam() . '_type_invalid', $response['body']['type']);
+        $this->assertStringContainsString("'contact'", $response['body']['message']);
 
         /**
          * Test for SUCCESS
@@ -3331,6 +3334,27 @@ trait DatabasesBase
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
+
+        foreach (['contact' => 409, 'title' => 200] as $newKey => $status) {
+            $response = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $containerId) . '/string/label', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]), [
+                'required' => false,
+                'default' => 'plain',
+                'newKey' => $newKey,
+            ]);
+
+            $this->assertEquals($status, $response['headers']['status-code']);
+
+            if ($status === 409) {
+                $this->assertEquals($this->getSchemaParam() . '_already_exists', $response['body']['type']);
+                $this->assertStringContainsString("'{$newKey}'", $response['body']['message']);
+            }
+        }
+
+        $this->assertEquals('title', $response['body']['key']);
     }
 
     public function testUpdateRelationshipAttributeAliasPrecedence(): void
@@ -3526,6 +3550,24 @@ trait DatabasesBase
 
         $this->assertEquals(409, $editor['headers']['status-code']);
         $this->assertStringContainsString("'name'", $editor['body']['message']);
+
+        $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
+
+        $this->assertEquals(404, $editor['headers']['status-code']);
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+            'twoWay' => true,
+            'twoWayKey' => \str_repeat('a', 255),
+        ]);
+
+        $this->assertEquals(400, $editor['headers']['status-code']);
+        // MongoDB takes keys that are only too long once the attribute's ID is built from them.
+        $invalidStructure = $this->getRecordResource() === 'rows' ? Exception::ROW_INVALID_STRUCTURE : Exception::DOCUMENT_INVALID_STRUCTURE;
+        $this->assertSame(getenv('_APP_DB_ADAPTER') === 'mongodb' ? $invalidStructure : Exception::GENERAL_ARGUMENT_INVALID, $editor['body']['type']);
+        $this->assertStringContainsString('chars', $editor['body']['message']);
 
         $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
 

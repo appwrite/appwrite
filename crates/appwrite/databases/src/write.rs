@@ -64,6 +64,12 @@ impl PermissionsParam {
         PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &ALLOWED))
     }
 
+    /// `new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE)`: every permission a collection may have.
+    pub(crate) fn all() -> Self {
+        let allowed = [&PermissionType::ALL[..], &[PermissionType::Write]].concat();
+        PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &allowed))
+    }
+
     /// The refusal of a staged document's permissions (`normalizePermissions()`).
     pub(crate) fn check_value(&self, value: &Value) -> Result<()> {
         if self.0.is_valid(value) {
