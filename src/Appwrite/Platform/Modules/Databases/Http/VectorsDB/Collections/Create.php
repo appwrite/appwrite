@@ -215,9 +215,11 @@ class Create extends CollectionAction
             }, $collections['defaultIndexes']);
 
             $dbForProject->withTransaction(function () use ($dbForProject, $attributeDocuments, $indexDocuments): void {
-                $dbForProject->createDocuments('attributes', $attributeDocuments);
+                // A repeated attempt starts from fresh copies: the database encodes what it stores in place
+                $copy = fn (Document $document): Document => clone $document;
+                $dbForProject->createDocuments('attributes', \array_map($copy, $attributeDocuments));
                 if (!empty($indexDocuments)) {
-                    $dbForProject->createDocuments('indexes', $indexDocuments);
+                    $dbForProject->createDocuments('indexes', \array_map($copy, $indexDocuments));
                 }
             });
         } catch (\Throwable $e) {
