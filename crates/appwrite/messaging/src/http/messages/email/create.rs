@@ -74,8 +74,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let db = context.db()?;
     let recipients = Recipients { topics, users, targets: targets.clone() };
-    let message =
-        NewMessage::new(message_id, Kind::Email, recipients, !emails.is_empty(), draft, scheduled_at)?;
+    let message = NewMessage::new(message_id, Kind::Email, recipients, !emails.is_empty(), draft, scheduled_at)?;
     message.check_targets(&db, [targets, cc.clone(), bcc.clone()].concat()).await?;
     if attachments.as_ref().is_some_and(|files| !files.is_empty()) {
         files::authorize(context, "Attachments require the files.read scope.")?;

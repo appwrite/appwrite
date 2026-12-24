@@ -39,15 +39,7 @@ pub const ROUTE: Route = route!(
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    let Params {
-        message_id,
-        topics,
-        users,
-        targets,
-        content,
-        draft,
-        scheduled_at,
-    } = params;
+    let Params { message_id, topics, users, targets, content, draft, scheduled_at } = params;
 
     let db = context.db()?;
     let changes = Changes { topics, users, targets, draft, scheduled_at };

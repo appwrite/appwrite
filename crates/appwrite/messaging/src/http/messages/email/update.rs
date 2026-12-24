@@ -67,16 +67,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let db = context.db()?;
     let changes = Changes { topics, users, targets, draft, scheduled_at };
-    let revision = Revision::load(
-        context,
-        &db,
-        &message_id,
-        Kind::Email,
-        changes,
-        attachments.as_deref(),
-        emails.as_deref(),
-    )
-    .await?;
+    let revision =
+        Revision::load(context, &db, &message_id, Kind::Email, changes, attachments.as_deref(), emails.as_deref())
+            .await?;
 
     let mut data = revision.data();
     let sent = [
