@@ -34,6 +34,7 @@ pub const ROUTE: Route = appwrite_core::route!(
         usage_resource: "database/{request.databaseId}/collection/{request.collectionId}",
         abuse: WRITE_LIMITS,
         dry_run: true,
+        log_refusals: true,
         before_auth: Some(crate::write::before_auth),
         before_abuse: Some(|context| Box::pin(crate::write::check_relationships(context, Api::Collections))),
         ..LABELS

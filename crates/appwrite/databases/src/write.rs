@@ -806,6 +806,12 @@ pub(crate) fn validate_timestamps(api: Api, data: &Array, db: &Database) -> Resu
     Ok(())
 }
 
+/// Whether a single write failed because the database gave it up over a lock another writer
+/// held ([`Kind::Contention`]): the library reports it once the transaction is rolled back.
+pub(crate) fn lost_lock(error: &utopia_database::Error) -> bool {
+    error.is_a(Kind::Contention)
+}
+
 /// `getStructureException()`.
 pub(crate) fn structure(api: Api) -> ErrorType {
     match api {
