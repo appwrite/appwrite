@@ -395,6 +395,8 @@ async fn a_jwt_stands_for_the_session_the_request_carries() {
         (&console["projectId"], &console["userId"], &console["sessionId"]),
         (&json!("console"), &json!("admin"), &json!("sa"))
     );
+    let served = [true, false].map(|console| stack.counted_for("/v1/account/jwts", console));
+    assert_eq!(served, [1.0, 3.0], "the console's, then the project's");
 
     // FAILURE: a JWT cannot mint the next one, and the duration's bounds.
     let bearer = created.body["jwt"].as_str().unwrap();

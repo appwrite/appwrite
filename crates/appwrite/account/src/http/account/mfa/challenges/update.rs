@@ -93,6 +93,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     // Under the user row lock an address change takes, which deletes the challenges sent to the
     // old address.
+    context.commit();
     let claimed = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let user = user.clone();

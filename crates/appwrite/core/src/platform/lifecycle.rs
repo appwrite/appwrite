@@ -26,6 +26,7 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
+use crate::database::Project;
 use crate::shadow::{DryRun, Outcome, WriteResult};
 use crate::telemetry::{Matched, SLOW_ANSWER, UserSize};
 use crate::unported::{self, Disabled, Reason};
@@ -95,7 +96,12 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     if write {
         let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
         let result = WriteResult::of(status, response.has_header(unported::HEADER));
-        let mut attributes = vec![("result", Value::from(result.name())), ("http.route", Value::from(path))];
+        let console = response.extensions().get::<Matched>().is_some_and(|matched| matched.project == Project::CONSOLE);
+        let mut attributes = vec![
+            ("result", Value::from(result.name())),
+            ("http.route", Value::from(path)),
+            ("console", Value::from(console)),
+        ];
         if let Some(provider) = response.extensions().get::<SignInProvider>() {
             attributes.push(("provider", Value::from(provider.0)));
         }
