@@ -1,19 +1,36 @@
+use crate::http::project::inputs::PlatformText;
+use crate::http::project::platforms::store;
 use crate::http::project::*;
+use crate::model::Platform;
+use appwrite_core::Result;
+use appwrite_core::platform::params::PlatformUid;
+use appwrite_core::platform::{ActionContext, Audit, Reply};
 
-params! { spec Params {
-    param!("platformId", Field::PlatformId, "Platform ID."),
-    param!("name", Field::PlatformName, "Platform name. Max length: 128 chars."),
-    param!("packageName", Field::Identifier, "Linux package name. Max length: 256 chars."),
+params! { Params {
+    platform_id: param!("platformId", PlatformUid, "Platform ID."),
+    name: param!("name", PlatformText::Name, "Platform name. Max length: 128 chars."),
+    package_name: param!("packageName", PlatformText::Identifier, "Linux package name. Max length: 256 chars."),
 } }
 
 pub const ROUTE: Route = route!(
     Method::PUT, "/v1/project/platforms/linux/:platformId",
     namespace: "project",
     name: "updateProjectLinuxPlatform", sdk: "updateLinuxPlatform",
-    scopes: &["platforms.write"], groups: GROUPS, labels: Labels::NONE,
+    scopes: &["platforms.write"],
+    event: Some("platforms.[platformId].update"),
+    audit: Some(Audit { event: "project.platform.update", resource: "project.platform/{response.$id}" }),
+    groups: GROUPS, labels: Labels::NONE,
     summary: "Update project Linux platform",
     description: "Update a Linux platform by its unique ID. Use this endpoint to update the platform's name or package name.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformLinux")],
-    serve: Php,
+    serve: Rust(action),
 );
+
+async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { platform_id, name, package_name } = params;
+
+    let platform = store::update_app(ctx, "linux", &platform_id, &name, &package_name, None).await?;
+
+    Ok(ctx.ok(&Platform::new(&platform, ctx.render())))
+}

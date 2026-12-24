@@ -453,7 +453,7 @@ impl<'a> ActionContext<'a> {
         let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
         let write = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, updates));
         db.authorization().skip(write).await?;
-        self.forget_project(&db, &id).await
+        self.forget_project(&db).await
     }
 
     /// Work the updates out from the locked row, so concurrent changes to the same attribute are kept.
@@ -479,11 +479,13 @@ impl<'a> ActionContext<'a> {
         });
         let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
         // A concurrent read can cache the old row before the transaction commits.
-        self.forget_project(&db, &id).await?;
+        self.forget_project(&db).await?;
         Ok(changed)
     }
 
-    async fn forget_project(&self, db: &Database, id: &str) -> Result<()> {
+    /// The project's document carries its platforms, keys and webhooks. Call this after changing one.
+    pub async fn forget_project(&self, db: &Database) -> Result<()> {
+        let id = &self.project().id;
         db.purge_cached_document("projects", id).await?;
         self.0.state.projects.forget(id);
         Ok(())
@@ -641,6 +643,21 @@ impl Input for PlatformUid {
 impl Parameter for PlatformUid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID", "injections": ["dbForPlatform"]})
+    }
+}
+
+/// A [`CustomId`] whose length depends on the platform database adapter.
+pub struct PlatformCustomId;
+impl Input for PlatformCustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::ProjectCustomId(db.max_uid_length()))
+    }
+}
+impl Parameter for PlatformCustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId", "injections": ["dbForPlatform"]})
     }
 }
 

@@ -6,7 +6,7 @@ use appwrite_core::platform::params::{Input, Parameter};
 use appwrite_core::{Error, Result};
 use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
-use utopia_validators::object::{Nullable, Range, Text, Validator, WhiteList};
+use utopia_validators::object::{ArrayList, Hostname, Nullable, Range, Text, Validator, WhiteList};
 
 pub(super) struct Policy;
 
@@ -200,5 +200,111 @@ impl Input for Codec {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         let codec = context.optional_str(name, "h264", &WhiteList::strict(&["h264", "hevc", "vp9"]))?;
         Ok(codec.unwrap_or_default())
+    }
+}
+
+/// A platform's required text, at least one character that is not a space.
+pub(super) enum PlatformText {
+    Name,
+    Identifier,
+}
+
+impl Parameter for PlatformText {
+    fn metadata(&self) -> Value {
+        match self {
+            Self::Name => Field::PlatformName.metadata(),
+            Self::Identifier => Field::Identifier.metadata(),
+        }
+    }
+}
+
+impl Input for PlatformText {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let length = match self {
+            Self::Name => 128,
+            Self::Identifier => 256,
+        };
+        context.required_str(name, &Text::new(length).non_blank())
+    }
+}
+
+/// Texts the old address of the web platform routes still takes. Empty when left out.
+pub(super) enum WebText {
+    Hostname,
+    Legacy,
+}
+
+impl Parameter for WebText {
+    fn metadata(&self) -> Value {
+        match self {
+            Self::Hostname => Field::Hostname.metadata(),
+            Self::Legacy => Field::LegacyPlatformKey.metadata(),
+        }
+    }
+}
+
+impl Input for WebText {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let text = match self {
+            Self::Hostname => context.optional_str(name, "", &Hostname::default())?,
+            Self::Legacy => context.optional_str(name, "", &Text::new(256).non_blank())?,
+        };
+        Ok(text.unwrap_or_default())
+    }
+}
+
+/// SHA-256 fingerprint of an app signing certificate, as Play Console and `keytool` print it.
+struct Fingerprint;
+
+impl Validator for Fingerprint {
+    fn description(&self) -> String {
+        "Value must be a SHA-256 certificate fingerprint of 32 colon-separated hex bytes, such as \"14:6D:E9:...:2B:6A\"."
+            .to_owned()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        let Some(fingerprint) = value.as_str() else { return false };
+        let is_byte = |byte: &str| byte.len() == 2 && byte.bytes().all(|digit| digit.is_ascii_hexdigit());
+        fingerprint.split(':').count() == 32 && fingerprint.split(':').all(is_byte)
+    }
+}
+
+/// Uppercase and without repeats. `None` keeps the stored list.
+pub(super) enum Fingerprints {
+    New,
+    Updated,
+}
+
+impl Parameter for Fingerprints {
+    fn metadata(&self) -> Value {
+        match self {
+            Self::New => Field::Fingerprints.metadata(),
+            Self::Updated => Field::UpdatedFingerprints.metadata(),
+        }
+    }
+}
+
+impl Input for Fingerprints {
+    type Output = Option<Vec<String>>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let list = ArrayList::new(Fingerprint, 100);
+        let value = match self {
+            Self::New => context.optional(name, json!([]), &list)?,
+            Self::Updated => context.optional(name, Value::Null, &Nullable(list))?,
+        };
+        let Some(items) = value.as_array() else { return Ok(None) };
+
+        let mut fingerprints = Vec::with_capacity(items.len());
+        for fingerprint in items.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase) {
+            if !fingerprints.contains(&fingerprint) {
+                fingerprints.push(fingerprint);
+            }
+        }
+        Ok(Some(fingerprints))
     }
 }
