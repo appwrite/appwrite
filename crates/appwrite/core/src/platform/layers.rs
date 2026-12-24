@@ -458,7 +458,7 @@ where
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
             telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
             if matched.log_refusals {
-                telemetry::log_refused(&served, &matched.project, matched.mode, error);
+                telemetry::log_refused(&served, &matched.project, matched.mode, error, matched.password_kind);
             }
             Ok(response)
         })

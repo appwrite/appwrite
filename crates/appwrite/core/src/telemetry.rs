@@ -107,6 +107,8 @@ pub struct Matched {
     pub mode: &'static str,
     /// The route logs the refusals it answers ([`log_refused`]).
     pub log_refusals: bool,
+    /// The kind of the stored password, on a password sign-in that checked one.
+    pub password_kind: Option<&'static str>,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -418,10 +420,16 @@ impl Refusals {
 }
 
 /// Logs a 4xx or 5xx this process answered itself, by its error type (`unknown` for a response
-/// that carries none): never the error's message or anything of the request but its project. At
-/// most [`REFUSED_LOGS`] a second for each type; the next refusal in a later second logs how many
-/// were dropped, and how long ago.
-pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+/// that carries none): never the error's message or anything of the request but its project. A
+/// password sign-in adds the kind of the stored password. At most [`REFUSED_LOGS`] a second for
+/// each type; the next refusal in a later second logs how many were dropped, and how long ago.
+pub fn log_refused(
+    served: &Served<'_>,
+    project: &str,
+    request_mode: &str,
+    error: Option<ErrorKind>,
+    password_kind: Option<&'static str>,
+) {
     if served.status < 400 || served.forwarded.is_some() {
         return;
     }
@@ -443,6 +451,7 @@ pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error
         request_mode,
         status = served.status,
         error,
+        password_kind,
         "request refused"
     );
 }
@@ -1116,7 +1125,7 @@ mod tests {
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
         tracing::subscriber::with_default(subscriber, || {
             let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
-            log_refused(&served, "p1", "default", error.map(ErrorKind));
+            log_refused(&served, "p1", "default", error.map(ErrorKind), None);
         });
         let logged = log.0.lock().unwrap().clone();
         String::from_utf8(logged).unwrap()

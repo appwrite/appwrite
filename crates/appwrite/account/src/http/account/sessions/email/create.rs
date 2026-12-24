@@ -68,6 +68,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
 
     let profile = base::user_by(context, "email", &email).await?;
+    context.log_password_kind(if profile.is_some() { "none" } else { "no_user" });
     let has_password = |p: &Document| p.string("passwordUpdate").is_some_and(|at| !at.is_empty() && at != "0");
     let Some(profile) = profile.filter(has_password) else {
         // An email without a password answers as slowly as a wrong password.
@@ -77,6 +78,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let mut user = User::from(&profile);
     let proof = proofs::proof();
     let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
+    context.log_password_kind(proofs::hash_kind(&kind));
     let options = user
         .hash_options
         .clone()

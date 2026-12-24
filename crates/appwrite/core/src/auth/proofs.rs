@@ -44,6 +44,14 @@ pub const TOKEN_EXPIRATION_OTP: i64 = 900;
 /// `TOKEN_LENGTH_MAGIC_URL`.
 pub const TOKEN_LENGTH_MAGIC_URL: i64 = 64;
 
+/// The name a log gives the hash a user's row names: one of the registered ones, else `other`.
+pub fn hash_kind(name: &str) -> &'static str {
+    ["argon2", "bcrypt", "scrypt", "scryptMod", "sha", "md5", "phpass"]
+        .into_iter()
+        .find(|known| *known == name)
+        .unwrap_or("other")
+}
+
 /// `proofForPassword`'s hash: Argon2id with 7168 KiB, 5 passes and 1 lane.
 pub fn proof() -> Box<dyn Hash> {
     let mut argon2 = Argon2::new();
@@ -154,6 +162,13 @@ pub fn hash_options(hash: &dyn Hash) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_names_only_registered_hashes() {
+        assert_eq!(hash_kind("scryptMod"), "scryptMod");
+        assert_eq!(hash_kind("plaintext"), "other");
+        assert_eq!(hash_kind(""), "other");
+    }
 
     #[test]
     fn only_the_proofs_own_argon2id_costs_keep_a_hash() {

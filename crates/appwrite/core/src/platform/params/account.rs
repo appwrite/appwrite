@@ -93,6 +93,11 @@ impl ActionContext<'_> {
         self.0.extensions.insert(crate::platform::lifecycle::SignInProvider(provider));
     }
 
+    /// Names `kind` ([`crate::auth::proofs::hash_kind`]) in the log of this password sign-in.
+    pub fn log_password_kind(&mut self, kind: &'static str) {
+        self.0.extensions.insert(crate::platform::lifecycle::PasswordKind(kind));
+    }
+
     pub fn metric(&mut self, key: &str, value: i64) {
         self.0.metric(key, value);
     }
