@@ -779,6 +779,10 @@ abstract class Action extends DatabasesAction
 
         $dbForProject->purgeCachedDocument('database_' . $db->getSequence(), $collection->getId());
 
+        if (\in_array($type, [ColumnType::String->value, ColumnType::Varchar->value, ColumnType::Text->value, ColumnType::MediumText->value, ColumnType::LongText->value], true)) {
+            $attribute->setAttribute('encrypt', \in_array('encrypt', $attribute->getAttribute('filters', []), true));
+        }
+
         $queueForEvents
             ->setContext('database', $db)
             ->setParam('databaseId', $databaseId)
