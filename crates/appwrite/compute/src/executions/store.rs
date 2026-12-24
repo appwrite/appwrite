@@ -7,17 +7,21 @@
 //! table with `FINAL`. Every query here is PHP's, with the same parameters.
 
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex};
+use std::sync::{LazyLock, Mutex};
 
-use appwrite_executions::Versions;
+use appwrite_core::platform::ActionContext;
+use appwrite_core::{Error, ErrorType, Result};
 use serde_json::Value as Json;
 use utopia_database::value::{from_query, to_long, to_text};
 use utopia_database::{Document, Query, Value};
 use utopia_query::Method;
 
-use crate::{Error, ErrorType, Result};
+use crate::executions::{Versions, tombstone};
 
 const TABLE: &str = "executions";
+
+/// The versions this process gave its tombstones.
+static VERSIONS: LazyLock<Mutex<Versions>> = LazyLock::new(Mutex::default);
 
 /// `Store::COLUMNS`.
 const COLUMNS: [&str; 22] = [
@@ -134,50 +138,24 @@ struct Compiled {
 /// An order of the list: the attribute and whether it is ascending; `None` for `orderRandom`.
 type Order = Option<(String, bool)>;
 
-/// The executions store over a ClickHouse client.
-#[derive(Debug, Clone)]
-pub struct Store {
-    /// The client and the quoted table, or why there is none (PHP fails each read the same way).
-    connection: std::result::Result<(utopia_clickhouse::Client, String), String>,
+/// The executions store (`executionStore`) over the process's ClickHouse client.
+#[derive(Debug, Clone, Copy)]
+pub struct Store<'a> {
+    /// The client, or why there is none (PHP fails each read the same way).
+    client: &'a std::result::Result<utopia_clickhouse::Client, String>,
     /// Seconds a tombstone is kept.
     retention: i64,
-    versions: Arc<Mutex<Versions>>,
 }
 
-impl Store {
-    /// The store of `dsn` (`executionStore`). Without a DSN, or with one that does not parse,
-    /// every query fails as PHP's does.
-    pub fn from_dsn(dsn: &str, retention: i64) -> Self {
-        let connection = Self::connect(dsn);
-        if let Err(reason) = &connection
-            && !dsn.is_empty()
-        {
-            tracing::warn!(reason = reason.as_str(), "the executions store is unavailable");
-        }
-        Self { connection, retention, versions: Arc::default() }
+impl<'a> Store<'a> {
+    pub fn new(context: &'a ActionContext<'_>) -> Self {
+        Self { client: context.executions(), retention: context.config().executions_retention }
     }
 
-    fn connect(dsn: &str) -> std::result::Result<(utopia_clickhouse::Client, String), String> {
-        if dsn.is_empty() {
-            return Err("Execution ClickHouse connection is not configured".to_owned());
-        }
-        utopia_clickhouse::Client::from_dsn(dsn).map_err(|e| format!("Invalid execution ClickHouse DSN: {e}")).and_then(
-            |client| {
-                let table = format!(
-                    "{}.{}",
-                    identifier(client.database()).map_err(|e| e.message.into_owned())?,
-                    identifier(TABLE).map_err(|e| e.message.into_owned())?
-                );
-                Ok((client, table))
-            },
-        )
-    }
-
-    fn connection(&self) -> Result<(&utopia_clickhouse::Client, &str)> {
-        match &self.connection {
-            Ok((client, table)) => Ok((client, table.as_str())),
-            Err(reason) => Err(Error::internal(reason.clone())),
-        }
+    /// The client and the quoted table.
+    fn connection(&self) -> Result<(&'a utopia_clickhouse::Client, String)> {
+        let client = self.client.as_ref().map_err(|reason| Error::internal(reason.clone()))?;
+        Ok((client, format!("{}.{}", identifier(client.database())?, identifier(TABLE)?)))
     }
 
     /// `Store::query()` of a `FORMAT JSON` read: its `data` rows.
@@ -286,9 +264,8 @@ impl Store {
     pub async fn delete(&self, project_id: &str, execution: &Document) -> Result<()> {
         let (client, _) = self.connection()?;
         let row = {
-            let mut versions = self.versions.lock().unwrap_or_else(|e| e.into_inner());
-            appwrite_executions::tombstone(project_id, execution.plain_copy(), self.retention, &mut versions)
-                .map_err(Error::internal)?
+            let mut versions = VERSIONS.lock().unwrap_or_else(|e| e.into_inner());
+            tombstone(project_id, execution.plain_copy(), self.retention, &mut versions).map_err(Error::internal)?
         };
         client
             .clone()

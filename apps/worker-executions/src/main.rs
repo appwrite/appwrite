@@ -27,7 +27,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use appwrite_executions::{self as snapshot, Versions};
+use appwrite_compute::executions::{self as snapshot, Versions};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_query::builder::Format;
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};

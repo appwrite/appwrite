@@ -3,6 +3,7 @@
 
 use utopia_http::{Method, Response};
 
+use appwrite_compute::executions::store::Store;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::{Error, ErrorType, Result, ok, params};
@@ -46,7 +47,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
     let (function, roles) = function(context, &function_id?).await?;
 
-    let mut execution = context.execution_store().get(&context.project().id, &execution_id, roles.as_deref()).await?;
+    let mut execution = Store::new(context).get(&context.project().id, &execution_id, roles.as_deref()).await?;
     if execution.is_empty() || !belongs_to(&execution, &function) {
         return Err(Error::new(ErrorType::ExecutionNotFound));
     }
