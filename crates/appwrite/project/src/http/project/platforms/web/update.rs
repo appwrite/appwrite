@@ -45,7 +45,7 @@ pub const ROUTE: Route = route!(
     description: "Update a web platform by its unique ID. Use this endpoint to update the platform's name or hostname.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformWeb")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

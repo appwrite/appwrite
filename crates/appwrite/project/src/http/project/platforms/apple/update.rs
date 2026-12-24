@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Update an Apple platform by its unique ID. Use this endpoint to update the platform's name or bundle identifier.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformApple")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

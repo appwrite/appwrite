@@ -18,7 +18,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all custom email templates configured for the project. This endpoint returns an array of all configured email templates and their locales.",
     group: "templates", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("emailTemplateList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
