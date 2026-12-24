@@ -214,8 +214,7 @@ impl Owner<'_> {
     pub async fn create(&self, context: &mut ActionContext<'_>, variable: NewVariable) -> Result<Response> {
         let NewVariable { id, key, value, secret, description } = variable;
         let id = if id == "unique()" { unique_id() } else { id };
-        let project = context.project();
-        let permissions = team_permissions(&project.document.string_or_empty("teamId"), &project.id);
+        let permissions = context.compute_permissions();
         let variable = Document::from_pairs([
             ("$id", id.as_str().into()),
             ("$permissions", documents::strings(&permissions)),
@@ -310,19 +309,6 @@ fn refusal(error: utopia_database::Error) -> Error {
         return Error::new(ErrorType::VariableAlreadyExists);
     }
     error.into()
-}
-
-/// The owners and developers of the project's team, of all its projects or of this one.
-fn team_permissions(team: &str, project: &str) -> Vec<String> {
-    let mut permissions = Vec::new();
-    for prefix in [String::new(), format!("project-{project}-")] {
-        for action in ["read", "update", "delete"] {
-            for role in ["owner", "developer"] {
-                permissions.push(format!("{action}(\"team:{team}/{prefix}{role}\")"));
-            }
-        }
-    }
-    permissions
 }
 
 /// Match the parent's internal sequence and type before rendering the variable.

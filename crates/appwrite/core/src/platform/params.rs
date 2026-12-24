@@ -440,6 +440,13 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.plan(self.0)
     }
 
+    /// The permissions of a function, a site or a variable of either in the request's project
+    /// ([`super::Hooks::compute_permissions`]).
+    pub fn compute_permissions(&self) -> Vec<String> {
+        let project = self.project();
+        self.0.state.hooks.compute_permissions(project.team_id.as_deref().unwrap_or_default(), &project.id)
+    }
+
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.organization_scopes.as_deref()
     }
