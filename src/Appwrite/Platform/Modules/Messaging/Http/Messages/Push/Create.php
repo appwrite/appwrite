@@ -227,10 +227,15 @@ class Create extends Action
                 'exp' => $delivery + APP_PUSH_IMAGE_TOKEN_DURATION,
             ]);
 
+            // The provider or the device fetches the image with no headers, so the link names the environment
+            $address = empty($project->getAttribute('parentId'))
+                ? ['project' => $project->getId()]
+                : ['project' => $project->getAttribute('parentId'), 'environment' => $project->getAttribute('environmentId')];
+
             $image = [
                 'bucketId' => $bucket->getId(),
                 'fileId' => $file->getId(),
-                'url' => "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?project={$project->getId()}&token={$jwt}",
+                'url' => "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?" . \http_build_query([...$address, 'token' => $jwt]),
             ];
         }
 
