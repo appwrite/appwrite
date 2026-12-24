@@ -1463,6 +1463,26 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext/:key,
         POST /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext,
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/integer,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/integer/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/bigint,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/bigint/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/float,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/float/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/boolean,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/boolean/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/datetime,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/datetime/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/integer,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/integer/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/float,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/float/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime/:key,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1606,6 +1626,7 @@ jobs:
           schema+='|Delete(?:IndexedColumn|ColumnOfProcessingIndex|FailedIndex|StringType(?:Attributes|Columns))'
           schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
           schema+='|(?:Create|Update)(?:Varchar|Text|Mediumtext|Longtext)(?:Attribute|Column)(?:Failures)?'
+          schema+='|UpdateBigIntFromEveryCreationPath|UpdateIntegerAttributeWidensRange|AttributeBooleanDefault|InvalidDocumentStructure|BigIntColumnBoundOutOfRangeStatesTheInt64Range'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
