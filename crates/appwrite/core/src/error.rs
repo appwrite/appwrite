@@ -3,6 +3,9 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::panic::Location;
+use std::sync::Arc;
+
+use crate::platform::DatabaseFailure;
 
 macro_rules! error_types {
     ($( $variant:ident => ($name:literal, $code:literal, $description:literal), )*) => {
@@ -36,7 +39,7 @@ macro_rules! error_types {
             /// `'publish' => false`.
             pub const fn publish(self) -> bool {
                 match self {
-                    ErrorType::UserAuthMethodUnsupported => false,
+                    ErrorType::UserAuthMethodUnsupported | ErrorType::GeneralServiceUnavailable => false,
                     ErrorType::Custom(t) => t.publish,
                     _ => true,
                 }
@@ -66,8 +69,10 @@ error_types! {
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
     GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
+    GeneralServiceUnavailable => ("general_service_unavailable", 503, "The request could not be completed and was not applied. This is usually transient. Please try again."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
     ProjectNotFound => ("project_not_found", 404, "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used."),
+    ScheduleNotFound => ("schedule_not_found", 404, "Schedule with the requested ID could not be found."),
     ProjectKeyExpired => ("project_key_expired", 401, "The project key has expired. Please generate a new key using the Appwrite console."),
     ProjectIdMissing => ("project_id_missing", 403, "When using project API key, make sure to pass x-appwrite-project header with your project ID."),
     UserIdMissing => ("user_id_missing", 403, "When using account API key, make sure to pass x-appwrite-user header with your user ID."),
@@ -121,6 +126,12 @@ error_types! {
     DocumentNotFound => ("document_not_found", 404, "Document with the requested ID '%s' could not be found."),
     RowNotFound => ("row_not_found", 404, "Row with the requested ID '%s' could not be found."),
     TransactionNotFound => ("transaction_not_found", 404, "Transaction with the requested ID '%s' could not be found."),
+    TransactionExpired => ("transaction_expired", 410, "The transaction has expired. Please create a new transaction and try again."),
+    TransactionLimitExceeded => ("transaction_limit_exceeded", 400, "The maximum number of operations per transaction has been exceeded."),
+    TransactionNotReady => ("transaction_not_ready", 400, "The transaction is not ready yet. Please try again later."),
+    TransactionInvalid => ("transaction_invalid", 400, "The transaction is invalid. Please check the transaction state and try again."),
+    TransactionFailed => ("transaction_failed", 400, "The transaction has errored. Please check the transaction data and try again."),
+    TransactionConflict => ("transaction_conflict", 409, "The transaction has a conflict. Please resolve the conflict and try again."),
     ProviderNotFound => ("provider_not_found", 404, "Provider with the requested ID could not be found."),
     DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     RowAlreadyExists => ("row_already_exists", 409, "Row with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
@@ -135,7 +146,10 @@ error_types! {
     RowUpdateConflict => ("row_update_conflict", 409, "Remote row is newer than local."),
     DocumentDeleteRestricted => ("document_delete_restricted", 403, "Document cannot be deleted because it is referenced by another document."),
     RowDeleteRestricted => ("row_delete_restricted", 403, "Row cannot be deleted because it is referenced by another row."),
+    IndexNotFound => ("index_not_found", 404, "Index with the requested key '%s' could not be found."),
+    ColumnIndexNotFound => ("column_index_not_found", 404, "Index with the requested key '%s' could not be found."),
     AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
+    AttributeTypeInvalid => ("attribute_type_invalid", 400, "The attribute '%s' type is invalid."),
     ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
     AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),
     ColumnLimitExceeded => ("column_limit_exceeded", 400, "The maximum number or size of columns for table '%s' has been reached."),
@@ -196,15 +210,24 @@ error_types! {
     StorageInvalidAppwriteId => ("storage_invalid_appwrite_id", 400, "The value for x-appwrite-id header is invalid. Please check the value of the x-appwrite-id header is a valid id and not unique()."),
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
+    FunctionRuntimeUnsupported => ("function_runtime_unsupported", 404, "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable."),
+    FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
+    BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
+    PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),
+    ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
     SubscriberNotFound => ("subscriber_not_found", 404, "Subscriber with the request ID could not be found."),
+    SubscriberAlreadyExists => ("subscriber_already_exists", 409, "Subscriber with the request ID already exists."),
+    TargetProviderInvalidType => ("target_provider_invalid_type", 400, "Target has an invalid provider type."),
     MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
@@ -224,8 +247,52 @@ pub struct CustomType {
 /// The type of a request a database pool lent no connection in time
 /// ([`utopia_database::adapter::pool::is_exhausted`]): CE's `general_unknown`, 500, as PHP's
 /// `Http::error()` wraps the pool's `\Exception`, kept apart so an edition can answer it with
-/// its own ([`crate::platform::Hooks::pool_exhausted`]).
+/// its own ([`crate::platform::Hooks::database_failure`]).
 pub static POOL_EXHAUSTED: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The type of a request whose commit could not be confirmed
+/// ([`utopia_database::Kind::Unconfirmed`]): CE's `general_unknown`, 500, kept apart as
+/// [`POOL_EXHAUSTED`] is.
+pub static COMMIT_UNCONFIRMED: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The type of a request whose connection to the database was refused or closed
+/// ([`utopia_database::connection::is_unreachable`]): CE's `general_unknown`, 500, kept apart as
+/// [`POOL_EXHAUSTED`] is. Whether the request may have stored something is
+/// [`utopia_database::adapter::pool::may_have_applied`]'s to say.
+pub static UNREACHABLE: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The type of a request the proxy in front of the database had no connection for in time
+/// ([`CONNECT_TIMEOUT`]): CE's `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONNECTION_TIMEOUT: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The error number ProxySQL answers with when its connect budget ends before it has a
+/// connection to the database. No statement was sent.
+const CONNECT_TIMEOUT: i64 = 9001;
+
+/// The type of a write the database rolled back over a lock another writer held
+/// ([`utopia_database::Kind::Contention`], once the library's own tries are used up): CE's
+/// `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONTENTION: CustomType = CustomType {
     name: ErrorType::GeneralUnknown.name(),
     code: 500,
     description: ErrorType::GeneralUnknown.description(),
@@ -242,25 +309,33 @@ pub struct Error {
     pub message: Cow<'static, str>,
     pub code: u16,
     pub location: &'static Location<'static>,
+    /// The connection pool a database failure came from ([`Error::database_failure`]).
+    pub pool: Option<Arc<str>>,
 }
 
 impl Error {
     /// Error with the default message.
     #[track_caller]
     pub fn new(kind: ErrorType) -> Self {
-        Self { kind, message: Cow::Borrowed(kind.description()), code: kind.code(), location: Location::caller() }
+        Self {
+            kind,
+            message: Cow::Borrowed(kind.description()),
+            code: kind.code(),
+            location: Location::caller(),
+            pool: None,
+        }
     }
 
     /// Error with a custom message.
     #[track_caller]
     pub fn with_message(kind: ErrorType, message: impl Into<Cow<'static, str>>) -> Self {
-        Self { kind, message: message.into(), code: kind.code(), location: Location::caller() }
+        Self { kind, message: message.into(), code: kind.code(), location: Location::caller(), pool: None }
     }
 
     /// Error with a custom message and status code.
     #[track_caller]
     pub fn with_code(kind: ErrorType, message: impl Into<Cow<'static, str>>, code: u16) -> Self {
-        Self { kind, message: message.into(), code, location: Location::caller() }
+        Self { kind, message: message.into(), code, location: Location::caller(), pool: None }
     }
 
     /// Error with the default message, its `%s` replaced by `params` in order
@@ -297,6 +372,16 @@ impl Error {
         Self::with_code(ErrorType::GeneralUnknown, message, 500)
     }
 
+    /// A write the database rolled back over a lock another writer held ([`CONTENTION`]),
+    /// logged under its own message. Whether something of the request was stored before is
+    /// [`utopia_database::adapter::pool::may_have_applied`]'s to say: a transaction that was
+    /// rolled back leaves it as it was.
+    #[track_caller]
+    pub fn contention(error: &utopia_database::Error) -> Self {
+        tracing::warn!(error = %error, "database write contention");
+        Self::with_code(ErrorType::Custom(&CONTENTION), error.to_string(), 500)
+    }
+
     /// The status code sent to clients.
     pub fn status(&self) -> u16 {
         if PUBLIC_CODES.contains(&self.code) { self.code } else { 500 }
@@ -311,9 +396,24 @@ impl Error {
         self.status() >= 500
     }
 
-    /// Whether a database pool lent the request no connection in time ([`POOL_EXHAUSTED`]).
-    pub fn is_pool_exhausted(&self) -> bool {
-        self.kind == ErrorType::Custom(&POOL_EXHAUSTED)
+    /// The database failure an edition may answer with a type of its own
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONNECTION_TIMEOUT`],
+    /// [`CONTENTION`]).
+    pub fn database_failure(&self) -> Option<DatabaseFailure> {
+        let ErrorType::Custom(kind) = self.kind else { return None };
+        if std::ptr::eq(kind, &POOL_EXHAUSTED) {
+            Some(DatabaseFailure::PoolExhausted)
+        } else if std::ptr::eq(kind, &COMMIT_UNCONFIRMED) {
+            Some(DatabaseFailure::CommitUnconfirmed)
+        } else if std::ptr::eq(kind, &UNREACHABLE) {
+            Some(DatabaseFailure::Unreachable)
+        } else if std::ptr::eq(kind, &CONNECTION_TIMEOUT) {
+            Some(DatabaseFailure::ConnectionTimeout)
+        } else if std::ptr::eq(kind, &CONTENTION) {
+            Some(DatabaseFailure::Contention)
+        } else {
+            None
+        }
     }
 }
 
@@ -340,6 +440,21 @@ impl From<utopia_database::Error> for Error {
         if utopia_database::adapter::pool::is_exhausted(&err) {
             tracing::warn!(error = err.message(), "database pool exhausted");
             return Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), err.message().to_owned(), 500);
+        }
+        // First: an unconfirmed commit carries the driver error that ended it, and stays one.
+        if err.is_a(Kind::Unconfirmed) {
+            tracing::error!(error = %err, "database commit unconfirmed");
+            return Error::with_code(ErrorType::Custom(&COMMIT_UNCONFIRMED), err.to_string(), 500);
+        }
+        if utopia_database::connection::is_unreachable(&err) {
+            tracing::error!(error = %err, "database error");
+            let timed_out = std::iter::successors(Some(&err), |error| error.previous())
+                .any(|error| error.kind() == Kind::Driver && error.driver_code() == Some(CONNECT_TIMEOUT));
+            let kind = if timed_out { &CONNECTION_TIMEOUT } else { &UNREACHABLE };
+            return Error {
+                pool: err.pool().map(Arc::from),
+                ..Error::with_code(ErrorType::Custom(kind), err.to_string(), 500)
+            };
         }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
@@ -388,13 +503,73 @@ mod tests {
         )
         .with_string_code(utopia_database::adapter::pool::EXHAUSTED_STATE.as_bytes());
         let error = Error::from(exhausted);
-        assert!(error.is_pool_exhausted());
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::PoolExhausted));
         assert_eq!(error.kind.name(), "general_unknown");
         assert_eq!(error.status(), 500);
         assert_eq!(error.public_message(), "Server Error");
         let other = Error::from(utopia_database::Error::new(utopia_database::Kind::Exception, "Pool 'x' broke"));
-        assert!(!other.is_pool_exhausted());
+        assert_eq!(other.database_failure(), None);
         assert_eq!(other.kind, ErrorType::GeneralUnknown);
+    }
+
+    /// A commit that could not be confirmed answers `general_unknown`, 500, told apart from
+    /// other failures, also from a pool exhaustion.
+    #[test]
+    fn an_unconfirmed_commit_is_general_unknown_told_apart() {
+        let error = Error::from(utopia_database::Error::unconfirmed("The commit could not be confirmed"));
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
+        assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+        assert_eq!(error.public_message(), "Server Error");
+    }
+
+    /// A connection to the database that was refused or closed answers `general_unknown`, 500,
+    /// told apart from other failures; a driver error of a statement that ran is not one, and
+    /// an unconfirmed commit stays an unconfirmed commit.
+    #[test]
+    fn an_unreachable_database_is_general_unknown_told_apart() {
+        let driver = |state: &str, code: i64, message: &str| {
+            utopia_database::Error::new(utopia_database::Kind::Driver, message)
+                .with_string_code(state.as_bytes())
+                .with_driver_code(code)
+        };
+        for unreachable in [
+            driver("HY000", 9001, "SQLSTATE[HY000]: General error: 9001 Max connect timeout reached"),
+            driver("HY000", 9002, "SQLSTATE[HY000]: General error: 9002 Max connect failure"),
+            driver("HY000", 2002, "SQLSTATE[HY000] [2002] Connection timed out"),
+            driver("08001", 0, "SQLSTATE[08001]: could not connect to server"),
+            driver("08006", 0, "SQLSTATE[08006] [7] timeout expired"),
+            driver("08006", 0, "SQLSTATE[08006]: server closed the connection unexpectedly"),
+        ] {
+            let failure = match unreachable.driver_code() {
+                Some(CONNECT_TIMEOUT) => DatabaseFailure::ConnectionTimeout,
+                _ => DatabaseFailure::Unreachable,
+            };
+            let error = Error::from(unreachable);
+            assert_eq!(error.database_failure(), Some(failure));
+            assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+            assert_eq!(error.public_message(), "Server Error");
+        }
+        // A commit that could not be confirmed stays one, whatever ended it.
+        for (state, code) in [("HY000", 1053), ("HY000", 9001), ("HY000", 9002), ("08003", 0), ("08006", 0)] {
+            let ended = driver(state, code, "SQLSTATE: the connection was closed");
+            let unconfirmed = utopia_database::Error::unconfirmed("Failed to commit").with_previous(ended);
+            let error = Error::from(unconfirmed);
+            assert_eq!(error.database_failure(), Some(DatabaseFailure::CommitUnconfirmed), "{state} {code}");
+        }
+        let ran = Error::from(driver("HY000", 1205, "SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded"));
+        assert_eq!(ran.database_failure(), None);
+    }
+
+    /// A write rolled back over a lock answers `general_unknown`, 500, told apart from other
+    /// failures; the conversion of a database error alone does not tell it apart.
+    #[test]
+    fn a_write_rolled_back_over_a_lock_is_general_unknown_told_apart() {
+        let lost = utopia_database::Error::new(utopia_database::Kind::Contention, "Deadlock detected");
+        let error = Error::contention(&lost);
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::Contention));
+        assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+        assert_eq!(error.public_message(), "Server Error");
+        assert_eq!(Error::from(lost).database_failure(), None);
     }
 
     #[test]

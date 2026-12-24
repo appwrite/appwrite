@@ -350,7 +350,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     })
 
     return nodes
-  }, [tables, expandedColumns])
+  }, [tables, expandedColumns, t])
 
   // Detect relationships between tables
   const relationships = useMemo<Relationship[]>(() => {

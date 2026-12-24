@@ -1,7 +1,6 @@
 //! Shared domain steps of the Users module (`Users\Base`).
 
 use async_trait::async_trait;
-use bytes::Bytes;
 use utopia_auth::Hash;
 use utopia_database::Permission;
 use utopia_database::Role;
@@ -10,17 +9,14 @@ use utopia_database::datetime::Timestamp;
 use utopia_database::value::list;
 use utopia_database::{Database, Document, Kind, Query, Value};
 
-pub use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::platform::Context;
-use appwrite_core::response::UserModel;
+use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 
 pub use appwrite_core::auth::proofs::{hash_options, hash_password, proof, session_store, token_hash};
 pub use appwrite_core::database::users::{
-    Metadata, check_email_policy, create_target, identity_email_taken, new_target, owner_permissions,
-    target_by_identifier,
+    Metadata, create_target, identity_email_taken, new_target, owner_permissions, target_by_identifier,
 };
 
 /// `ID::unique()` for `unique()`, else the id given.
@@ -42,42 +38,33 @@ pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
 
 /// `getDocument('users', $userId)`, or `user_not_found`: the whole document,
 /// sub-queries included, as PHP reads it, so a miss fills PHP's cache entry.
-pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
-    let db = context.db()?;
-    let user = documents::load_user(&db, id).await?;
+pub async fn load_user(db: &Database, id: &str) -> Result<User> {
+    let user = documents::load_user(db, id).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
 }
 
 /// The user an action changes, running only the sub-queries in `keep`, or
 /// `user_not_found`. A hit serves PHP's whole entry; a miss reads less and
 /// fills nothing, and the change purges the entry anyway.
-pub async fn user_for_change(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
-    let db = context.db()?;
+pub async fn load_for_change(db: &Database, id: &str, keep: &[&str]) -> Result<User> {
     let skipped = skipped(keep);
-    let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
+    let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(db, id)).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
-}
-
-/// JSON of the `user` model as the latest format renders it (an event
-/// payload, which PHP takes before the response's format filters).
-pub fn user_payload(context: &Context, user: &User) -> Bytes {
-    Bytes::from(appwrite_core::response::current(&UserModel { user, render: context.render() }))
 }
 
 /// `updateDocument('users', $id, $updates)`: the user as stored, decoded
 /// with the sub-queries in `keep` (the response's `targets`, and what the
-/// action reads from it). The update runs none ([`user_or_404`]): it would
+/// action reads from it). The update runs none ([`load_user`]): it would
 /// run them on its locked read of the user too. The kept ones run once on
 /// its result, as its decode would.
-pub async fn update_user(context: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
-    let db = context.db()?;
+pub async fn store_user(db: &Database, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
     let skipped = skipped(&[]);
     let mut updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", id, updates)).await?;
     if updated.is_empty() {
         return Err(Error::new(ErrorType::UserNotFound));
     }
     for filter in keep {
-        let value = filters::sub_query(&db, filter, &updated).await?;
+        let value = filters::sub_query(db, filter, &updated).await?;
         updated.put(sub_query_attribute(filter), value);
     }
     Ok(User::from(&updated))
@@ -87,11 +74,17 @@ pub async fn update_user(context: &mut Context, id: &str, updates: Document, kee
 /// user's recovery tokens are deleted and the update made in one
 /// transaction, so no recovery lands between the two
 /// (`User::deleteRecoveryTokens`).
-pub async fn update_password(context: &mut Context, user: &User, updates: Document, keep: &[&str]) -> Result<User> {
+pub async fn update_password(
+    context: &mut ActionContext<'_>,
+    user: &User,
+    updates: Document,
+    keep: &[&str],
+) -> Result<User> {
     let db = context.db()?;
     let skipped = skipped(&[]);
     let id = user.id.clone();
     let sequence = user.sequence.to_string();
+    context.commit();
     let mut updated = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let id = id.clone();
@@ -149,10 +142,10 @@ pub struct NewUser {
 }
 
 /// `Users\Base::createUser`.
-pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> {
+pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Result<User> {
     let db = context.db()?;
     let name = input.name.unwrap_or_default();
-    let history_limit = context.project.auth_int("passwordHistory", 0);
+    let history_limit = context.project().auth_int("passwordHistory", 0);
     let email = input.email.filter(|e| !e.is_empty()).map(|e| e.to_lowercase());
 
     if let Some(email) = &email
@@ -163,7 +156,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
 
     let user_id = id_or_unique(input.user_id);
 
-    if context.project.auth_bool("personalDataCheck", false)
+    if context.project().auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
             input.password.as_deref(),
             &user_id,
@@ -173,7 +166,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
             true,
             // Hashed imports cannot be checked against the deny list.
             &if input.hash.name() == "plaintext" {
-                context.project.auth_strings("personalDataDenyList")
+                context.project().auth_strings("personalDataDenyList")
             } else {
                 Vec::new()
             },
@@ -183,13 +176,13 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
     }
 
     let meta = Metadata::of(email.as_deref());
-    check_email_policy(context, &meta)?;
+    context.check_email_policy(&meta)?;
 
     let plaintext = input.hash.name() == "plaintext";
     let password = input.password.filter(|p| !p.is_empty());
     let (hashed, hash) = match &password {
         Some(p) if plaintext => {
-            context.state.hooks.password_validator(context, p, None).await?;
+            context.validate_password(p, None).await?;
             (Some(hash_password(p.clone()).await?), proof())
         }
         Some(p) => (Some(p.clone()), input.hash),
@@ -240,11 +233,14 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
     // A new user has no sessions, targets, ... yet: its sub-queries would
     // find nothing (its targets are created below).
     let skipped = skipped(&[]);
+    context.commit();
     let created = match db.skip_filters(Some(skipped.as_slice()), db.create_document("users", user)).await {
         Ok(created) => created,
         Err(e) if e.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserAlreadyExists)),
         Err(e) => return Err(e.into()),
     };
+    // An edition that bounds the users of a project counts them now, and refuses the one past it.
+    context.user_created(&db, &created).await?;
     let mut user = User::from(&created);
 
     if let Some(email) = &email
@@ -263,7 +259,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
 
 /// `Deletes\Targets::delete`: the user's targets, each with its subscribers
 /// (decrementing their topics' totals).
-pub async fn delete_user_targets(db: &Database, user_sequence: i64) -> Result<()> {
+pub async fn delete_user_targets(db: &Database, user_sequence: &str) -> Result<()> {
     db.delete_documents(
         "targets",
         vec![Query::equal("userInternalId", [user_sequence.to_string()]), Query::order_asc("", None)],
@@ -346,7 +342,7 @@ impl Callback<Document> for DecreaseTopic<'_> {
 }
 
 /// `Deletes\Identities::delete`: the user's identities.
-pub async fn delete_user_identities(db: &Database, user_sequence: i64) -> Result<()> {
+pub async fn delete_user_identities(db: &Database, user_sequence: &str) -> Result<()> {
     db.delete_documents(
         "identities",
         vec![Query::equal("userInternalId", [user_sequence.to_string()]), Query::order_asc("", None)],

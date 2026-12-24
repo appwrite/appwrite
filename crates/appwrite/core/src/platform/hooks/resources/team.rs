@@ -11,7 +11,8 @@ use crate::platform::context::Context;
 use crate::platform::{Group, Route};
 
 /// The `team` resource: the organization that owns the project, or on the
-/// console the one the route acts on: the project of a
+/// console the one the route acts on: the one the edition `named`
+/// ([`crate::platform::Hooks::organization`]), else the project of a
 /// `/v1/projects/:projectId` route, the `teamId` param of `/v1/projects`,
 /// or `X-Appwrite-Organization` on an `organization` group route. Empty
 /// when there is none. Authorization is skipped.
@@ -27,6 +28,7 @@ pub(in crate::platform) async fn team(
     route: &Route,
     request: &Request,
     path_params: &[(String, Value)],
+    named: impl FnOnce() -> Option<String>,
 ) -> Result<utopia_database::Document> {
     let authorization = platform_db.authorization();
     let text = |document: &utopia_database::Document, key: &str| {
@@ -41,9 +43,11 @@ pub(in crate::platform) async fn team(
     };
     let (team_id, team_internal_id) = if !project.is_console() {
         (project.team_id.clone().unwrap_or_default(), project.team_internal_id.clone())
+    } else if let Some(id) = named() {
+        return Ok(get("teams", id).await?);
     } else {
         // The matched route's path; an unmatched request's URI.
-        let path = if route.name == "wildcard" { request.uri() } else { route.path };
+        let path = if route.name() == "wildcard" { request.uri() } else { route.path() };
         let organization = request.header_or_empty("x-appwrite-organization");
         if path.starts_with("/v1/projects/:projectId") {
             // The matched route's own `projectId`, not the outer request's
@@ -84,7 +88,9 @@ pub(in crate::platform) async fn load_team(
     platform_db: &Database,
     context: &Context,
 ) -> Result<Option<(String, String)>> {
-    let team = team(platform_db, &context.project, &context.route, &context.request, &context.path_params).await?;
+    let named = || context.state.hooks.organization(context);
+    let team =
+        team(platform_db, &context.project, &context.route, &context.request, &context.path_params, named).await?;
     if team.is_empty() {
         return Ok(None);
     }
@@ -133,7 +139,11 @@ mod team_tests {
     }
 
     fn route(path: &'static str, groups: &'static [Group]) -> Route {
-        Route { path, name: "route", groups, ..crate::platform::hooks::wildcard::wildcard_route() }
+        crate::route!(
+            http::Method::GET, path, namespace: "", name: "route", sdk: "",
+            scopes: &["global"], groups: groups, labels: crate::platform::Labels::NONE,
+            action: crate::platform::hooks::wildcard::not_found,
+        )
     }
 
     async fn team_of(
@@ -147,7 +157,7 @@ mod team_tests {
         let request = Request::new("GET", target, headers.iter().copied(), Bytes::new());
         let params: Vec<(String, serde_json::Value)> =
             path_params.iter().map(|(k, v)| (k.to_string(), serde_json::Value::String(v.to_string()))).collect();
-        team(db, project, route, &request, &params).await.unwrap().id().to_owned()
+        team(db, project, route, &request, &params, || None).await.unwrap().id().to_owned()
     }
 
     /// PHP's `team` resource: a project's own organization; on the console,
@@ -184,6 +194,32 @@ mod team_tests {
         let keys = route("/v1/organization/keys", &[Group::Api, Group::Organization]);
         assert_eq!(team_of(&db, &console, &keys, "/v1/organization/keys", &organization, &[]).await, "t1");
         assert_eq!(team_of(&db, &console, &keys, "/v1/organization/keys", &[], &[]).await, "");
+    }
+
+    /// The organization an edition names wins over CE's on the console, also when it is empty or
+    /// no team has it. A project's own organization is never asked for.
+    #[utopia_async::test]
+    async fn an_edition_names_the_organization_of_a_console_route() {
+        let (db, sequence) = platform().await;
+        let mut console = Project::empty();
+        console.id = Project::CONSOLE.into();
+        let users = route("/v1/users", &[Group::Api, Group::Users]);
+        let keys = route("/v1/organization/keys", &[Group::Api, Group::Organization]);
+        let projects = route("/v1/projects", &[Group::Api, Group::Projects]);
+        for (route, target) in [(&users, "/v1/users"), (&keys, "/v1/keys"), (&projects, "/v1/projects?teamId=t1")] {
+            let request = Request::new("GET", target, [("x-appwrite-organization", "t1")], Bytes::new());
+            for (named, expected) in [("t2", "t2"), ("", ""), ("missing", "")] {
+                let team = team(&db, &console, route, &request, &[], || Some(named.to_owned())).await.unwrap();
+                assert_eq!(team.id(), expected, "{target} named {named:?}");
+            }
+        }
+
+        let mut project = Project::empty();
+        project.id = "p1".into();
+        project.team_internal_id = sequence;
+        let request = Request::new("GET", "/v1/users", [("x-appwrite-organization", "t2")], Bytes::new());
+        let team = team(&db, &project, &users, &request, &[], || unreachable!("asked for a project")).await.unwrap();
+        assert_eq!(team.id(), "t1");
     }
 
     /// A project's `teamId` names its team only while that team still has

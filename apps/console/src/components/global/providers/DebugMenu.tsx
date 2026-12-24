@@ -94,7 +94,6 @@ import {
   resetDebugProfileFeatureOverrides,
   resetDebugProfileFeatureOverride,
   getCanonicalProfileFeatures,
-  getEnvProfileId,
   hasDebugProfileOverride,
   CONSOLE_PROFILES,
   CONSOLE_PROFILE_FEATURE_LABELS,
@@ -110,7 +109,6 @@ import {
 import { useDebugMcpEndpoint } from '@/hooks/use-debug-mcp-endpoint'
 import { usePromptDialog } from '@/hooks/use-prompt-dialog'
 import { McpIcon } from '@/components/global/shared/McpIcon'
-import { useNavigate } from '@tanstack/react-router'
 import { Branch as DismissableLayerBranch } from '@radix-ui/react-dismissable-layer'
 import { cn } from '@/lib/utils'
 import type {
@@ -1090,8 +1088,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
   const { profileId, features } = useConsoleProfile()
   const {
     preset: endpointPreset,
-    customUrl: endpointCustomUrl,
-    customEndpoints: endpointCustomEndpoints,
     effectiveUrl: endpointEffectiveUrl,
     envUrl: endpointEnvUrl,
   } = useDebugEndpoint()
@@ -1101,8 +1097,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     effectiveUrl: mcpEndpointEffectiveUrl,
   } = useDebugMcpEndpoint()
   const profileFromOverride = hasDebugProfileOverride()
-  const envProfileId = getEnvProfileId()
-  const navigate = useNavigate()
   const initLowPowerDecision = useInitLowPowerAnimationDecision()
   const [position, setPosition] = useState<DebugMenuPosition>(() =>
     readDebugMenuPosition(),
@@ -1804,6 +1798,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'AI',
+                'Show the AI product (generations and their log, model providers with your own keys, and the AI data policy) in projects. Cloud only.',
+                'ai',
+                profileId,
+                features.ai,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Function frameworks',
                 'Show the framework picker (Express, NestJS, Flask, Django) when creating a function, the Framework settings card, and framework badges.',
                 'functionFrameworks',
@@ -1817,14 +1819,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 'uptime',
                 profileId,
                 features.uptime,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
-                'Logs',
-                'Show what functions, sites and databases write to stdout and stderr (Logs tabs, the project Logs page and the deployment page Build / Runtime switch).',
-                'runtimeLogs',
-                profileId,
-                features.runtimeLogs,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
@@ -2107,9 +2101,9 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     faviconStatus,
     profileId,
     features.sandboxes,
+    features.ai,
     features.functionFrameworks,
     features.uptime,
-    features.runtimeLogs,
     features.nativeDbsMongo,
     features.databasePitrRestore,
     features.blogDrafts,
@@ -2119,24 +2113,19 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.gitInstallationReuse,
     features.init,
     endpointPreset,
-    endpointCustomUrl,
-    endpointCustomEndpoints,
     endpointEffectiveUrl,
     endpointEnvUrl,
     mcpEndpointPreset,
     mcpEndpointCustomUrl,
     mcpEndpointEffectiveUrl,
     profileFromOverride,
-    envProfileId,
     initLowPowerDecision,
     overrides,
     isScreenshotModeActive,
     setScreenshotModeActive,
     actions,
-    navigate,
     setTheme,
     languageCopy,
-    applyOverrideAndGoHome,
     prompt,
   ])
 

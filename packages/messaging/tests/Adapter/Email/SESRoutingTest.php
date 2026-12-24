@@ -373,6 +373,37 @@ final class SESRoutingTest extends TestCase
         $stub->send($message);
     }
 
+    public function testRawBlindCopiesAreInTheEnvelopeOnly(): void
+    {
+        $stub = new SESStub('key', 'secret', 'us-east-1');
+        $stub->send(new Email(
+            to: [['email' => 'a@example.com'], ['email' => 'b@example.com']],
+            subject: 'Subject',
+            content: 'Body',
+            fromName: 'Sender',
+            fromEmail: 'from@example.com',
+            cc: [['email' => 'copy@example.com', 'name' => 'Copy']],
+            bcc: [['email' => 'blind@example.com'], ['email' => 'second@example.com']],
+            attachments: [new Attachment(name: 'note.txt', path: '', type: 'text/plain', content: 'hello')],
+        ));
+
+        $this->assertCount(2, $stub->capturedRequests);
+        foreach (['a@example.com', 'b@example.com'] as $index => $to) {
+            $body = $stub->capturedRequests[$index]['body'];
+            $this->assertSame([
+                'ToAddresses' => [$to],
+                'CcAddresses' => ['Copy <copy@example.com>'],
+                'BccAddresses' => ['blind@example.com', 'second@example.com'],
+            ], $body['Destination']);
+            $mime = base64_decode($body['Content']['Raw']['Data'], true);
+            $this->assertIsString($mime);
+            $this->assertStringContainsString('copy@example.com', $mime);
+            $this->assertDoesNotMatchRegularExpression('/^Bcc:/mi', $mime);
+            $this->assertStringNotContainsString('blind@example.com', $mime);
+            $this->assertStringNotContainsString('second@example.com', $mime);
+        }
+    }
+
     public function testWithAttachmentsUsesSendEmailRawPerRecipient(): void
     {
         $stub = new SESStub('key', 'secret', 'us-east-1');

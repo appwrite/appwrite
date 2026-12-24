@@ -1,12 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, Fragment } from 'react'
 import { useNavigate, useLocation } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Zap, Clock } from 'lucide-react'
+import { Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { EmptyState } from '@/components/global/shared/EmptyState'
-import { Pagination } from '@/components/global/shared/Pagination'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { CopyableId } from '@/components/global/shared/CopyableId'
+import {
+  LOGS_TABLE_END_CELL_CLASS,
+  LOGS_TABLE_HEAD_CLASS,
+  LOGS_TABLE_START_CELL_CLASS,
+  LogsChip,
+  LogsDuration,
+  LogsPaginationFooter,
+  LogsPaginationSkeleton,
+} from '@/components/global/shared/LogsTable'
 import {
   Table,
   TableBody,
@@ -125,31 +133,35 @@ function LogsTableHead({
             />
           </TableHead>
         ) : null}
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 ps-6 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)] sm:ps-8">
+        <TableHead
+          className={cn(LOGS_TABLE_HEAD_CLASS, LOGS_TABLE_START_CELL_CLASS)}
+        >
           {t('Execution ID')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Deployment ID')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Status')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Trigger')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Status Code')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Method')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Path')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]">
+        <TableHead className={LOGS_TABLE_HEAD_CLASS}>
           {t('Duration')}
         </TableHead>
-        <TableHead className="sticky top-0 z-10 bg-background px-4 py-3 pe-6 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)] sm:pe-8">
+        <TableHead
+          className={cn(LOGS_TABLE_HEAD_CLASS, LOGS_TABLE_END_CELL_CLASS)}
+        >
           {t('Created')}
         </TableHead>
       </TableRow>
@@ -210,24 +222,6 @@ function LogsSkeletonRows({
   )
 }
 
-function LogsPaginationSkeleton() {
-  return (
-    <div className="h-[54px] shrink-0 border-t border-border bg-background px-4 sm:px-6">
-      <div className="@container flex h-full min-h-8 w-full items-center justify-between gap-2 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Skeleton className="hidden h-4 w-36 @[600px]:block" />
-          <div className="hidden items-center gap-2 @[800px]:flex">
-            <Skeleton className="h-4 w-8" />
-            <Skeleton className="h-8 w-[72px] rounded-md" />
-            <Skeleton className="h-4 w-14" />
-          </div>
-        </div>
-        <Skeleton className="h-8 w-[200px] max-w-[45%] shrink-0 rounded-md" />
-      </div>
-    </div>
-  )
-}
-
 function LogsLoadingTable({
   rowCount,
   showCheckbox,
@@ -258,37 +252,6 @@ function LogsLoadingTable({
       </div>
       <LogsPaginationSkeleton />
     </>
-  )
-}
-
-function LogsPaginationFooter({
-  currentPage,
-  total,
-  pageSize,
-  onPageChange,
-  onPageSizeChange,
-  itemLabel,
-}: {
-  currentPage: number
-  total: number
-  pageSize: number
-  onPageChange: (page: number) => void
-  onPageSizeChange: (size: number) => void
-  itemLabel: string
-}) {
-  return (
-    <div className="h-[54px] shrink-0 border-t border-border bg-background px-4 sm:px-6">
-      <Pagination
-        currentPage={currentPage}
-        totalItems={total}
-        pageSize={pageSize}
-        pageSizeOptions={[10, 25, 50, 100]}
-        onPageChange={onPageChange}
-        onPageSizeChange={onPageSizeChange}
-        itemLabel={itemLabel}
-        className="mt-0 h-full min-h-0 border-0 py-0"
-      />
-    </div>
   )
 }
 
@@ -458,8 +421,15 @@ export function LogsListView({
       }),
       replace: true,
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchSelected, selectedExecutionQuery.isError])
+  }, [
+    fetchSelected,
+    selectedExecutionQuery.isError,
+    selectedExecutionQuery.error,
+    resourceVariant,
+    location.pathname,
+    navigate,
+    t,
+  ])
 
   const handleDeleted = (executionId: string) => {
     setSelectedIds((prev) => {
@@ -680,9 +650,7 @@ export function LogsListView({
                         </Badge>
                       </TableCell>
                       <TableCell className="min-w-0 whitespace-nowrap px-4 py-3">
-                        <code className="rounded bg-muted/50 px-1.5 py-0.5 text-[12px] font-mono text-foreground">
-                          {t(triggerBadge.label)}
-                        </code>
+                        <LogsChip>{t(triggerBadge.label)}</LogsChip>
                       </TableCell>
                       <TableCell className="min-w-0 px-4 py-3">
                         {executionData.responseStatusCode ? (
@@ -698,9 +666,7 @@ export function LogsListView({
                         )}
                       </TableCell>
                       <TableCell className="min-w-0 px-4 py-3">
-                        <code className="rounded bg-muted/50 px-1.5 py-0.5 text-[12px] font-mono text-foreground">
-                          {method}
-                        </code>
+                        <LogsChip>{method}</LogsChip>
                       </TableCell>
                       <TableCell className="min-w-0 px-4 py-3">
                         {path !== 'N/A' ? (
@@ -723,14 +689,11 @@ export function LogsListView({
                         )}
                       </TableCell>
                       <TableCell className="min-w-0 px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          <code className="text-[12px] font-mono text-muted-foreground">
-                            {executionData.duration
-                              ? formatDuration(executionData.duration * 1000)
-                              : '-'}
-                          </code>
-                        </div>
+                        <LogsDuration>
+                          {executionData.duration
+                            ? formatDuration(executionData.duration * 1000)
+                            : '-'}
+                        </LogsDuration>
                       </TableCell>
                       <TableCell className="min-w-0 px-4 py-3 pe-6 sm:pe-8">
                         <DateTooltip

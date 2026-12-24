@@ -80,7 +80,7 @@ mod row;
 pub mod scope;
 mod spatial;
 mod tables;
-mod transaction;
+pub(crate) mod transaction;
 mod upsert;
 
 pub use exec::{ParamType, Prepared};
@@ -211,6 +211,21 @@ impl Sql {
 impl Adapter for Sql {
     fn state(&self) -> &State {
         &self.state
+    }
+
+    /// `SELECT ... FOR UPDATE` holds the row until commit. SQLite has no row
+    /// locks, but a stale snapshot fails to write instead of matching nothing.
+    fn locks_rows(&self) -> bool {
+        self.in_transaction()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        match self.engine {
+            Engine::Postgres => "postgres",
+            Engine::MariaDb => "mariadb",
+            Engine::MySql => "mysql",
+            Engine::Sqlite => "sqlite",
+        }
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -393,6 +408,11 @@ impl Adapter for Sql {
 
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool> {
         Sql::delete_index(self, collection, key).await
+    }
+
+    #[cfg(feature = "mariadb")]
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        Sql::shared_indexes(self, collection, owner).await
     }
 
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {

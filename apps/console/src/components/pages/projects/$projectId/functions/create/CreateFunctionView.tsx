@@ -538,17 +538,14 @@ export function CreateFunctionView() {
     ),
   })
 
-  const starterTemplates = starterPage?.templates ?? []
-  const browseTemplates = browsePage?.templates ?? []
-
   const quickStartTemplates = useMemo(
-    () => starterTemplates.slice(0, 6),
-    [starterTemplates],
+    () => starterPage?.templates.slice(0, 6) ?? [],
+    [starterPage?.templates],
   )
 
   const allTemplatesForHighlighted = useMemo(
-    () => browseTemplates.slice(0, 20),
-    [browseTemplates],
+    () => browsePage?.templates.slice(0, 20) ?? [],
+    [browsePage?.templates],
   )
 
   const { templateByLanguage, highlighted } = useMemo(() => {

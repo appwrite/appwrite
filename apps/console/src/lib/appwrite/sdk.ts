@@ -10,6 +10,7 @@ import {
   Activities,
   Admin,
   Affiliates,
+  Ai,
   Analytics,
   Apps,
   Avatars,
@@ -42,7 +43,6 @@ import {
   Embeddings,
   Postgresql,
   Mysql,
-  Mongo,
   Domains,
   Organization,
   Organizations,
@@ -58,6 +58,7 @@ import {
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
+import { Mongo } from '@/lib/appwrite/mongo'
 import { Zero } from '@/lib/appwrite/zero'
 import { subscribeToDebugEndpointChange } from '@/lib/debug-endpoint'
 import {
@@ -250,15 +251,18 @@ const projectSdks = new Map<string, ProjectSdkRaw>()
  * `X-Appwrite-Project` and the environment's ID in `X-Appwrite-Environment`;
  * it has no project ID of its own. Set on the client, so service methods and
  * raw `client.call` alike act in the environment; cleared for the project itself.
+ * Methods that return a URL (downloads, previews) name the environment in the
+ * query instead, read from `config`, as a browser following it sends no header.
  */
 export function applyEnvironmentHeader(
   client: Client,
   environmentId: string | null,
 ) {
   if (environmentId) {
-    client.headers['X-Appwrite-Environment'] = environmentId
+    client.setEnvironment(environmentId)
   } else {
     delete client.headers['X-Appwrite-Environment']
+    client.config.environment = ''
   }
 }
 
@@ -514,6 +518,7 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   client: clientProject,
   account: new Account(clientProject),
   activities: new Activities(clientProject),
+  ai: new Ai(clientProject),
   alerts: new Alerts(clientProject),
   monitors: new Monitors(clientProject),
   analytics: new Analytics(clientProject),
@@ -522,6 +527,8 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   backups: new Backups(clientProject),
   postgresql: new Postgresql(clientProject),
   mysql: new Mysql(clientProject),
+  // Generated service plus a hand-written createExecution, until a Console
+  // SDK release carries it.
   mongo: new Mongo(clientProject),
   functions: new Functions(clientProject),
   locale: new Locale(clientProject),

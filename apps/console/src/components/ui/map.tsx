@@ -2,10 +2,20 @@
 
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import { replaceEqualDeep } from '@tanstack/react-query'
 import * as maplibregl from '@/lib/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
+
+// Rest props create a new object on every render. Reuse an equal set of
+// options so updating React state doesn't tear down the MapLibre instance.
+function useMapOptions<T extends object>(options: T): T {
+  const [previous, setPrevious] = React.useState(options)
+  const next = replaceEqualDeep(previous, options)
+  if (next !== previous) setPrevious(next)
+  return next
+}
 
 // Map context
 const MapContext = React.createContext<{
@@ -52,8 +62,9 @@ export function Map({
   styles,
   projection,
   disableScrollZoom,
-  ...mapOptions
+  ...options
 }: MapProps) {
+  const mapOptions = useMapOptions(options)
   const { theme } = useTheme()
   const mapContainerRef = React.useRef<HTMLDivElement>(null)
   const mapRef = React.useRef<maplibregl.Map | null>(null)
@@ -160,7 +171,7 @@ export function Map({
         // Watch for visibility changes (e.g., when tab becomes visible)
         if (mapContainerRef.current.parentElement) {
           mutationObserver = new MutationObserver(() => {
-            if (checkVisibility() && !isLoaded) {
+            if (checkVisibility() && !map.loaded()) {
               // Container just became visible, try to initialize
               setTimeout(() => {
                 if (mapRef.current === map) {
@@ -201,13 +212,7 @@ export function Map({
       }
       setIsLoaded(false)
     }
-  }, [
-    mapStyle,
-    theme,
-    disableScrollZoom,
-    JSON.stringify(mapOptions),
-    projection,
-  ])
+  }, [mapStyle, disableScrollZoom, mapOptions, projection])
 
   return (
     <MapContext.Provider value={{ map: mapInstance, isLoaded }}>
@@ -242,8 +247,9 @@ export function MapMarker({
   onDragStart,
   onDrag,
   onDragEnd,
-  ...markerOptions
+  ...options
 }: MapMarkerProps) {
+  const markerOptions = useMapOptions(options)
   const { map, isLoaded } = useMap()
   const [marker, setMarker] = React.useState<maplibregl.Marker | null>(null)
 
@@ -307,7 +313,19 @@ export function MapMarker({
         element.removeEventListener('mouseleave', onMouseLeave)
       }
     }
-  }, [map, isLoaded, longitude, latitude, onClick, onMouseEnter, onMouseLeave])
+  }, [
+    map,
+    isLoaded,
+    longitude,
+    latitude,
+    markerOptions,
+    onClick,
+    onMouseEnter,
+    onMouseLeave,
+    onDragStart,
+    onDrag,
+    onDragEnd,
+  ])
 
   if (!marker) return null
 
@@ -349,8 +367,9 @@ export function MarkerPopup({
   children,
   className,
   closeButton = false,
-  ...popupOptions
+  ...options
 }: MarkerPopupProps) {
+  const popupOptions = useMapOptions(options)
   const marker = React.useContext(MarkerContext)
   const [container, setContainer] = React.useState<HTMLDivElement | null>(null)
 
@@ -369,7 +388,7 @@ export function MarkerPopup({
       marker.setPopup(null)
       setContainer(null)
     }
-  }, [marker, closeButton, className])
+  }, [marker, closeButton, className, popupOptions])
 
   return container ? createPortal(children, container) : null
 }

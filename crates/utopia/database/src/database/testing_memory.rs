@@ -152,6 +152,8 @@ pub(crate) struct Tweaked {
     before_increase: Mutex<Option<(String, Value)>>,
     finds: AtomicI64,
     deletes: AtomicI64,
+    /// The bulk delete that loses a deadlock, counted from 1; 0 for none.
+    deadlock: AtomicI64,
 }
 
 impl Tweaked {
@@ -170,6 +172,7 @@ impl Tweaked {
             before_increase: Mutex::new(None),
             finds: AtomicI64::new(0),
             deletes: AtomicI64::new(0),
+            deadlock: AtomicI64::new(0),
         }
     }
 
@@ -196,6 +199,25 @@ impl Tweaked {
     /// The bulk deletes run (`Interleaves::$deletes`).
     pub(crate) fn deletes(&self) -> i64 {
         self.deletes.load(Ordering::SeqCst)
+    }
+
+    /// Makes the bulk delete number `delete` lose a deadlock as MariaDB and
+    /// MySQL report it: the whole transaction is rolled back, savepoints
+    /// included (`Interleaving\Memory::deadlock()`).
+    pub(crate) fn deadlock_on_delete(&self, delete: i64) {
+        self.deadlock.store(delete, Ordering::SeqCst);
+    }
+
+    /// Counts a bulk delete, and fails it when it is the one to deadlock.
+    async fn count_delete(&self) -> Result<()> {
+        let delete = self.deletes.fetch_add(1, Ordering::SeqCst) + 1;
+        if delete != self.deadlock.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        while self.inner.in_transaction() {
+            self.inner.rollback_transaction().await?;
+        }
+        Err(Error::contention("Deadlock detected"))
     }
 
     /// Without `capability`.
@@ -414,6 +436,10 @@ impl Adapter for Tweaked {
         self.inner.delete_index(collection, key).await
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.inner.shared_indexes(collection, owner).await
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         self.inner.rename_index(collection, old, new).await
     }
@@ -485,7 +511,7 @@ impl Adapter for Tweaked {
         sequences: Vec<Value>,
         permission_ids: Vec<String>,
     ) -> Result<i64> {
-        self.deletes.fetch_add(1, Ordering::SeqCst);
+        self.count_delete().await?;
         self.inner.delete_documents(collection, sequences, permission_ids).await
     }
 
@@ -496,7 +522,7 @@ impl Adapter for Tweaked {
         permission_ids: Vec<String>,
         queries: Vec<Query>,
     ) -> Result<i64> {
-        self.deletes.fetch_add(1, Ordering::SeqCst);
+        self.count_delete().await?;
         self.inner.delete_documents_matching(collection, sequences, permission_ids, queries).await
     }
 

@@ -1,4 +1,11 @@
-import { useEffect, useState, useRef, useMemo, useReducer } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   useIsFetching,
   useIsMutating,
@@ -30,40 +37,34 @@ import { useInitialLoaderShellGatesReady } from '@/hooks/use-initial-loader-shel
 function useProjectQueryShellGateBypass(pathname: string): boolean {
   const queryClient = useQueryClient()
   const projectId = getProjectIdFromPathname(pathname)
-  const [cacheTick, bumpCache] = useReducer((n: number) => n + 1, 0)
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!projectId) return () => {}
+      return queryClient.getQueryCache().subscribe(({ query }) => {
+        if (
+          query.queryKey[0] === 'project' &&
+          query.queryKey[1] === projectId
+        ) {
+          notify()
+        }
+      })
+    },
+    [projectId, queryClient],
+  )
 
-  useEffect(() => {
-    if (!projectId) return
-    const lastBypassRef = { current: false }
-    return queryClient.getQueryCache().subscribe((event) => {
-      const query = event?.query
-      if (
-        query &&
-        (query.queryKey[0] !== 'project' || query.queryKey[1] !== projectId)
-      ) {
-        return
-      }
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      if (!projectId) return false
       const state = queryClient.getQueryState(['project', projectId])
-      const next =
+      return (
         state?.status === 'error' &&
         (isHttpProjectAccessError(state.error) ||
           isHttpPaymentRequiredError(state.error))
-      if (next !== lastBypassRef.current) {
-        lastBypassRef.current = next
-        bumpCache()
-      }
-    })
-  }, [queryClient, projectId])
-
-  return useMemo(() => {
-    if (!projectId) return false
-    const state = queryClient.getQueryState(['project', projectId])
-    return (
-      state?.status === 'error' &&
-      (isHttpProjectAccessError(state.error) ||
-        isHttpPaymentRequiredError(state.error))
-    )
-  }, [queryClient, projectId, cacheTick])
+      )
+    },
+    () => false,
+  )
 }
 
 const AUTH_LOADER_SKIP_PATHS = new Set([

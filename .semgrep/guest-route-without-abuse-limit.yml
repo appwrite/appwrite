@@ -1,0 +1,56 @@
+rules:
+  - id: rust.appwrite.guest-route-without-abuse-limit
+    message: >
+      State-changing Rust route (POST/PUT/PATCH/DELETE) reachable with a
+      ROLE_GUESTS scope declares no abuse limit. Without one the shared api
+      hook applies no limit. Set abuse: &[Limit::attempts(...)] in the route's
+      Labels, or narrow the scope. Routes served by PHP (serve: Php) are left
+      to guest-write-without-abuse-limit. Allowlisted: VCS provider webhook
+      receivers (/v1/vcs/*/events), which verify a provider signature,
+      actions that call require_server(context), which refuses guests, and
+      the OAuth2 callback whose action only forwards to the redirect.
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+    patterns:
+      - pattern: "const $NAME: Route = $ROUTE;"
+      # The OAuth2 form_post callback, when the action() it serves only forwards the form to the redirect.
+      - pattern-either:
+          - patterns:
+              - pattern: "const $NAME: Route = $ROUTE;"
+              - metavariable-regex:
+                  metavariable: $ROUTE
+                  regex: (?s)^(?!.*"/v1/account/sessions/oauth2/callback/.*\bserve:\s*Rust\(action\))
+          - patterns:
+              - pattern: "const $NAME: Route = $ROUTE;"
+              - pattern-not-inside: |
+                  const $NAME: Route = $ROUTE;
+                  ...
+                  async fn action(...) -> $REPLY {
+                    Ok(super::forward(context, params))
+                  }
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: (?s)^[\w:]*route!.*\b(?:serve:\s*(?:Rust|Ready)\b|action:)
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: (?s)^[\w:]*route!\s*[({]\s*(?:Method::)?(?:POST|PUT|PATCH|DELETE)\b
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: (?s).*\bscopes:\s*(?:(?:\w+::)*(?:PUBLIC|SESSIONS_WRITE|(?:DOCUMENTS|ROWS|FILES)_(?:READ|WRITE)|EXECUTIONS_WRITE)\s*,|&\[[^\]]*"(?:public|graphql|sessions\.write|(?:documentsdb\.|vectorsdb\.)?documents\.(?:read|write)|rows\.(?:read|write)|files\.(?:read|write)|executions\.write)")
+      - metavariable-regex:
+          metavariable: $ROUTE
+          regex: (?s)^(?!.*\babuse:)(?!.*\blabels:\s*(?!(?:\w+::)*Labels\b)[\w:]+\s*,)(?!.*"/v1/vcs/[a-z]+/events")
+      - pattern-not-inside: |
+          const $NAME: Route = $ROUTE;
+          ...
+          async fn $ACTION(...) -> $REPLY {
+            ...
+            require_server(...)?;
+            ...
+          }

@@ -45,7 +45,6 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DeploymentInfo } from '@/components/global/shared/DeploymentInfo'
 import { RuntimeLogsView } from '@/components/global/shared/RuntimeLogsView'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -344,12 +343,11 @@ export function DeploymentDetailView({
     const line = Number.isInteger(parsed) && parsed >= 1 ? parsed : null
     setSelectedLogLines(line != null ? new Set([line]) : new Set())
     lineAnchorRef.current = line
-  }, [deployment?.$id])
+  }, [deployment?.$id, location.search])
 
   const isSiteDeployment = resourceType === 'sites'
-  const { features } = useConsoleProfile()
-  // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
-  const showRuntimeLogs = isCloudProfile() && features.runtimeLogs
+  // Cloud only: self-hosted doesn't serve `/v1/logs`.
+  const showRuntimeLogs = isCloudProfile()
 
   /** Prefer the loaded model's id so mutations match the deployment the UI is showing. */
   const apiDeploymentId = deployment?.$id ?? deploymentId

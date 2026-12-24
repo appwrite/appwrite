@@ -160,11 +160,8 @@ export function IndexDrawer({
       }
 
       setSuggestedKey(suggested)
-      if (!formData.key) {
-        setFormData((prev) => ({ ...prev, key: suggested }))
-      }
+      setFormData((prev) => (prev.key ? prev : { ...prev, key: suggested }))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.columns, existingIndexes, isEditMode])
 
   useEffect(() => {

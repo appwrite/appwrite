@@ -305,6 +305,26 @@ export function useUpdateSandboxStatus(projectId: string | null | undefined) {
   })
 }
 
+/** Fork a ready or stopped sandbox into a new one that starts from its files. */
+export function useForkSandbox(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { sandboxId: string; forkId: string }) =>
+      sdk.forProject(projectId!).sandboxes.createFork(params),
+    onSuccess: async (fork) => {
+      queryClient.setQueryData(
+        ['sandbox', 'project', projectId, fork.$id],
+        fork,
+      )
+      await queryClient.refetchQueries({
+        queryKey: ['sandboxes', 'project', projectId],
+        type: 'all',
+      })
+    },
+  })
+}
+
 export function useDeleteSandbox(projectId: string | null | undefined) {
   const queryClient = useQueryClient()
 
@@ -320,6 +340,30 @@ export function useDeleteSandbox(projectId: string | null | undefined) {
       await queryClient.refetchQueries({
         queryKey: ['sandboxes', 'project', projectId],
         type: 'all',
+      })
+    },
+  })
+}
+
+/** Make a port public (`exposed`) or private again. */
+export function useUpdateSandboxPort(
+  projectId: string | null | undefined,
+  sandboxId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (params: { port: number; exposed: boolean }) => {
+      const sandboxes = sdk.forProject(projectId!).sandboxes
+      if (params.exposed) {
+        await sandboxes.createPort({ sandboxId: sandboxId!, port: params.port })
+      } else {
+        await sandboxes.deletePort({ sandboxId: sandboxId!, port: params.port })
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.refetchQueries({
+        queryKey: ['sandbox-ports', 'project', projectId, sandboxId],
       })
     },
   })

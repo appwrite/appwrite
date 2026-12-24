@@ -9,21 +9,58 @@
 
 ARG RUST_VERSION=1.100.0
 
-FROM rust:${RUST_VERSION}-slim-bookworm AS builder
+# Empty unless CI supplies kache (https://github.com/kunobi-ninja/kache) as the named contexts of the
+# same names, with its environment as the kache-env secret; the build is then a plain cargo build.
+FROM scratch AS kache
+FROM scratch AS kache-config
+
+FROM rust:${RUST_VERSION}-slim-trixie AS builder
 
 WORKDIR /usr/src/appwrite
 
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-# OpenSSL headers for utopia-auth's RSA keys; the runtime image ships libssl3.
+# OpenSSL headers for utopia-auth's RSA keys (distroless ships libssl3) and libheif + codec plugins
+# for AVIF/HEIC previews. Stage libheif, its plugins and their non-base shared libraries into
+# /opt/heif-libs so the distroless runtime image stays shell-free.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends pkg-config libssl-dev \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends \
+        pkg-config \
+        libssl-dev \
+        libheif-dev \
+        libheif-plugin-dav1d \
+        libheif-plugin-libde265 \
+        libheif-plugin-aomenc \
+        libheif-plugin-x265 \
+    && rm -rf /var/lib/apt/lists/* \
+    && libdir=$(echo /usr/lib/*-linux-gnu) \
+    && mkdir -p "/opt/heif-libs${libdir}/libheif/plugins" \
+    && cp -a "${libdir}/libheif.so.1"* "/opt/heif-libs${libdir}/" \
+    && cp -a "${libdir}/libheif/plugins/"*.so "/opt/heif-libs${libdir}/libheif/plugins/" \
+    && ldd "${libdir}/libheif.so.1" "${libdir}/libheif/plugins/"*.so \
+        | awk '/=>/ {print $3}' | sort -u \
+        | while read -r lib; do \
+            case "$(basename "$lib")" in \
+                libc.so.*|libm.so.*|libmvec.so.*|libgcc_s.so.*|libstdc++.so.*|libz.so.*|libzstd.so.*|ld-linux*) continue ;; \
+            esac; \
+            real=$(readlink -f "$lib"); \
+            cp -a "$lib" "/opt/heif-libs${libdir}/"; \
+            [ "$(basename "$real")" = "$(basename "$lib")" ] || cp -a "$real" "/opt/heif-libs${libdir}/"; \
+        done
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
+COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
 ARG CARGO_PROFILE_RELEASE_LTO
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
@@ -31,16 +68,41 @@ ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/usr/src/appwrite/target \
-    cargo build --release --locked -p appwrite-server \
+    --mount=type=bind,from=kache,target=/opt/kache \
+    --mount=type=bind,from=kache-config,target=/opt/kache-config \
+    --mount=type=secret,id=kache-env,required=false \
+    envfile=/run/secrets/kache-env; [ -f "$envfile" ] || envfile=/dev/null; \
+    xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-server' sh \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
-FROM gcr.io/distroless/cc-debian12:nonroot AS production
+FROM gcr.io/distroless/cc-debian13:nonroot AS production
+
+COPY --from=builder /opt/heif-libs/ /
 
 # Static data shared with the PHP API (same files, same semantics). The
 # Utopia crates embed their own data (domain lists, the Public Suffix List).
+COPY docs/references /usr/src/code/docs/references
+COPY app/config/alerts.json app/config/auth-methods.json app/config/function-frameworks.json /usr/src/code/app/config/
+COPY app/config/variables.json /usr/src/code/app/config/
+COPY app/config/runtime-stages.json app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json /usr/src/code/app/config/
+COPY app/config/locale/codes.json app/config/locale/languages.json app/config/locale/templates.json /usr/src/code/app/config/locale/
+COPY app/config/scopes/project.json app/config/scopes/organization.json /usr/src/code/app/config/scopes/
+COPY app/config/storage/outputs.json /usr/src/code/app/config/storage/
+COPY app/config/avatars/browsers.json app/config/avatars/credit-cards.json app/config/avatars/flags.json /usr/src/code/app/config/avatars/
+COPY app/config/avatars/flags /usr/src/code/app/config/avatars/flags
+COPY app/config/avatars/browsers /usr/src/code/app/config/avatars/browsers
+COPY app/config/avatars/credit-cards /usr/src/code/app/config/avatars/credit-cards
 COPY app/config/storage/logos /usr/src/code/app/config/storage/logos
+COPY app/config/locale/codes.json /usr/src/code/app/config/locale/codes.json
+COPY app/config/locale/phones.json /usr/src/code/app/config/locale/phones.json
+COPY app/config/locale/currencies.json /usr/src/code/app/config/locale/currencies.json
+COPY app/config/locale/languages.json /usr/src/code/app/config/locale/languages.json
+COPY app/config/locale/continents.json /usr/src/code/app/config/locale/continents.json
+COPY app/config/locale/countries.json /usr/src/code/app/config/locale/countries.json
+COPY app/config/locale/eu.json /usr/src/code/app/config/locale/eu.json
 COPY app/config/locale/translations /usr/src/code/app/config/locale/translations
 COPY app/config/locale/templates /usr/src/code/app/config/locale/templates
+COPY app/assets/fonts/inter-v8-latin-regular.ttf /usr/src/code/app/assets/fonts/inter-v8-latin-regular.ttf
 COPY app/assets/security/10k-common-passwords /usr/src/code/app/assets/security/10k-common-passwords
 
 COPY --from=builder /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust

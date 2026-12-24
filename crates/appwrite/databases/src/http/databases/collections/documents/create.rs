@@ -10,64 +10,159 @@ use serde_json::Value as Json;
 use utopia_database::database::{BATCH_SIZE, Hook};
 use utopia_database::value::list;
 use utopia_database::{Document, Value};
-use utopia_http::Response;
-use utopia_validators::object::Nullable;
-use utopia_validators::object::json::Object;
+use utopia_http::{Method, Response};
 
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
 use appwrite_core::unported::refuse;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::api;
 use crate::metadata::{Graph, Metadata};
+use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, Catalog, Refusals, WRITE_LIMITS};
-use crate::{Api, DOCUMENTS_WRITE, model};
+use crate::{Api, DOCUMENTS_WRITE, GROUPS, LABELS, model};
 
-pub const ROUTE: Route = route!(
-    POST "/v1/databases/:databaseId/collections/:collectionId/documents",
+use crate::http::database_fields::{DocumentData, DocumentPermissions};
+use crate::http::databases::collections::documents::get::TransactionId;
+use crate::write::WriteDatabaseId;
+use appwrite_core::params;
+use appwrite_core::platform::params::SdkParameter::{Optional, Required};
+use appwrite_core::platform::params::{ProjectUid, SdkMethod, SdkOptions};
+
+use crate::http::database_fields::Field;
+use appwrite_core::platform::Context;
+use appwrite_core::platform::params::{Input, Parameter, SdkDeprecation};
+
+pub struct CreateId;
+
+impl Parameter for CreateId {
+    fn metadata(&self) -> Json {
+        let mut field = Field::ProjectCustomId.metadata();
+        field["optional"] = Json::Bool(true);
+        field
+    }
+}
+
+impl Input for CreateId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        Ok(context.optional_str(name, "", &write::CustomId(db.max_uid_length()))?.unwrap_or_default())
+    }
+}
+
+/// Bulk creates still run on PHP. Decline before validating the transaction, as before.
+pub struct BulkInput(pub &'static str);
+
+impl Parameter for BulkInput {
+    fn metadata(&self) -> Json {
+        Field::CreateDocuments(self.0).metadata()
+    }
+}
+
+impl Input for BulkInput {
+    type Output = ();
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<()> {
+        if context.param(name).is_some_and(php_std::value::truthy) {
+            return Err(refuse(context, Unported::Bulk));
+        }
+        Ok(())
+    }
+}
+
+params! { Params {
+    database_id: param!("databaseId", WriteDatabaseId, "Database ID."),
+    document_id: param!("documentId", CreateId, "Document ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection). Make sure to define attributes before creating documents."),
+    data: param!("data", DocumentData(r#"{"username":"walter.obrien","email":"walter.obrien@example.com","fullName":"Walter O'Brien","age":30,"isAdmin":false}"#), "Document data as JSON object."),
+    permissions: param!("permissions", DocumentPermissions, "An array of permissions strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    documents: param!("documents", BulkInput(r#"[{"$id":"example1","username":"walter.obrien","email":"walter.obrien@example.com","fullName":"Walter O'Brien","age":30,"isAdmin":false}]"#), "Array of documents data as JSON objects."),
+    transaction_id: param!("transactionId", TransactionId, "Transaction ID for staging the operation."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::POST, "/v1/databases/:databaseId/collections/:collectionId/documents",
     namespace: "databases",
     name: "createDocument",
     sdk: "createDocument",
     scopes: DOCUMENTS_WRITE,
     event: None,
-    audit: ("document.create", "database/{request.databaseId}/collection/{request.collectionId}"),
-    abuse: WRITE_LIMITS,
-    usage: "database/{request.databaseId}/collection/{request.collectionId}",
-    action: action
+    audit: Some(Audit { event: "document.create", resource: "database/{request.databaseId}/collection/{request.collectionId}" }),
+    groups: GROUPS,
+    labels: Labels {
+        usage_resource: "database/{request.databaseId}/collection/{request.collectionId}",
+        abuse: WRITE_LIMITS,
+        dry_run: true,
+        before_auth: Some(crate::write::before_auth),
+        before_abuse: Some(|context| Box::pin(crate::write::check_relationships(context, Api::Collections))),
+        ..LABELS
+    },
+    summary: "Create document",
+    description: "/docs/references/databases/create-document.md",
+    group: "documents",
+    auth: &["Admin", "Session", "Key", "JWT"],
+    content_type: "application/json",
+    params: Params,
+    responses: &[(201, "document")],
+    sdk_options: SdkOptions::Overloads {
+        deprecated: Some(SdkDeprecation { since: "1.8.0", replacement: "tablesDB.createRow" }),
+        summary: None,
+        parameters: &[
+            Required("databaseId"), Required("collectionId"), Required("documentId"), Required("data"),
+            Optional("permissions"), Optional("transactionId"),
+        ],
+        additional: &[SdkMethod {
+            deprecated: Some(SdkDeprecation { since: "1.8.0", replacement: "tablesDB.createRows" }),
+            name: "createDocuments",
+            summary: "Create documents",
+            description: "/docs/references/databases/create-documents.md",
+            auth: &["Admin", "Key"],
+            parameters: &[Required("databaseId"), Required("collectionId"), Required("documents"), Optional("transactionId")],
+            responses: &[(201, "documentList")],
+        }],
+    },
+    serve: Rust(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params {
+        database_id,
+        document_id,
+        collection_id,
+        data,
+        permissions,
+        // Bulk input has already been declined.
+        documents: (),
+        transaction_id,
+    } = params;
+
+    let creation = Creation { database_id, collection_id, document_id, data, permissions, transaction_id };
+
+    create(context, Api::Collections, creation).await
+}
 
 /// The event the action sets.
 const EVENT: &str = "databases.[databaseId].collections.[collectionId].documents.[documentId].create";
 
-/// `POST /v1/databases/:databaseId/collections/:collectionId/documents`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    create(context, Api::Collections).await
+pub(crate) struct Creation {
+    pub database_id: String,
+    pub collection_id: String,
+    pub document_id: String,
+    pub data: Json,
+    pub permissions: Option<Vec<String>>,
+    pub transaction_id: Option<String>,
 }
 
 /// `Documents\Create::action()` for one document: `data` created as `documentId` (`rowId`), with
-/// `permissions`, or all of them for the caller when none are given.
-pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
-    write::transaction_param(context)?;
+/// `permissions`, or all of them for the caller when none are given; staged in `transactionId`
+/// when one is named.
+pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: Creation) -> Result<Response> {
+    let Creation { database_id, collection_id, document_id, data, permissions, transaction_id } = creation;
     let db = context.db()?;
-    let uid = api::uid(&db);
-    let database_id = context.required_str("databaseId", &uid)?;
-    let document_id =
-        context.optional_str(api.resource_param(), "", &write::CustomId(db.max_uid_length()))?.unwrap_or_default();
-    let collection_id = context.required_str(api.group_param(), &uid)?;
-    let data = context.optional("data", Json::Array(Vec::new()), &Object::default())?;
-    let permissions = context.optional("permissions", Json::Null, &Nullable(write::PermissionsParam::new()))?;
-    // `documents` (`rows`): a bulk create, which PHP validates and serves.
-    if context.param(api.sdk_group()).is_some_and(php_std::value::truthy) {
-        return Err(refuse(context, Unported::Bulk));
-    }
-    let transaction_id = context.optional("transactionId", Json::Null, &Nullable(uid))?;
-
     let mut data = write::data(&data);
-    let permissions: Option<Vec<String>> = match &permissions {
-        Json::Array(items) => Some(items.iter().filter_map(Json::as_str).map(str::to_owned).collect()),
-        _ => None,
-    };
     let (missing, noun) = match api {
         Api::Collections => (ErrorType::DocumentMissingData, "Document"),
         Api::Tables => (ErrorType::RowMissingData, "Row"),
@@ -82,14 +177,17 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
         ));
     }
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
-    if !transaction_id.is_null() {
-        return Err(refuse(context, Unported::Transaction));
+    let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
+    // A key can stage scalar fields without consulting the transaction's
+    // related rows. Leave nested ID generation and staged authorization to PHP.
+    if transaction_id.is_some()
+        && parents.has_relationships()
+        && (!context.is_key()
+            || write::relationships(&parents.collection).iter().any(|(name, _)| data.contains_key(&key(name))))
+    {
+        return Err(context.refuse(Unported::Transaction));
     }
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
-        return Err(refuse(context, Unported::DedicatedDatabase));
-    };
+    let databases_db = write::open_write_database(context, &parents.database).await?;
     let graph = Graph::load(&db, &parents, true).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata))?;
@@ -124,48 +222,84 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     };
     document.put("$permissions", list(permissions.iter().map(|p| Value::from(p.as_str()))));
 
+    if let Some(transaction_id) = &transaction_id {
+        let transaction = staging::transaction(context, &db, transaction_id).await?;
+        let not_ready = || Error::new(ErrorType::TransactionNotReady);
+        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        if !privileged {
+            databases_db
+                .authorize_create(&parents.table, &document, None)
+                .await
+                .map_err(|error| staging::refused(error, api, &collection_id))?;
+        }
+        let log = staging::log(&parents, &transaction, Some(&id), "create", document.array_copy());
+        staging::stage(context, &db, transaction_id, vec![log], max).await?;
+        let answer = staging::answer(api, &id, &collection_id, &database_id, &[document.as_array()]);
+        let mut response = model::render_document(context.render(), api, answer)?;
+        response.set_status(StatusCode::CREATED);
+        return Ok(response);
+    }
+
     write::validate_timestamps(api, document.as_array(), &databases_db)?;
     let writes = write::writes(&parents.collection, &[document.as_array()], &mut catalog).await?;
 
     let table = parents.table.clone();
     let relationships = parents.has_relationships();
-    let created = databases_db
-        .with_preserve_dates(true, async {
-            let mut created: Vec<Document> = Vec::new();
-            let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                created.push(document);
-                Ok(())
-            };
-            if relationships {
-                // Each attempt writes a fresh copy: the database changes what it writes.
-                let created = std::sync::Mutex::new(Vec::new());
-                databases_db
-                    .with_transaction(|| {
-                        let document = document.clone();
-                        let (databases_db, table, created) = (&databases_db, &table, &created);
-                        async move {
-                            let mut written: Vec<Document> = Vec::new();
-                            let mut collect =
-                                |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                                    written.push(document);
-                                    Ok(())
-                                };
-                            databases_db
-                                .create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect))
-                                .await?;
-                            *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
+    let insert = databases_db.with_preserve_dates(true, async {
+        let mut created: Vec<Document> = Vec::new();
+        let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+            created.push(document);
+            Ok(())
+        };
+        if relationships {
+            // Each attempt writes a fresh copy: the database changes what it writes.
+            let created = std::sync::Mutex::new(Vec::new());
+            databases_db
+                .with_transaction(|| {
+                    let document = document.clone();
+                    let (databases_db, table, created) = (&databases_db, &table, &created);
+                    async move {
+                        let mut written: Vec<Document> = Vec::new();
+                        let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+                            written.push(document);
                             Ok(())
-                        }
-                    })
-                    .await?;
-                return Ok(created.into_inner().unwrap_or_else(|e| e.into_inner()));
-            }
-            databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
-            Ok(created)
-        })
-        .await;
+                        };
+                        databases_db.create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect)).await?;
+                        *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
+                        Ok(())
+                    }
+                })
+                .await?;
+            return Ok(created.into_inner().unwrap_or_else(|e| e.into_inner()));
+        }
+        databases_db.create_documents(&table, vec![document.clone()], BATCH_SIZE, Some(&mut collect)).await?;
+        Ok(created)
+    });
+    // Keep the nested relationship transaction off the stack through the receipt scopes.
+    let commit = crate::readback::Commit::default();
+    let slot = crate::readback::sample(context);
+    let write = crate::receipt::record_with_commit(
+        context,
+        &parents,
+        &databases_db,
+        Box::pin(insert),
+        |batch| batch.first(),
+        crate::receipt::Row { id: Some(&id), ..Default::default() },
+        commit.observer(context, slot.is_ok()),
+    );
+    let (created, snapshot) = if slot.is_ok() {
+        crate::readback::capture_nested(
+            context.extension(),
+            &parents.table,
+            utopia_database::database::readback::capture(write),
+        )
+        .await
+    } else {
+        (write.await, None)
+    };
     let mut created = match created {
         Ok(created) => created,
+        Err(error) if write::lost_lock(&error) => return Err(Error::contention(&error)),
         Err(error) => {
             let refusals = Refusals {
                 api,
@@ -185,12 +319,13 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
     context.resource_metric(write::METRIC_WRITES, writes.max(1), "database", parents.database.id(), &database_sequence);
 
     let created_id = created.id().to_owned();
-    context.events.event = Some(EVENT.to_owned());
-    context.events.payload = Some(model::payload(api, created.clone()));
-    context.events.sensitive = write::sensitive(&parents.collection);
-    write::event(context, &parents, &database_id, &created_id);
-    let mut response = model::document(context, api, created);
+    let (mut response, payload) = model::render_written(context.render(), api, created)?;
     response.set_status(StatusCode::CREATED);
+    commit.schedule(&mut response, slot, snapshot.filter(|row| row.is_target(&parents.table, &created_id)));
+    context.events().event = Some(EVENT.to_owned());
+    context.events().payload = Some(payload);
+    context.events().sensitive = write::sensitive(&parents.collection);
+    write::publish_event(context, &parents, &database_id, &created_id);
     Ok(response)
 }
 

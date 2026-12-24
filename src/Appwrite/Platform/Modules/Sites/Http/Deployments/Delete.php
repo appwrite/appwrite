@@ -17,12 +17,12 @@ use Appwrite\Vcs\Factory as VcsFactory;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Transaction as TransactionException;
+use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\Storage\Device;
 
 class Delete extends Action
 {
@@ -68,7 +68,6 @@ class Delete extends Action
             ->inject('dbForProject')
             ->inject('publisherForDeletes')
             ->inject('queueForEvents')
-            ->inject('deviceForSites')
             ->inject('deployments')
             ->inject('project')
             ->inject('dbForPlatform')
@@ -85,7 +84,6 @@ class Delete extends Action
         Database $dbForProject,
         DeletePublisher $publisherForDeletes,
         Event $queueForEvents,
-        Device $deviceForSites,
         Deployments $deployments,
         Document $project,
         Database $dbForPlatform,
@@ -113,29 +111,30 @@ class Delete extends Action
         // Read under the row lock the screenshots worker's update also takes: its screenshot IDs are
         // either in the snapshot the Deletes worker gets, or the worker finds the deployment gone.
         $snapshot = $deployment;
-        try {
-            $dbForProject->withTransaction(function () use ($dbForProject, $deployment, &$snapshot) {
-                $snapshot = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
+        $attempts = 0;
+        while (true) {
+            try {
+                $dbForProject->withTransaction(function () use ($dbForProject, $deployment, $attempts, &$snapshot) {
+                    $current = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
 
-                if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
-                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+                    // An attempt whose commit result is unknown may have deleted it already: its locked read is the snapshot
+                    if ($attempts > 0 && $current->isEmpty()) {
+                        return;
+                    }
+
+                    $snapshot = $current;
+
+                    if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
+                        throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
+                    }
+                });
+
+                break;
+            } catch (TransactionException | UnconfirmedException $exception) {
+                if (++$attempts >= 3) {
+                    throw $exception;
                 }
-            });
-        } catch (TransactionException) {
-            // If the delete committed, the last locked read is the snapshot; otherwise lock and read again to delete.
-            $dbForProject->withTransaction(function () use ($dbForProject, $deployment, &$snapshot) {
-                $current = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
-
-                if ($current->isEmpty()) {
-                    return;
-                }
-
-                $snapshot = $current;
-
-                if (!$dbForProject->deleteDocument('deployments', $deployment->getId())) {
-                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from DB');
-                }
-            });
+            }
         }
 
         if (!$snapshot->isEmpty()) {
@@ -176,12 +175,6 @@ class Delete extends Action
                 'deploymentScreenshotLight' => '',
                 'deploymentCreatedAt' => '',
             ])));
-        }
-
-        if (!empty($deployment->getAttribute('sourcePath', ''))) {
-            if (!($deviceForSites->delete($deployment->getAttribute('sourcePath', '')))) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from storage');
-            }
         }
 
         // The provider stops offering the deployed resource's links

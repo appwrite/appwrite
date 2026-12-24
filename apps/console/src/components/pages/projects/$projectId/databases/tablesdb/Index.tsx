@@ -15,6 +15,7 @@ import { X, Plus } from 'lucide-react'
 import { Calendar, Hash } from 'lucide-react'
 import { useT } from '@/lib/i18n/translate'
 import { IndexTypeSelect } from '../_components/IndexTypeSelect'
+import { storesRelatedRowId } from '@/lib/database-relationship-values'
 import type { CollectionIndexType } from '@/lib/databases/collection-index-types'
 
 export type IndexType = CollectionIndexType
@@ -109,12 +110,13 @@ export function IndexDrawer({
           ['point', 'linestring', 'polygon'].includes(col.type) && !col.array,
       )
     } else {
-      // All non-relationship, non-spatial, non-array columns + system fields
-      const regularColumns = availableColumns.filter(
-        (col) =>
-          col.type !== 'relationship' &&
-          !['point', 'linestring', 'polygon'].includes(col.type) &&
-          !col.array, // Exclude array columns - not supported for indexes
+      const indexesRelationships =
+        formData.type === 'key' || formData.type === 'unique'
+      const regularColumns = availableColumns.filter((col) =>
+        col.type === 'relationship'
+          ? indexesRelationships && storesRelatedRowId(col)
+          : !['point', 'linestring', 'polygon'].includes(col.type) &&
+            !col.array,
       )
       return [
         ...SYSTEM_FIELDS.map((sf) => ({ ...sf, required: true, array: false })),
@@ -143,11 +145,8 @@ export function IndexDrawer({
       }
 
       setSuggestedKey(suggested)
-      if (!formData.key) {
-        setFormData((prev) => ({ ...prev, key: suggested }))
-      }
+      setFormData((prev) => (prev.key ? prev : { ...prev, key: suggested }))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.columns, existingIndexes, isEditMode])
 
   // Initialize form data from index
@@ -158,7 +157,7 @@ export function IndexDrawer({
           column: col,
           order:
             indexOrder(index.orders[idx]) ||
-            (formData.type === 'spatial' ? null : 'ASC'),
+            (index.type === 'spatial' ? null : 'ASC'),
           length: (index.lengths && index.lengths[idx]) || null,
         }),
       )
@@ -181,7 +180,6 @@ export function IndexDrawer({
       setSuggestedKey('')
       setErrors({})
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, open])
 
   // Reset columns when type changes

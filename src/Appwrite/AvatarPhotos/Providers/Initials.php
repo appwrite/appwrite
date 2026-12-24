@@ -17,6 +17,11 @@ class Initials extends Photo
 {
     private const FONT_PATH = '/app/assets/fonts/inter-v8-latin-regular.ttf';
     private const DEFAULT_SIZE = 500;
+    private const array NUMBERS = [
+        \IntlChar::CHAR_CATEGORY_DECIMAL_DIGIT_NUMBER,
+        \IntlChar::CHAR_CATEGORY_LETTER_NUMBER,
+        \IntlChar::CHAR_CATEGORY_OTHER_NUMBER,
+    ];
 
     public function __construct(
         private readonly string $background = '',
@@ -102,10 +107,18 @@ class Initials extends Photo
         // Fallback: split on underscores when there is no space
         $words = (\count($words) === 1) ? \explode('_', $words[0]) : $words;
 
-        return \array_values(\array_filter(
-            $words,
-            fn (string $word) => \preg_match('/^[\p{L}\p{N}]/u', $word) === 1,
-        ));
+        return \array_values(\array_filter($words, $this->startsWithLetterOrNumber(...)));
+    }
+
+    private function startsWithLetterOrNumber(string $word): bool
+    {
+        if ($word === '' || !\mb_check_encoding($word, 'UTF-8')) {
+            return false;
+        }
+
+        $first = \mb_substr($word, 0, 1);
+
+        return \IntlChar::isalpha($first) || \in_array(\IntlChar::charType($first), self::NUMBERS, true);
     }
 
     /**

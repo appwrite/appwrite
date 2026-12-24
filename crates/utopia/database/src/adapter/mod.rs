@@ -56,10 +56,13 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+pub(crate) mod dsn;
 #[cfg(feature = "mongo")]
 pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
+
+pub use dsn::connect;
 
 use std::any::Any;
 use std::future::Future;
@@ -385,6 +388,9 @@ pub struct Find {
     pub cursor_direction: CursorDirection,
     /// The permission the rows are read under (`$forPermission`).
     pub for_permission: PermissionType,
+    /// Whether to lock the rows found until the transaction ends
+    /// (`$forUpdate`).
+    pub for_update: bool,
 }
 
 impl Default for Find {
@@ -397,6 +403,7 @@ impl Default for Find {
             cursor: Array::new(),
             cursor_direction: CursorDirection::After,
             for_permission: PermissionType::Read,
+            for_update: false,
         }
     }
 }
@@ -636,7 +643,11 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
-    // ---- What the adapter offers -------------------------------------
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
 
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
@@ -647,6 +658,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// Whether the adapter supports `capability` (`supports()`).
     fn supports(&self, capability: Capability) -> bool {
         self.capabilities().contains(capability)
+    }
+
+    /// Whether every handle over one cache reads the same rows, so reads of a row at the same
+    /// time may answer each other. False for an adapter that answers from writes of its own.
+    fn shares_reads(&self) -> bool {
+        true
     }
 
     /// The adapter's limits (`limits()`), built once per shared-tables mode.
@@ -723,8 +740,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn upserts(&self) -> Option<&dyn Upserts> {
         None
     }
-
-    // ---- Settings ------------------------------------------------------
 
     /// `setAuthorization()`.
     fn set_authorization(&self, authorization: Arc<Authorization>) {
@@ -908,8 +923,6 @@ pub trait Adapter: Send + Sync + 'static {
         hooks.iter().fold(row, |row, hook| hook.decorate_row(row, &metadata))
     }
 
-    // ---- Transactions --------------------------------------------------
-
     /// Starts a transaction, or a savepoint inside one.
     async fn start_transaction(&self) -> Result<bool>;
 
@@ -931,12 +944,31 @@ pub trait Adapter: Send + Sync + 'static {
         self.state().lock().in_transaction > 0
     }
 
+    /// Whether a read for update now keeps its row until the transaction
+    /// ends, so no other write can delete it first. `false` when unknown.
+    /// No PHP counterpart.
+    fn locks_rows(&self) -> bool {
+        false
+    }
+
+    /// The engine behind this adapter, for diagnostics only: `postgres`, `mariadb`, `mysql`,
+    /// `sqlite`, `mongodb` or `memory`, and `unknown` for one that does not say. No PHP counterpart.
+    fn engine_name(&self) -> &'static str {
+        "unknown"
+    }
+
     /// The connections a read could be lent right now without waiting, of how many the pool
     /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
     /// inside a transaction (its calls share the pinned one). A caller that would run reads at
     /// once asks first, so it does not wait on a busy pool for a second connection. No PHP
     /// counterpart: PHP never reads at once.
     fn spare_connections(&self) -> Option<Spare> {
+        None
+    }
+
+    /// How long the adapter makes a call wait for a connection before it fails: `None` for an
+    /// adapter that is no pool. No PHP counterpart.
+    fn connection_timeout(&self) -> Option<std::time::Duration> {
         None
     }
 
@@ -980,8 +1012,6 @@ pub trait Adapter: Send + Sync + 'static {
         crate::connection::is_lost(error)
     }
 
-    // ---- Databases -----------------------------------------------------
-
     /// Creates a database (`create()`).
     async fn create(&self, name: &str) -> Result<bool>;
 
@@ -999,8 +1029,6 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Deletes a database (`delete()`).
     async fn delete(&self, name: &str) -> Result<bool>;
-
-    // ---- Collections ---------------------------------------------------
 
     /// Creates a collection's storage (`createCollection()`).
     async fn create_collection(&self, collection: &str, attributes: &[Attribute], indexes: &[Index]) -> Result<bool>;
@@ -1036,8 +1064,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn count_of_indexes(&self, collection: &Collection) -> Result<i64> {
         Ok(collection.indexes()?.len() as i64 + self.limits().default_indexes)
     }
-
-    // ---- Attributes ----------------------------------------------------
 
     /// Adds an attribute's column (`createAttribute()`).
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool>;
@@ -1078,8 +1104,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// (`getColumnType()`).
     fn column_type(&self, attribute: &Attribute) -> Result<Option<String>>;
 
-    // ---- Indexes -------------------------------------------------------
-
     /// Creates an index (`createIndex()`): `attribute_types` maps each
     /// attribute to its type, `collation` each to its collation.
     async fn create_index(
@@ -1093,10 +1117,17 @@ pub trait Adapter: Send + Sync + 'static {
     /// Drops an index (`deleteIndex()`).
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool>;
 
+    /// The lowercased keys of the indexes listed by the definitions of the
+    /// collection a tenant other than `owner` holds, under shared tables on
+    /// an adapter that names an index by its key alone, so the one physical
+    /// index of each key serves those tenants too (`getSharedIndexes()`).
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let _ = (collection, owner);
+        Ok(Vec::new())
+    }
+
     /// Renames an index (`renameIndex()`).
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool>;
-
-    // ---- Documents -----------------------------------------------------
 
     /// Stores a new document (`createDocument()`).
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document>;
@@ -1122,6 +1153,21 @@ pub trait Adapter: Send + Sync + 'static {
         document: Document,
         skip_permissions: bool,
     ) -> Result<Document>;
+
+    /// Update a validated document with the keys the caller supplied and
+    /// any generated update timestamp. Adapters that require the complete
+    /// row retain the ordinary update path.
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        skip_permissions: bool,
+    ) -> Result<Document> {
+        let _ = requested;
+        self.update_document(collection, id, document, skip_permissions).await
+    }
 
     /// Applies `updates` to `documents` (`updateDocuments()`);
     /// `skip_permissions` are the ids whose permissions the update keeps.
@@ -1267,8 +1313,19 @@ pub enum TransactionStrategy {
 
 /// The body of a transaction an [`Adapter::transaction_scope`] runs: given
 /// the adapter the transaction runs on, it runs [`with_transaction`]'s
-/// attempts there and says whether they succeeded.
-pub type TransactionBody<'a> = Box<dyn FnOnce(Arc<dyn Adapter>) -> BoxFuture<'a, bool> + Send + 'a>;
+/// attempts there and says how they ended.
+pub type TransactionBody<'a> = Box<dyn FnOnce(Arc<dyn Adapter>) -> BoxFuture<'a, TransactionEnd> + Send + 'a>;
+
+/// How the attempts of a [`TransactionBody`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransactionEnd {
+    /// The callback's result was returned.
+    pub succeeded: bool,
+    /// Writes of the transaction are or may be stored: it committed, its
+    /// commit could not be confirmed ([`Kind::Unconfirmed`]), or it ran
+    /// without a transaction ([`TransactionStrategy::Direct`]).
+    pub applied: bool,
+}
 
 /// Runs `callback` in a transaction (`withTransaction()`): commits when it
 /// succeeds, rolls back when it fails, and runs it again after a failure
@@ -1288,17 +1345,43 @@ where
     Fut: Future<Output = Result<T>> + Send,
     T: Send,
 {
+    with_commit_observer(adapter, &|_| {}, callback).await
+}
+
+/// Report an outer commit or an uncertain outcome before a retry
+/// can replace its result. The observer never controls the retry decision.
+pub(crate) async fn with_commit_observer<A, T, F, Fut>(
+    adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
+    callback: F,
+) -> Result<T>
+where
+    A: Adapter + ?Sized,
+    F: FnMut() -> Fut + Send,
+    Fut: Future<Output = Result<T>> + Send,
+    T: Send,
+{
     let mut slot: Option<Result<T>> = None;
     let mut callback = Some(callback);
     let scope = {
         let (slot, callback) = (&mut slot, &mut callback);
         let body: TransactionBody<'_> = Box::new(move |inner: Arc<dyn Adapter>| {
             Box::pin(async move {
-                let Some(callback) = callback.take() else { return false };
-                let result = attempts(&*inner, callback).await;
+                let Some(callback) = callback.take() else {
+                    return TransactionEnd { succeeded: false, applied: false };
+                };
+                let result = attempts(&*inner, observer, callback).await;
                 let succeeded = result.is_ok();
+                let applied = match &result {
+                    Ok(_) => true,
+                    Err(error) if error.kind() == Kind::Unconfirmed => true,
+                    Err(_) => !matches!(
+                        inner.transaction_strategy().await,
+                        Ok(TransactionStrategy::Savepoints | TransactionStrategy::Sessions { .. })
+                    ),
+                };
                 *slot = Some(result);
-                succeeded
+                TransactionEnd { succeeded, applied }
             })
         });
         match adapter.transaction_scope(body) {
@@ -1312,7 +1395,7 @@ where
             slot.unwrap_or_else(|| Err(Error::transaction("Failed to execute transaction")))
         }
         None => match callback.take() {
-            Some(callback) => attempts(adapter, callback).await,
+            Some(callback) => attempts(adapter, observer, callback).await,
             None => Err(Error::transaction("Failed to execute transaction")),
         },
     }
@@ -1327,16 +1410,32 @@ async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
     begun
 }
 
+/// Whether `error`, or a cause of it, is the engine's answer that it rolled
+/// the transaction back: SQLSTATE class 40 (a deadlock, a serialization
+/// failure), except `40003`, which leaves the result open.
+pub(crate) fn rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == Kind::Driver && cause.state().is_some_and(|state| state.starts_with("40") && state != "40003")
+    })
+}
+
 /// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
-async fn commit<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
+async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool) + Sync)>) -> Result<bool> {
     let started = std::time::Instant::now();
     let committed = adapter.commit_transaction().await;
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
+    if let Some(observer) = observer {
+        match &committed {
+            Err(error) if rolled_back(error) => {}
+            Ok(true) => observer(true),
+            Ok(false) | Err(_) => observer(false),
+        }
+    }
     committed
 }
 
 /// The attempts of [`with_transaction`] on `adapter`.
-async fn attempts<A, T, F, Fut>(adapter: &A, mut callback: F) -> Result<T>
+async fn attempts<A, T, F, Fut>(adapter: &A, observer: &(dyn Fn(bool) + Sync), mut callback: F) -> Result<T>
 where
     A: Adapter + ?Sized,
     F: FnMut() -> Fut,
@@ -1347,7 +1446,15 @@ where
         TransactionStrategy::Savepoints => {}
         TransactionStrategy::Direct => return callback().await,
         TransactionStrategy::Sessions { conflict_code, conflict_retries, conflict_wait } => {
-            return with_session_transaction(adapter, callback, conflict_code, conflict_retries, conflict_wait).await;
+            return with_session_transaction(
+                adapter,
+                observer,
+                callback,
+                conflict_code,
+                conflict_retries,
+                conflict_wait,
+            )
+            .await;
         }
     }
     let (depth, enclosed) = {
@@ -1378,7 +1485,7 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            commit(adapter).await?;
+            commit(adapter, outermost.then_some(observer)).await?;
             Ok(value)
         }
         .await;
@@ -1424,6 +1531,7 @@ where
 /// [`TransactionStrategy::Sessions`]: PHP's `Mongo::withTransaction()` loop.
 async fn with_session_transaction<A, T, F, Fut>(
     adapter: &A,
+    observer: &(dyn Fn(bool) + Sync),
     mut callback: F,
     conflict_code: i64,
     conflict_retries: u32,
@@ -1450,7 +1558,8 @@ where
         let result: Result<T> = async {
             begin(adapter).await?;
             let value = callback().await?;
-            commit(adapter).await?;
+            // Nested session writes use TransactionStrategy::Direct.
+            commit(adapter, Some(observer)).await?;
             Ok(value)
         }
         .await;
@@ -1497,6 +1606,27 @@ pub trait Casting: Send + Sync {
 
     /// A datetime string as the value the engine compares stored datetimes
     /// with (`castDatetime()`).
+    fn cast_datetime(&self, value: &str) -> Result<Value>;
+
+    /// The same conversions, when they need nothing of the connection but its schema mode: a pool
+    /// then converts with them and checks no connection out.
+    fn conversion(&self) -> Option<&'static dyn Conversion> {
+        None
+    }
+}
+
+/// The conversions of a [`Casting`] adapter without a connection. `defined` is whether the
+/// connection would answer [`Capability::DefinedAttributes`].
+///
+/// Not in PHP.
+pub trait Conversion: Send + Sync {
+    /// [`Casting::cast_before`].
+    fn cast_before(&self, defined: bool, collection: &Collection, document: Document) -> Result<Document>;
+
+    /// [`Casting::cast_after`].
+    fn cast_after(&self, defined: bool, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>>;
+
+    /// [`Casting::cast_datetime`].
     fn cast_datetime(&self, value: &str) -> Result<Value>;
 }
 
@@ -1689,6 +1819,39 @@ pub(crate) fn regex_matched(
         Ok(r) => Ok(matches!(r.value, php_std::pcre::Value::Int(1))),
         Err(_) => Ok(false),
     }
+}
+
+/// The lowercased `$id` of each index a stored index list holds, given as
+/// its JSON text or as an array (`indexKeys()`).
+#[cfg(any(feature = "memory", feature = "mariadb", feature = "mongo", feature = "redis"))]
+pub(crate) fn index_keys(indexes: &Value) -> Vec<String> {
+    let decoded;
+    let indexes = match indexes {
+        Value::Str(text) => {
+            decoded = php_std::json::decode_ext::<crate::value::Ext>(
+                text.as_bytes(),
+                Some(true),
+                php_std::json::DEFAULT_DEPTH,
+                php_std::json::Flags::NONE,
+            )
+            .unwrap_or(Value::Null);
+            &decoded
+        }
+        other => other,
+    };
+    let Value::Array(indexes) = indexes else {
+        return Vec::new();
+    };
+    indexes
+        .values()
+        .filter_map(|index| match index {
+            Value::Array(index) => match index.get_str(crate::document::ID) {
+                Some(Value::Str(key)) => Some(String::from_utf8_lossy(key.as_bytes()).to_ascii_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// The sum of the numeric values of a Memory or Redis read (`sum()`): the

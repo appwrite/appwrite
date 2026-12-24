@@ -287,6 +287,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Email is required': 'メールは必須です',
   'Enable auto renewal': '自動更新を有効化',
   'Enable budget cap': '予算上限を有効化',
+  'Enable WHOIS privacy': 'WHOIS プライバシーを有効化',
   'Enter coupon code': 'クーポンコードを入力',
   'Enter domain name': 'ドメイン名を入力',
   'Enter organization name': '組織名を入力',
@@ -342,6 +343,55 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Failed to start transfer out': '転出の開始に失敗しました',
   'Failed to transfer domain': 'ドメインの移管に失敗しました',
   'Failed to update auto renewal': '自動更新の更新に失敗しました',
+  'Failed to update WHOIS privacy': 'WHOIS プライバシーの更新に失敗しました',
+  'Could not load this setting. Try again later.':
+    'この設定を読み込めませんでした。後でもう一度お試しください。',
+  'Turning it on takes a few hours. Your domain keeps working.':
+    '有効になるまで数時間かかります。その間もドメインは利用できます。',
+  'Turning on': '有効化中',
+  'This takes a few hours. Your domain keeps working.':
+    '数時間かかります。その間もドメインは利用できます。',
+  'Turn it off before you delete this domain, transfer it out or change its nameservers. Turning it off takes at least a day.':
+    'ドメインの削除、他社への移管、ネームサーバーの変更を行う前に無効にしてください。無効になるまで 1 日以上かかります。',
+  'Turning off': '無効化中',
+  "This can take a day or more. Until it is off, you can't delete this domain, transfer it out or change its nameservers.":
+    '1 日以上かかることがあります。無効になるまで、ドメインの削除、他社への移管、ネームサーバーの変更はできません。',
+  'DNSSEC is turning on': 'DNSSEC を有効にしています',
+  'DNSSEC is turning off': 'DNSSEC を無効にしています',
+  'Failed to update DNSSEC': 'DNSSEC の更新に失敗しました',
+  "Sign this domain's DNS records, so that forged DNS answers can be detected and rejected.":
+    'このドメインの DNS レコードに署名し、偽造された DNS 応答を検出して拒否できるようにします。',
+  'Domain Protection': 'ドメイン保護',
+  'Protect visitors from being sent to a fake copy of your site. Includes DNSSEC, which signs your DNS records.':
+    '訪問者がサイトの偽物に誘導されるのを防ぎます。DNS レコードに署名する DNSSEC が含まれます。',
+  'Charged now until this domain expires, then every year with it.':
+    '今回はドメインの有効期限までの分が請求され、以降は毎年ドメインと一緒に請求されます。',
+  'Renews every year with this domain.':
+    '毎年このドメインと一緒に更新されます。',
+  'It stays on until this domain renews. DNSSEC then turns off in steps that keep your domain working.':
+    'このドメインが更新されるまで有効です。その後、ドメインを稼働させたまま DNSSEC が段階的に無効になります。',
+  'It stays on until this domain renews, and is not charged again. DNSSEC then turns off in steps that keep your domain working.':
+    'このドメインが更新されるまで有効で、再度請求されることはありません。その後、ドメインを稼働させたまま DNSSEC が段階的に無効になります。',
+  'You pay now for the time until this domain expires. After that, it is charged every year when the domain renews.':
+    '今回はドメインの有効期限までの分をお支払いいただきます。以降は毎年、ドメインの更新時に請求されます。',
+  'Enable Domain Protection': 'ドメイン保護を有効にする',
+  'Cancel Domain Protection': 'ドメイン保護を解約する',
+  'Domain Protection has been enabled': 'ドメイン保護を有効にしました',
+  'Domain Protection stays on': 'ドメイン保護は継続されます',
+  'Domain Protection will end when this domain renews':
+    'ドメイン保護はこのドメインの更新時に終了します',
+  'The payment was cancelled': '支払いをキャンセルしました',
+  'Cancel payment': '支払いをキャンセル',
+  'Cancel add-on': 'アドオンを解約',
+  '{price}/year': '{price}/年',
+  'Enable DNSSEC': 'DNSSEC を有効化',
+  'Available when this domain uses Appwrite nameservers.':
+    'このドメインが Appwrite のネームサーバーを使用している場合に利用できます。',
+  'WHOIS privacy': 'WHOIS プライバシー',
+  'WHOIS privacy has been disabled': 'WHOIS プライバシーを無効にしました',
+  'WHOIS privacy has been enabled': 'WHOIS プライバシーを有効にしました',
+  "Hide the registrant's contact details from public WHOIS lookups. Free, for domain extensions that support it.":
+    '登録者の連絡先情報を公開 WHOIS 検索で非表示にします。対応するドメイン拡張子では無料です。',
   'Failed to update backup payment method':
     'バックアップ支払い方法の更新に失敗しました',
   'Failed to update billing address': '請求先住所の更新に失敗しました',
@@ -856,6 +906,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初の DNS レコードを追加してください',
   'Add your first app to share it with other organizations.':
     '他の組織と共有するには、最初のアプリを追加してください。',
+  'All resources except team management.':
+    'チーム管理を除くすべてのリソース。',
+  'Full control over all aspects including team management.':
+    'チーム管理を含むすべての項目を完全に管理できます。',
   'All resources except team management and billing writes.':
     'チーム管理と請求の書き込みを除くすべてのリソース。',
   'Allow OAuth2 Device Authorization Grant (RFC 8628).':
@@ -1399,6 +1453,13 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Expires tomorrow': '明日期限切れ',
   'Nameservers not pointed to Appwrite':
     'ネームサーバーが Appwrite を指していません',
+  'Registrant verification pending': '登録者の確認待ち',
+  'Registrant verification overdue': '登録者の確認期限切れ',
+  "Verify the registrant's email address": '登録者のメールアドレスを確認してください',
+  'A verification link was sent to {email}. Open it by {date}, or the domain can be suspended.':
+    '{email} に確認リンクを送信しました。{date} までに開かない場合、ドメインが停止されることがあります。',
+  'A verification link was sent to {email} and was due by {date}. The domain can be suspended until the link is opened.':
+    '{email} に送信した確認リンクの期限は {date} でした。リンクが開かれるまで、ドメインが停止されることがあります。',
   'Appwrite nameservers': 'Appwrite のネームサーバー',
   'External nameservers': '外部のネームサーバー',
   Network: 'ネットワーク',
@@ -1994,4 +2055,140 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Invoices are in billing.': '請求書は「請求」で確認できます。',
   'Now included': 'プランに含まれるもの',
   'Go to organization': '組織へ移動',
+
+  // Compliance page (/compliance)
+  'You aren\'t a member of any organization yet.':
+    'まだどの組織にも所属していません。',
+  'Agreements and guides':
+    '契約とガイド',
+  'Everything your legal and security teams usually ask for.':
+    '法務チームやセキュリティチームから求められる資料をまとめています。',
+  'Sign it and send a copy to':
+    '署名のうえ、写しを次の宛先に送付してください:',
+  'Need more for your security review?':
+    'セキュリティレビューにさらに資料が必要ですか?',
+  'Explore Enterprise':
+    'Enterprise を見る',
+  'HIPAA on Appwrite':
+    'Appwrite と HIPAA',
+  'Shared responsibilities and how to set up projects that store PHI.':
+    '責任分担と、PHI を保存するプロジェクトの設定方法。',
+  'Read the guide':
+    'ガイドを読む',
+  'How Appwrite processes personal data of EU residents on your behalf.':
+    'Appwrite がお客様に代わって EU 居住者の個人データを処理する方法。',
+  'How data is encrypted in transit and at rest.':
+    '転送中および保存時のデータ暗号化の仕組み。',
+  'Only organization owners can manage compliance.':
+    'コンプライアンスを管理できるのは組織のオーナーのみです。',
+  'Ends with this billing cycle':
+    '今回の請求期間の終了とともに終了',
+  'Waiting for payment confirmation':
+    '支払いの確認待ち',
+  'Review payment':
+    '支払いを確認',
+  'Not on this plan':
+    '現在のプランでは利用不可',
+  'Requires a plan upgrade':
+    'プランのアップグレードが必要',
+  'Contact sales to add a BAA':
+    'BAA の追加は営業にお問い合わせください',
+  'What the audit covers and how to add the report to an organization.':
+    '監査の対象範囲と、組織にレポートを追加する方法。',
+  'Paid add-on':
+    '有料アドオン',
+  'Priced and enabled by sales':
+    '料金設定と有効化は営業が担当',
+  'Request add-on':
+    'アドオンを依頼',
+  'Add a business associate agreement, single sign-on, or the SOC 2 report to any of your organizations, and get the documents your security review needs.':
+    'どの組織にもビジネスアソシエイト契約、シングルサインオン、SOC 2 レポートを追加でき、セキュリティレビューに必要な書類も入手できます。',
+  'Add the BAA to each organization that stores, processes, or transmits protected health information (PHI), single sign-on to sign your team in through your identity provider, and the SOC 2 report when your customers or auditors ask for it.':
+    '保護対象保健情報 (PHI) を保存、処理、または送信する組織には BAA を、チームが自社の ID プロバイダー経由でサインインできるようにするにはシングルサインオンを、顧客や監査人から求められた場合は SOC 2 レポートを追加してください。',
+  'Each add-on is billed to its organization\'s subscription. You\'ll see the price before you confirm. Only organization owners can enable add-ons.':
+    '各アドオンはその組織のサブスクリプションに請求されます。料金は確定前に表示されます。アドオンを有効にできるのは組織のオーナーのみです。',
+  'Custom agreements, help with security questionnaires, and SLAs, with SOC 2, the BAA, and SSO included. Our team will walk you through Enterprise.':
+    '個別契約、セキュリティ質問票への対応支援、SLA に加え、SOC 2、BAA、SSO も含まれます。Enterprise プランについては担当チームがご案内します。',
+  'Ready when your next billing cycle starts':
+    '次の請求期間の開始時に利用可能',
+  'Contact sales to add single sign-on':
+    'シングルサインオンの追加は営業にお問い合わせください',
+  'Enable SSO':
+    'SSO を有効にする',
+  'Copying your DNS records from your current provider, which keeps serving DNS until the transfer completes.':
+    '現在のプロバイダーから DNS レコードをコピーしています。移管が完了するまで、DNS は引き続きそのプロバイダーが提供します。',
+  'Usually takes up to 5 days. When it completes, nameservers switch to Appwrite.':
+    '通常は最大 5 日かかります。完了すると、ネームサーバーが Appwrite に切り替わります。',
+  'Keep current provider':
+    '現在のプロバイダーを維持',
+  'Move DNS to Appwrite':
+    'DNS を Appwrite に移行',
+  'Review your DNS before the switch':
+    '切り替え前に DNS を確認してください',
+  'Some records point to services your current provider hosts and stop working after the switch. We switch once you confirm.':
+    '一部のレコードは現在のプロバイダーが提供するサービスを指しており、切り替え後は機能しなくなります。確認が完了すると切り替えます。',
+  'Confirm records':
+    'レコードを確定',
+  "We couldn't copy your DNS records":
+    'DNS レコードをコピーできませんでした',
+  "Your current nameservers didn't answer. Import a zone file or create your records. DNS won't switch to Appwrite until you add and confirm them.":
+    '現在のネームサーバーから応答がありませんでした。ゾーンファイルをインポートするか、レコードを作成してください。レコードを追加して確定するまで、DNS は Appwrite に切り替わりません。',
+  'Usually takes up to 5 days. DNS stays with your current provider.':
+    '通常は最大 5 日かかります。DNS は現在のプロバイダーのままです。',
+  'Transfer complete. DNS switch on hold.':
+    '移管が完了しました。DNS の切り替えは保留中です。',
+  'Your current provider still serves DNS, so nothing is down. Check your records, then switch. If DNSSEC is on, the switch also waits until it is off.':
+    'DNS は引き続き現在のプロバイダーが提供しているため、停止は発生していません。レコードを確認してから切り替えてください。DNSSEC が有効な場合は、無効になるまで切り替えも保留されます。',
+  'Switch to Appwrite':
+    'Appwrite に切り替え',
+  'Transfer complete. DNS switch on hold until you add your records.':
+    '移管が完了しました。レコードを追加するまで DNS の切り替えは保留されます。',
+  "We couldn't copy your records, and switching without them would take your website and email offline. Your nameservers haven't changed.":
+    'レコードをコピーできませんでした。レコードがないまま切り替えると、ウェブサイトとメールが停止します。ネームサーバーは変更されていません。',
+  'Switching DNS to Appwrite':
+    'DNS を Appwrite に切り替えています',
+  'This usually takes less than a minute. If DNSSEC was on, it can take a day or two, and your current provider serves DNS until then.':
+    '通常は 1 分以内に完了します。DNSSEC が有効だった場合は 1〜2 日かかることがあり、それまでは現在のプロバイダーが DNS を提供します。',
+  'Transfer complete. DNS switch failed.':
+    '移管が完了しました。DNS の切り替えに失敗しました。',
+  "The nameservers couldn't be changed and are still the ones you had before.":
+    'ネームサーバーを変更できませんでした。以前のネームサーバーのままです。',
+  'DNS is served by Appwrite. Some records need updating.':
+    'DNS は Appwrite が提供しています。一部のレコードを更新する必要があります。',
+  'They point to services your previous DNS provider hosts and may no longer work.':
+    '以前の DNS プロバイダーが提供するサービスを指しているため、機能しなくなっている可能性があります。',
+  'DNS is hosted at your current provider':
+    'DNS は現在のプロバイダーでホストされています',
+  'Your website and email keep working as they are. Records are managed at your current provider.':
+    'ウェブサイトとメールはこれまでどおり動作します。レコードは現在のプロバイダーで管理されます。',
+  'Domain transfer failed':
+    'ドメインの移管に失敗しました',
+  'Nothing changed. Your domain, website and email are still with your current registrar.':
+    '変更はありません。ドメイン、ウェブサイト、メールは現在のレジストラのままです。',
+  'DNS stays with your current provider':
+    'DNS は現在のプロバイダーのままになります',
+  'DNS will be served by Appwrite':
+    'DNS は Appwrite が提供します',
+  'Records to update':
+    '更新が必要なレコード',
+  "These point to your DNS provider's own services, not to your server. Enter your server's address, or delete the ones you don't need.":
+    'これらはお使いのサーバーではなく、DNS プロバイダー独自のサービスを指しています。サーバーのアドレスを入力するか、不要なレコードを削除してください。',
+  'DNS after transfer':
+    '移管後の DNS',
+  'Where your records are served from once the transfer completes.':
+    '移管の完了後にレコードを提供する場所です。',
+  'We copy your DNS records and switch nameservers when the transfer completes. You can review the records first.':
+    'DNS レコードをコピーし、移管の完了時にネームサーバーを切り替えます。事前にレコードを確認できます。',
+  'Keep my current DNS provider':
+    '現在の DNS プロバイダーを維持する',
+  'Only the registration moves. Your nameservers and records stay as they are. If your current registrar also hosts your DNS, move it to another provider first, as it may stop when the domain leaves.':
+    '登録のみが移管されます。ネームサーバーとレコードは変わりません。現在のレジストラが DNS もホストしている場合は、ドメインの移管後に停止する可能性があるため、先に別のプロバイダーへ移してください。',
+  "The transfer started, but we couldn't save your DNS choice. Set it on the domain page.":
+    '移管は開始されましたが、DNS の選択を保存できませんでした。ドメインページで設定してください。',
+  "Looks like your previous provider's forwarding, which doesn't move with your domain":
+    '以前のプロバイダーの転送機能のようです。転送はドメインと一緒には移行されません',
+  'Confirm your DNS records':
+    'DNS レコードを確定してください',
+  'Check that your records are complete. DNS switches to Appwrite when the transfer completes, once you confirm.':
+    'レコードがすべて揃っていることを確認してください。確定すると、移管の完了時に DNS が Appwrite に切り替わります。',
 }

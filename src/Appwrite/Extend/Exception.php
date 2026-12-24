@@ -51,6 +51,7 @@ class Exception extends \Exception
     public const string GENERAL_PHONE_DISABLED = 'general_phone_disabled';
     public const string GENERAL_PWNED_PASSWORDS_UNAVAILABLE = 'general_pwned_passwords_unavailable';
     public const string GENERAL_CACHE_UNAVAILABLE = 'general_cache_unavailable';
+    public const string GENERAL_SERVICE_UNAVAILABLE = 'general_service_unavailable';
     public const string GENERAL_EMBEDDING_UNAVAILABLE = 'general_embedding_unavailable';
     public const string GENERAL_EMBEDDING_TEXT_TOO_LONG = 'general_embedding_text_too_long';
     public const string GENERAL_ARGUMENT_INVALID = 'general_argument_invalid';
@@ -200,6 +201,8 @@ class Exception extends \Exception
     public const string FUNCTION_NOT_FOUND = 'function_not_found';
     public const string FUNCTION_ALREADY_EXISTS = 'function_already_exists';
     public const string FUNCTION_RUNTIME_UNSUPPORTED = 'function_runtime_unsupported';
+    public const string FUNCTION_RUNTIME_DEPRECATED = 'function_runtime_deprecated';
+    public const string FUNCTION_RUNTIME_FROZEN = 'function_runtime_frozen';
     public const string FUNCTION_ENTRYPOINT_MISSING = 'function_entrypoint_missing';
     public const string FUNCTION_SYNCHRONOUS_TIMEOUT = 'function_synchronous_timeout';
     public const string FUNCTION_ASYNCHRONOUS_TIMEOUT = 'function_asynchronous_timeout';

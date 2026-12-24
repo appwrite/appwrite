@@ -1112,8 +1112,10 @@ trait WebhooksBase
         $userId1 = $user1['body']['$id'];
 
         // Verify webhook delivery is signed with the original secret
-        $this->assertEventually(function () use ($userId1, $originalSecret) {
-            $delivery = $this->getLastRequest(function (array $request) use ($userId1) {
+        $this->assertEventually(function () use ($userId1, $originalSecret, $webhookId) {
+            // The project's own webhook delivers the same event to the same address, signed with its own secret.
+            $delivery = $this->getLastRequest(function (array $request) use ($userId1, $webhookId) {
+                $this->assertSame($webhookId, $request['headers']['X-Appwrite-Webhook-Id'] ?? '');
                 $this->assertStringContainsString(
                     "users.{$userId1}.create",
                     $request['headers']['X-Appwrite-Webhook-Events'] ?? ''
@@ -1152,8 +1154,10 @@ trait WebhooksBase
         $userId2 = $user2['body']['$id'];
 
         // Verify webhook delivery is signed with the new rotated secret
-        $this->assertEventually(function () use ($userId2, $newSecret) {
-            $delivery = $this->getLastRequest(function (array $request) use ($userId2) {
+        $this->assertEventually(function () use ($userId2, $newSecret, $webhookId) {
+            // The project's own webhook delivers the same event to the same address, signed with its own secret.
+            $delivery = $this->getLastRequest(function (array $request) use ($userId2, $webhookId) {
+                $this->assertSame($webhookId, $request['headers']['X-Appwrite-Webhook-Id'] ?? '');
                 $this->assertStringContainsString(
                     "users.{$userId2}.create",
                     $request['headers']['X-Appwrite-Webhook-Events'] ?? ''
@@ -1209,8 +1213,10 @@ trait WebhooksBase
         $userId = $user['body']['$id'];
 
         // Verify webhook delivery is signed with the custom secret
-        $this->assertEventually(function () use ($userId, $customSecret) {
-            $delivery = $this->getLastRequest(function (array $request) use ($userId) {
+        $this->assertEventually(function () use ($userId, $customSecret, $webhookId) {
+            // The project's own webhook delivers the same event to the same address, signed with its own secret.
+            $delivery = $this->getLastRequest(function (array $request) use ($userId, $webhookId) {
+                $this->assertSame($webhookId, $request['headers']['X-Appwrite-Webhook-Id'] ?? '');
                 $this->assertStringContainsString(
                     "users.{$userId}.create",
                     $request['headers']['X-Appwrite-Webhook-Events'] ?? ''
@@ -2713,10 +2719,17 @@ trait WebhooksBase
      */
     protected function webhookDeliveries(string $webhookId): array
     {
-        $response = @\file_get_contents('http://request-catcher-webhook:5000/__find_request__?' . \http_build_query([
+        $url = 'http://request-catcher-webhook:5000/__find_request__?' . \http_build_query([
             'header_X-Appwrite-Webhook-Id' => $webhookId,
-        ]));
-        $requests = \is_string($response) ? \json_decode($response, true) : [];
+        ]);
+
+        // The request catcher answers 500 when a request arrives while it searches.
+        $response = false;
+        $this->assertEventually(function () use ($url, &$response) {
+            $response = @\file_get_contents($url);
+            $this->assertIsString($response, 'The request catcher did not answer the lookup');
+        }, 5000, 100);
+        $requests = \json_decode($response, true);
 
         return \array_map($this->decodeRequestData(...), \is_array($requests) ? $requests : []);
     }

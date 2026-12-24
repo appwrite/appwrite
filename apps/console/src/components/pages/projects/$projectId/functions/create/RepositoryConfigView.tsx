@@ -5,6 +5,7 @@
  * Runtime detection, branch/root, domain, variables, then create + VCS deployment.
  */
 
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
@@ -225,6 +226,18 @@ export function RepositoryConfigView({
   useEffect(() => {
     selectedFrameworkRef.current = selectedFramework
   }, [selectedFramework])
+  // Detection can name a framework before the list has loaded: pick it once both are there.
+  const [detectedFramework, setDetectedFramework] = useState('')
+  const pickDetectedFramework = useEventCallback(() => {
+    if (!detectedFramework) return
+    const found = frameworks.find((f) => f.key === detectedFramework)
+    if (!found) return
+    setDetectedFramework('')
+    if (framework === NO_FRAMEWORK) chooseFramework(found.key)
+  })
+  useEffect(() => {
+    pickDetectedFramework()
+  }, [detectedFramework, frameworks, pickDetectedFramework])
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
     [specificationsData],
@@ -264,15 +277,16 @@ export function RepositoryConfigView({
       }
       if (data.entrypoint != null) setEntrypoint(data.entrypoint)
       if (data.commands != null) setCommands(data.commands)
+      if (data.framework) setDetectedFramework(data.framework)
     },
   })
 
+  const detectRuntime = useEventCallback(() => {
+    if (!runtime) detectRuntimeMutation.mutate()
+  })
   useEffect(() => {
-    if (installationId && providerRepositoryId && !runtime) {
-      detectRuntimeMutation.mutate()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [installationId, providerRepositoryId])
+    if (installationId && providerRepositoryId) detectRuntime()
+  }, [installationId, providerRepositoryId, detectRuntime])
 
   // Both calls refresh the installation token, so either one can be the first
   // to report that the installation itself is what broke. Left unread, runtime

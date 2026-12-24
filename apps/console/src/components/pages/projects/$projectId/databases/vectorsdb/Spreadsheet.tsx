@@ -1,7 +1,11 @@
 import type { TableColumn } from '@/lib/utils/database-columns'
 // Table spreadsheet UI (rows, columns, indexes, security, settings) for this database product.
 import { cn } from '@/lib/utils'
-import { resolveRowSaveTarget } from '@/lib/database-row-save'
+import {
+  buildSparseRowUpdatePayload,
+  payloadForRowSave,
+  resolveRowSaveTarget,
+} from '@/lib/database-row-save'
 import {
   horizontalResizeDeltaPx,
   horizontalSplitHandleStyle,
@@ -381,7 +385,7 @@ interface RowEditDrawerProps {
   focusedField?: string | null
   /** When set, drawer opens with this tab selected (e.g. 'data' for Update row, 'permissions' from context menu) */
   initialTab?: 'data' | 'permissions'
-  columns?: TableColumn[]
+  columns: TableColumn[]
   /** Fixed embedding dimension for the VectorsDB collection */
   collectionDimension?: number | null
   onSave: (
@@ -784,7 +788,7 @@ function RowEditDrawer({
   row,
   focusedField,
   initialTab,
-  columns = [],
+  columns,
   collectionDimension = null,
   onSave,
   isSaving = false,
@@ -858,6 +862,7 @@ function RowEditDrawer({
   }, [dataTabFieldKeys, columns])
 
   const [formData, setFormData] = useState<Record<string, FormFieldValue>>({})
+  const initialFormDataRef = useRef<Record<string, FormFieldValue>>({})
   const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set())
   const [embeddingGenerateIntents, setEmbeddingGenerateIntents] = useState<
     Record<string, EmbeddingGenerateIntent | null>
@@ -929,7 +934,17 @@ function RowEditDrawer({
   }, [presentation, open, row?.$id, columns, row])
 
   // Update form data when row changes - only when row actually changes
+  const initializedRow = useRef<{
+    id: string | undefined
+    columns: typeof columns
+  } | null>(null)
   useEffect(() => {
+    // Refetches of the same row must not replace an in-progress draft.
+    const previous = initializedRow.current
+    if (previous && previous.id === row?.$id && previous.columns === columns)
+      return
+    initializedRow.current = { id: row?.$id, columns }
+
     if (row) {
       // Preserve null values explicitly; normalize array columns (e.g. comma-separated string → array)
       const initialData: Record<string, FormFieldValue> = {}
@@ -938,16 +953,10 @@ function RowEditDrawer({
         if (!key || key.startsWith('$')) return
 
         const value = row.data[key]
-        const columnInfo = getColumnInfo(key)
-        const colType = (columnInfo as { type?: string } | undefined)?.type
-        if (colType === 'object') {
-          initialData[key] = normalizeMetadataObjectValue(value)
-        } else {
-          initialData[key] =
-            value === null || value === undefined
-              ? null
-              : (normalizeValueForColumn(value, columnInfo) as FormFieldValue)
-        }
+        initialData[key] =
+          column.type === 'object'
+            ? normalizeMetadataObjectValue(value)
+            : normalizeValueForColumn(value, column)
       })
       initialData['$createdAt'] = row.$createdAt ?? null
       initialData['$updatedAt'] = row.$updatedAt ?? null
@@ -956,6 +965,7 @@ function RowEditDrawer({
         if (!colKey || colKey in initialData) continue
         initialData[colKey] = defaultFormValueForColumn(col)
       }
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -972,6 +982,7 @@ function RowEditDrawer({
       })
       initialData['$createdAt'] = new Date().toISOString()
       initialData['$updatedAt'] = new Date().toISOString()
+      initialFormDataRef.current = initialData
       setFormData(initialData)
       setTouchedFields(new Set())
       fieldRefs.current = {}
@@ -979,8 +990,7 @@ function RowEditDrawer({
       setCustomRowId(undefined)
       setEmbeddingGenerateIntents({})
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row?.$id, columns]) // Re-run when row ID changes or columns change
+  }, [row, columns])
 
   // Switch to data tab when a field is focused (cell clicked)
   // Also set initial tab when drawer opens (unless parent passed initialTab e.g. "Update permissions")
@@ -1351,7 +1361,10 @@ function RowEditDrawer({
       })
       onSave(
         idToSaveInline,
-        payload as Record<string, FormFieldValue>,
+        payloadForRowSave(isCreateMode, payload, row?.data) as Record<
+          string,
+          FormFieldValue
+        >,
         customIdFromJson,
         permissionsInline,
       )
@@ -1513,21 +1526,35 @@ function RowEditDrawer({
       }
     }
 
-    if (
-      payload['$createdAt'] === null ||
-      payload['$createdAt'] === undefined ||
-      payload['$createdAt'] === ''
-    ) {
-      payload['$createdAt'] = now
+    if (isCreateMode) {
+      if (
+        payload['$createdAt'] === null ||
+        payload['$createdAt'] === undefined ||
+        payload['$createdAt'] === ''
+      ) {
+        payload['$createdAt'] = now
+      }
+      if (
+        payload['$updatedAt'] === null ||
+        payload['$updatedAt'] === undefined ||
+        payload['$updatedAt'] === ''
+      ) {
+        payload['$updatedAt'] = now
+      }
     }
-    if (
-      payload['$updatedAt'] === null ||
-      payload['$updatedAt'] === undefined ||
-      payload['$updatedAt'] === ''
-    ) {
-      payload['$updatedAt'] = now
-    }
-    onSave(idToSave, payload, customIdToSave, permissionsToSave)
+    onSave(
+      idToSave,
+      (isCreateMode
+        ? payload
+        : buildSparseRowUpdatePayload({
+            converted: payload,
+            current: formData,
+            initial: initialFormDataRef.current,
+            original: row?.data,
+          })) as typeof payload,
+      customIdToSave,
+      permissionsToSave,
+    )
     // Don't close drawer here - wait for mutation to complete
   }
 
@@ -3799,7 +3826,7 @@ export function RowsSpreadsheet({
   useEffect(() => {
     const hash = window.location.hash
     if (hash) openRowDrawerFromHash(hash, rows, apiColumns)
-  }, [rows, openRowDrawerFromHash])
+  }, [rows, apiColumns, openRowDrawerFromHash])
 
   useEffect(() => {
     const onHashChange = () => {
@@ -3812,7 +3839,7 @@ export function RowsSpreadsheet({
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
-  }, [rows, openRowDrawerFromHash])
+  }, [rows, apiColumns, openRowDrawerFromHash])
 
   // Create/Update row mutation
   const saveRowMutation = useMutation({

@@ -493,11 +493,14 @@ abstract class Action extends DatabasesAction
                 ]), $this->getPendingAttributes($dbForProject->getDocument('database_' . $db->getSequence(), $relatedCollection->getId())));
                 $dbForProject->createDocument('attributes', $twoWayAttribute);
             } catch (DuplicateException) {
+                $dbForProject->deleteDocument('attributes', $attribute->getId());
                 throw new Exception($this->getDuplicateException(), params: [$twoWayKey]);
             } catch (LimitException) {
+                $dbForProject->deleteDocument('attributes', $attribute->getId());
                 throw new Exception($this->getLimitException(), params: [$relatedCollection->getId()]);
-            } catch (StructureException) {
-                throw new Exception($this->getStructureException());
+            } catch (StructureException $e) {
+                $dbForProject->deleteDocument('attributes', $attribute->getId());
+                throw new Exception($this->getStructureException(), $e->getMessage());
             } catch (Throwable $e) {
                 $dbForProject->deleteDocument('attributes', $attribute->getId());
                 throw $e;
@@ -668,7 +671,7 @@ abstract class Action extends DatabasesAction
                     }
                 }
 
-                if (!is_null($default) && !in_array($default, $elements)) {
+                if (!is_null($default) && !in_array($default, $elements, true)) {
                     throw new Exception($this->getInvalidValueException(), 'Default value not found in elements');
                 }
 
@@ -695,6 +698,8 @@ abstract class Action extends DatabasesAction
                         onDelete: isset($options['onDelete']) ? RelationshipDeleteAction::from($options['onDelete']) : null,
                     ),
                 );
+            } catch (DuplicateException) {
+                throw new Exception($this->getDuplicateException(), params: [$newKey ?: $key]);
             } catch (IndexException) {
                 throw new Exception(Exception::INDEX_INVALID);
             } catch (LimitException) {

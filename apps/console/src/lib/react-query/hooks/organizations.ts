@@ -13,7 +13,7 @@ import {
   queryOptions,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { Query, ID, type Models } from '@appwrite.io/console'
 import {
@@ -63,6 +63,7 @@ import {
 } from './constants'
 import {
   applyScreenshotModeOrganizationName,
+  isScreenshotModeActive,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
 
@@ -252,6 +253,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     supportsProjectSpecificRoles: false,
     supportsCredits: false,
     supportsDedicatedDatabases: true,
+    supportsAI: false,
     databaseComputeCredit: 0,
     supportsDisposableEmailValidation: false,
     supportsCanonicalEmailValidation: false,
@@ -266,6 +268,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
       sso: false,
       ssoOrg: false,
       ldap: false,
+      backup_recovery: false,
     },
     backupPolicies: 0,
     // Alerting caps: 0 is uncapped, as these fields read when they were absent.
@@ -1859,13 +1862,11 @@ export function useOrganizations() {
     refetch,
   } = useQuery(organizationsQueryOptions())
   const { plans: billingPlans } = useBillingPlans()
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
 
   // Map the API response to our Organization type
   const organizations = useMemo(() => {
@@ -1881,7 +1882,7 @@ export function useOrganizations() {
         billingPlanDowngrade?: unknown
         status?: string
       }
-      const mocked = applyScreenshotModeOrganizationName(o)
+      const mocked = screenshotMode ? applyScreenshotModeOrganizationName(o) : o
       const plan = resolveOrganizationCanonicalPlan({
         billingPlan: o.billingPlan,
         billingPlanId: o.billingPlanId,
@@ -1901,7 +1902,7 @@ export function useOrganizations() {
         billingPlanDowngrade: o.billingPlanDowngrade,
       }
     }) as Organization[]
-  }, [organizationsData, screenshotModeEpoch, billingPlans])
+  }, [organizationsData, screenshotMode, billingPlans])
 
   return {
     organizations,
@@ -1944,13 +1945,11 @@ export function useOrganizationById(orgId: string | null | undefined) {
     refetch,
   } = useQuery(organizationQueryOptions(orgId))
   const { plans: billingPlans } = useBillingPlans()
-  const [screenshotModeEpoch, setScreenshotModeEpoch] = useState(0)
-
-  useEffect(() => {
-    return subscribeScreenshotMode(() => {
-      setScreenshotModeEpoch((epoch) => epoch + 1)
-    })
-  }, [])
+  const screenshotMode = useSyncExternalStore(
+    subscribeScreenshotMode,
+    isScreenshotModeActive,
+    () => false,
+  )
 
   // Map the API response to include plan information
   const organization = useMemo(() => {
@@ -1962,7 +1961,9 @@ export function useOrganizationById(orgId: string | null | undefined) {
       plans: billingPlans,
     })
     const planName = plan
-    const mocked = applyScreenshotModeOrganizationName(orgData)
+    const mocked = screenshotMode
+      ? applyScreenshotModeOrganizationName(orgData)
+      : orgData
 
     return {
       ...mocked,
@@ -1970,7 +1971,7 @@ export function useOrganizationById(orgId: string | null | undefined) {
       planName,
       billingPlan: orgData.billingPlan,
     }
-  }, [orgData, screenshotModeEpoch, billingPlans])
+  }, [orgData, screenshotMode, billingPlans])
 
   return {
     organization,

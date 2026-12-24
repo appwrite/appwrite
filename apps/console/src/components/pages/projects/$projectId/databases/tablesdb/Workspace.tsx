@@ -787,7 +787,7 @@ export function Workspace({
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isTableDataTab, search, location.pathname, location.search])
+  }, [isTableDataTab, search, location])
 
   const rowsUrlPage = rowsListParams?.page ?? 1
   const rowsUrlLimit = rowsListParams?.limit ?? ROWS_DEFAULT_PAGE_SIZE
@@ -1502,7 +1502,7 @@ export function Workspace({
         createDisabledTooltip={
           !isDatabaseLevelView
             ? activeTab === 'indexes' && !canCreateIndex
-              ? t('Add at least one non-relationship column to create indexes.')
+              ? t('Add an indexable column to create indexes.')
               : createPermissionTooltip
             : undefined
         }
@@ -1731,7 +1731,7 @@ export function Workspace({
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 {!canCreateIndex
-                  ? t('Add at least one non-relationship column to suggest indexes.')
+                  ? t('Add an indexable column to suggest indexes.')
                   : t('Suggest indexes')}
               </TooltipContent>
             </Tooltip>

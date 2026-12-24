@@ -1170,6 +1170,7 @@ export function ChangePlanWizardFullscreen() {
   }, [
     search?.type,
     search?.plan,
+    search?.invites,
     orgId,
     selectablePlans,
     upgradeAnalytics,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { navigateToUpgradeWizard } from '@/lib/open-upgrade-wizard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -71,9 +71,9 @@ export function BillingTab() {
     (organization as { status?: string } | null | undefined)?.status,
   )
 
-  const handleChangePlan = () => {
+  const handleChangePlan = useCallback(() => {
     navigateToUpgradeWizard(navigate, orgId)
-  }
+  }, [navigate, orgId])
 
   const handleAddPaymentMethod = (isBackup = false) => {
     setIsBackupPaymentMethod(isBackup)
@@ -324,6 +324,7 @@ export function BillingTab() {
     orgBillingReadonly,
     failedInvoice,
     orgId,
+    handleChangePlan,
     t,
   ])
 

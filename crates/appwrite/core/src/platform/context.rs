@@ -16,10 +16,10 @@ use super::hooks::resources::database_listeners::{self, Listened, UsageMetric};
 use super::hooks::resources::hostnames;
 use super::{Route, State};
 use crate::auth::{ApiKey, roles};
-use crate::database::Project;
 use crate::database::collections::Schema;
 use crate::database::documents::{Device, Session, User};
 use crate::database::list_cache::ListCache;
+use crate::database::{Databases, Project};
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -59,6 +59,12 @@ pub struct Store {
 /// Event state filled by actions (`$queueForEvents`).
 #[derive(Debug, Default)]
 pub struct EventState {
+    /// Events beyond the route's own, in order: one per document a transaction's commit wrote,
+    /// each published as its own (`$queueForEvents` set and triggered once per document).
+    pub batch: Vec<Emission>,
+    /// Whether the batch is published before the answer, as an action that triggers its own events
+    /// does, rather than with the shutdown's.
+    pub batch_before_answer: bool,
     /// `setEvent()`: replaces the route's event pattern (empty after
     /// `reset()`: no event).
     pub event: Option<String>,
@@ -71,6 +77,8 @@ pub struct EventState {
     pub sensitive: Vec<String>,
     /// The `database` and `collection` contexts of an event about a database's documents.
     pub database: Option<Box<crate::event::DatabaseContext>>,
+    /// The `bucket` context of an event about a bucket's files (`setContext('bucket', $bucket)`).
+    pub bucket: Option<Box<crate::event::BucketContext>>,
     /// The event's user, when the action sets one (`$queueForEvents->setUser()`,
     /// or `$user->setAttributes($profile)`): its message payload. `None` keeps
     /// the request's.
@@ -82,6 +90,21 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// The user whose session the action created, when its response has no body that names them:
+    /// the project's session limit applies to them.
+    pub session_user: Option<String>,
+}
+
+/// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
+/// database context set before a `trigger()`.
+#[derive(Debug, Clone)]
+pub struct Emission {
+    pub event: String,
+    pub params: Vec<(String, String)>,
+    pub payload: Bytes,
+    pub sensitive: Vec<String>,
+    pub database: Option<Box<crate::event::DatabaseContext>>,
+    pub bucket: Option<Box<crate::event::BucketContext>>,
 }
 
 /// Request context.
@@ -140,6 +163,8 @@ pub struct Context {
     /// The action answered and then failed (PHP sends a redirect, then
     /// throws): the error hook runs instead of the shutdown hooks.
     pub failed: bool,
+    /// Whether the action started something that cannot be undone ([`Context::commit`]).
+    committed: bool,
     /// The session store the request carries (`$store`): its key
     /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
@@ -170,12 +195,12 @@ impl Context {
     /// params set to `auto`, resolved from the `Accept` header (empty when
     /// the client accepts none of their types).
     pub fn negotiated_params(&self) -> Vec<(String, String)> {
-        if self.route.labels.cache_negotiate.is_empty() {
+        if self.route.labels().cache_negotiate.is_empty() {
             return Vec::new();
         }
         crate::platform::hooks::shutdown::cache_write::negotiated(
             self.request.params(),
-            self.route.labels.cache_negotiate,
+            self.route.labels().cache_negotiate,
             &self.request.header_line_or("accept", ""),
         )
     }
@@ -209,6 +234,7 @@ impl Context {
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
+            committed: false,
             store: Store::default(),
             sent: None,
             resource_token: None,
@@ -238,6 +264,20 @@ impl Context {
         }
     }
 
+    /// Keeps the request from PHP from here on ([`crate::fallback`]): what it declines after this
+    /// is an error. An action calls it just before work PHP would do a second time if it served the
+    /// request too, such as publishing a job that runs a function. The publish itself may fail
+    /// without saying whether the job was taken, so it counts as started.
+    pub fn commit(&mut self) {
+        self.committed = true;
+        self.response_headers.retain(|(name, _)| *name != crate::unported::HEADER);
+    }
+
+    /// Whether [`Context::commit`] was called.
+    pub(crate) fn committed(&self) -> bool {
+        self.committed
+    }
+
     /// The value a trusted proxy forwarded in `header` (`x-forwarded-host`,
     /// `x-forwarded-port`): its rightmost entry, or `None` when the request
     /// does not come from `_APP_TRUSTED_PROXIES` or the header is empty.
@@ -251,6 +291,7 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         // The console's database is the platform's, without listeners.
         if !self.project.is_console() && !self.project.id.is_empty() {
@@ -278,6 +319,7 @@ impl Context {
                 db
             }
         };
+        Databases::scope(&db, &self.scope());
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         Ok(Some(db))
     }
@@ -304,7 +346,14 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.platform(self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
+    /// `dbForProject` sets it ([`Databases::scope`]).
+    pub(crate) fn scope(&self) -> String {
+        format!("api.{}.{}", self.request.method(), self.request.uri())
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).
@@ -386,7 +435,15 @@ impl Context {
         &self,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
-        let Some(value) = self.param("queries") else {
+        self.named_queries("queries", validator)
+    }
+
+    pub(super) fn named_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
+        let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
@@ -394,7 +451,7 @@ impl Context {
         }
         let value = utopia_database::Value::from_json(value);
         if !validator.is_valid(&value) {
-            return Err(Error::invalid_param("queries", &validator.description()));
+            return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
             return Ok(Vec::new());
@@ -430,17 +487,57 @@ impl Context {
         mqtt_revoke(&self.state, &self.project.id, user_id).await;
     }
 
+    /// `$mqtt->revokeTopic($projectId, $userId, $topicId)`: asks the MQTT brokers to end the
+    /// user's subscription to the topic. Failures are logged, as in PHP.
+    pub async fn mqtt_unsubscribe(&self, user_id: &str, topic_id: &str) {
+        let message = serde_json::json!({
+            "action": "unsubscribe",
+            "project": self.project.id,
+            "userId": user_id,
+            "topic": topic_id,
+        });
+        if let Err(e) = self.state.publish("mqtt", message.to_string().as_bytes()).await {
+            tracing::error!(error = %e, "Failed to unsubscribe MQTT connection");
+        }
+    }
+
     /// `(clone $queueForRealtime)->reset()->setProject($project)
     /// ->setEvent('users.[userId].sessions.delete')->setParam('userId', $id)
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
+        let pattern = "users.[userId].sessions.delete";
         let params = [("userId".to_owned(), user_id.to_owned())];
-        let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
-        let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
+        let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
+    /// Publishes a console user's own event to their realtime connections, now.
+    pub async fn console_event<T: Serialize>(
+        &self,
+        pattern: &str,
+        params: &[(String, String)],
+        user_id: &str,
+        payload: &T,
+    ) {
+        let Ok(events) = crate::event::generate_events(pattern, params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
+        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Some(message) = crate::event::realtime_message(
+            crate::database::Project::CONSOLE,
+            &target,
+            Some(user_id),
+            &events,
+            &payload,
+        ) else {
             return;
         };
         if let Err(e) = self.state.publish("realtime", &message).await {
@@ -469,9 +566,10 @@ impl Context {
             {
                 presence.remove(attribute);
             }
+            let pattern = "presences.[presenceId].delete";
             let params = [("presenceId".to_owned(), presence.id().to_owned())];
-            let Ok(events) = crate::event::generate_events("presences.[presenceId].delete", &params) else { continue };
-            let Some(mut target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else {
+            let Ok(events) = crate::event::generate_events(pattern, &params) else { continue };
+            let Some(mut target) = crate::event::realtime_target(pattern, &params, None) else {
                 continue;
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
@@ -513,14 +611,7 @@ impl Context {
             ))
             .await?;
         if !deleted.is_empty() {
-            // `purgeListCache()`: the deletes committed, so a cache outage is logged, not returned.
-            let purge = async {
-                let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await.map_err(|e| e.to_string())?;
-                ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
-            };
-            if let Err(error) = purge.await {
-                tracing::warn!(%error, project = %self.project.id, "presences list cache purge failed");
-            }
+            ListCache::purge_after_write(&db, PRESENCES).await;
         }
         Ok(deleted)
     }
@@ -547,6 +638,13 @@ impl Context {
         }
     }
 
+    /// `$bus->dispatch(...)`: runs the listeners of `event` and waits for them. None can fail the
+    /// request.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        let bus = self.state.bus.clone();
+        bus.dispatch(self, event).await;
+    }
+
     /// Records a usage metric (database listener equivalent).
     pub fn metric(&mut self, key: &str, value: i64) {
         self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(UsageMetric::new(key, value));
@@ -561,10 +659,7 @@ impl Context {
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(
-            status,
-            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
-        )
+        Response::json_bytes(status, crate::response::encode(model).unwrap_or_else(|_| b"{}".to_vec()))
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {
@@ -586,10 +681,7 @@ impl Context {
     }
 
     pub fn no_content(&self) -> Response {
-        // `noContent()` sends the default content type.
-        let mut response = Response::no_content_response();
-        response.set("content-type", "text/html");
-        response
+        Response::no_content_response().with_default_content_type()
     }
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).
@@ -651,6 +743,11 @@ impl Context {
         let hosts = self.allowed_hostnames();
         let schemes = self.allowed_schemes();
         crate::network::validate_redirect(url, &hosts, &schemes, self.state.config.force_https)
+    }
+
+    /// The plan limit for a single transaction, if one is configured.
+    pub fn transaction_size_limit(&self) -> Option<i64> {
+        self.state.hooks.plan(self)?.get("databasesTransactionSize")?.as_i64()
     }
 
     /// Plan flags (`$plan`); empty in CE.

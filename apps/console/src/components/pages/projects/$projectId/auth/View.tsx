@@ -187,13 +187,7 @@ export function View({
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [
-    isAuthUsersIndex,
-    usersListSearch,
-    location.pathname,
-    location.search,
-    projectId,
-  ])
+  }, [isAuthUsersIndex, usersListSearch, location])
 
   const isAuthTeamsList =
     location.pathname.includes('/auth/teams') &&
@@ -208,13 +202,7 @@ export function View({
       limit: search.teamsLimit ?? GRID_DEFAULT_PAGE_SIZE,
       filterMap: queryParamToMap(search.teamsQuery ?? null),
     }
-  }, [
-    isAuthTeamsList,
-    search?.teamsSearch,
-    search?.teamsQuery,
-    search?.teamsPage,
-    search?.teamsLimit,
-  ])
+  }, [isAuthTeamsList, search])
 
   const isUserDetailRoute = useMemo(
     () => isAuthUserDetailPath(location.pathname),

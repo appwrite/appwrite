@@ -30,6 +30,7 @@ import {
   type IndexFormData,
 } from './Index'
 import { sdk } from '@/lib/appwrite/sdk'
+import { storesRelatedRowId } from '@/lib/database-relationship-values'
 import type { DatabaseRouteKind } from '@/lib/database-routes'
 import { getLocalizedDatabaseConsoleLabels } from '@/lib/database-console-labels'
 import { Pagination } from '@/components/global/shared/Pagination'
@@ -179,7 +180,7 @@ export function IndexesSpreadsheet({
         ? limitFromSearch!
         : getLimit(url, COLUMNS_INDEXES_DEFAULT_PAGE_SIZE)
     return { page, limit }
-  }, [location.pathname, location.search, search?.page, search?.limit])
+  }, [location, search?.page, search?.limit])
   const indexesPage = indexesListParams.page
   const indexesLimit = indexesListParams.limit
   const indexesPageIndexed = Math.max(0, indexesPage - 1)
@@ -224,14 +225,14 @@ export function IndexesSpreadsheet({
   const { columns: availableColumns, isLoading: columnsLoading } =
     useProjectTableColumns(projectId, databaseId, DB_KIND, tableId)
 
-  // TablesDB only: notify parent when the table has no non-relationship columns.
   useEffect(() => {
     if (!onIndexesAbilityChange || columnsLoading) return
-    const nonRelationshipColumns =
-      availableColumns?.filter(
-        (c: { type?: string }) => c.type !== 'relationship',
-      ) ?? []
-    onIndexesAbilityChange(nonRelationshipColumns.length > 0)
+    onIndexesAbilityChange(
+      availableColumns?.some(
+        (column) =>
+          column.type !== 'relationship' || storesRelatedRowId(column),
+      ) ?? false,
+    )
   }, [availableColumns, columnsLoading, onIndexesAbilityChange])
 
   // Create index mutation

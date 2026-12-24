@@ -19,14 +19,44 @@ pub struct CustomId;
 
 impl Validator for CustomId {
     fn description(&self) -> String {
-        Key::new(false, MAX_UID).description()
+        ProjectCustomId(MAX_UID).description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        ProjectCustomId(MAX_UID).is_valid(value)
+    }
+}
+
+/// `CustomId(false, $dbForProject->getMaxUidLength())`: a [`CustomId`] as long as the project's
+/// database allows.
+#[derive(Debug, Clone, Copy)]
+pub struct ProjectCustomId(pub i64);
+
+impl Validator for ProjectCustomId {
+    fn description(&self) -> String {
+        Key::new(false, self.0).description()
     }
 
     fn is_valid(&self, value: &Value) -> bool {
         match value {
-            Value::String(s) => s == "unique()" || Key::new(false, MAX_UID).accepts(s.as_bytes()),
+            Value::String(s) => s == "unique()" || Key::new(false, self.0).accepts(s.as_bytes()),
             _ => false,
         }
+    }
+}
+
+/// `RoleId`: a [`CustomId`] a role can name, as a user's and a team's must. A role leaves out the
+/// identifier `0`, which PHP takes as empty.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoleId;
+
+impl Validator for RoleId {
+    fn description(&self) -> String {
+        CustomId.description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value != "0" && CustomId.is_valid(value)
     }
 }
 
@@ -92,14 +122,14 @@ const CALLING_CODES: &[&str] = &[
     "49", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65", "66", "81", "82", "84",
     "86", "90", "91", "94", "95", "98", "212", "213", "216", "218", "220", "221", "222", "223", "224", "226", "227",
     "228", "229", "231", "232", "233", "234", "236", "237", "238", "239", "240", "241", "242", "244", "245", "248",
-    "249", "250", "251", "252", "253", "254", "255", "256", "257", "258", "260", "261", "263", "264", "265", "266",
-    "267", "268", "269", "290", "291", "297", "298", "299", "350", "351", "352", "353", "354", "356", "357", "358",
-    "359", "370", "371", "372", "373", "374", "375", "376", "377", "378", "380", "381", "385", "386", "387", "389",
-    "420", "421", "423", "500", "501", "502", "503", "504", "505", "506", "507", "509", "590", "591", "592", "593",
-    "594", "595", "596", "597", "598", "670", "671", "672", "673", "674", "675", "676", "677", "678", "679", "680",
-    "681", "682", "683", "686", "687", "688", "689", "691", "692", "850", "852", "853", "855", "856", "880", "886",
-    "960", "961", "962", "963", "964", "965", "966", "967", "968", "971", "972", "973", "974", "975", "976", "977",
-    "994", "995", "996",
+    "249", "250", "251", "252", "253", "254", "255", "256", "257", "258", "260", "261", "262", "263", "264", "265",
+    "266", "267", "268", "269", "290", "291", "297", "298", "299", "350", "351", "352", "353", "354", "356", "357",
+    "358", "359", "370", "371", "372", "373", "374", "375", "376", "377", "378", "380", "381", "385", "386", "387",
+    "389", "420", "421", "423", "500", "501", "502", "503", "504", "505", "506", "507", "509", "590", "591", "592",
+    "593", "594", "595", "596", "597", "598", "670", "671", "672", "673", "674", "675", "676", "677", "678", "679",
+    "680", "681", "682", "683", "686", "687", "688", "689", "691", "692", "850", "852", "853", "855", "856", "880",
+    "886", "960", "961", "962", "963", "964", "965", "966", "967", "968", "971", "972", "973", "974", "975", "976",
+    "977", "994", "995", "996",
 ];
 
 /// `CallingCode::fromPhoneNumber`.
@@ -354,6 +384,10 @@ mod tests {
         assert!(CustomId.is_valid(&json!("unique()")));
         assert!(CustomId.is_valid(&json!("user1")));
         assert!(!CustomId.is_valid(&json!("_x")));
+        assert!(CustomId.is_valid(&json!("0")));
+        for (id, valid) in [("0", false), ("", false), ("_x", false), ("00", true), ("0a", true), ("unique()", true)] {
+            assert_eq!(RoleId.is_valid(&json!(id)), valid, "{id}");
+        }
         assert!(KeywordId("recent()").is_valid(&json!("recent()")));
         assert_eq!(
             KeywordId("recent()").description(),

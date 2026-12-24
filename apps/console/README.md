@@ -51,7 +51,7 @@ Run with `bun run <command>`. `package.json` has the full list. Generators live 
 | `serve` | Preview a production build |
 | `check` | Strict TypeScript check |
 | `lint:types` | Reject the old type baseline and require zero TypeScript errors (CI) |
-| `lint` | Type baseline guard, ESLint, connect-snippet width, hidden Unicode, removed blog links, and native dialogs |
+| `lint` | Type baseline guard, ESLint (including hook order and exhaustive dependencies), connect-snippet width, hidden Unicode, removed blog links, and native dialogs |
 | `format` / `format:check` | Prettier |
 | `test:unit` | `bun test tests/unit` |
 | `test` / `e2e` | Playwright smoke suite |

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useRef, useState, useEffect, useMemo } from 'react'
 import {
   ChevronUp,
   ChevronDown,
@@ -274,11 +274,12 @@ export function ExecutionDetailsDrawer({
     return parseQueryParams(execution.requestPath)
   }, [execution?.requestPath])
 
-  // Determine initial response tab when switching executions (avoid [execution] -
-  // parent often passes a new object reference each render and would retrigger this
-  // effect repeatedly, contributing to nested update limits).
+  // A refresh of the same execution must preserve the selected tab and search.
+  const previousExecutionId = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!execution) return
+    const changed = previousExecutionId.current !== execution?.$id
+    previousExecutionId.current = execution?.$id
+    if (!execution || !changed) return
     if (execution.errors) {
       setResponseTab('errors')
     } else if (execution.logs) {
@@ -297,7 +298,7 @@ export function ExecutionDetailsDrawer({
     setBodySearch('')
     setCopiedLogs(false)
     setCopiedErrors(false)
-  }, [execution?.$id])
+  }, [execution])
 
   const requestHeaderCount = execution?.requestHeaders?.length ?? 0
 
@@ -312,7 +313,7 @@ export function ExecutionDetailsDrawer({
 
   // Live timer for processing/waiting executions
   useEffect(() => {
-    if (!execution || !execution.$createdAt) return
+    if (!execution?.$createdAt) return
     if (execution.status !== 'processing' && execution.status !== 'waiting') {
       setElapsedTime(0)
       return

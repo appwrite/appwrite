@@ -26,6 +26,13 @@ const PROVIDERS_WITHOUT_UPDATE_ENDPOINT = new Set<string>([
 const CONFIGURABLE_PROVIDER_IDS = Object.values(OAuthProvider) as string[]
 
 describe('OAuth2 provider coverage', () => {
+  test('ChatGPT stays off the project Auth provider enums', () => {
+    expect(CONFIGURABLE_PROVIDER_IDS).not.toContain('chatgpt')
+    expect(Object.values(ProjectOAuthProviderId) as string[]).not.toContain(
+      'chatgpt',
+    )
+  })
+
   test('OAuthProvider and ProjectOAuthProviderId enums agree', () => {
     expect([...CONFIGURABLE_PROVIDER_IDS].sort()).toEqual(
       (Object.values(ProjectOAuthProviderId) as string[]).sort(),

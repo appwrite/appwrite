@@ -89,6 +89,7 @@ import {
 } from '@/lib/databases/database-compute'
 import { engineFromDatabaseTypeValue } from '@/lib/databases/database-type'
 import { DEDICATED_FEATURE_UNAVAILABLE } from '@/lib/databases/dedicated-engine'
+import { isMongoEngine } from '@/lib/databases/native-database-engines'
 import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { useT } from '@/lib/i18n/translate'
@@ -466,6 +467,7 @@ function AllDatabasesDedicatedGridCard({
           replicaCount={replicaCount}
           nodeStatuses={nodeStatuses}
           nodeMetrics={nodeMetrics}
+          replicaNoun={isMongoEngine(dedicated.engine) ? 'secondary' : 'replica'}
           withSectionDivider={false}
           className="h-full"
         />
@@ -686,30 +688,26 @@ export function AllDatabasesSection({
     return items
   }, [databases, listedDedicatedById])
 
-  const fetchedDedicatedQueries = useQueries({
+  const fetchedDedicated = useQueries({
     queries: missingDedicatedLookups.map(({ databaseId, source }) => ({
       ...dedicatedDatabaseByIdQueryOptions(projectId, databaseId, source),
       enabled: !!projectId && !!databaseId,
     })),
+    combine: (results) => results.map((query) => query.data),
   })
-
-  const fetchedDedicatedDataKey = fetchedDedicatedQueries
-    .map((query) => `${query.dataUpdatedAt}:${query.data?.$id ?? ''}`)
-    .join('|')
 
   const dedicatedById = useMemo(() => {
     const map = new Map<string, Models.DedicatedDatabase>()
     for (const [id, db] of listedDedicatedById) {
       map.set(id, db)
     }
-    for (const query of fetchedDedicatedQueries) {
-      if (query.data?.$id) map.set(query.data.$id, query.data)
+    for (const database of fetchedDedicated) {
+      if (database?.$id) map.set(database.$id, database)
     }
     return map
     // fetchedDedicatedDataKey tracks query result identity without depending on
     // the unstable useQueries array reference.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [listedDedicatedById, fetchedDedicatedDataKey])
+  }, [listedDedicatedById, fetchedDedicated])
 
   const nativeDedicatedOnPage = useMemo(() => {
     const seen = new Set<string>()

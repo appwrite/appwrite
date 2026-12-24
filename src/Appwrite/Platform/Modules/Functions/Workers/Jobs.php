@@ -17,6 +17,7 @@ use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Locking\Locks;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context as UsageContext;
@@ -189,7 +190,7 @@ class Jobs extends Action
         Device $deviceForSites,
         VcsFactory $vcsFactory,
         Cache $cache,
-        callable $locks,
+        Locks $locks,
         array $platform,
         array $plan,
         Bus $bus,
@@ -256,8 +257,8 @@ class Jobs extends Action
 
             $deployment = match ($callback) {
                 CallbackEvent::Artifact => $this->onArtifact($dbForProject, $dbForPlatform, $project, $deployment, $artifact, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $bus),
-                CallbackEvent::Exit => $this->onExit($dbForProject, $dbForPlatform, $project, $deployment, JobExit::fromArray($event->data), $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $vcsFactory, $cache, $platform, $plan, $bus),
-                CallbackEvent::Complete => $this->onComplete($dbForProject, $dbForPlatform, $project, $deployment, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $bus),
+                CallbackEvent::Exit => $this->onExit($dbForProject, $dbForPlatform, $project, $deployment, JobExit::fromArray($event->data), $event->time, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $vcsFactory, $cache, $platform, $plan, $bus),
+                CallbackEvent::Complete => $this->onComplete($dbForProject, $dbForPlatform, $project, $deployment, $event->time, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $bus),
                 default => $this->onCallback($event->event, $dbForProject, $dbForPlatform, $project, $deployment, $event->data, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $vcsFactory, $cache, $platform, $plan, $bus),
             };
 
@@ -282,6 +283,15 @@ class Jobs extends Action
                 $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId'));
                 if (!$resource->isEmpty()) {
                     BuildUsage::publish($usage, $resource, $deployment, $project, $publisherForUsage);
+                }
+            } elseif ($statusBefore === 'failed'
+                && $deployment->getAttribute('status') === 'failed'
+                && $durationBefore !== null
+                && (int) $deployment->getAttribute('buildDuration') > (int) $durationBefore) {
+                // A failed build was published at its exit; its complete adds the output upload.
+                $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId'));
+                if (!$resource->isEmpty()) {
+                    BuildUsage::publishExtension($usage, $resource, $deployment, $project, $publisherForUsage, (int) $deployment->getAttribute('buildDuration') - (int) $durationBefore);
                 }
             }
 
@@ -315,7 +325,7 @@ class Jobs extends Action
         };
 
         try {
-            $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
+            $locks->withLock(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
         } catch (Contention) {
             $this->requeue($publisherForJobs, $event);
             return;
@@ -359,7 +369,7 @@ class Jobs extends Action
         Realtime $queueForRealtime,
         VcsFactory $vcsFactory,
         Cache $cache,
-        callable $locks,
+        Locks $locks,
         array $platform,
         string $deploymentId,
     ): void {
@@ -386,7 +396,7 @@ class Jobs extends Action
                     return; // appended along with another callback's lines
                 }
 
-                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
+                $locks->withLock($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
                     $pending = $this->logs[$key] ?? [];
 
                     $chunks = [];
@@ -510,7 +520,10 @@ class Jobs extends Action
             // The first output starts the build; template deployments can be processing.
             if (\in_array($deployment->getAttribute('status'), ['waiting', 'processing'], true)) {
                 $update['status'] = 'building';
-                $update['buildStartedAt'] = DateTime::now();
+                // Deployments stamps the submit, which billing counts from.
+                if (empty($deployment->getAttribute('buildStartedAt'))) {
+                    $update['buildStartedAt'] = DateTime::now();
+                }
             }
         }
 
@@ -722,6 +735,7 @@ class Jobs extends Action
         Document $project,
         Document $deployment,
         JobExit $exit,
+        string $time,
         UsageContext $usage,
         UsagePublisher $publisherForUsage,
         ScreenshotPublisher $publisherForScreenshots,
@@ -737,6 +751,17 @@ class Jobs extends Action
             return $deployment;
         }
 
+        // Timed by when the jobs-service emitted the exit, so a late delivery is not billed.
+        try {
+            $emittedAt = new \DateTime($time ?: 'now');
+        } catch (\Exception) {
+            $emittedAt = new \DateTime();
+        }
+        // A complete that arrived first ended the build while it still ran. A failed
+        // artifact stamps an end too, but its build is failed with duration pending.
+        $completed = !empty($deployment->getAttribute('buildEndedAt')) && $deployment->getAttribute('status') !== 'failed';
+        $endedAt = $completed ? $deployment->getAttribute('buildEndedAt') : DateTime::format(\min($emittedAt, new \DateTime()));
+
         // Seal a failed outcome before recording duration: readiness uses duration
         // as evidence of exit, including when a failed callback is retried.
         if ($exit->error !== null) {
@@ -749,13 +774,23 @@ class Jobs extends Action
             $deployment = $this->finalize($dbForProject, $dbForPlatform, $project, $deployment, false, $message, $publisherForScreenshots, $vcsFactory, $platform, $bus);
         }
 
-        // Only an exit records runtime. Artifact failures can seal the outcome
-        // first; their later exit fills duration without repeating finalization.
-        $duration = $exit->durationSeconds;
+        // Artifact failures can seal the outcome first; their later exit fills
+        // duration without repeating finalization. Billed from submit, so setup
+        // and source download count; the measured container time is the floor.
+        // A failed build is billed here, so a complete that never comes cannot
+        // leave it unbilled; its complete adds the output upload.
+        $measured = $exit->durationSeconds;
+        $measured = $measured !== null && \is_finite($measured) && $measured >= 0 ? (int) \ceil($measured) : 0;
+        // A job the cluster failed (never scheduled before its deadline, its
+        // source never staged, its node lost) ran nothing to completion, and
+        // the cause is ours or the source's, not the build's: bill only what its
+        // container measured, which is nothing. Timing it from submit would bill
+        // a pod left pending through a capacity shortage for the whole timeout.
+        $billed = $exit->error?->code === ErrorCode::JobFailed
+            ? $measured
+            : \max($measured, $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt));
         $dbForProject->updateDocuments('deployments', new Document([
-            'buildDuration' => $duration !== null && \is_finite($duration) && $duration >= 0
-                ? (int) \ceil($duration)
-                : $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project)),
+            'buildDuration' => $billed,
         ]), [
             Query::equal('$id', [$deployment->getId()]),
             Query::isNull('buildDuration'),
@@ -780,6 +815,7 @@ class Jobs extends Action
         Database $dbForPlatform,
         Document $project,
         Document $deployment,
+        string $time,
         UsageContext $usage,
         UsagePublisher $publisherForUsage,
         ScreenshotPublisher $publisherForScreenshots,
@@ -792,13 +828,49 @@ class Jobs extends Action
         array $plan,
         Bus $bus,
     ): Document {
-        if (empty($deployment->getAttribute('buildEndedAt'))) {
+        // finalize() stamped a failed build's end when it failed; its upload ends here.
+        $failed = $deployment->getAttribute('status') === 'failed';
+        if (empty($deployment->getAttribute('buildEndedAt')) || $failed) {
+            // Timed by when the jobs-service emitted the complete, so a late delivery is not billed.
+            try {
+                $emittedAt = new \DateTime($time ?: 'now');
+            } catch (\Exception) {
+                $emittedAt = new \DateTime();
+            }
+            $endedAt = DateTime::format(\min($emittedAt, new \DateTime()));
             $dbForProject->updateDocuments('deployments', new Document([
-                'buildEndedAt' => DateTime::now(),
+                'buildEndedAt' => $endedAt,
             ]), [
                 Query::equal('$id', [$deployment->getId()]),
                 Query::notEqual('status', 'canceled'),
             ]);
+
+            if ($failed) {
+                // An exit may already have billed it; action() bills the difference.
+                $dbForProject->updateDocuments('deployments', new Document([
+                    'buildDuration' => \max(
+                        (int) $deployment->getAttribute('buildDuration', 0),
+                        $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt),
+                    ),
+                ]), [
+                    Query::equal('$id', [$deployment->getId()]),
+                    Query::equal('status', ['failed']),
+                ]);
+            } elseif ($deployment->getAttribute('buildDuration') !== null) {
+                // Exit came first and billed up to itself; extend it over the output upload.
+                $dbForProject->updateDocuments('deployments', new Document([
+                    'buildDuration' => \max(
+                        (int) $deployment->getAttribute('buildDuration'),
+                        $this->duration($deployment, $this->buildTimeout($dbForPlatform, $project), $endedAt),
+                    ),
+                ]), [
+                    Query::equal('$id', [$deployment->getId()]),
+                    Query::notEqual('status', 'canceled'),
+                    Query::notEqual('status', 'ready'),
+                    Query::notEqual('status', 'failed'),
+                ]);
+            }
+
             $deployment = $dbForProject->getDocument('deployments', $deployment->getId());
         }
 
@@ -1069,24 +1141,18 @@ class Jobs extends Action
     }
 
     /**
-     * Use the worker's measured duration once its exit callback has arrived.
-     * Older exit callbacks without a measurement fall back to elapsed time.
-     * Callbacks arrive out of order, so
-     * buildStartedAt (stamped by the first log callback) can be missing when a
-     * terminal callback finalizes first — fall back to the deployment's
-     * creation time rather than reporting 0.
+     * Seconds billed for a build: from its submit to $endedAt, which includes
+     * setup, source download and output upload around the container's own run.
+     * Callbacks arrive out of order, so buildStartedAt (stamped on submit, or by
+     * the first log callback) can be missing when a terminal callback finalizes
+     * first — fall back to the deployment's creation time rather than reporting 0.
      *
      * Elapsed time is wall clock, not build time: an exit reported weeks late
      * would be billed in full, so it is bounded by the build timeout plus the 300s
-     * headroom Deployments grants the build's credentials. A measured duration
-     * is never bounded; termination grace can legitimately run past the timeout.
+     * headroom Deployments grants the build's credentials.
      */
-    private function duration(Document $deployment, int $timeout): int
+    private function duration(Document $deployment, int $timeout, string $endedAt): int
     {
-        if ($deployment->getAttribute('buildDuration') !== null) {
-            return (int) $deployment->getAttribute('buildDuration', 0);
-        }
-
         $startedAt = $deployment->getAttribute('buildStartedAt', '') ?: $deployment->getCreatedAt();
         if (empty($startedAt)) {
             return 0;
@@ -1094,9 +1160,7 @@ class Jobs extends Action
 
         try {
             $started = (float) (new \DateTimeImmutable($startedAt))->format('U.u');
-            $ended = empty($deployment->getAttribute('buildEndedAt'))
-                ? \microtime(true)
-                : (float) (new \DateTimeImmutable($deployment->getAttribute('buildEndedAt')))->format('U.u');
+            $ended = (float) (new \DateTimeImmutable($endedAt))->format('U.u');
         } catch (\Exception) {
             return 0;
         }

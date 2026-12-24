@@ -40,13 +40,19 @@ export const enCatalog = {
         newAgent: 'New Agent',
         buildSection: 'Build',
         deploySection: 'Deploy',
+        observeSection: 'Observe',
         protectSection: 'Protect',
         newDatabase: 'New Database',
         newUser: 'New User',
         newBucket: 'New Bucket',
         newFunction: 'New Function',
+        newSandbox: 'New Sandbox',
         newMessage: 'New Message',
+        newVideo: 'New Video',
+        newAnalyticsProperty: 'New Analytics Property',
+        newMonitor: 'New Monitor',
         newFirewallRule: 'New Firewall Rule',
+        reviewRepository: 'Review a Repository',
         newSite: 'New Site',
       },
       permissions: {
@@ -59,6 +65,13 @@ export const enCatalog = {
         createFirewallRules:
           "You don't have permission to create firewall rules.",
         createSites: "You don't have permission to create sites.",
+        createSandboxes: "You don't have permission to create sandboxes.",
+        createVideos: "You don't have permission to create videos.",
+        createAnalyticsProperties:
+          "You don't have permission to create analytics properties.",
+        createMonitors: "You don't have permission to manage monitors.",
+        addReviewRepositories:
+          "You don't have permission to add repositories.",
       },
       accountMenu: {
         user: 'User',
@@ -227,6 +240,7 @@ export const enCatalog = {
         messaging: 'Messaging',
         videos: 'Videos',
         sandboxes: 'Sandboxes',
+        ai: 'AI',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',
@@ -287,8 +301,6 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Init 5',
-      announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
       // The homepage hero title test (`HOME_HERO_TEST`); the lines above are its control.
@@ -306,7 +318,7 @@ export const enCatalog = {
         },
       },
       heroDescriptionLineOne:
-        'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
+        'Appwrite is an MCP & agent-first, cloud platform for building, deploying and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'Give your agents Auth, DBs, Storage, Functions, Messaging, Realtime, and Hosting - all in one place.',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -454,6 +466,7 @@ export const enCatalog = {
           deploy: 'Deploy',
           protect: 'Protect',
           observeAndProtect: 'Observe & protect',
+          observe: 'Observe',
         },
         items: {
           authTagline: 'Email, OAuth, SMS, MFA, teams, and sessions.',

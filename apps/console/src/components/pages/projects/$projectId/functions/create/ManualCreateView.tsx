@@ -174,8 +174,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   }, [specifications, specification])
 
   useEffect(() => {
-    if (runtimeFromSearch && !runtime) setRuntime(runtimeFromSearch)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (runtimeFromSearch) setRuntime((current) => current || runtimeFromSearch)
   }, [runtimeFromSearch])
 
   useEffect(() => {

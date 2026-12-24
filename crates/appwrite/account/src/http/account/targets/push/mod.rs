@@ -10,7 +10,7 @@ use utopia_database::{Database, Document, PermissionType, Query};
 
 use appwrite_core::Result;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::ActionContext;
 
 /// `MESSAGE_TYPE_PUSH`.
 pub(super) const PUSH: &str = "push";
@@ -19,7 +19,7 @@ pub(super) const LIMIT_SUBQUERY: i64 = 1000;
 
 /// The name a push target takes from the device that registers it:
 /// `"{$device['deviceBrand']} {$device['deviceModel']}"`.
-pub(super) fn device_name(context: &Context) -> String {
+pub(super) fn device_name(context: &ActionContext<'_>) -> String {
     let device = appwrite_core::detector::detect(&context.user_agent(""));
     format!("{} {}", device.device_brand.unwrap_or_default(), device.device_model.unwrap_or_default())
 }

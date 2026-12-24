@@ -142,6 +142,12 @@ trait MessagingBase
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
             ],
+            'telnyx' => [
+                'providerId' => Id::unique(),
+                'name' => 'Telnyx1',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
+            ],
         ];
         $providers = [];
 
@@ -243,6 +249,11 @@ trait MessagingBase
                 'authKeyId' => 'my-authkeyid',
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
+            ],
+            'telnyx' => [
+                'name' => 'Telnyx2',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
             ],
         ];
 
@@ -802,7 +813,7 @@ trait MessagingBase
                 'name' => 'SMTP1',
                 'host' => 'smtp.appwrite.io',
                 'port' => 587,
-                'security' => 'tls',
+                'encryption' => 'none',
                 'username' => 'my-username',
                 'password' => 'my-password',
                 'fromName' => 'sender name',
@@ -876,6 +887,12 @@ trait MessagingBase
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
             ],
+            'telnyx' => [
+                'providerId' => Id::unique(),
+                'name' => 'Telnyx1',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
+            ],
         ];
 
         foreach ($providersParams as $key => $params) {
@@ -891,6 +908,9 @@ trait MessagingBase
             switch ($key) {
                 case 'apns':
                     $this->assertEquals(false, $response['body']['options']['sandbox']);
+                    break;
+                case 'smtp':
+                    $this->assertSame('none', $response['body']['options']['encryption']);
                     break;
             }
         }
@@ -1003,13 +1023,13 @@ trait MessagingBase
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
         ];
-        $keyword = ID::unique();
+        $keyword = Id::unique();
 
         /**
          * Test for SUCCESS
          */
         $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
-            'topicId' => ID::unique(),
+            'topicId' => Id::unique(),
             'name' => 'orders',
             'description' => 'Order updates tagged ' . $keyword,
         ]);
@@ -1054,7 +1074,7 @@ trait MessagingBase
         $this->assertSame('', $topic['body']['description']);
 
         $plain = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
-            'topicId' => ID::unique(),
+            'topicId' => Id::unique(),
             'name' => 'plain',
         ]);
 
@@ -1065,7 +1085,7 @@ trait MessagingBase
          * Test for FAILURE
          */
         $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
-            'topicId' => ID::unique(),
+            'topicId' => Id::unique(),
             'name' => 'too-long',
             'description' => \str_repeat('a', 1025),
         ]);
@@ -1273,7 +1293,7 @@ trait MessagingBase
                 'name' => 'SMTP2',
                 'host' => 'smtp.appwrite.io',
                 'port' => 587,
-                'security' => 'tls',
+                'encryption' => 'none',
                 'username' => 'my-username',
                 'password' => 'my-password',
             ],
@@ -1328,6 +1348,11 @@ trait MessagingBase
                 'teamId' => 'my-teamid',
                 'bundleId' => 'my-bundleid',
             ],
+            'telnyx' => [
+                'name' => 'Telnyx2',
+                'apiKey' => 'KEY0123456789ABCDEF',
+                'from' => '+123456789',
+            ],
         ];
 
         foreach (\array_keys($providersParams) as $index => $name) {
@@ -1341,7 +1366,7 @@ trait MessagingBase
             $this->assertEquals($providersParams[$name]['name'], $response['body']['name']);
 
             if ($name === 'smtp') {
-                $this->assertArrayHasKey('encryption', $response['body']['options']);
+                $this->assertSame('none', $response['body']['options']['encryption']);
                 $this->assertArrayHasKey('autoTLS', $response['body']['options']);
                 $this->assertArrayHasKey('mailer', $response['body']['options']);
                 $this->assertArrayNotHasKey('encryption', $response['body']['credentials']);
@@ -1622,6 +1647,83 @@ trait MessagingBase
         ]);
 
         $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Create new Telnyx provider with no credentials
+        $response = $this->client->call(Client::METHOD_POST, '/messaging/providers/telnyx', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'providerId' => Id::unique(),
+            'name' => 'TelnyxNoCreds',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['enabled']);
+        $telnyxWithoutKey = $response['body']['$id'];
+
+        // The sender is validated as an E.164 number on update too
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $telnyxWithoutKey, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'from' => 'Telnyx',
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Enable Telnyx provider with no API key
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $telnyxWithoutKey, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'from' => '+16175551212',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Create new Telnyx provider with no sender
+        $response = $this->client->call(Client::METHOD_POST, '/messaging/providers/telnyx', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'providerId' => Id::unique(),
+            'name' => 'TelnyxNoFrom',
+            'apiKey' => 'KEY0123456789ABCDEF',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['enabled']);
+
+        // Enable Telnyx provider with no sender
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $response['body']['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Supplying the missing API key lets the provider be enabled
+        $response = $this->client->call(Client::METHOD_PATCH, '/messaging/providers/telnyx/' . $telnyxWithoutKey, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'apiKey' => 'KEY0123456789ABCDEF',
+            'from' => '+16175551212',
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['enabled']);
+        $this->assertEquals('+16175551212', $response['body']['options']['from']);
     }
 
     public function testListProviders(): array
@@ -2370,12 +2472,37 @@ trait MessagingBase
             'targetId' => $target['body']['$id'],
         ]);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], \array_merge([
+        // A subscriber is read and deleted only through the topic it belongs to
+        $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        foreach ([Client::METHOD_GET, Client::METHOD_DELETE] as $method) {
+            $response = $this->client->call($method, '/messaging/topics/' . $topics['private']['$id'] . '/subscribers/' . $subscriber['body']['$id'], $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame(Exception::SUBSCRIBER_NOT_FOUND, $response['body']['type']);
+        }
 
-        $this->assertEquals(204, $response['headers']['status-code']);
+        // Whether the case of an ID counts depends on the database: a subscriber is found under another spelling when its topic is
+        $spelling = \strtoupper($topics['public']['$id']);
+        $topic = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $spelling, $headers);
+        $this->assertContains($topic['headers']['status-code'], [200, 404]);
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $spelling . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertSame($topic['headers']['status-code'], $response['headers']['status-code']);
+
+        $topicId = $topic['headers']['status-code'] === 200 ? $spelling : $topics['public']['$id'];
+        $subscriberPath = '/messaging/topics/' . $topicId . '/subscribers/' . $subscriber['body']['$id'];
+
+        // One of several concurrent requests removes the subscriber, the others no longer find it
+        $request = [Client::METHOD_DELETE, $subscriberPath, \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), []];
+        $responses = $this->client->callConcurrently(\array_fill(0, 8, $request));
+        $statuses = \array_map(fn (array $response): int => $response['headers']['status-code'], $responses);
+        \sort($statuses);
+        $this->assertSame([204, ...\array_fill(0, 7, 404)], $statuses);
 
         $topic = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $topics['public']['$id'], [
             'content-type' => 'application/json',
@@ -2434,6 +2561,63 @@ trait MessagingBase
             'queries' => [Query::equal('targetId', [$orphanTarget['body']['$id']])->toString()],
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testDeleteSubscriberWithDeletedTarget(): void
+    {
+        $userId = $this->getUser()['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $provider = $this->client->call(Client::METHOD_POST, '/messaging/providers/sendgrid', $headers, [
+            'providerId' => Id::unique(),
+            'name' => 'Sendgrid-deleted-target',
+            'apiKey' => 'my-apikey',
+            'from' => 'sender-email@my-domain.com',
+        ]);
+        $this->assertEquals(201, $provider['headers']['status-code']);
+
+        $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', $headers, [
+            'topicId' => Id::unique(),
+            'name' => 'deleted-target',
+        ]);
+        $this->assertEquals(201, $topic['headers']['status-code']);
+        $topicPath = '/messaging/topics/' . $topic['body']['$id'];
+
+        $target = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'email',
+            'providerId' => $provider['body']['$id'],
+            'identifier' => 'random-email-deleted-target@mail.org',
+        ]);
+        $this->assertEquals(201, $target['headers']['status-code']);
+
+        $subscriber = $this->client->call(Client::METHOD_POST, $topicPath . '/subscribers', $headers, [
+            'subscriberId' => Id::unique(),
+            'targetId' => $target['body']['$id'],
+        ]);
+        $this->assertEquals(201, $subscriber['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $topicPath, $headers);
+        $this->assertEquals(1, $response['body']['emailTotal']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/targets/' . $target['body']['$id'], $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        // 404 when the deletes worker removed the subscriber first
+        $response = $this->client->call(Client::METHOD_DELETE, $topicPath . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertContains($response['headers']['status-code'], [204, 404]);
+
+        $response = $this->client->call(Client::METHOD_GET, $topicPath . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        $this->assertEventually(function () use ($topicPath, $headers) {
+            $response = $this->client->call(Client::METHOD_GET, $topicPath, $headers);
+            $this->assertEquals(0, $response['body']['emailTotal']);
+        });
     }
 
     public function testDeleteTopic(): void
@@ -2695,6 +2879,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
@@ -2889,6 +3074,47 @@ trait MessagingBase
 
         $this->assertEquals(201, $withFilesRead['headers']['status-code']);
 
+        // Test for FAILURE
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $scheduled = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'targets' => [$targetId],
+            'title' => 'New blog post',
+            'body' => 'Check out the new blog post at http://localhost',
+            'image' => "{$bucketId}:{$fileId}",
+            'scheduledAt' => DateTime::addSeconds(new \DateTime(), 600),
+        ]);
+        $this->assertSame(201, $scheduled['headers']['status-code']);
+
+        $refusedAt = DateTime::addSeconds(new \DateTime(), 10);
+        $missing = [
+            'storage_bucket_not_found' => "missing:{$fileId}",
+            'storage_file_not_found' => "{$bucketId}:missing",
+        ];
+        foreach ($missing as $type => $image) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $scheduled['body']['$id'], $headers, [
+                'image' => $image,
+                'scheduledAt' => $refusedAt,
+            ]);
+
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame($type, $response['body']['type']);
+        }
+
+        // A refused update leaves the schedule alone, so nothing is sent at the refused time
+        $this->assertEventually(function () use ($scheduled, $refusedAt, $headers) {
+            $this->assertGreaterThan((new \DateTime($refusedAt))->getTimestamp() + 10, \time());
+
+            $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $scheduled['body']['$id'], $headers);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(MessageStatus::SCHEDULED, $response['body']['status']);
+            $this->assertSame($scheduled['body']['scheduledAt'], $response['body']['scheduledAt']);
+        }, 60000, 1000);
+
         // Create Push
         $response = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', [
             'content-type' => 'application/json',
@@ -3055,7 +3281,7 @@ trait MessagingBase
     private function getImageTokenClaims(string $url): array
     {
         \parse_str((string) \parse_url($url, PHP_URL_QUERY), $query);
-        $payload = \explode('.', (string) $query['jwt'])[1];
+        $payload = \explode('.', (string) $query['token'])[1];
         $claims = \json_decode((string) \base64_decode(\strtr($payload, '-_', '+/')), true);
         $this->assertIsArray($claims);
 
@@ -3114,6 +3340,76 @@ trait MessagingBase
         $this->assertEquals(200, $updated['headers']['status-code']);
         $this->assertFalse($updated['body']['data']['mutableContent']);
         $this->assertEquals($data, $updated['body']['data']['data']);
+    }
+
+    public function testCreatePushWithDataAsText(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $push = [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'draft' => true,
+        ];
+
+        $invalid = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            ...$push,
+            'data' => '{"route":',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+
+        $created = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            ...$push,
+            'data' => '{"route":"/home","meta":{"count":2,"flags":["a","b"]}}',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+
+        $message = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $push['messageId'], $headers);
+        $this->assertSame(200, $message['headers']['status-code']);
+        $this->assertEquals([
+            'route' => '/home',
+            'meta' => ['count' => 2, 'flags' => ['a', 'b']],
+        ], $message['body']['data']['data']);
+    }
+
+    public function testUpdatePushWithDataAsText(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $created = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'data' => ['route' => '/home'],
+            'draft' => true,
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $messageId = $created['body']['$id'];
+
+        $invalid = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'data' => '{"route":',
+        ]);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'data' => '{"route":"/posts","meta":{"count":2}}',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+
+        $message = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+        $this->assertSame(200, $message['headers']['status-code']);
+        $this->assertEquals([
+            'route' => '/posts',
+            'meta' => ['count' => 2],
+        ], $message['body']['data']['data']);
     }
 
     public function testCreateDraftEmailKeepsNullAttachments(): void
@@ -3852,6 +4148,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'attachments@appwrite.io',
             'enabled' => true,
@@ -4154,6 +4451,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Appwrite',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,
@@ -4793,6 +5091,7 @@ trait MessagingBase
             'port' => (int) System::getEnv('_APP_SMTP_PORT', '1025'),
             'username' => System::getEnv('_APP_SMTP_USERNAME', 'user'),
             'password' => System::getEnv('_APP_SMTP_PASSWORD', 'password'),
+            'autoTLS' => false,
             'fromName' => 'Sender',
             'fromEmail' => 'sender@appwrite.io',
             'enabled' => true,

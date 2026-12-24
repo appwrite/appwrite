@@ -2,7 +2,7 @@ import {
   getMessageData,
   getMessagePreview,
 } from '@/lib/messaging/message-preview'
-import { useState, useMemo, useEffect } from 'react'
+import { useRef, useState, useMemo, useEffect } from 'react'
 import type { CSSProperties } from 'react'
 import { useParams, useNavigate, useLocation } from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
@@ -394,24 +394,25 @@ export function View({
     ].join('\0')
   }, [message])
 
+  const lastLists = useRef<string | null>(null)
   useEffect(() => {
+    if (lastLists.current === messageServerListsKey) return
+    lastLists.current = messageServerListsKey
     if (!message) return
     setSelectedUserIds(new Set(message.users || []))
     setSelectedTopicIds(new Set(message.topics || []))
     setSelectedTargetIds(new Set(message.targets || []))
-    // `message` omitted on purpose: including it would reset lists on every refetch even when server lists are unchanged.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messageServerListsKey])
+  }, [message, messageServerListsKey])
 
   /** Message body / options from API - only re-hydrate when id, channel, or payload changes. */
   const messagePayloadSyncKey = useMemo(
-    () =>
-      message?.data != null ? JSON.stringify(message.data) : '',
-    [message?.data],
+    () => JSON.stringify([message?.$id, message?.providerType, message?.data]),
+    [message?.$id, message?.providerType, message?.data],
   )
-
-  // Initialize form state when opening a different message or when server payload changes
+  const lastPayload = useRef<string | null>(null)
   useEffect(() => {
+    if (lastPayload.current === messagePayloadSyncKey) return
+    lastPayload.current = messagePayloadSyncKey
     if (!message || !payload) return
 
     if (message.providerType === 'email') {
@@ -446,9 +447,7 @@ export function View({
       )
     }
     setPushImage(null)
-    // Intentionally not depending on `message` - same keys as before avoid re-hydrating from every refetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [message?.$id, message?.providerType, messagePayloadSyncKey])
+  }, [message, payload, messagePayloadSyncKey])
 
   useEffect(() => {
     setDraftTargetDetailsById({})

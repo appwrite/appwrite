@@ -365,6 +365,24 @@ trait FunctionsBase
         return $execution;
     }
 
+    protected function assertSyncExecutionStatus(string $functionId): void
+    {
+        // The API creates an execution even when the function returns an error.
+        foreach ([499 => 'completed', 500 => 'failed'] as $code => $status) {
+            $execution = $this->createExecution($functionId, [
+                'async' => false,
+                'path' => '/custom-response?code=' . $code . '&body=reply' . $code,
+            ]);
+
+            $this->assertSame(201, $execution['headers']['status-code']);
+            $this->assertSame($status, $execution['body']['status']);
+            $this->assertSame($code, $execution['body']['responseStatusCode']);
+            $this->assertSame('reply' . $code, $execution['body']['responseBody']);
+            $headers = \array_column($execution['body']['responseHeaders'], 'value', 'name');
+            $this->assertSame($execution['body']['$id'], $headers['x-appwrite-execution-id']);
+        }
+    }
+
     /**
      * The decoded response body of an execution that completed.
      *

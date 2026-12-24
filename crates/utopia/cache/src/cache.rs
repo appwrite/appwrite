@@ -306,6 +306,29 @@ impl<A: Adapter + ?Sized> Cache<A> {
         );
     }
 
+    /// Starts reading the version of `key` now, for the [`Cache::lease`] of it that the running
+    /// [`ReadAhead`](crate::ReadAhead) scope makes later, as [`Cache::read_ahead`] does for a
+    /// load. Nothing outside a scope, or for adapters without versions.
+    pub fn read_ahead_lease(&self, key: &str)
+    where
+        A: 'static,
+    {
+        if !ReadAhead::active() || !self.supports_versioning() {
+            return;
+        }
+        let key = self.key(key).into_owned();
+        let (sender, receiver) = utopia_async::sync::oneshot::channel();
+        let slot = (self.address(), key.clone());
+        let adapter = self.adapter.clone();
+        ReadAhead::start_lease(
+            slot,
+            receiver,
+            Box::pin(async move {
+                let _ = sender.send(adapter.version(&key).await);
+            }),
+        );
+    }
+
     /// Records a load's duration and whether it hit.
     fn record_load(&self, start: Instant, operation: &str, key: &str, hit: bool) {
         let duration = start.elapsed().as_secs_f64();
@@ -437,6 +460,12 @@ impl<A: Adapter + ?Sized> Cache<A> {
         self.adapter.supports_versioning()
     }
 
+    /// Whether another reader's leased fill would currently be refused.
+    /// The result never substitutes for the version check at save time.
+    pub async fn refill_blocked(&self, key: &str) -> Result<bool> {
+        self.adapter.refill_blocked(&self.key(key)).await
+    }
+
     /// The key's version, captured before reading the source of truth and
     /// presented to [`Cache::save_with_lease`]; `""` for adapters without
     /// versions.
@@ -446,7 +475,13 @@ impl<A: Adapter + ?Sized> Cache<A> {
         if !self.supports_versioning() {
             return Ok(String::new());
         }
-        self.adapter.version(&self.key(key)).await
+        let key = self.key(key);
+        if let Some(ahead) = ReadAhead::take_lease(&(self.address(), key.to_string()))
+            && let Ok(version) = ahead.await
+        {
+            return version;
+        }
+        self.adapter.version(&key).await
     }
 
     /// The key's version and value in one atomic read. Fails with

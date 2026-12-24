@@ -1,3 +1,4 @@
+import { useEventCallback } from '@/hooks/use-event-callback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AuthenticationFactor } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
@@ -170,21 +171,26 @@ export function useMfaReauth({
     }
   }
 
-  useEffect(() => {
-    if (!open) {
-      challengeRequestIdRef.current += 1
-      return
-    }
-
+  const reset = useEventCallback(() => {
+    challengeRequestIdRef.current += 1
     clearFormState()
-    const defaultFactor = getDefaultFactor(effectiveFactors)
-    if (!defaultFactor) return
+    if (open) {
+      const defaultFactor = getDefaultFactor(effectiveFactors)
+      if (defaultFactor) {
+        void createChallenge(defaultFactor).catch(() => {
+          setIsChallengeReady(false)
+        })
+      }
+    }
+  })
 
-    void createChallenge(defaultFactor).catch(() => {
-      setIsChallengeReady(false)
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current === open) return
+    wasOpen.current = open
+    if (open) reset()
+    else challengeRequestIdRef.current += 1
+  }, [open, reset])
 
   const verify = async (codeOverride?: string) => {
     if (codeOverride !== undefined) {
@@ -214,19 +220,6 @@ export function useMfaReauth({
     challengeType === AuthenticationFactor.Recoverycode
       ? code.trim().length > 0
       : code.length === 6
-
-  const reset = () => {
-    challengeRequestIdRef.current += 1
-    clearFormState()
-    if (open) {
-      const defaultFactor = getDefaultFactor(effectiveFactors)
-      if (defaultFactor) {
-        void createChallenge(defaultFactor).catch(() => {
-          setIsChallengeReady(false)
-        })
-      }
-    }
-  }
 
   return {
     effectiveFactors,

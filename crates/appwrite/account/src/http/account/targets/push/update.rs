@@ -4,16 +4,24 @@ use php_std::value as php;
 use serde_json::Value as Json;
 use utopia_database::{Document, Kind, Value};
 use utopia_http::Response;
-use utopia_validators::object::{Text, WhiteList};
 
 use appwrite_core::database::documents::{self, Attributes, Target};
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::params;
+use appwrite_core::platform::params::{RequiredText, Text, Uid};
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::TargetModel;
-use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::targets::push::{apns_provider, device_name};
+use crate::http::inputs::Environment;
 use crate::{TARGETS_WRITE, audit};
+
+params! { Params {
+    target_id: param!("targetId", Uid, "Target ID."),
+    identifier: param!("identifier", RequiredText(255), "The target identifier (token, email, phone etc.)"),
+    bundle_id: param!("bundleId", Text(256, ""), "App bundle ID of the device registering an APNs token. Routes an APNs target to the enabled APNs provider for this bundle ID and `environment`."),
+    environment: param!("environment", Environment, "APNs environment the token belongs to, `sandbox` or `production`. Used with `bundleId`."),
+} }
 
 pub const ROUTE: Route = route!(
     PUT "/v1/account/targets/:targetId/push",
@@ -23,21 +31,26 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].targets.[targetId].update",
     audit: audit("target.update", "target/response.$id"),
     dry_run: true,
-    action: action
+    summary: "Update push target",
+    description: "/docs/references/account/update-push-target.md",
+    group: "pushTargets",
+    auth: &["Admin", "Session"],
+    params: Params,
+    responses: &[(200, "target")],
+    serve: Rust(action)
 );
 
 /// `PUT /v1/account/targets/:targetId/push`: a new token for a push target
 /// of the caller's, named after the device that sends it. With a `bundleId`,
 /// a target on no provider or on an APNs one moves to the APNs provider of
 /// that app.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let target_id = context.required_str("targetId", &uid())?;
-    let identifier = context.required_str("identifier", &Text::new(255))?;
-    let bundle_id = context.optional_str("bundleId", "", &Text::new(256))?.unwrap_or_default();
-    let environment =
-        context.optional_str("environment", "", &WhiteList::strict(&["sandbox", "production"]))?.unwrap_or_default();
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let target_id = params.target_id;
+    let identifier = params.identifier;
+    let bundle_id = params.bundle_id;
+    let environment = params.environment;
 
-    let user_id = context.user.as_ref().map(|user| user.id.clone()).unwrap_or_default();
+    let user_id = context.user().map(|user| user.id.clone()).unwrap_or_default();
     let db = context.db()?;
     let unchecked = db.authorization();
     let target = unchecked.skip(db.get_document("targets", &target_id, Vec::new(), false)).await?;
@@ -66,10 +79,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             && Some(candidate.id()) != target.string("providerId").as_deref()
         {
             changes.put("providerId", Value::from(candidate.id()));
-            changes.put("providerInternalId", documents::internal_id(candidate.sequence_i64()));
+            changes.put("providerInternalId", documents::internal_id(&candidate.sequence_text()));
         }
     }
 
+    context.commit();
     let updated = match db.update_document("targets", target.id(), changes).await {
         Ok(updated) => Target::from(&updated),
         Err(error) if error.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserTargetAlreadyExists)),
