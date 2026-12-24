@@ -2472,7 +2472,24 @@ trait MessagingBase
             'targetId' => $target['body']['$id'],
         ]);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], \array_merge([
+        // A subscriber is read and deleted only through the topic it belongs to
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        foreach ([Client::METHOD_GET, Client::METHOD_DELETE] as $method) {
+            $response = $this->client->call($method, '/messaging/topics/' . $topics['private']['$id'] . '/subscribers/' . $subscriber['body']['$id'], $headers);
+            $this->assertSame(404, $response['headers']['status-code']);
+            $this->assertSame(Exception::SUBSCRIBER_NOT_FOUND, $response['body']['type']);
+        }
+
+        // Topic IDs ignore case, so another spelling is the same topic
+        $subscriberPath = '/messaging/topics/' . \strtoupper($topics['public']['$id']) . '/subscribers/' . $subscriber['body']['$id'];
+        $response = $this->client->call(Client::METHOD_GET, $subscriberPath, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $subscriberPath, \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));

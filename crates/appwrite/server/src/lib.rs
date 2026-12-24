@@ -4,6 +4,7 @@
 use appwrite_core::platform::{Module, Route};
 
 mod http;
+pub mod task;
 
 /// Whether the router sends a module's routes to this binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
