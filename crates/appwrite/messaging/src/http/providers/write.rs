@@ -1,0 +1,239 @@
+//! What creating and updating a provider have in common, whichever service it sends through.
+//!
+//! Credentials are stored encrypted by the collection's filters. None may reach a log or an error.
+
+use utopia_database::value::Array;
+use utopia_database::{Document, Kind as DatabaseError, Value};
+use utopia_http::Response;
+
+use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::unique_id;
+use appwrite_core::platform::ActionContext;
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::model::Provider;
+
+const EMAIL: &str = "email";
+const PUSH: &str = "push";
+
+/// A service messages are sent through, and what it needs before it can be enabled.
+pub(super) struct Kind {
+    provider: &'static str,
+    channel: &'static str,
+    credentials: &'static [&'static str],
+    options: &'static [&'static str],
+}
+
+impl Kind {
+    pub const APNS: Self = Self::new("apns", PUSH, &["authKey", "authKeyId", "teamId", "bundleId"], &[]);
+    pub const APPWRITE: Self = Self::new("appwrite", PUSH, &[], &[]);
+    pub const BIRD_EMAIL: Self = Self::new("bird", EMAIL, &["apiKey"], &["fromEmail"]);
+    pub const FCM: Self = Self::new("fcm", PUSH, &["serviceAccountJSON"], &[]);
+    pub const MAILGUN: Self = Self::new("mailgun", EMAIL, &["isEuRegion", "apiKey", "domain"], &["fromEmail"]);
+    pub const RESEND: Self = Self::new("resend", EMAIL, &["apiKey"], &["fromEmail"]);
+    pub const SENDGRID: Self = Self::new("sendgrid", EMAIL, &["apiKey"], &["fromEmail"]);
+    pub const SES: Self = Self::new("ses", EMAIL, &["accessKey", "secretKey", "region"], &["fromEmail"]);
+    pub const SMTP: Self = Self::new("smtp", EMAIL, &["host"], &["fromEmail"]);
+
+    const fn new(
+        provider: &'static str,
+        channel: &'static str,
+        credentials: &'static [&'static str],
+        options: &'static [&'static str],
+    ) -> Self {
+        Self { provider, channel, credentials, options }
+    }
+
+    fn complete(&self, credentials: &Array, options: &Array) -> bool {
+        // `false` is an answer: Mailgun's region.
+        let filled = |values: &Array, key: &&str| match values.get_str(key) {
+            None | Some(Value::Null) => false,
+            Some(Value::Str(text)) => !text.is_empty(),
+            Some(_) => true,
+        };
+        self.credentials.iter().all(|key| filled(credentials, key))
+            && self.options.iter().all(|key| filled(options, key))
+    }
+}
+
+/// A text that was sent. Empty is not, and neither is PHP's other empty text, `0`.
+pub(super) fn text(value: String) -> Option<Value> {
+    (!value.is_empty() && value != "0").then(|| Value::from(value.as_str()))
+}
+
+fn put(values: &mut Array, sent: impl IntoIterator<Item = (&'static str, Option<Value>)>) {
+    for (key, value) in sent {
+        if let Some(value) = value {
+            values.set(key.into(), value);
+        }
+    }
+}
+
+/// Who an email provider's mails are from, and who answers go to.
+pub(super) struct Sender {
+    pub from_name: String,
+    pub from_email: String,
+    pub reply_to_name: String,
+    pub reply_to_email: String,
+}
+
+impl Sender {
+    /// A new provider's: each one is stored, also when it is empty.
+    pub fn all(self) -> [(&'static str, Option<Value>); 4] {
+        self.named(|value| Some(Value::from(value.as_str())))
+    }
+
+    pub fn sent(self) -> [(&'static str, Option<Value>); 4] {
+        self.named(text)
+    }
+
+    fn named(self, value: impl Fn(String) -> Option<Value>) -> [(&'static str, Option<Value>); 4] {
+        [
+            ("fromName", value(self.from_name)),
+            ("fromEmail", value(self.from_email)),
+            ("replyToName", value(self.reply_to_name)),
+            ("replyToEmail", value(self.reply_to_email)),
+        ]
+    }
+}
+
+pub(super) struct NewProvider {
+    kind: Kind,
+    id: String,
+    name: String,
+    credentials: Array,
+    options: Option<Array>,
+}
+
+impl NewProvider {
+    pub fn new(kind: Kind, id: String, name: String) -> Self {
+        // Resolve unique() once, outside transaction retries.
+        let id = if id == "unique()" { unique_id() } else { id };
+        Self { kind, id, name, credentials: Array::new(), options: None }
+    }
+
+    pub fn credentials(mut self, sent: impl IntoIterator<Item = (&'static str, Option<Value>)>) -> Self {
+        put(&mut self.credentials, sent);
+        self
+    }
+
+    pub fn options(mut self, sent: impl IntoIterator<Item = (&'static str, Option<Value>)>) -> Self {
+        put(self.options.get_or_insert_with(Array::new), sent);
+        self
+    }
+
+    /// Stores the provider, disabled if it lacks something.
+    pub async fn create(self, context: &mut ActionContext<'_>, enabled: bool) -> Result<Response> {
+        let Self { kind, id, name, credentials, options } = self;
+        let complete = kind.complete(&credentials, options.as_ref().unwrap_or(&Array::new()));
+        let mut row = Document::default();
+        row.put("$id", Value::from(id.as_str()));
+        row.put("name", Value::from(name.as_str()));
+        row.put("provider", Value::from(kind.provider));
+        row.put("type", Value::from(kind.channel));
+        row.put("enabled", Value::Bool(enabled && complete));
+        row.put("credentials", Value::Array(credentials));
+        if let Some(options) = options {
+            row.put("options", Value::Array(options));
+        }
+
+        let db = context.db()?;
+        context.commit();
+        let provider = match db.create_document("providers", row).await {
+            Err(error) if error.is_a(DatabaseError::Duplicate) => {
+                return Err(Error::new(ErrorType::ProviderAlreadyExists));
+            }
+            result => result?,
+        };
+        context.event_param("providerId", provider.id());
+
+        Ok(context.created(&Provider::from(&provider)))
+    }
+}
+
+/// A stored provider and what an update changes. Only the columns it changes are written.
+pub(super) struct Revision {
+    kind: Kind,
+    id: String,
+    credentials: Array,
+    options: Array,
+    updates: Document,
+}
+
+impl Revision {
+    pub async fn load(context: &ActionContext<'_>, kind: Kind, id: &str, name: String) -> Result<Self> {
+        let provider = context.db()?.get_document("providers", id, Vec::new(), false).await?;
+        if provider.is_empty() {
+            return Err(Error::new(ErrorType::ProviderNotFound));
+        }
+        // Bird has an email and an SMS provider under the same name.
+        if provider.string_or_empty("provider") != kind.provider || provider.string_or_empty("type") != kind.channel {
+            return Err(Error::new(ErrorType::ProviderIncorrectType));
+        }
+
+        let stored = |key: &str| match provider.get(key) {
+            Some(Value::Array(values)) => values.clone(),
+            _ => Array::new(),
+        };
+        let mut updates = Document::default();
+        if let Some(name) = text(name) {
+            updates.put("name", name);
+        }
+        Ok(Self {
+            kind,
+            id: provider.id().to_owned(),
+            credentials: stored("credentials"),
+            options: stored("options"),
+            updates,
+        })
+    }
+
+    pub fn credential(&self, key: &str) -> Option<&Value> {
+        self.credentials.get_str(key)
+    }
+
+    /// Renames a stored credential, unless it is null.
+    pub fn rename_credential(&mut self, from: &'static str, to: &'static str) {
+        if self.credential(from).is_none_or(|value| matches!(value, Value::Null)) {
+            return;
+        }
+        let value = self.credentials.remove(&from.into());
+        self.set_credentials([(to, value)]);
+    }
+
+    pub fn set_credentials(&mut self, sent: impl IntoIterator<Item = (&'static str, Option<Value>)>) {
+        let mut sent = sent.into_iter().filter(|(_, value)| value.is_some()).peekable();
+        if sent.peek().is_some() {
+            put(&mut self.credentials, sent);
+            self.updates.put("credentials", Value::Array(self.credentials.clone()));
+        }
+    }
+
+    pub fn set_options(&mut self, sent: impl IntoIterator<Item = (&'static str, Option<Value>)>) {
+        let mut sent = sent.into_iter().filter(|(_, value)| value.is_some()).peekable();
+        if sent.peek().is_some() {
+            put(&mut self.options, sent);
+            self.updates.put("options", Value::Array(self.options.clone()));
+        }
+    }
+
+    pub async fn save(mut self, context: &mut ActionContext<'_>, enabled: Option<bool>) -> Result<Response> {
+        if enabled == Some(true) && !self.kind.complete(&self.credentials, &self.options) {
+            return Err(Error::new(ErrorType::ProviderMissingCredentials));
+        }
+        if let Some(enabled) = enabled {
+            self.updates.put("enabled", Value::Bool(enabled));
+        }
+
+        let db = context.db()?;
+        context.commit();
+        let provider = db.update_document("providers", &self.id, self.updates).await?;
+        // The provider was deleted meanwhile.
+        if provider.is_empty() {
+            return Err(Error::new(ErrorType::ProviderNotFound));
+        }
+        context.event_param("providerId", provider.id());
+
+        Ok(context.ok(&Provider::from(&provider)))
+    }
+}
