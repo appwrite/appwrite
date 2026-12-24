@@ -250,7 +250,7 @@ export function View({
                     className="w-full"
                     onClick={() => {
                       if (preview) return
-                      navigate({ to: '/', replace: true })
+                      navigate({ to: '/console', replace: true })
                     }}
                     disabled={isSwitchingAccount}
                   >

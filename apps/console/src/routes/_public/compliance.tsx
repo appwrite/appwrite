@@ -69,7 +69,7 @@ export const Route = createFileRoute('/_public/compliance')({
   beforeLoad: () => {
     const features = getActiveProfileFeatures()
     if (!features.billing || !features.compliance) {
-      throw redirect({ to: '/', replace: true })
+      throw redirect({ to: '/console', replace: true })
     }
   },
   loader: async ({ context, location }) => {

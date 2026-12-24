@@ -74,7 +74,7 @@ export function BudgetLimitProjectCurtain({
                 })
                 return
               }
-              navigate({ to: '/' })
+              navigate({ to: '/console' })
             }}
           >
             {hasTeamId ? t('Back to organization') : t('Back to console')}

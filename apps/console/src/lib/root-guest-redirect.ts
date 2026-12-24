@@ -1,6 +1,7 @@
 import {
   getActiveProfileFeatures,
   getActiveProfileWithoutDebugOverride,
+  getProfileFeaturesForCookieHeader,
 } from '@/lib/console-profiles'
 import { hasConsoleSessionCookieFromHeader } from '@/lib/console-session-cookie'
 import {
@@ -11,14 +12,26 @@ import { isLocalDevelopmentHost } from '@/lib/sentry/environment-shared'
 
 export type RootGuestRedirectPath = '/init' | '/sign-in'
 
-/** Client console entry after auth or from `/`. */
-export const CONSOLE_ENTRY_PATH = '/' as const
+/**
+ * Console entry: opens a signed-in visitor's default organization and sends a
+ * guest to sign-in. `/` does not do this where it is the homepage, so the
+ * homepage is one server-rendered page for everyone.
+ */
+export const CONSOLE_ENTRY_PATH = '/console' as const
 
-/** Route id of `/`: the marketing homepage for guests, a console hop otherwise. */
+/**
+ * Where `/` goes on the client when it does not show the homepage.
+ */
+export type RootHopPath = '/init' | typeof CONSOLE_ENTRY_PATH
+
+/**
+ * Route id of `/`: the marketing homepage, or a hop to the Console entry where
+ * there is no marketing site (self-hosted).
+ */
 export const ROOT_HOME_ROUTE_ID = '/_marketing/'
 
 export type RootHomeLoaderData = {
-  view: 'home' | 'console'
+  view: 'home'
   /** The guest's homepage hero test variant (`HOME_HERO_TEST`). */
   hero?: string
 }
@@ -36,12 +49,17 @@ export function isRootRedirectPath(pathname: string | undefined): boolean {
 }
 
 /**
- * `/` (and legacy `/app`) are blank redirect hops (no marketing/console chrome)
- * unless `/` resolved to the guest homepage (see {@link isRootHomeMatch}).
+ * The Console entry, legacy `/app` and `/` are blank redirect hops (no
+ * marketing/console chrome), unless `/` resolved to the homepage (see
+ * {@link isRootHomeMatch}).
  */
 export function isConsoleRedirectHopPath(pathname: string | undefined): boolean {
   const normalized = (pathname ?? '/').replace(/\/+$/, '') || '/'
-  return normalized === '/' || normalized === '/app'
+  return (
+    normalized === '/' ||
+    normalized === '/app' ||
+    normalized === CONSOLE_ENTRY_PATH
+  )
 }
 
 /** True when the rendered `/` match is showing the marketing homepage. */
@@ -103,25 +121,34 @@ export function getRootGuestRedirectStatus(
 }
 
 /**
- * `/` requests the server cannot classify as guest: a console session cookie
- * is present, or the host is localhost (where the Appwrite SDK often keeps the
- * session in `localStorage` via `cookieFallback`). These render `/` as a
- * client-only hop so the loader can call `account.get` and route to the console.
+ * Whether `/` serves the marketing homepage for this request. It does for
+ * everyone, signed in or not: the Console is entered at
+ * {@link CONSOLE_ENTRY_PATH}. With marketing off (self-hosted) or pre-launch
+ * on, `/` is a client-only hop instead (see {@link resolveRootHopPathname}).
  */
-export function isRootConsoleHopRequest(request: Request): boolean {
-  if (isLocalSiteRequest(request)) return true
+export function isRootHomeRequest(request: Request): boolean {
+  const cookieHeader = request.headers.get('cookie')
+  if (isPreLaunchModeEnabled(cookieHeader)) return false
+  return getProfileFeaturesForCookieHeader(cookieHeader).marketing
+}
+
+/** True when the `/` request carries a console session cookie, valid or not. */
+export function isRootSessionRequest(request: Request): boolean {
   return hasConsoleSessionCookieFromHeader(request.headers.get('cookie'))
 }
 
 /**
  * Where `/` document requests should go before the SPA boots.
  *
- * Guests: no redirect; `/` server-renders the marketing homepage. Pre-launch
- * guests go to `/init`, and `/sign-in` when marketing is off. Session cookie:
- * no redirect; the client loader on `/` calls `account.get` (HttpOnly cookies
- * are invisible to JS) and routes to the console.
+ * With marketing on there is no redirect: `/` server-renders the homepage for
+ * everyone. Pre-launch sends everyone to `/init`. With marketing off, a guest
+ * goes to `/sign-in`; a session cookie gets no redirect here, and the client
+ * loader on `/` moves on to the Console entry, which calls `account.get`
+ * (HttpOnly cookies are invisible to JS).
  *
- * Skipped on localhost/loopback (see {@link isRootConsoleHopRequest}).
+ * Skipped on localhost/loopback, where the Appwrite SDK often keeps the
+ * session in `localStorage` (`cookieFallback`) and the server cannot tell a
+ * guest from a signed-in visitor.
  */
 export function resolveRootGuestRedirect(
   request: Request,
@@ -168,16 +195,17 @@ export function resolveRootGuestRedirect(
 }
 
 /**
- * Mirrors {@link resolveRootGuestRedirect} for client loaders (no Request).
- * `null` means the guest stays on `/` and sees the homepage.
+ * Where the client loader of `/` sends the visitor, or `null` to show the
+ * homepage. With marketing off the Console entry decides between the Console
+ * and sign-in.
  */
-export function resolveRootGuestRedirectPathname(): RootGuestRedirectPath | null {
+export function resolveRootHopPathname(): RootHopPath | null {
   if (isPreLaunchModeEnabled()) {
     return '/init'
   }
   const { marketing } = getActiveProfileFeatures()
   if (!marketing) {
-    return '/sign-in'
+    return CONSOLE_ENTRY_PATH
   }
   return null
 }

@@ -105,7 +105,7 @@ function AcceptInvitePage() {
             params: { orgId: search.teamId },
           })
         } else {
-          navigate({ to: '/' })
+          navigate({ to: '/console' })
         }
       }, 2000)
     },
@@ -155,7 +155,7 @@ function AcceptInvitePage() {
       isBusy={isBusy}
       onAccept={handleAccept}
       onSwitchAccount={handleSwitchAccount}
-      onGoToDashboard={() => navigate({ to: '/' })}
+      onGoToDashboard={() => navigate({ to: '/console' })}
     />
   )
 }

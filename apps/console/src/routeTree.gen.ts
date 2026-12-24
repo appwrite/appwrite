@@ -75,6 +75,7 @@ import { Route as PublicAppRouteImport } from './routes/_public/app'
 import { Route as PublicAssistantRouteImport } from './routes/_public/assistant'
 import { Route as PublicComplianceRouteImport } from './routes/_public/compliance'
 import { Route as PublicCompsRouteImport } from './routes/_public/comps'
+import { Route as PublicConsoleRouteImport } from './routes/_public/console'
 import { Route as PublicInitRouteImport } from './routes/_public/init'
 import { Route as PublicOnboardingRouteImport } from './routes/_public/onboarding'
 import { Route as PublicResetRouteImport } from './routes/_public/reset'
@@ -918,6 +919,11 @@ const PublicComplianceRoute = PublicComplianceRouteImport.update({
 const PublicCompsRoute = PublicCompsRouteImport.update({
   id: '/comps',
   path: '/comps',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicConsoleRoute = PublicConsoleRouteImport.update({
+  id: '/console',
+  path: '/console',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicInitRoute = PublicInitRouteImport.update({
@@ -4279,6 +4285,7 @@ export interface FileRoutesByFullPath {
   '/assistant': typeof PublicAssistantRoute
   '/compliance': typeof PublicComplianceRoute
   '/comps': typeof PublicCompsRoute
+  '/console': typeof PublicConsoleRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
   '/reset': typeof PublicResetRoute
@@ -4855,6 +4862,7 @@ export interface FileRoutesByTo {
   '/assistant': typeof PublicAssistantRoute
   '/compliance': typeof PublicComplianceRoute
   '/comps': typeof PublicCompsRoute
+  '/console': typeof PublicConsoleRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
   '/reset': typeof PublicResetRoute
@@ -5379,6 +5387,7 @@ export interface FileRoutesById {
   '/_public/assistant': typeof PublicAssistantRoute
   '/_public/compliance': typeof PublicComplianceRoute
   '/_public/comps': typeof PublicCompsRoute
+  '/_public/console': typeof PublicConsoleRoute
   '/_public/init': typeof PublicInitRoute
   '/_public/onboarding': typeof PublicOnboardingRoute
   '/_public/reset': typeof PublicResetRoute
@@ -5962,6 +5971,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/compliance'
     | '/comps'
+    | '/console'
     | '/init'
     | '/onboarding'
     | '/reset'
@@ -6538,6 +6548,7 @@ export interface FileRouteTypes {
     | '/assistant'
     | '/compliance'
     | '/comps'
+    | '/console'
     | '/init'
     | '/onboarding'
     | '/reset'
@@ -7061,6 +7072,7 @@ export interface FileRouteTypes {
     | '/_public/assistant'
     | '/_public/compliance'
     | '/_public/comps'
+    | '/_public/console'
     | '/_public/init'
     | '/_public/onboarding'
     | '/_public/reset'
@@ -8102,6 +8114,13 @@ declare module '@tanstack/react-router' {
       path: '/comps'
       fullPath: '/comps'
       preLoaderRoute: typeof PublicCompsRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/console': {
+      id: '/_public/console'
+      path: '/console'
+      fullPath: '/console'
+      preLoaderRoute: typeof PublicConsoleRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/init': {
@@ -14023,6 +14042,7 @@ interface PublicRouteChildren {
   PublicAssistantRoute: typeof PublicAssistantRoute
   PublicComplianceRoute: typeof PublicComplianceRoute
   PublicCompsRoute: typeof PublicCompsRoute
+  PublicConsoleRoute: typeof PublicConsoleRoute
   PublicInitRoute: typeof PublicInitRoute
   PublicOnboardingRoute: typeof PublicOnboardingRoute
   PublicResetRoute: typeof PublicResetRoute
@@ -14064,6 +14084,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicAssistantRoute: PublicAssistantRoute,
   PublicComplianceRoute: PublicComplianceRoute,
   PublicCompsRoute: PublicCompsRoute,
+  PublicConsoleRoute: PublicConsoleRoute,
   PublicInitRoute: PublicInitRoute,
   PublicOnboardingRoute: PublicOnboardingRoute,
   PublicResetRoute: PublicResetRoute,

@@ -103,6 +103,7 @@ import {
   withPageTitleNameContext,
 } from '@/lib/utils/page-title'
 import { getRequestSiteOrigin } from '@/lib/marketing/site-origin'
+import { getCrossOriginApiOrigin } from '@/lib/appwrite/endpoint'
 import { getSeoRobotsMetaTags, NOINDEX_ROBOTS_META } from '@/lib/seo/indexing'
 import { isSearchNonIndexablePath } from '@/lib/seo/non-indexable-paths'
 import { I18nProvider } from '@/lib/i18n'
@@ -258,9 +259,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   ),
   head: ({ matches }) => {
     const pathname = matches.at(-1)?.pathname ?? '/'
+    const siteOrigin = getRequestSiteOrigin()
     const robotsMeta = isSearchNonIndexablePath(pathname)
       ? [NOINDEX_ROBOTS_META]
-      : getSeoRobotsMetaTags(getRequestSiteOrigin())
+      : getSeoRobotsMetaTags(siteOrigin)
     const useMarketingCss =
       getActiveProfileWithoutDebugOverride().features.marketing &&
       !isEmbedPlayerPath(pathname) &&
@@ -271,6 +273,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       (baseUrl.startsWith('http://') || baseUrl.startsWith('https://'))
         ? new URL(baseUrl).origin
         : null
+    // Console and auth pages render in the browser and can show nothing before
+    // the API answers, so its connection opens while the app bundle downloads.
+    // Marketing pages are server-rendered and do not wait for it.
+    const apiOrigin = useMarketingCss ? null : getCrossOriginApiOrigin(siteOrigin)
 
     return {
       meta: [
@@ -294,6 +300,9 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
               },
             ]
           : []),
+        // No `crossOrigin`: API calls carry the session cookie, and an
+        // anonymous connection would not be reused for them.
+        ...(apiOrigin ? [{ rel: 'preconnect' as const, href: apiOrigin }] : []),
         {
           rel: 'icon',
           href: import.meta.env.DEV ? '/logo-theme.svg' : '/favicon.svg',

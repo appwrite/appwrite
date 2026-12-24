@@ -36,6 +36,7 @@ import {
   setInitialLoaderShellGate,
 } from '@/lib/initial-loader/shell-gates'
 import { useT } from '@/lib/i18n/translate'
+import { isConsoleAreaPath } from '@/lib/marketing/marketing-route-shell'
 
 export function ErrorComponent({
   error: caughtError,
@@ -255,8 +256,9 @@ export function ErrorComponent({
     return () => clearInterval(interval)
   }, [preview, message, isConnectivityError])
 
+  // The Console entry from a Console page, the homepage from any other.
   const handleGoHome = () => {
-    navigate({ to: '/' })
+    navigate({ to: isConsoleAreaPath(location.pathname) ? '/console' : '/' })
   }
 
   const handleGoBack = () => {

@@ -56,6 +56,7 @@ test.describe('marketing document scroll & delayed hydration', () => {
     request,
   }) => {
     for (const path of [
+      '/',
       '/home',
       '/blog/post/10-best-mcp-server-client',
       '/docs/products/auth',
@@ -73,7 +74,7 @@ test.describe('marketing document scroll & delayed hydration', () => {
       '/sign-in',
       '/projects/demo',
       '/player/demo',
-      '/',
+      '/console',
     ]) {
       const res = await request.get(path)
       expect(res.status(), path).toBe(200)
@@ -86,8 +87,8 @@ test.describe('marketing document scroll & delayed hydration', () => {
       )
     }
 
-    // Production `/` SSR: guests get `marketing-document-scroll`; signed-in
-    // session cookies render `/` as a client-only console hop without it.
+    // Production `/` SSR: the homepage for guests and for session cookies
+    // alike, so both get `marketing-document-scroll`.
     const guestRootRes = await request.get('/', {
       headers: { host: 'appwrite.io' },
     })
@@ -103,7 +104,7 @@ test.describe('marketing document scroll & delayed hydration', () => {
       },
     })
     expect(signedInRootRes.status()).toBe(200)
-    expect(await signedInRootRes.text()).not.toMatch(
+    expect(await signedInRootRes.text()).toMatch(
       /<html\b[^>]*class="[^"]*\bmarketing-document-scroll\b[^"]*"/,
     )
   })

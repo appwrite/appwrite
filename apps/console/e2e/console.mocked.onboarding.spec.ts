@@ -291,7 +291,7 @@ test('a new account goes through onboarding and lands in its first project', asy
 }) => {
   const api = await mockApi(page, { createdAgoMs: 60_000 })
 
-  await page.goto('/')
+  await page.goto('/console')
   await expect(page).toHaveURL(/\/onboarding/)
   await expect(
     page.getByRole('heading', { name: 'Welcome to Appwrite' }),
@@ -450,7 +450,7 @@ test('organizations older than 30 days are not offered credits', async ({
 test('an existing account is not sent through onboarding', async ({ page }) => {
   const api = await mockApi(page, { createdAgoMs: 30 * DAY_MS })
 
-  await page.goto('/')
+  await page.goto('/console')
   await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}`))
   expect(api.onboarding()).toEqual({})
 })
@@ -460,7 +460,7 @@ test('with the classic onboarding picked, a new account stays on the console', a
 }) => {
   const api = await mockApi(page, { createdAgoMs: 60_000, variant: 'current' })
 
-  await page.goto('/')
+  await page.goto('/console')
   await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}`))
   expect(api.onboarding()).toEqual({})
 

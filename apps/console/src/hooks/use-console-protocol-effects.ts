@@ -118,7 +118,7 @@ export function useConsoleProtocolHandlers(options?: {
             })
           } else {
             void navigate({
-              to: '/',
+              to: '/console',
               search: { create: 'project' },
             })
           }

@@ -40,6 +40,7 @@ export const jaCatalog: EnCatalog = {
         signUp: 'サインアップ',
         signOut: 'サインアウト',
         backToOrganization: '組織に戻る',
+        console: 'コンソール',
       },
       createMenu: {
         ...enCatalog.app.header.createMenu,

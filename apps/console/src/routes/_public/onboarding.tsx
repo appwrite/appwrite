@@ -42,7 +42,7 @@ export const Route = createFileRoute('/_public/onboarding')({
       throw redirect({ to: '/verify-email', replace: true })
     }
     if (!canViewOnboarding(account, readOnboardingVariant())) {
-      throw redirect({ to: '/', replace: true })
+      throw redirect({ to: '/console', replace: true })
     }
   },
   loaderDeps: ({ search }) => ({ org: search.org }),

@@ -115,15 +115,16 @@ function shouldUseMarketingShell(
   return !isConsoleAreaPath(pathname)
 }
 
+/** The homepage from a marketing page, the Console entry from a Console one. */
 function getHomeHref(pathname: string, marketingEnabled: boolean): string {
   if (
     marketingEnabled &&
     (isMarketingPagePath(pathname) || !isConsoleAreaPath(pathname))
   ) {
-    return '/home'
+    return '/'
   }
 
-  return '/'
+  return '/console'
 }
 
 function NotFoundContent({

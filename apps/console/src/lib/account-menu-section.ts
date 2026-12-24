@@ -19,6 +19,8 @@ export function getActiveAccountMenuSection(
 ): AccountMenuSection | null {
   const normalized = pathname.split('?')[0]?.split('#')[0] ?? pathname
   const trimmed = normalized.replace(/\/+$/, '') || '/'
+  // `/` is the homepage for a signed-in visitor too; `/home` is its alias.
+  if (trimmed === '/') return 'home'
 
   for (const [section, base] of ACCOUNT_MENU_SECTION_PATHS) {
     if (trimmed === base || trimmed.startsWith(`${base}/`)) return section

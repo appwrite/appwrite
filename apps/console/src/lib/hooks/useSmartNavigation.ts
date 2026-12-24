@@ -63,8 +63,8 @@ export function useSmartNavigation({
       }
     }
 
-    // Priority 3: No internal history, go to root
-    navigate({ to: '/' })
+    // Priority 3: No internal history, go to the Console entry
+    navigate({ to: '/console' })
   }, [navigate, fallbackPath, navigationHistory, pathname])
 
   return goBack
