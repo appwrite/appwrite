@@ -98,7 +98,7 @@ final class Owner
             // Cloud's console collections, which CE's schema does not have
             'ssoProviders', 'appKeys', 'paymentMethods', 'billingInvoices_v2' => self::CONSOLE_PROJECT,
             'projects' => $document->getSequence() ?? '',
-            'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
+            'webhooks', 'installations', 'platforms' => (string) $document->getAttribute('projectInternalId', ''),
             'schedules' => match ($document->getAttribute('resourceType')) {
                 SCHEDULE_RESOURCE_TYPE_FUNCTION, SCHEDULE_RESOURCE_TYPE_EXECUTION, SCHEDULE_RESOURCE_TYPE_MESSAGE => (string) $document->getAttribute('projectInternalId', '')
                     // Older schedules name their project only by its ID
