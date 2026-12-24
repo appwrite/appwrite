@@ -11,7 +11,12 @@ module.exports = async(context) => {
     }
 
     // The logger only takes text. A runtime's logs can still hold any bytes.
-    for (const file of fs.readdirSync('/mnt/logs')) {
+    // The runtime opens its two log files in the background, so wait for both.
+    let files = [];
+    while ((files = fs.readdirSync('/mnt/logs')).length < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    for (const file of files) {
         fs.appendFileSync(`/mnt/logs/${file}`, Buffer.from([0x61, 0xff, 0x62, 0xe2, 0x82, 0x63]));
     }
     return context.res.text('invalid');
