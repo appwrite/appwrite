@@ -81,4 +81,4 @@ rules:
                   }
               - metavariable-regex:
                   metavariable: $DEP
-                  regex: ^['"](?!request['"]$|response['"]$)
+                  regex: ^(?!['"](?:request|response)['"]$)

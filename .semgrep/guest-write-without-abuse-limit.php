@@ -137,6 +137,24 @@ class GuestWriteSplitInjectFixture extends Action
     }
 }
 
+class GuestWriteDynamicInjectFixture extends Action
+{
+    public function __construct(string $dependency)
+    {
+        $this->inject($dependency);
+
+        // ruleid: php.appwrite.guest-write-without-abuse-limit
+        $this
+            ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
+            ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')
+            ->groups(['account'])
+            ->label('scope', 'public')
+            ->inject('request')
+            ->inject('response')
+            ->callback($this->action(...));
+    }
+}
+
 class GuestWriteSignedFixture extends Action
 {
     public function __construct()
