@@ -573,6 +573,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "async-trait",
  "mimalloc",
  "serde_json",
  "tracing",
