@@ -6,11 +6,11 @@ use utopia_database::Query;
 use utopia_database::database::BATCH_SIZE;
 
 use super::Job;
-use crate::database::Databases;
+use crate::database::{Databases, QUERY_MAX_VALUES};
 
 impl Job {
     /// The `session` group's limit: the user's oldest sessions beyond the
-    /// project's `maxSessions` are deleted, in one step. One cleanup runs for a
+    /// project's `maxSessions` are deleted together. One cleanup runs for a
     /// user at a time ([`crate::cleanups::Cleanups`]).
     pub(super) async fn session_limit(&self) {
         let Some(user_id) = &self.session_user else { return };
@@ -28,14 +28,23 @@ impl Job {
                 continue;
             }
             let ids: Vec<&str> = user.sessions.iter().take(excess).map(|session| session.id.as_str()).collect();
-            let result = db.delete_documents("sessions", vec![Query::equal("$id", ids)], BATCH_SIZE, None).await;
+            let mut left = excess;
+            let mut failure = None;
+            for chunk in ids.chunks(QUERY_MAX_VALUES as usize) {
+                let queries = vec![Query::equal("$id", chunk.to_vec())];
+                if let Err(e) = db.delete_documents("sessions", queries, BATCH_SIZE, None).await {
+                    failure = Some(e);
+                    break;
+                }
+                left -= chunk.len();
+            }
             // Purged after an error too: the rows can be gone all the same.
             let _ = db.purge_cached_document("users", user_id).await;
             // The deleted sessions' live connections end too.
             crate::platform::context::mqtt_revoke(&self.state, &self.project.id, user_id).await;
-            if let Err(e) = result {
+            if let Some(e) = failure {
                 // The user's next sign-in tries again.
-                tracing::warn!(error = %e, left = excess, "session limit delete failed");
+                tracing::warn!(error = %e, left, "session limit delete failed");
                 break;
             }
         }

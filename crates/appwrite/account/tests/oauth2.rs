@@ -230,6 +230,18 @@ async fn the_session_limit_applies_to_a_sign_in() {
     assert_eq!(query(location(&answer))["userId"], json!("u1"), "{}", answer.body);
     assert_eq!(sessions(&stack, "u1").await.len(), 2);
 
+    // More sessions than one query can name.
+    let user = stack.db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+    let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let many = (0..600).map(|number| support::session(&format!("many{number}"), "u1", &sequence, &[])).collect();
+    assert_eq!(stack.db.create_documents("sessions", many, 1_000, None).await.unwrap(), 600);
+    assert_eq!(sign_in(&stack.platform, SESSION, &[]).await.status, 301);
+    let mut tries = 0;
+    while sessions(&stack, "u1").await.len() > 1 {
+        tries += 1;
+        assert!(tries < 50, "sessions beyond the limit are left");
+    }
+
     let mut last = String::new();
     for _ in 0..2 {
         let answer = sign_in(&stack.platform, SESSION, &[]).await;
