@@ -4,8 +4,8 @@ use appwrite_core::task::{Error, Task};
 use async_trait::async_trait;
 use serde_json::Value;
 
-/// `app/config/variables.json`: the documented variables, by category.
-const VARIABLES: &str = include_str!("../../../../../app/config/variables.json");
+/// The documented variables, by category, below the assets root.
+const VARIABLES: &str = "app/config/variables.json";
 
 pub struct Vars;
 
@@ -29,7 +29,10 @@ impl Task for Vars {
 
 /// The documented variables' names, in the order of the file.
 fn names() -> Result<Vec<String>, Error> {
-    let categories: Vec<Value> = serde_json::from_str(VARIABLES)?;
+    let path = appwrite_core::config::assets_root().join(VARIABLES);
+    let contents = std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let categories: Vec<Value> =
+        serde_json::from_str(&contents).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(categories
         .iter()
         .flat_map(|category| category["variables"].as_array().into_iter().flatten())

@@ -5,7 +5,7 @@
 //! both share PostgreSQL, Redis, queues and caches.
 //!
 //! Usage:
-//!   appwrite-rust            start the server
+//!   appwrite-rust            start the server; a word that names no command exits with 1
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust spec-routes print route metadata for SDK generation
@@ -44,9 +44,10 @@ fn main() {
             }
         }
         "traefik" => println!("{}", traefik()),
+        "" => serve(),
         name => match appwrite_core::task::find(appwrite_server::task::TASKS, name) {
             Some(task) => run(task),
-            None => serve(),
+            None => unknown(name),
         },
     }
 }
@@ -99,6 +100,23 @@ fn matcher(routes: &[(String, &str)]) -> String {
         lines.push("))".to_owned());
     }
     lines.join("\n")
+}
+
+/// A word that names no command: the commands are listed and the process exits with 1.
+fn unknown(name: &str) {
+    eprintln!("Unknown command: {name}\n\nCommands:");
+    let builtin = [
+        ("health", "Exit 0 when the local server answers"),
+        ("routes", "Print the routes served by this binary"),
+        ("spec-routes", "Print route metadata for SDK generation"),
+        ("specs", "Print one OpenAPI document"),
+        ("traefik", "Print the Traefik matcher of the routes the router sends here"),
+    ];
+    let tasks = appwrite_server::task::TASKS.iter().map(|task| (task.name(), task.description()));
+    for (name, description) in builtin.into_iter().chain(tasks) {
+        eprintln!("  {name:<12} {description}");
+    }
+    std::process::exit(1);
 }
 
 /// Runs an operator command to its end; an error is printed and exits with 1.
