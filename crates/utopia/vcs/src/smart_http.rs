@@ -756,7 +756,8 @@ pub struct DiscoveredRefs {
 ///
 /// When `fallback_base_branch` is provided and `branch` does not yet exist on the remote, the new
 /// commit inherits `fallback_base_branch`'s tree and parent commit (creating `branch` from it).
-/// Returns the new commit SHA (40 lowercase hex chars).
+/// Returns the new commit SHA (40 lowercase hex chars), or the branch's own when it already holds
+/// the files, so pushing again after a lost response adds no second commit.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
 pub async fn push_files(
     client: &Client,
@@ -798,6 +799,9 @@ pub async fn push_files(
 
     let (new_tree_oid, mut new_objects) =
         merge_files_into_tree(existing_tree_oid, &existing_objects, &root_dir, files)?;
+    if old_oid != ZERO_OID && existing_tree_oid == Some(new_tree_oid) {
+        return Ok(hex::encode(old_oid));
+    }
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let parent = (base_oid != ZERO_OID).then_some(base_oid);

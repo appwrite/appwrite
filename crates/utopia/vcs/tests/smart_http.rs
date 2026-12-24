@@ -251,3 +251,14 @@ async fn a_push_keeps_names_that_are_not_utf8() {
     assert_eq!(names, b"caf\xe9.txt\0new.txt\0");
     assert_eq!(repository.text(&["rev-parse", "refs/heads/main^"]).await, commit.trim());
 }
+
+#[tokio::test]
+async fn pushing_the_same_files_again_adds_no_commit() {
+    let repository = Repository::create().await;
+    let files = [file("src/main.js", 0o100644, b"export default 1;\n")];
+    repository.push("main", None, "", &[file("README.md", 0o100644, b"hello\n")]).await;
+
+    let first = repository.push("main", None, "app", &files).await;
+    assert_eq!(repository.push("main", None, "app", &files).await, first);
+    assert_eq!(repository.text(&["rev-list", "--count", "refs/heads/main"]).await, "2");
+}
