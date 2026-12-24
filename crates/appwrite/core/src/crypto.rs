@@ -14,7 +14,8 @@
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
@@ -32,7 +33,22 @@ struct Envelope {
     method: String,
     iv: String,
     tag: String,
+    #[serde(deserialize_with = "version")]
     version: String,
+}
+
+/// `(string) $value['version']`, as PHP turns a scalar into text: `2`, `2.0` and `"2"` name the
+/// same key, and so do `true` and `"1"`.
+fn version<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    match Value::deserialize(deserializer)? {
+        Value::String(version) => Ok(version),
+        Value::Bool(true) => Ok("1".to_owned()),
+        Value::Number(version) => match version.as_f64() {
+            Some(whole) if version.is_f64() && whole.fract() == 0.0 => Ok(format!("{whole:.0}")),
+            _ => Ok(version.to_string()),
+        },
+        _ => Err(D::Error::custom("the version names no key")),
+    }
 }
 
 /// Encrypts `plain` into the stored JSON document, recording the key's
@@ -57,9 +73,17 @@ pub fn encrypt(key: &str, version: &str, plain: &[u8]) -> String {
     serde_json::to_string(&envelope).expect("the envelope serializes")
 }
 
-/// The fields of a stored JSON document; `None` when it is not a JSON object.
+/// The fields of a stored JSON document; `None` when it has not the form of an encrypted value:
+/// it is not a JSON object, names no `method`, or has a list or an object for one of its fields.
+/// PHP throws on such a value, where one of this form that does not decrypt is `false`.
 pub fn fields(stored: &str) -> Option<Map<String, Value>> {
-    serde_json::from_str(stored).ok()
+    let fields: Map<String, Value> = serde_json::from_str(stored).ok()?;
+    // A value naming a project key has a form of its own.
+    let scalar = |name: &str| !matches!(fields.get(name), Some(Value::Array(_) | Value::Object(_)));
+    let formed = !matches!(fields.get("method"), None | Some(Value::Null | Value::Bool(false)))
+        && fields.get("method").and_then(Value::as_str) != Some("")
+        && ["data", "method", "iv", "tag"].into_iter().all(scalar);
+    (fields.contains_key("key") || formed).then_some(fields)
 }
 
 /// Decrypts a stored JSON document into the exact bytes it was made from, which need not be
@@ -237,6 +261,66 @@ mod tests {
         assert!(rotated.contains("\"version\":\"2\""));
         let keys = |v: &str| (v == "2").then(|| "next-key".to_owned());
         assert_eq!(decrypt(&rotated, keys).as_deref(), Some(&b"hello"[..]));
+    }
+
+    #[test]
+    fn a_key_version_may_be_a_number() {
+        let stored = encrypt("next-key", "2", b"hello");
+        let keys = |version: &str| (version == "2").then(|| "next-key".to_owned());
+        let hello = Some(&b"hello"[..]);
+        for (version, plain) in [
+            ("2", hello),
+            ("2.0", hello),
+            ("2.5", None),
+            ("-2", None),
+            ("3", None),
+            ("true", None),
+            ("false", None),
+            ("null", None),
+            ("[2]", None),
+            (r#""2.0""#, None),
+        ] {
+            let stored = stored.replace(r#""version":"2""#, &format!(r#""version":{version}"#));
+            assert_eq!(decrypt(&stored, keys).as_deref(), plain, "{version}");
+        }
+        assert!(decrypt(&stored.replace(r#","version":"2""#, ""), keys).is_none());
+        // `(string) true` is `1`.
+        let first = encrypt("your-secret-key", "1", b"hello").replace(r#""version":"1""#, r#""version":true"#);
+        let keys = |version: &str| (version == "1").then(|| "your-secret-key".to_owned());
+        assert_eq!(decrypt(&first, keys).as_deref(), hello);
+    }
+
+    #[test]
+    fn a_value_that_does_not_decrypt_is_told_from_one_that_is_not_encrypted() {
+        // What PHP's `encrypt` filter throws on.
+        for stored in [
+            "private",
+            "",
+            "null",
+            "5",
+            "true",
+            r#""abc""#,
+            "[]",
+            "[1]",
+            "{}",
+            r#"{"data":"AAAA""#,
+            r#"{"data":"AAAA","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":null,"iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":"","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":[],"method":"aes-128-gcm","iv":"","tag":"","version":"1"}"#,
+            r#"{"data":"AAAA","method":"aes-128-gcm","iv":[],"tag":"","version":"1"}"#,
+        ] {
+            assert!(fields(stored).is_none(), "{stored}");
+        }
+        // What it reads as `false`, and a project key's value.
+        for stored in [
+            r#"{"data":"AAAA","method":"aes-128-gcm","iv":"zz","tag":"00","version":"1"}"#,
+            r#"{"method":"aes-128-gcm"}"#,
+            r#"{"data":1,"method":1,"iv":null,"tag":true,"version":[]}"#,
+            r#"{"data":"AAAA","iv":"","tag":"","key":"1:1"}"#,
+        ] {
+            assert!(fields(stored).is_some(), "{stored}");
+        }
     }
 
     #[test]

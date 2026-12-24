@@ -125,6 +125,8 @@ pub struct State {
     pub fallback: Counter,
     /// The work done after the answers, which a stopping process finishes ([`crate::jobs`]).
     pub jobs: crate::jobs::Jobs,
+    /// The users whose sessions are being cleaned up ([`crate::cleanups`]).
+    pub cleanups: crate::cleanups::Cleanups,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
     /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
@@ -417,6 +419,7 @@ impl State {
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
             jobs: crate::jobs::Jobs::default(),
+            cleanups: crate::cleanups::Cleanups::default(),
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
