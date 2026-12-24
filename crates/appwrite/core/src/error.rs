@@ -256,6 +256,8 @@ error_types! {
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionInProgress => ("execution_in_progress", 400, "Can't delete ongoing execution. Please wait for execution to finish before deleting it."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
+    VariableAlreadyExists => ("variable_already_exists", 409, "Variable with the same ID already exists in this project. Try again with a different ID."),
+    VariableCannotUnsetSecret => ("variable_cannot_unset_secret", 400, "Secret variables cannot be marked as non-secret. Please re-create the variable if this is your intention."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
     TopicAlreadyExists => ("topic_already_exists", 409, "Topic with the request ID already exists."),
