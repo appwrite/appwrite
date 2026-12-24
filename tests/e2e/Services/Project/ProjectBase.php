@@ -6706,6 +6706,25 @@ trait ProjectBase
         $this->assertSame(400, $response['headers']['status-code']);
     }
 
+    public function testUpdatePrefsInvalidKeepsPrevious(): void
+    {
+        $response = $this->updatePrefs(['theme' => 'dark']);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        foreach (['$id' => 5, '$permissions' => 'invalid'] as $key => $value) {
+            $response = $this->updatePrefs(['theme' => 'light', $key => $value]);
+
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+            $response = $this->getPrefs();
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(['theme' => 'dark'], $response['body']);
+        }
+    }
+
     public function testUpdatePrefsMissing(): void
     {
         $response = $this->client->call(Client::METHOD_PUT, '/project/prefs', array_merge([
