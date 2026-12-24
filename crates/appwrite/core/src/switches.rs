@@ -1,4 +1,5 @@
 //! What a project can switch on and off: auth methods, services and protocols, from `app/config`.
+use crate::assets;
 use crate::config::Config;
 use crate::platform::Hooks;
 use indexmap::IndexMap;
@@ -30,9 +31,9 @@ struct Entry {
 impl Switches {
     pub(crate) async fn load(config: &Config, hooks: &dyn Hooks) -> Self {
         let mut switches = Self {
-            auth_methods: load(config, "app/config/auth-methods.json").await,
-            services: load(config, "app/config/services.json").await,
-            protocols: load(config, "app/config/protocols.json").await,
+            auth_methods: load(config, assets::AUTH_METHODS).await,
+            services: load(config, assets::SERVICES).await,
+            protocols: load(config, assets::PROTOCOLS).await,
         };
         hooks.switches(&mut switches);
 
@@ -40,7 +41,7 @@ impl Switches {
     }
 }
 
-/// Empty without a readable file. An entry that says it is not optional cannot be switched.
+/// An entry that says it is not optional cannot be switched.
 async fn load(config: &Config, file: &str) -> Vec<Switch> {
     let Ok(bytes) = utopia_async::fs::read(&config.asset(file)).await else { return Vec::new() };
     let entries: IndexMap<String, Entry> = serde_json::from_slice(&bytes).unwrap_or_default();

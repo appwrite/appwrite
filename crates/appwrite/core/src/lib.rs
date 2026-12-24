@@ -5,6 +5,7 @@
 //!
 //! | module        | PHP counterpart                                           |
 //! |---------------|-----------------------------------------------------------|
+//! | [`assets`]    | (Rust only) the repository's files the API reads          |
 //! | [`config`]    | `app/init/constants.php`, env vars                        |
 //! | [`error`]     | `Appwrite\Extend\Exception`, `app/config/errors.php`      |
 //! | [`auth`]      | `Appwrite\Auth`, `app/config/roles.php`, JWT, keys        |
@@ -33,6 +34,7 @@
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
 //! modules and implementing [`platform::Hooks`], without forking CE.
 
+pub mod assets;
 pub mod auth;
 pub mod avatars;
 pub mod bus;

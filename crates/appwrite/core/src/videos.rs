@@ -9,7 +9,7 @@ struct Codec {
     enabled: bool,
 }
 
-/// None without a readable config, as `Videos\Base::enabledCodecs()`.
+/// `Videos\Base::enabledCodecs()`.
 pub(crate) async fn enabled_codecs(path: &Path) -> Vec<String> {
     let Ok(bytes) = utopia_async::fs::read(path).await else { return Vec::new() };
     let codecs: IndexMap<String, Codec> = serde_json::from_slice(&bytes).unwrap_or_default();
