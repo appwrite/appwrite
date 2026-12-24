@@ -4,7 +4,7 @@
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules::{self, Payload};
-use appwrite_core::{Error, ErrorType, Result};
+use appwrite_core::{Error, Result};
 use http::StatusCode;
 use php_std::types::ArrayKey;
 use php_std::value::Number;
