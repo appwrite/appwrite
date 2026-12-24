@@ -1,5 +1,6 @@
 //! `DELETE /v1/sites/:siteId/logs/:logId`: `Modules/Sites/Http/Logs/Delete.php`.
 
+use appwrite_compute::executions::store::Store;
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Reply, Route};
@@ -42,7 +43,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     let log = crate::http::logs::log(context, &site, &log_id).await?;
 
     context.commit();
-    context.execution_store().delete(&context.project().id, &log).await?;
+    Store::new(context).delete(&context.project().id, &log).await?;
     context.event_param("siteId", site.id());
     context.event_param("logId", log.id());
     context.events().payload = Some(model::payload(context.render(), &EXECUTION, &log, &[])?.into());

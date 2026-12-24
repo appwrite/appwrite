@@ -4,7 +4,8 @@
 //! Casts, date parsing and JSON encoding go through php-std, so a row written here reads back
 //! through `Store::get()` and `Store::find()` as the API expects: `createdAt` and `updatedAt` are
 //! compared as strings, and `document` is what the API returns.
-#![forbid(unsafe_code)]
+#[cfg(feature = "api")]
+pub mod store;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

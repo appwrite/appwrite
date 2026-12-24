@@ -1,6 +1,6 @@
 [package]
 name = "appwrite-compute"
-description = "The response models Functions and Sites share (Function, Site, Deployment, Execution, Variable) for the Rust API."
+description = "The response models Functions and Sites share (Function, Site, Deployment, Execution, Variable) and the executions table."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,22 +8,44 @@ license.workspace = true
 # Stays in this repository: only crates/utopia is published.
 publish = false
 
+[features]
+default = ["api"]
+# Everything but the rows of the executions table.
+api = [
+    "dep:appwrite-core",
+    "dep:appwrite-executor",
+    "dep:appwrite-runtimes",
+    "dep:async-trait",
+    "dep:bytes",
+    "dep:futures-util",
+    "dep:serde",
+    "dep:tracing",
+    "dep:utopia-async",
+    "dep:utopia-clickhouse",
+    "dep:utopia-http",
+    "dep:utopia-storage",
+    "dep:utopia-validators",
+    "utopia-database/engine",
+]
+
 [dependencies]
-appwrite-core.workspace = true
-appwrite-executor.workspace = true
-appwrite-runtimes = { path = "../runtimes" }
-async-trait.workspace = true
-bytes.workspace = true
-futures-util.workspace = true
+appwrite-core = { workspace = true, optional = true }
+appwrite-executor = { workspace = true, optional = true }
+appwrite-runtimes = { path = "../runtimes", optional = true }
+async-trait = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
 php-std.workspace = true
-tracing.workspace = true
-utopia-async.workspace = true
-utopia-database = { workspace = true, default-features = false, features = ["engine"] }
-utopia-http.workspace = true
-utopia-storage.workspace = true
-utopia-validators = { workspace = true, features = ["object"] }
-serde.workspace = true
+serde = { workspace = true, optional = true }
 serde_json.workspace = true
+tracing = { workspace = true, optional = true }
+utopia-async = { workspace = true, optional = true }
+utopia-clickhouse = { workspace = true, default-features = false, optional = true }
+utopia-database = { workspace = true, default-features = false }
+utopia-http = { workspace = true, optional = true }
+utopia-query.workspace = true
+utopia-storage = { workspace = true, optional = true }
+utopia-validators = { workspace = true, features = ["object"], optional = true }
 
 [lints]
 workspace = true
