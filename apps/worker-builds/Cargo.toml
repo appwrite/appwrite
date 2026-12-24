@@ -46,7 +46,7 @@ utopia-vcs = { path = "../../crates/utopia/vcs" }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-tokio = { version = "1", features = ["net", "process"] }
+tokio = { version = "1", features = ["net"] }
 utopia-database = { path = "../../crates/utopia/database", features = ["memory", "pool", "sqlite"] }
 utopia-pools = { path = "../../crates/utopia/pools" }
 

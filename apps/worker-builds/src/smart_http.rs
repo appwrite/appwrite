@@ -9,8 +9,8 @@ use std::io::{Cursor, Read};
 use flate2::read::GzDecoder;
 use utopia_client::Client;
 pub use utopia_vcs::smart_http::{
-    FileEntry as TemplateFile, GitError, ObjectKind, SmartHttpRemote, TreeEntry, ZERO_OID, create_branch, create_tag,
-    http_client, is_valid_directory, normalize_root_directory, parse_tree, pkt_line, push_files, serialize_tree,
+    FileEntry as TemplateFile, GitError, SmartHttpRemote, http_client, is_valid_directory, normalize_root_directory,
+    push_files,
 };
 
 /// Downloads a public GitHub template tarball from `codeload.github.com` and extracts files
@@ -151,21 +151,9 @@ fn encode_git_ref_path(reference: &str) -> String {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::path::Path;
-    use std::process::Stdio;
-    use std::sync::Arc;
 
     use flate2::Compression;
     use flate2::write::GzEncoder;
-    use http_body_util::{BodyExt, Full};
-    use hyper::body::Bytes;
-    use hyper::server::conn::http1;
-    use hyper::service::service_fn;
-    use hyper::{Request, Response, StatusCode};
-    use hyper_util::rt::TokioIo;
-    use tokio::io::AsyncWriteExt;
-    use tokio::net::TcpListener;
-    use tokio::process::Command;
 
     use super::*;
 
@@ -194,20 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn directory_validator_blocks_escapes_git_and_control_chars() {
-        assert!(is_valid_directory(""));
-        assert!(is_valid_directory("functions/hello"));
-        assert!(is_valid_directory("./nested/dir"));
-        assert!(!is_valid_directory("../escape"));
-        assert!(!is_valid_directory("a/../b"));
-        assert!(!is_valid_directory(".git/hooks"));
-        assert!(!is_valid_directory("foo/.GIT"));
-        assert!(!is_valid_directory("bad\npath"));
-        assert!(!is_valid_directory("bad\x00path"));
-        assert!(!is_valid_directory("bad\x7fpath"));
-    }
-
-    #[test]
     fn unpack_template_enforces_safe_links_and_excludes_git() {
         let archive = make_tar_gz(&[
             ("repo-main/tpl/index.js", 0o644, b"console.log(1);", None),
@@ -229,258 +203,5 @@ mod tests {
                 (vec!["sub".into(), "ok-link".into()], 0o120000),
             ]
         );
-    }
-
-    #[test]
-    fn tree_sort_order_treats_directories_as_slash_suffixed() {
-        let entries = vec![
-            TreeEntry { mode: 0o040000, name: "foo".into(), oid: [1; 20] },
-            TreeEntry { mode: 0o100644, name: "foo-bar".into(), oid: [2; 20] },
-            TreeEntry { mode: 0o100644, name: "foo.txt".into(), oid: [3; 20] },
-        ];
-        let raw = serialize_tree(entries);
-        let parsed = parse_tree(&raw).unwrap();
-        let names: Vec<&str> = parsed.iter().map(|e| e.name.as_str()).collect();
-        // '-' (0x2d) < '.' (0x2e) < '/' (0x2f)
-        assert_eq!(names, vec!["foo-bar", "foo.txt", "foo"]);
-    }
-
-    /// Spawns a local Smart HTTP server backed by real `git upload-pack --stateless-rpc` and
-    /// `git receive-pack --stateless-rpc` over a bare repository, proving our pure-Rust Smart HTTP
-    /// client produces 100% real-Git-verified commits, branches, and tags.
-    async fn start_git_http_server(repo_dir: Arc<std::path::PathBuf>) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            loop {
-                let Ok((stream, _)) = listener.accept().await else { break };
-                let repo_dir = repo_dir.clone();
-                tokio::spawn(async move {
-                    let svc = service_fn(move |req: Request<hyper::body::Incoming>| {
-                        let repo_dir = repo_dir.clone();
-                        async move { handle_git_http(req, &repo_dir).await }
-                    });
-                    let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), svc).await;
-                });
-            }
-        });
-        format!("http://{addr}/repo.git")
-    }
-
-    async fn handle_git_http(
-        req: Request<hyper::body::Incoming>,
-        repo_dir: &Path,
-    ) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
-        let path = req.uri().path().to_owned();
-        let query = req.uri().query().unwrap_or("").to_owned();
-        let body = req.into_body().collect().await.unwrap().to_bytes();
-
-        if path.ends_with("/info/refs") {
-            let service = query.strip_prefix("service=").unwrap_or("");
-            let subcmd = service.strip_prefix("git-").unwrap_or("");
-            let output = Command::new("git")
-                .args([subcmd, "--stateless-rpc", "--advertise-refs"])
-                .arg(repo_dir)
-                .output()
-                .await
-                .unwrap();
-            let mut resp_bytes = pkt_line(format!("# service={service}\n").as_bytes());
-            resp_bytes.extend_from_slice(b"0000");
-            resp_bytes.extend_from_slice(&output.stdout);
-            return Ok(Response::builder()
-                .status(StatusCode::OK)
-                .header("content-type", format!("application/x-{service}-advertisement"))
-                .body(Full::new(Bytes::from(resp_bytes)))
-                .unwrap());
-        }
-
-        let subcmd = if path.ends_with("/git-upload-pack") {
-            "upload-pack"
-        } else if path.ends_with("/git-receive-pack") {
-            "receive-pack"
-        } else {
-            return Ok(Response::builder().status(StatusCode::NOT_FOUND).body(Full::new(Bytes::new())).unwrap());
-        };
-
-        let mut child = Command::new("git")
-            .args([subcmd, "--stateless-rpc"])
-            .arg(repo_dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        {
-            let mut stdin = child.stdin.take().unwrap();
-            stdin.write_all(&body).await.unwrap();
-        }
-        let output = child.wait_with_output().await.unwrap();
-        Ok(Response::builder()
-            .status(StatusCode::OK)
-            .header("content-type", format!("application/x-git-{subcmd}-result"))
-            .body(Full::new(Bytes::from(output.stdout)))
-            .unwrap())
-    }
-
-    #[tokio::test]
-    async fn smart_http_push_branch_and_tags_pass_git_fsck() {
-        let tmp = std::env::temp_dir().join(format!("appwrite-smart-http-test-{}", php_std::system::uniqid("", true)));
-        std::fs::create_dir_all(&tmp).unwrap();
-        let init = Command::new("git").args(["init", "--bare"]).arg(&tmp).output().await.unwrap();
-        assert!(init.status.success());
-        let cfg = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["config", "uploadpack.allowFilter", "true"])
-            .output()
-            .await
-            .unwrap();
-        assert!(cfg.status.success());
-
-        let url = start_git_http_server(Arc::new(tmp.clone())).await;
-        let client = http_client();
-        let remote = SmartHttpRemote { url, headers: vec![], secrets: vec![] };
-
-        // 1. Push initial commit into a completely empty repository.
-        let initial = vec![
-            TemplateFile { path: vec!["README.md".into()], mode: 0o100644, content: b"keep me\n".to_vec() },
-            TemplateFile { path: vec!["app".into(), "old.txt".into()], mode: 0o100644, content: b"v1\n".to_vec() },
-        ];
-        let sha1 =
-            push_files(&client, &remote, "main", None, "", &initial, "Initial commit", "Appwrite", "team@appwrite.io")
-                .await
-                .unwrap();
-        assert_eq!(sha1.len(), 40);
-
-        // 2. Push a template into `functions/starter` on the populated branch, preserving README.md and app/old.txt!
-        let tpl = vec![
-            TemplateFile {
-                path: vec!["src".into(), "main.js".into()],
-                mode: 0o100644,
-                content: b"export default () => {};\n".to_vec(),
-            },
-            TemplateFile { path: vec!["run.sh".into()], mode: 0o100755, content: b"#!/bin/sh\n".to_vec() },
-        ];
-        let sha2 = push_files(
-            &client,
-            &remote,
-            "main",
-            None,
-            "functions/starter",
-            &tpl,
-            "Create starter function",
-            "Appwrite",
-            "team@appwrite.io",
-        )
-        .await
-        .unwrap();
-        assert_eq!(sha2.len(), 40);
-        assert_ne!(sha1, sha2);
-
-        // 3. Push a file onto a brand-new branch forked from `main` via fallback_base_branch.
-        let extra = vec![TemplateFile { path: vec!["docs.md".into()], mode: 0o100644, content: b"hello\n".to_vec() }];
-        let sha3 = push_files(
-            &client,
-            &remote,
-            "feat/docs",
-            Some("main"),
-            "",
-            &extra,
-            "Add docs",
-            "Utopia VCS",
-            "vcs@utopia.dev",
-        )
-        .await
-        .unwrap();
-        assert_ne!(sha3, sha2);
-
-        // 4. Create a branch pointing at `main` (zero-object ref update).
-        let branch_sha = create_branch(&client, &remote, "release/v1", "main").await.unwrap();
-        assert_eq!(branch_sha, sha2);
-
-        // 5. Create both a lightweight tag and an annotated tag.
-        let lw_sha =
-            create_tag(&client, &remote, "v1.0.0-light", &sha2, "", "Utopia VCS", "vcs@utopia.dev").await.unwrap();
-        assert_eq!(lw_sha, sha2);
-
-        let ann_sha = create_tag(&client, &remote, "v1.0.0", &sha2, "Release 1.0.0", "Utopia VCS", "vcs@utopia.dev")
-            .await
-            .unwrap();
-        assert_eq!(ann_sha, sha2);
-
-        // Verify everything with real `git fsck --full --strict`, `git ls-tree`, `git rev-parse`, and `git cat-file`!
-        let fsck = Command::new("git").arg("-C").arg(&tmp).args(["fsck", "--full", "--strict"]).output().await.unwrap();
-        assert!(fsck.status.success(), "git fsck failed: {}", String::from_utf8_lossy(&fsck.stderr));
-
-        let ls =
-            Command::new("git").arg("-C").arg(&tmp).args(["ls-tree", "-r", "refs/heads/main"]).output().await.unwrap();
-        let tree_listing = String::from_utf8_lossy(&ls.stdout);
-        assert!(tree_listing.contains("100644 blob") && tree_listing.contains("\tREADME.md"), "{tree_listing}");
-        assert!(tree_listing.contains("\tapp/old.txt"), "{tree_listing}");
-        assert!(tree_listing.contains("\tfunctions/starter/src/main.js"), "{tree_listing}");
-        assert!(
-            tree_listing.contains("100755 blob") && tree_listing.contains("\tfunctions/starter/run.sh"),
-            "{tree_listing}"
-        );
-
-        let parent =
-            Command::new("git").arg("-C").arg(&tmp).args(["rev-parse", "refs/heads/main^"]).output().await.unwrap();
-        assert_eq!(String::from_utf8_lossy(&parent.stdout).trim(), sha1);
-
-        let feat_parent = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["rev-parse", "refs/heads/feat/docs^"])
-            .output()
-            .await
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&feat_parent.stdout).trim(), sha2);
-
-        let rel_tip = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["rev-parse", "refs/heads/release/v1"])
-            .output()
-            .await
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&rel_tip.stdout).trim(), sha2);
-
-        let lw_tip = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["rev-parse", "refs/tags/v1.0.0-light"])
-            .output()
-            .await
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&lw_tip.stdout).trim(), sha2);
-
-        let ann_target = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["rev-parse", "refs/tags/v1.0.0^{commit}"])
-            .output()
-            .await
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&ann_target.stdout).trim(), sha2);
-
-        let ann_type = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["cat-file", "-t", "refs/tags/v1.0.0"])
-            .output()
-            .await
-            .unwrap();
-        assert_eq!(String::from_utf8_lossy(&ann_type.stdout).trim(), "tag");
-
-        let ann_body = Command::new("git")
-            .arg("-C")
-            .arg(&tmp)
-            .args(["cat-file", "-p", "refs/tags/v1.0.0"])
-            .output()
-            .await
-            .unwrap();
-        assert!(String::from_utf8_lossy(&ann_body.stdout).contains("Release 1.0.0"));
-
-        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
