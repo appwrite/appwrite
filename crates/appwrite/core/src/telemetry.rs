@@ -1060,6 +1060,55 @@ impl TransactionCommits {
     }
 }
 
+/// `databases.transactions.events.duration`'s buckets: past the time an answer waits.
+const COMMIT_EVENTS_BUCKETS: [f64; 14] =
+    [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 15.0, 30.0, 60.0];
+
+/// `databases.transactions.events.duration`: how long sending a commit's row events takes, by
+/// `result`. `sent`, `late` when the answer did not wait for the end, or `failed` when an event
+/// could not be sent or the job ended early.
+#[derive(Clone)]
+pub struct CommitEvents(Histogram);
+
+impl CommitEvents {
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        let boundaries = Some(&COMMIT_EVENTS_BUCKETS[..]);
+        Self(telemetry.histogram("databases.transactions.events.duration", Some("s"), None, boundaries))
+    }
+
+    /// Measures one commit's events from here until [`SendingEvents::finish`], or until it is dropped.
+    pub(crate) fn start(&self, limit: Duration) -> SendingEvents {
+        SendingEvents { duration: self.0.clone(), started: Instant::now(), limit, sent: false }
+    }
+}
+
+/// The events of one commit being sent. Records its result once, when dropped.
+pub(crate) struct SendingEvents {
+    duration: Histogram,
+    started: Instant,
+    limit: Duration,
+    sent: bool,
+}
+
+impl SendingEvents {
+    /// The job reached its end; `sent` when every event was.
+    pub(crate) fn finish(mut self, sent: bool) {
+        self.sent = sent;
+    }
+}
+
+impl Drop for SendingEvents {
+    fn drop(&mut self) {
+        let elapsed = self.started.elapsed();
+        let result = match self.sent {
+            false => "failed",
+            true if elapsed > self.limit => "late",
+            true => "sent",
+        };
+        self.duration.record(elapsed.as_secs_f64(), &[("result", result.into())]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry};
