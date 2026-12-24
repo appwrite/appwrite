@@ -249,8 +249,10 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures-util",
+ "hex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tracing",
  "utopia-async",
  "utopia-database",
@@ -258,6 +260,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-storage",
  "utopia-validators",
+ "utopia-vcs",
 ]
 
 [[package]]
@@ -616,8 +619,10 @@ dependencies = [
  "appwrite-runtimes",
  "bytes",
  "futures-util",
+ "hex",
  "http-body-util",
  "serde_json",
+ "sha2 0.10.9",
  "tower",
  "utopia-async",
  "utopia-cache",

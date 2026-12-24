@@ -138,12 +138,14 @@ pub async fn settle() {
 #[derive(Debug, Clone)]
 pub struct Received {
     pub request: String,
+    /// The host it was sent to.
+    pub host: String,
     pub sql: String,
     pub params: HashMap<String, String>,
 }
 
 /// A ClickHouse answering `SELECT`s over HTTP: `answer` gives the `FORMAT JSON` body of each
-/// query. Records what it receives.
+/// query, and a status other than 200 as `$status`. Records what it receives.
 #[derive(Clone)]
 pub struct ClickHouse {
     pub port: u16,
@@ -183,12 +185,15 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
         if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
             return;
         }
-        let mut length = 0;
+        let (mut length, mut host) = (0, String::new());
         loop {
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
             if line == "\r\n" || line.is_empty() {
                 break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("host:") {
+                host = value.trim().to_owned();
             }
             if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                 length = value.trim().parse().unwrap();
@@ -206,11 +211,14 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             .filter_map(|(name, value)| Some((name.strip_prefix("param_")?.to_owned(), decode(value))))
             .collect();
         let request = decode(request_line.rsplit_once(' ').map_or("", |(request, _)| request));
-        let received = Received { request, sql: String::from_utf8_lossy(&body).into_owned(), params };
-        let reply = answer(&received).to_string();
+        let received = Received { request, host, sql: String::from_utf8_lossy(&body).into_owned(), params };
+        let reply = answer(&received);
+        // Any status is written as 200's reason, which no client reads.
+        let status = reply["$status"].as_u64().unwrap_or(200);
+        let reply = reply.to_string();
         seen.lock().unwrap().push(received);
         let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
+            "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{reply}",
             reply.len()
         );
         if writer.write_all(response.as_bytes()).is_err() {
@@ -458,7 +466,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create_collection(collection("projects", projects)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
-    for id in ["rules", "ruleRecords", "installations", "repositories"] {
+    for id in ["rules", "ruleRecords", "installations", "repositories", "vcsCommentLocks"] {
         platform.create_collection(collection(id, configured("platform", id))).await.unwrap();
     }
     let fields = [

@@ -15,13 +15,16 @@ appwrite-runtimes = { path = "../runtimes" }
 async-trait.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
+hex.workspace = true
 php-std.workspace = true
+sha2.workspace = true
 tracing.workspace = true
 utopia-async.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
 utopia-storage.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+utopia-vcs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
