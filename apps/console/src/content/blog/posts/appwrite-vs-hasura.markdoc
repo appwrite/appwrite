@@ -6,7 +6,7 @@ description: "Looking for a Hasura alternative? Compare Appwrite and Hasura on d
 date: 2026-12-15
 cover: /images/blog/appwrite-vs-hasura/cover.avif
 timeToRead: 9
-author: aishwari
+author: atharva
 category: comparisons
 featured: false
 unlisted: false
@@ -187,21 +187,6 @@ Choose Appwrite when:
 - You need **file storage, messaging, or frontend hosting**
 - You want **REST, GraphQL, and Realtime** from the same backend
 - You are building **AI features or working with coding agents**
-
-# When Hasura can still make sense
-
-Hasura can fit teams that already run large databases, have auth, storage, and hosting solved elsewhere, and only need a federated GraphQL layer across existing data sources. If you are starting a product, or want fewer services to run, Appwrite gets you further with less to assemble.
-
-# How to move from Hasura to Appwrite
-
-1. **Create an Appwrite project** on [Appwrite Cloud](https://appwrite.io/console) or a [self-hosted instance](/docs/advanced/self-hosting).
-2. **Move your PostgreSQL data** to [managed PostgreSQL](/docs/products/databases/postgresql) with `pg_dump` and `pg_restore`, or recreate it in [TablesDB](/docs/products/databases/tablesdb) to use Appwrite SDKs, permissions, and realtime.
-3. **Replace your auth provider** with Appwrite Auth. The [Users API](/docs/references/cloud/server-nodejs/users) can import users with existing password hashes such as bcrypt, Argon2, and scrypt.
-4. **Recreate Hasura roles** as Appwrite Teams, team roles, and permissions.
-5. **Move Actions and event trigger handlers** into Appwrite Functions, triggered by HTTP, events, or schedules.
-6. **Move files** into [Storage buckets](/docs/products/storage) and update your client to the Appwrite SDKs or GraphQL API.
-
-Test auth, permissions, and data access before switching production traffic.
 
 # The verdict
 
