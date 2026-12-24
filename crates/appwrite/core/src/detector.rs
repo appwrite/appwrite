@@ -26,9 +26,9 @@ pub struct Detection {
 }
 
 impl Detection {
-    /// `isIdentified()`: enough is known to name the client and what it runs on.
+    /// `isIdentified()`: the user agent names both a client and an OS.
     pub fn is_identified(&self) -> bool {
-        !self.client_name.is_empty() && (self.device_brand.is_some() || !self.os_name.is_empty())
+        !self.client_name.is_empty() && !self.os_name.is_empty()
     }
 }
 

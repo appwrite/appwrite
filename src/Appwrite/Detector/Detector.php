@@ -82,12 +82,11 @@ class Detector
     }
 
     /**
-     * Whether enough is known about the user agent to name the client and what it runs on.
+     * Whether the user agent names both a client and an OS
      */
     public function isIdentified(): bool
     {
-        return $this->getClient()['clientName'] !== ''
-            && ($this->getDevice()['deviceBrand'] !== null || $this->getOS()['osName'] !== '');
+        return $this->getClient()['clientName'] !== '' && $this->getOS()['osName'] !== '';
     }
 
     /**
