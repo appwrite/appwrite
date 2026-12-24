@@ -15,6 +15,7 @@ use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store as ExecutionStore;
+use Appwrite\Locking\Locks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Workers\Deletes;
 use Appwrite\Schedule\Source\Functions as FunctionSchedules;
@@ -760,7 +761,7 @@ final class DeletesTest extends TestCase
         );
     }
 
-    private function runMaintenance(Device $deviceForFiles, ?callable $locks = null): void
+    private function runMaintenance(Device $deviceForFiles, ?Locks $locks = null): void
     {
         $project = new Document(['$id' => 'project', '$sequence' => '1']);
         (new Deletes())->action(

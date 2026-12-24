@@ -7,6 +7,7 @@ use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
+use Appwrite\Locking\Locks;
 use Swoole\Coroutine as Co;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
@@ -47,7 +48,7 @@ class Schedule extends Action
         Database $dbForPlatform,
         callable $getProjectDB,
         Telemetry $telemetry,
-        callable $locks,
+        Locks $locks,
         DeletePublisher $publisherForDeletes,
         MaintenancePublisher $publisherForMaintenance,
         Group $pools,
