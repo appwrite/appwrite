@@ -27,7 +27,10 @@ utopia-cache.workspace = true
 utopia-client.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util = { workspace = true, features = ["tokio"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt"] }
 
 [package.metadata.utopia]
 category = "integrations"

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use php_std::{Array, Value};
 use utopia_cache::Cache;
 
-use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state, unsupported};
+use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state};
 use crate::error::{Error, Result};
 use crate::git::{self, normalize_repository_path};
 use crate::php::{self, at, each, empty, object, or, path, s};
@@ -980,7 +980,6 @@ impl Adapter for GitHub {
     /// an unread list would start a second run beside the existing one.
     ///
     /// PHP: `GitHub::updateCheck()`.
-    #[allow(clippy::too_many_arguments)]
     async fn update_check(
         &self,
         owner: &str,
@@ -1517,12 +1516,6 @@ pub(crate) fn contents_listing(body: &Value) -> Result<Vec<Value>> {
             ])
         })
         .collect())
-}
-
-/// An unsupported Git method of this adapter.
-#[allow(dead_code)]
-fn not_supported(method: &str) -> Error {
-    unsupported(method, "github")
 }
 
 /// The ids of the repositories an `installation_repositories` event lists, as

@@ -10,7 +10,7 @@ use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope};
 use crate::error::{Error, Result};
 use crate::git::{self, normalize_repository_path};
 use crate::github::settle;
-use crate::php::{self, at, each, empty, object, or, path, s};
+use crate::php::{self, at, each, empty, object, or, s};
 use crate::smart_http::{self, FileEntry, SmartHttpRemote};
 use crate::transport::{Call, Method, Response, Transport};
 use crate::{jwt, time};
@@ -530,7 +530,7 @@ impl Origin {
     /// flag or base; `None` leaves a field as it is.
     ///
     /// PHP: `updatePullRequest()`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
     pub async fn update_pull_request(
         &self,
         owner: &str,
@@ -2554,9 +2554,4 @@ impl Git for Origin {
 fn filled_value(value: &Value) -> bool {
     let text = php::string(value);
     !text.is_empty() && text != b"0"
-}
-
-#[allow(dead_code)]
-fn unused_path(value: &Value) -> Value {
-    path(value, &[])
 }

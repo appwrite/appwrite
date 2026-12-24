@@ -77,7 +77,7 @@ fn lookup<'a>(map: &'a [(&'a str, &'a str)], key: &[u8]) -> Option<&'a str> {
 ///
 /// PHP: `Utopia\VCS\Adapter\Git\Bitbucket`.
 pub struct Bitbucket {
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "every adapter takes the cache; this one has no token to keep")]
     cache: Arc<Cache>,
     transport: Transport,
     bitbucket_url: String,
@@ -675,12 +675,6 @@ fn expect_param_array<'a>(value: &'a Value, method: &str) -> Result<&'a Value> {
 /// Bitbucket's filter grammar.
 fn escape_filter(search: &str) -> String {
     search.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-/// Whether `(string) $value` is neither `''` nor `'0'`.
-fn filled_value(value: &Value) -> bool {
-    let text = php::string(value);
-    !text.is_empty() && text != b"0"
 }
 
 #[async_trait]
@@ -1696,9 +1690,4 @@ impl Git for Bitbucket {
             })
             .collect())
     }
-}
-
-#[allow(dead_code)]
-fn unused(value: &Value) -> bool {
-    filled_value(value)
 }

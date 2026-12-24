@@ -46,14 +46,6 @@ impl Flavor {
             Flavor::Gogs => "gogs",
         }
     }
-
-    fn class(self) -> &'static str {
-        match self {
-            Flavor::Gitea => "Utopia\\VCS\\Adapter\\Git\\Gitea",
-            Flavor::Forgejo => "Utopia\\VCS\\Adapter\\Git\\Forgejo",
-            Flavor::Gogs => "Utopia\\VCS\\Adapter\\Git\\Gogs",
-        }
-    }
 }
 
 /// The Gitea adapter, and through its [`Flavor`] the Forgejo and Gogs ones.
@@ -61,7 +53,7 @@ impl Flavor {
 /// PHP: `Utopia\VCS\Adapter\Git\Gitea`, `Forgejo` and `Gogs`.
 pub struct Gitea {
     flavor: Flavor,
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "every adapter takes the cache; this one has no token to keep")]
     cache: Arc<Cache>,
     transport: Transport,
     gitea_url: String,
@@ -1402,11 +1394,6 @@ impl Git for Gitea {
             })
             .collect())
     }
-}
-
-#[allow(dead_code)]
-fn class_of(flavor: Flavor) -> &'static str {
-    flavor.class()
 }
 
 /// A comment created on a pull request, in the shape GitHub's comment events

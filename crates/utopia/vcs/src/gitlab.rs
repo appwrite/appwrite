@@ -28,7 +28,7 @@ const MERGE_REQUEST_ACTIONS: [(&str, &str); 5] =
 ///
 /// PHP: `Utopia\VCS\Adapter\Git\GitLab`.
 pub struct GitLab {
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "every adapter takes the cache; this one has no token to keep")]
     cache: Arc<Cache>,
     transport: Transport,
     gitlab_url: String,
