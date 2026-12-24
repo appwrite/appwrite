@@ -119,6 +119,7 @@ async fn cloud_database_models_are_declined_before_authentication() {
 #[utopia_async::test]
 async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authentication() {
     let pools = support::pools("bulk-cloud").await;
+    support::seed(&pools).await;
     let platform = support::platform_configured(
         &pools,
         Arc::new(utopia_cache::Memory::new()),
