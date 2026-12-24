@@ -47,6 +47,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     if target.id.is_empty() || target.user_internal_id != sequence {
         return Err(Error::new(ErrorType::UserTargetNotFound));
     }
+    context.commit();
     db.delete_document("targets", &target.id).await?;
     db.purge_cached_document("users", &user_id).await?;
 

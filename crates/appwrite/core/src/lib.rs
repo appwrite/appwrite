@@ -56,6 +56,7 @@ pub mod profiling;
 pub mod queue;
 pub mod request;
 pub mod response;
+pub mod runtimes;
 pub mod searches;
 pub mod shadow;
 pub mod share;
@@ -69,7 +70,7 @@ pub mod validators;
 pub use error::{CustomType, Error, ErrorType};
 
 /// Stable API version reported in error responses (`APP_VERSION_STABLE`).
-pub const VERSION: &str = "2.8.1";
+pub const VERSION: &str = "2.8.2";
 
 /// Result alias used across Appwrite crates.
 pub type Result<T, E = Error> = std::result::Result<T, E>;

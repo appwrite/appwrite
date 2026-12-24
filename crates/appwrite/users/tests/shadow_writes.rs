@@ -1230,6 +1230,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
         ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
         ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
         ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":0}"#),
         ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
     ] {
         let denied = rig.dry_run(method, path, body).await;
@@ -1662,6 +1663,22 @@ async fn check(name: &'static str) {
     purged = project_keys(&purged);
     assert_eq!(purged, project_keys(&live_purges), "the dry run purged other keys than the write");
     assert!(envelope["effects"]["skipped"].as_array().unwrap().contains(&json!("edition-shutdown")));
+    rig.done();
+}
+
+#[utopia_async::test]
+async fn removing_a_target_or_an_identity_is_audited() {
+    let rig = Rig::new("removal_audits").await;
+    for (path, event, resource) in [
+        ("/v1/users/u2/targets/t-email", "target.delete", "target/t-email"),
+        ("/v1/users/identities/i1", "identity.delete", "identity/i1"),
+    ] {
+        let (status, body, jobs, _) = rig.live("DELETE", path, "").await;
+        assert_eq!(status, 204, "{body}");
+        let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+        assert_eq!(audits.len(), 1, "{path}");
+        assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!(event), &json!(resource)));
+    }
     rig.done();
 }
 

@@ -11,14 +11,13 @@ use http::StatusCode;
 use indexmap::IndexMap;
 use php_std::types::Value as Php;
 use serde_json::{Map, Value as Json, json};
-use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utopia_database::value::{list, to_long, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_http::{Request, Response};
 use utopia_lock::{Distributed, Error as LockError, Lock, Wait};
-use utopia_storage::{Device, DeviceType};
+use utopia_storage::{Body, Device, DeviceType};
 use utopia_validators::object::Validator;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
@@ -74,7 +73,12 @@ impl From<utopia_database::Error> for S3Error {
 
 impl From<utopia_storage::Error> for S3Error {
     fn from(err: utopia_storage::Error) -> Self {
-        S3Error::Internal(err.to_string())
+        match err {
+            utopia_storage::Error::NotFound { .. } => {
+                S3Error::Appwrite(Error::with_message(ErrorType::StorageFileNotFound, "File not found."))
+            }
+            other => S3Error::Internal(other.to_string()),
+        }
     }
 }
 
@@ -158,10 +162,26 @@ impl Actor {
 }
 
 /// Verifies AWS Signature V4 and installs the signing key as the event actor.
-pub fn authorize(context: &mut Context, scopes: &[&str]) -> S3Result<Actor> {
-    let key = auth::verify(&context.request, &context.project, scopes)?;
+///
+/// Caches the verified credentials on `context.extensions` so operations that check
+/// multiple scopes (e.g. `CopyObject` checking `files.write` then `files.read`)
+/// verify the signature and payload hash at most once per request.
+pub async fn authorize(context: &mut Context, scopes: &[&str]) -> S3Result<Actor> {
+    let verified = if let Some(cached) = context.extensions.get::<auth::Verified>() {
+        if !scopes.iter().any(|req| cached.scopes.iter().any(|s| s == req)) {
+            return Err(S3Error::Appwrite(Error::with_message(
+                ErrorType::GeneralUnauthorizedScope,
+                "API key is missing required S3 storage scopes.",
+            )));
+        }
+        cached.clone()
+    } else {
+        let verified = auth::verify(&context.request, &context.project, scopes).await?;
+        context.extensions.insert(verified.clone());
+        verified
+    };
     let email = format!("app.{}@service.{}", context.project.id, context.hostname);
-    let actor = Actor { id: key.id, sequence: key.sequence, name: key.name, email };
+    let actor = Actor { id: verified.key.id, sequence: verified.key.sequence, name: verified.key.name, email };
     context.events.actor = Some(actor.event_user_payload());
     Ok(actor)
 }
@@ -276,6 +296,54 @@ pub fn request_body(request: &Request) -> S3Result<Bytes> {
         })?)
     };
     Ok(Bytes::from(AwsChunked::decode(payload, declared_len)?))
+}
+
+/// Returns the decoded request body alongside the verified lowercase hex SHA-256
+/// digest when the raw body was already verified by SigV4 (never for `aws-chunked`
+/// payloads, whose decoded bytes differ from the wire payload).
+pub fn request_body_with_sha256(context: &Context) -> S3Result<(Bytes, Option<String>)> {
+    let content_sha256 = context.request.header_line_or("x-amz-content-sha256", "").trim().to_ascii_uppercase();
+    let content_encoding = context.request.header_line_or("content-encoding", "");
+    let chunked = AwsChunked::applies(&content_sha256, &content_encoding);
+    let body = request_body(&context.request)?;
+    let verified =
+        if chunked { None } else { context.extensions.get::<auth::Verified>().and_then(|v| v.payload_sha256.clone()) };
+    Ok((body, verified))
+}
+
+fn body_for_device(body: Bytes, sha256: Option<String>) -> Body {
+    match sha256 {
+        Some(hash) => Body::from_bytes_with_sha256(body, hash),
+        None => Body::from(body),
+    }
+}
+
+pub async fn hash_md5_async(body: &Bytes) -> S3Result<String> {
+    if body.len() < auth::BLOCKING_HASH_THRESHOLD {
+        return Ok(md5_hex(body));
+    }
+    let owned = body.clone();
+    Ok(auth::run_blocking_hash(move || md5_hex(&owned), "object MD5").await?)
+}
+
+/// Computes `(etag_md5, checksum_sha256)` for a multipart part, reusing any
+/// pre-verified SHA-256 and offloading large parts to the blocking pool.
+pub async fn hash_part_digests(body: &Bytes, verified_sha256: Option<String>) -> S3Result<(String, String)> {
+    if body.len() < auth::BLOCKING_HASH_THRESHOLD {
+        let etag = md5_hex(body);
+        let checksum = verified_sha256.unwrap_or_else(|| auth::sha256_hex(body));
+        return Ok((etag, checksum));
+    }
+    let owned = body.clone();
+    Ok(auth::run_blocking_hash(
+        move || {
+            let etag = md5_hex(&owned);
+            let checksum = verified_sha256.unwrap_or_else(|| auth::sha256_hex(&owned));
+            (etag, checksum)
+        },
+        "multipart part",
+    )
+    .await?)
 }
 
 pub fn is_folder_marker(key: &str) -> bool {
@@ -558,7 +626,7 @@ pub fn doc_metadata(file: &Document) -> Map<String, Json> {
 }
 
 pub fn object_lock_key(project_id: &str, bucket_id: &str, key: &str) -> String {
-    format!("s3:object:{project_id}:{bucket_id}:{}", hex::encode(Sha256::digest(key.as_bytes())))
+    format!("s3:object:{project_id}:{bucket_id}:{}", auth::sha256_hex(key.as_bytes()))
 }
 
 pub fn multipart_lock_key(project_id: &str, upload_id: &str) -> String {
@@ -704,6 +772,7 @@ pub async fn put_object_locked(
     bucket: &Document,
     key: &str,
     body: Bytes,
+    verified_sha256: Option<String>,
     raw_content_type: &str,
     metadata: Map<String, Json>,
 ) -> S3Result<(Document, &'static str)> {
@@ -712,11 +781,186 @@ pub async fn put_object_locked(
     with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
         let existing = find_object(db, bucket, key).await?;
         let is_create = existing.is_none();
-        let file =
-            put_object(context, db, device, bucket, key, existing.as_ref(), body, raw_content_type, metadata).await?;
+        let file = put_object(
+            context,
+            db,
+            device,
+            bucket,
+            key,
+            existing.as_ref(),
+            body,
+            verified_sha256,
+            raw_content_type,
+            metadata,
+        )
+        .await?;
         Ok((file, if is_create { "create" } else { "update" }))
     })
     .await
+}
+
+/// Copies an existing object to `key`, preferring server-side `device.copy()` (zero bytes
+/// buffered in Appwrite RAM) whenever the source is raw/unencoded and the destination bucket
+/// does not require magic-byte content sniffing. Falls back to read+write otherwise.
+///
+/// When `same_object` is true (`source_bucket == bucket && source_key == key`), the source
+/// document is re-resolved from `existing` *inside* the destination lock so concurrent
+/// overwrites cannot be silently reverted by a stale pre-lock snapshot.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "CopyObject coordinates source resolution, metadata directive, and lock-scoped commit"
+)]
+pub async fn copy_object_locked(
+    context: &Context,
+    db: &Database,
+    device: &Arc<dyn Device>,
+    bucket: &Document,
+    key: &str,
+    source_file: &Document,
+    same_object: bool,
+    replace_metadata: bool,
+    request_metadata: Map<String, Json>,
+) -> S3Result<(Document, &'static str)> {
+    let (_, target_name) = object_path(key)?;
+    let needs_sniffing = !allowed_extensions(bucket).is_empty()
+        && formats::signature_mimes(&path_extension(&target_name).to_ascii_lowercase()).is_some();
+
+    let can_server_copy = |src: &Document| -> (String, String, i64, String, bool) {
+        let source_path = src.string_or_empty(file_attr::PATH);
+        let source_ct = src.string(file_attr::MIME_TYPE).unwrap_or_else(|| "application/octet-stream".to_owned());
+        let source_size = int_attr(src, file_attr::SIZE_ORIGINAL, -1);
+        let source_etag = src.string_or_empty(file_attr::SIGNATURE);
+        let source_raw = src.string_or_empty(file_attr::OPENSSL_CIPHER).is_empty()
+            && matches!(src.string_or_empty(file_attr::ALGORITHM).as_str(), "" | "none");
+        let ct_known_without_body = {
+            let normalized = source_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+            let ext = path_extension(&target_name).to_ascii_lowercase();
+            (!normalized.is_empty() && normalized != "application/octet-stream" && normalized != "binary/octet-stream")
+                || mime_by_extension(&ext).is_some()
+                || source_size == 0
+        };
+        let eligible =
+            source_raw && !source_etag.is_empty() && source_size >= 0 && !needs_sniffing && ct_known_without_body;
+        (source_path, source_ct, source_size, source_etag, eligible)
+    };
+
+    if same_object {
+        let lock_key = object_lock_key(&context.project.id, bucket.id(), key);
+        return with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+            let existing = find_object(db, bucket, key).await?.ok_or_else(|| {
+                S3Error::Appwrite(Error::with_message(ErrorType::StorageFileNotFound, "File not found."))
+            })?;
+            validate_copy_size(context, bucket, &existing)?;
+            let metadata = if replace_metadata { request_metadata } else { doc_metadata(&existing) };
+            let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(&existing);
+            if eligible {
+                let size_usize = source_size as usize;
+                validate_antivirus(bucket, device.as_ref(), size_usize)?;
+                let folder = existing.string_or_empty(file_attr::FOLDER);
+                let name = existing.string_or_empty(file_attr::NAME);
+                let file_id = if existing.id().is_empty() { unique_id() } else { existing.id().to_owned() };
+                validate_file_constraints(context, bucket, &name, size_usize)?;
+
+                let path = storage_path(device.as_ref(), bucket, &unique_id(), &name);
+                let resolved_ct = content_type(&name, &source_ct, &[]);
+                copy_blob_server_side(device.as_ref(), &source_path, &path).await?;
+                let file = commit_object_document(
+                    context,
+                    db,
+                    device,
+                    bucket,
+                    true,
+                    &file_id,
+                    &folder,
+                    &name,
+                    &path,
+                    &source_path,
+                    &source_etag,
+                    &resolved_ct,
+                    source_size,
+                    metadata,
+                )
+                .await?;
+                return Ok((file, "update"));
+            }
+
+            let source_bytes = device.read(&source_path, 0, None, None, None).await?.bytes().await?;
+            let file =
+                put_object(context, db, device, bucket, key, Some(&existing), source_bytes, None, &source_ct, metadata)
+                    .await?;
+            Ok((file, "update"))
+        })
+        .await;
+    }
+
+    let metadata = if replace_metadata { request_metadata } else { doc_metadata(source_file) };
+    let (source_path, source_ct, source_size, source_etag, eligible) = can_server_copy(source_file);
+
+    if eligible {
+        let size_usize = source_size as usize;
+        validate_antivirus(bucket, device.as_ref(), size_usize)?;
+        let lock_key = object_lock_key(&context.project.id, bucket.id(), key);
+        return with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+            let existing = find_object(db, bucket, key).await?;
+            let is_create = existing.is_none();
+            let (folder, name) = match existing.as_ref() {
+                None => new_object_path(key)?,
+                Some(doc) => (doc.string_or_empty(file_attr::FOLDER), doc.string_or_empty(file_attr::NAME)),
+            };
+            let file_id =
+                existing.as_ref().map(|d| d.id().to_owned()).filter(|id| !id.is_empty()).unwrap_or_else(unique_id);
+            validate_file_constraints(context, bucket, &name, size_usize)?;
+
+            let previous_path = existing.as_ref().map(|d| d.string_or_empty(file_attr::PATH)).unwrap_or_default();
+            let path = match existing.as_ref() {
+                None => storage_path(device.as_ref(), bucket, &file_id, &name),
+                Some(_) => storage_path(device.as_ref(), bucket, &unique_id(), &name),
+            };
+            let resolved_ct = content_type(&name, &source_ct, &[]);
+            copy_blob_server_side(device.as_ref(), &source_path, &path).await?;
+
+            let file = commit_object_document(
+                context,
+                db,
+                device,
+                bucket,
+                existing.is_some(),
+                &file_id,
+                &folder,
+                &name,
+                &path,
+                &previous_path,
+                &source_etag,
+                &resolved_ct,
+                source_size,
+                metadata,
+            )
+            .await?;
+            Ok((file, if is_create { "create" } else { "update" }))
+        })
+        .await;
+    }
+
+    let source_bytes = device.read(&source_path, 0, None, None, None).await?.bytes().await?;
+    put_object_locked(context, db, device, bucket, key, source_bytes, None, &source_ct, metadata).await
+}
+
+async fn copy_blob_server_side(device: &dyn Device, source_path: &str, target_path: &str) -> S3Result<()> {
+    match device.copy(source_path, target_path, None, utopia_storage::COPY_CHUNK_SIZE).await {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            discard(device, target_path).await;
+            Err(S3Error::Appwrite(Error::with_message(ErrorType::GeneralServerError, "Failed to save object.")))
+        }
+        Err(utopia_storage::Error::NotFound { .. }) => {
+            Err(S3Error::Appwrite(Error::with_message(ErrorType::StorageFileNotFound, "File not found.")))
+        }
+        Err(err) => {
+            tracing::error!(source = source_path, target = target_path, error = %err, "s3 server-side copy failed");
+            discard(device, target_path).await;
+            Err(S3Error::Appwrite(Error::with_message(ErrorType::GeneralServerError, "Failed to save object.")))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -728,6 +972,7 @@ async fn put_object(
     key: &str,
     existing: Option<&Document>,
     body: Bytes,
+    verified_sha256: Option<String>,
     raw_content_type: &str,
     metadata: Map<String, Json>,
 ) -> S3Result<Document> {
@@ -746,46 +991,84 @@ async fn put_object(
         Some(_) => storage_path(device.as_ref(), bucket, &unique_id(), &name),
     };
     let resolved_ct = content_type(&name, raw_content_type, &body);
-    let etag = md5_hex(&body);
+    let etag = hash_md5_async(&body).await?;
 
     device
-        .write(&path, body.into(), &resolved_ct)
+        .write(&path, body_for_device(body, verified_sha256), &resolved_ct)
         .await
         .map_err(|_| S3Error::Appwrite(Error::with_message(ErrorType::GeneralServerError, "Failed to save object.")))?;
 
+    commit_object_document(
+        context,
+        db,
+        device,
+        bucket,
+        existing.is_some(),
+        &file_id,
+        &folder,
+        &name,
+        &path,
+        &previous_path,
+        &etag,
+        &resolved_ct,
+        body_len as i64,
+        metadata,
+    )
+    .await
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Persisting an S3 object document takes the resolved attributes and reclaim path"
+)]
+async fn commit_object_document(
+    context: &Context,
+    db: &Database,
+    device: &Arc<dyn Device>,
+    bucket: &Document,
+    is_update: bool,
+    file_id: &str,
+    folder: &str,
+    name: &str,
+    path: &str,
+    previous_path: &str,
+    etag: &str,
+    resolved_ct: &str,
+    size: i64,
+    metadata: Map<String, Json>,
+) -> S3Result<Document> {
     // S3 objects are stored uncompressed and unencrypted (`algorithm: "none"`), so the stored size
     // equals the uploaded byte count without needing an extra backend `HEAD` round-trip.
-    let size_actual = body_len as i64;
-
+    let size_actual = size;
     let collection = schema::bucket_collection(&sequence_text(bucket));
     let search = format!("{file_id} {folder} {name}");
     let meta_val = Value::from_json(&Json::Object(metadata));
 
-    let write_res = if existing.is_some() {
+    let write_res = if is_update {
         let mut attrs = Document::empty();
-        attrs.put(file_attr::NAME, Value::from(name.as_str()));
-        attrs.put(file_attr::FOLDER, Value::from(folder.as_str()));
-        attrs.put(file_attr::PATH, Value::from(path.as_str()));
-        attrs.put(file_attr::SIGNATURE, Value::from(etag.as_str()));
-        attrs.put(file_attr::MIME_TYPE, Value::from(resolved_ct.as_str()));
-        attrs.put(file_attr::SIZE_ORIGINAL, Value::Int(body_len as i64));
+        attrs.put(file_attr::NAME, Value::from(name));
+        attrs.put(file_attr::FOLDER, Value::from(folder));
+        attrs.put(file_attr::PATH, Value::from(path));
+        attrs.put(file_attr::SIGNATURE, Value::from(etag));
+        attrs.put(file_attr::MIME_TYPE, Value::from(resolved_ct));
+        attrs.put(file_attr::SIZE_ORIGINAL, Value::Int(size));
         attrs.put(file_attr::SIZE_ACTUAL, Value::Int(size_actual));
         attrs.put(file_attr::SEARCH, Value::from(search.as_str()));
         attrs.put(file_attr::METADATA, meta_val);
-        db.authorization().skip(db.update_document(&collection, &file_id, attrs)).await
+        db.authorization().skip(db.update_document(&collection, file_id, attrs)).await
     } else {
         let mut doc = Document::empty();
-        doc.put("$id", Value::from(file_id.as_str()));
+        doc.put("$id", Value::from(file_id));
         doc.put("$permissions", list(std::iter::empty()));
         doc.put(file_attr::BUCKET_ID, Value::from(bucket.id()));
         let bucket_seq = sequence_text(bucket);
         doc.put(file_attr::BUCKET_INTERNAL_ID, Value::from(bucket_seq.as_str()));
-        doc.put(file_attr::NAME, Value::from(name.as_str()));
-        doc.put(file_attr::FOLDER, Value::from(folder.as_str()));
-        doc.put(file_attr::PATH, Value::from(path.as_str()));
-        doc.put(file_attr::SIGNATURE, Value::from(etag.as_str()));
-        doc.put(file_attr::MIME_TYPE, Value::from(resolved_ct.as_str()));
-        doc.put(file_attr::SIZE_ORIGINAL, Value::Int(body_len as i64));
+        doc.put(file_attr::NAME, Value::from(name));
+        doc.put(file_attr::FOLDER, Value::from(folder));
+        doc.put(file_attr::PATH, Value::from(path));
+        doc.put(file_attr::SIGNATURE, Value::from(etag));
+        doc.put(file_attr::MIME_TYPE, Value::from(resolved_ct));
+        doc.put(file_attr::SIZE_ORIGINAL, Value::Int(size));
         doc.put(file_attr::SIZE_ACTUAL, Value::Int(size_actual));
         doc.put(file_attr::SEARCH, Value::from(search.as_str()));
         doc.put(file_attr::METADATA, meta_val);
@@ -799,13 +1082,13 @@ async fn put_object(
     let file = match write_res {
         Ok(file) => file,
         Err(err) => {
-            discard(device.as_ref(), &path).await;
+            discard(device.as_ref(), path).await;
             return Err(err.into());
         }
     };
 
     if !previous_path.is_empty() && previous_path != path {
-        reclaim(context, device.as_ref(), &previous_path).await;
+        reclaim(context, device.as_ref(), previous_path).await;
     }
 
     Ok(file)
@@ -814,7 +1097,6 @@ async fn put_object(
 #[allow(clippy::too_many_arguments)]
 async fn create_object_document(
     db: &Database,
-    device: &dyn Device,
     bucket: &Document,
     folder: &str,
     name: &str,
@@ -827,7 +1109,9 @@ async fn create_object_document(
     metadata: Map<String, Json>,
 ) -> S3Result<Document> {
     let resolved_ct = content_type(name, raw_content_type, &[]);
-    let size_actual = device.file_size(path).await? as i64;
+    // Multipart S3 objects are stored uncompressed and unencrypted (`algorithm: "none"`), so
+    // `size` (sum of part sizes) equals the stored size without an extra backend `HEAD`.
+    let size_actual = size;
     let collection = schema::bucket_collection(&sequence_text(bucket));
     let search = format!("{file_id} {folder} {name}");
     let meta_val = Value::from_json(&Json::Object(metadata));
@@ -1024,6 +1308,7 @@ pub async fn upload_multipart_part(
     part_number: i64,
     body: Bytes,
     etag: &str,
+    checksum: &str,
 ) -> S3Result<Map<String, Json>> {
     if !(1..=MULTIPART_MAX_PARTS).contains(&part_number) {
         return Err(S3Error::Appwrite(Error::with_message(
@@ -1032,10 +1317,9 @@ pub async fn upload_multipart_part(
         )));
     }
 
-    let checksum = hex::encode(Sha256::digest(&body));
     let part_key = part_number.to_string();
     if let Some(staged) = upload.get("parts").and_then(Json::as_object).and_then(|p| p.get(&part_key))
-        && staged.get("checksum").and_then(Json::as_str) != Some(checksum.as_str())
+        && staged.get("checksum").and_then(Json::as_str) != Some(checksum)
     {
         return Err(S3Error::Appwrite(Error::with_message(
             ErrorType::GeneralArgumentInvalid,
@@ -1068,7 +1352,9 @@ pub async fn upload_multipart_part(
     let path = upload.get("path").and_then(Json::as_str).unwrap_or("").to_owned();
     let ct = upload.get("contentType").and_then(Json::as_str).unwrap_or("application/octet-stream").to_owned();
     let body_len = body.len();
-    device.upload(body.into(), &path, &ct, part_number, chunks, &mut device_meta).await?;
+    device
+        .upload(body_for_device(body, Some(checksum.to_owned())), &path, &ct, part_number, chunks, &mut device_meta)
+        .await?;
 
     // Expiry may have aborted the staging while this part was written.
     let upload_id = upload.get("uploadId").and_then(Json::as_str).unwrap_or("").to_owned();
@@ -1252,7 +1538,6 @@ pub async fn complete_multipart_upload(
             let target_id = existing.as_ref().map(|d| d.id().to_owned()).unwrap_or_else(|| file_id_default.clone());
             let file = create_object_document(
                 db,
-                device.as_ref(),
                 bucket,
                 &folder,
                 &name,

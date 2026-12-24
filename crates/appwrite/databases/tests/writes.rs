@@ -959,13 +959,10 @@ async fn rows_are_created_and_updated() {
     assert_eq!(updated.status, 200, "{}", updated.raw);
     assert_eq!(updated.body["name"], "Grace Hopper");
     let lines = log.lines();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].contains("createRow") && lines[1].contains("updateRow"), "{lines:?}");
-    let target = |line: &str| {
-        line.split_whitespace().filter(|part| part.contains("_sequence=")).map(str::to_owned).collect::<Vec<_>>()
-    };
-    assert_eq!(target(&lines[0]).len(), 4, "{lines:?}");
-    assert_eq!(target(&lines[0]), target(&lines[1]));
+    // The committed update is counted, not logged.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("createRow"), "{lines:?}");
+    assert_eq!(lines[0].split_whitespace().filter(|part| part.contains("_sequence=")).count(), 4, "{lines:?}");
     remove_databases("rows-write");
 }
 
