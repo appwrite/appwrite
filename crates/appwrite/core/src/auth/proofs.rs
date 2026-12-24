@@ -175,17 +175,7 @@ pub async fn hash_password(password: String) -> Result<String> {
 
 /// `ProofsPassword::createHash($hash, $hashOptions)->verify($password, $stored)`, on the
 /// blocking pool: the stored hash checked with the algorithm and options the user's row names.
-pub async fn verify_password(
-    kind: String,
-    options: serde_json::Value,
-    password: String,
-    stored: String,
-) -> Result<bool> {
-    Ok(check_password(kind, options, password, stored).await?.unwrap_or(false))
-}
-
-/// [`verify_password`], `None` when the check itself failed: the row's options or costs cannot
-/// hash a password.
+/// `None` when the check itself failed: the row's options or costs cannot hash a password.
 pub async fn check_password(
     kind: String,
     options: serde_json::Value,

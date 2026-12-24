@@ -17,7 +17,7 @@ pub const ROUTE: Route = route!(
     description: "Get a policy by its unique ID. This endpoint returns the current configuration for the requested project policy.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("policyPasswordDictionary"), ok!("policyPasswordHistory"), ok!("policyPasswordStrength"), ok!("policyPasswordPersonalData"), ok!("policyPasswordPwned"), ok!("policyPasswordRotation"), ok!("policySessionAlert"), ok!("policySessionDuration"), ok!("policySessionInvalidation"), ok!("policySessionLimit"), ok!("policyUserLimit"), ok!("policyMembershipPrivacy"), ok!("policyMfaFactors"), ok!("policyDenyAliasedEmail"), ok!("policyDenyDisposableEmail"), ok!("policyDenyFreeEmail"), ok!("policyDenyCorporateEmail"), ok!("policyDenyRealtimeGuests"), ok!("policyPasskey"), ok!("policyAccountDevices")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

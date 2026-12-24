@@ -20,7 +20,7 @@ pub const ROUTE: Route = route!(
     description: "Get a custom email template for the specified locale and type. This endpoint returns the template content, subject, and other configuration details.",
     group: "templates", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("emailTemplate")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

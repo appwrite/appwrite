@@ -51,7 +51,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(user) = context.user().cloned() else {
         return Err(Error::new(ErrorType::UserNotFound));
     };
-    check_current(&user, &old_password).await?;
+    check_current(context, &user, &old_password).await?;
 
     let new_password = proofs::hash_password(password.clone()).await?;
     let limit = context.project().auth_int("passwordHistory", 0);

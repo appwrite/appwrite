@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     description: "Update a custom email template for the specified locale and type. Use this endpoint to modify the content of your email templates.",
     group: "templates", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("emailTemplate")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
