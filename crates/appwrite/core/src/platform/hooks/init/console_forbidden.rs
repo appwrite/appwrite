@@ -1,6 +1,7 @@
 //! Project services refuse the console (PHP: `app/controllers/general.php`,
 //! the init hook of the `database`, `functions`, `sites` and `messaging`
-//! groups; hooks.json `console-forbidden`).
+//! groups; hooks.json `console-forbidden`), and the `projects` group refuses
+//! everything else (PHP: `Modules/Projects/Http/Init.php`).
 
 use crate::Result;
 use crate::database::Project;
@@ -33,6 +34,20 @@ fn refuse_console(groups: &[Group], project_id: &str, header: &str) -> Result<()
     Err(Error::with_message(ErrorType::GeneralAccessForbidden, message))
 }
 
+/// The `projects` group's init hook: its routes manage projects from the console, so they
+/// answer only in the console's context.
+pub(in crate::platform) fn console_only(context: &Context) -> Result<()> {
+    refuse_project(context.route.groups(), &context.project.id)
+}
+
+/// [`console_only`] for a route's groups and the project.
+fn refuse_project(groups: &[Group], project_id: &str) -> Result<()> {
+    if groups.contains(&Group::Projects) && project_id != Project::CONSOLE {
+        return Err(Error::new(ErrorType::GeneralAccessForbidden));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,5 +64,13 @@ mod tests {
         for group in CONSOLE_FORBIDDEN {
             assert!(refuse_console(&[group], Project::CONSOLE, "").is_err());
         }
+    }
+
+    #[test]
+    fn projects_answer_only_in_the_console() {
+        assert!(refuse_project(&[Group::Api, Group::Projects], Project::CONSOLE).is_ok());
+        assert!(refuse_project(&[Group::Api, Group::Project], "project1").is_ok());
+        let refused = refuse_project(&[Group::Api, Group::Projects], "project1").unwrap_err();
+        assert_eq!(refused.kind, ErrorType::GeneralAccessForbidden);
     }
 }
