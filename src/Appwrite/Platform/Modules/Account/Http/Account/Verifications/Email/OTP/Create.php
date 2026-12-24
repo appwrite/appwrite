@@ -264,8 +264,8 @@ class Create extends Action
             'project' => $projectName,
             'otp' => $secret,
             'agentDevice' => $agentDevice['deviceBrand'] ?? '',
-            'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
-            'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
+            'agentClient' => $agentClient['clientName'],
+            'agentOs' => $agentOs['osName'],
             'phrase' => !empty($phrase) ? $phrase : '',
             'team' => '',
         ];

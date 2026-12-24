@@ -328,8 +328,8 @@ class Create extends Action
                     'project' => $projectName,
                     'otp' => $code,
                     'agentDevice' => $agentDevice['deviceBrand'] ?? '',
-                    'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
-                    'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
+                    'agentClient' => $agentClient['clientName'],
+                    'agentOs' => $agentOs['osName'],
                 ];
 
                 if ($smtpBaseTemplate === APP_BRANDED_EMAIL_BASE_TEMPLATE) {
