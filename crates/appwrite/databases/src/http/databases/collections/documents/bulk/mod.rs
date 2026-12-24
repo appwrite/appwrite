@@ -62,7 +62,7 @@ pub(crate) async fn update(
 
     let databases_db = write::open_write_database(context, &parents.database).await?;
     write::validate_timestamps(api, &data, &databases_db)?;
-    let updates = Document::new(data)?;
+    let updates = Document::new(data).map_err(|error| refused(api, error))?;
     let limit = context.database_batch_limit();
     let mut documents = Vec::new();
     let mut keep = |(document, _): (Document, Option<Document>)| {
@@ -114,7 +114,8 @@ pub(crate) async fn upsert(
         write::validate_timestamps(api, row.as_array(), &databases_db)?;
     }
     let sets_permissions = rows.iter().any(|row| row.has("$permissions"));
-    let ids: Vec<String> = rows.iter().map(|row| row.id().to_owned()).collect();
+    // The write gives a row without an ID its own, which no other row has.
+    let ids: Vec<String> = rows.iter().map(|row| row.id().to_owned()).filter(|id| !id.is_empty()).collect();
     let limit = context.database_batch_limit();
     let mut upserted = Vec::new();
     let mut keep = |(document, _): (Document, Option<Document>)| {
