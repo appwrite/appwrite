@@ -2,7 +2,7 @@
 layout: post
 title: "Introducing Utopia for Rust"
 description: Utopia for Rust is the set of open-source crates Appwrite's new Rust server is built from. What is in the release, how the crates become services and products, and what they do in production.
-date: 2026-12-14
+date: 2026-12-28
 cover: /images/blog/introducing-utopia-for-rust/cover.avif
 timeToRead: 9
 author: eldad-fux
@@ -25,7 +25,7 @@ faqs:
 
 Today we are releasing Utopia for Rust: 37 open-source crates that Appwrite's new Rust server is built from. They cover HTTP, validation, authentication, databases, queries, caching, queues, storage, image processing, email, telemetry and more. Each crate solves one problem, knows nothing about Appwrite, and works on its own in any Rust project. Together, they already serve about half of the API requests on Appwrite Cloud.
 
-Three weeks ago we shared that [Appwrite is moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust). This post is about the foundation of that move, why we are giving it away, and what it does in production.
+Last month we shared that [Appwrite is moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust). This post is about the foundation of that move, why we are giving it away, and what it does in production.
 
 # Open source is where we come from
 
