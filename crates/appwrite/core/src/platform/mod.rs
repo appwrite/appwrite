@@ -92,6 +92,9 @@ pub enum DatabaseFailure {
     CommitUnconfirmed,
     /// The connection to the database was refused or closed.
     Unreachable,
+    /// The database gave up a write over a lock another writer held and rolled its transaction
+    /// back.
+    Contention,
 }
 
 /// Audit labels (`audits.event`, `audits.resource`).

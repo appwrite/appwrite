@@ -262,7 +262,8 @@ pub async fn tracking_writes<F: Future>(future: F) -> F::Output {
     APPLIED.scope(Arc::new(AtomicBool::new(false)), future).await
 }
 
-/// Whether, in [`tracking_writes`], a write outside a transaction got a pooled connection, or a
+/// Whether, in [`tracking_writes`], a write outside a transaction got a pooled connection (a read
+/// is none, also one that locks or goes to the write pool), or a
 /// transaction committed or could not confirm its commit; `true` outside it. A transaction that
 /// was rolled back, or never sent its commit, leaves it as it was, except for its schema changes,
 /// which MySQL and MariaDB commit at once. Overstates doubt (a write that failed), never
@@ -901,9 +902,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         Fut: Future<Output = Result<R>> + Send,
         R: Send,
     {
-        let awaits_commit = self.pin().is_some() && (TRANSACTIONAL.contains(&method) || READ_METHODS.contains(&method));
+        let awaits_commit = self.pin().is_some() && TRANSACTIONAL.contains(&method);
         let result = self.route(method, decides_write, f).await;
+        // A read stores nothing, whichever pool it goes to.
         if Self::is_write(method, decides_write)
+            && !READ_METHODS.contains(&method)
             && !NOT_APPLYING.contains(&method)
             && !awaits_commit
             && !result.as_ref().is_err_and(is_exhausted)
