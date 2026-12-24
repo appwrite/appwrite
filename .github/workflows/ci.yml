@@ -1862,6 +1862,18 @@ jobs:
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
             --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|ListTemplatesWithOldParams|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run Functions writes through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          timeout 180 bash -c 'until docker logs exc1 2>&1 | grep -q "Executor is ready."; do sleep 1; done'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
