@@ -1,6 +1,6 @@
 [package]
 name = "appwrite-avatars"
-description = "Static Avatar reads and SDK route declarations."
+description = "Avatars: icons, initials, QR codes, remote images, screenshots, and user and team photos."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,12 +8,40 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# Latin forms of letters the initials font has no glyph for.
+any_ascii.workspace = true
 appwrite-core.workspace = true
+bytes.workspace = true
+hex.workspace = true
+# Only its tokenizer: the icons a page links.
+html5ever.workspace = true
+php-std.workspace = true
 qrcodegen.workspace = true
-utopia-async.workspace = true
-utopia-image.workspace = true
+# The SVG icons' sanitizer.
+quick-xml.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+utopia-async.workspace = true
+utopia-client.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-domains.workspace = true
 utopia-http.workspace = true
+# Screenshots and photos are encoded as WebP, AVIF and HEIC too.
+utopia-image = { workspace = true, features = ["libwebp", "ravif", "libheif"] }
+utopia-smtp.workspace = true
+utopia-storage.workspace = true
+utopia-system.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
+
+[dev-dependencies]
+http-body-util.workspace = true
+futures-util.workspace = true
+image.workspace = true
+tower.workspace = true
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+utopia-pools.workspace = true
 
 [lints]
 workspace = true

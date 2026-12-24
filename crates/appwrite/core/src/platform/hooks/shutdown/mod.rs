@@ -43,6 +43,7 @@ use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
 use crate::platform::{Emission, Finished, Group, Route, State};
+use crate::response_cache;
 
 /// The shutdown work of a successful `api` request, prepared from its
 /// context when the response is final, and scheduled with the response's
@@ -174,9 +175,9 @@ pub(in crate::platform) fn prepare(
     // hit read it, and serve the old bytes for good.
     let cache = if context.route.labels().cache && action {
         let negotiated = context.negotiated_params();
-        let key = cache_write::identifier(
+        let key = response_cache::identifier(
             context.request.uri(),
-            &cache_write::keyed(context.request.params(), &negotiated),
+            &response_cache::keyed(context.request.params(), &negotiated),
             context.route.labels().cache_params,
             context.request.header_or_empty("x-appwrite-project"),
         );

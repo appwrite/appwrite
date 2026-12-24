@@ -100,18 +100,24 @@ pub fn uid_for(db: &utopia_database::Database) -> Uid {
     Uid::new(db.max_uid_length())
 }
 
-/// `KeywordId($keyword)`: the keyword or a valid UID.
+/// `timezone_identifiers_list()`, which leaves out the aliases kept for backward compatibility.
+pub fn timezones() -> Vec<&'static str> {
+    let current = |name: &&str| php_std::datetime::TzInfo::get(name).is_some_and(|zone| zone.data().bc);
+    php_std::datetime::identifiers().filter(current).collect()
+}
+
+/// `KeywordId($keyword, $maxLength)`: the keyword or a valid UID of at most so many characters.
 #[derive(Debug, Clone, Copy)]
-pub struct KeywordId(pub &'static str);
+pub struct KeywordId(pub &'static str, pub i64);
 
 impl Validator for KeywordId {
     fn description(&self) -> String {
-        format!("{}. Can also be the keyword {}", uid().description(), self.0)
+        format!("{}. Can also be the keyword {}", Uid::new(self.1).description(), self.0)
     }
 
     fn is_valid(&self, value: &Value) -> bool {
         match value {
-            Value::String(s) => s == self.0 || Key::new(false, MAX_UID).accepts(s.as_bytes()),
+            Value::String(s) => s == self.0 || Key::new(false, self.1).accepts(s.as_bytes()),
             _ => false,
         }
     }
@@ -388,9 +394,9 @@ mod tests {
         for (id, valid) in [("0", false), ("", false), ("_x", false), ("00", true), ("0a", true), ("unique()", true)] {
             assert_eq!(RoleId.is_valid(&json!(id)), valid, "{id}");
         }
-        assert!(KeywordId("recent()").is_valid(&json!("recent()")));
+        assert!(KeywordId("recent()", MAX_UID).is_valid(&json!("recent()")));
         assert_eq!(
-            KeywordId("recent()").description(),
+            KeywordId("recent()", MAX_UID).description(),
             "UID must contain at most 36 chars. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a leading period, hyphen, or underscore. Can also be the keyword recent()"
         );
     }

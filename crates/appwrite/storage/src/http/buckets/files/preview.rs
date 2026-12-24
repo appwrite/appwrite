@@ -310,7 +310,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let key = response_cache::identifier(
         context.request.uri(),
         &response_cache::keyed(context.request.params(), &negotiated),
-        CACHE_PARAMS,
+        Some(CACHE_PARAMS),
         context.request.header_or_empty("x-appwrite-project"),
     );
     let store = Store::of(&context.state.config.storage_cache, &context.project.id, &key)?;

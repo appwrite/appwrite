@@ -300,8 +300,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
 hmac = "0.12"
-# XML parsing for utopia-cdn's CloudFront responses.
+# XML parsing for utopia-cdn's CloudFront responses and the SVG icons appwrite-avatars sanitizes.
 quick-xml = "0.41"
+# The icons a page links, for appwrite-avatars' favicons.
+html5ever = "0.40"
+# Latin forms of the letters appwrite-avatars' initials font lacks.
+any_ascii = "0.3"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
 brotli = { version = "9", default-features = false, features = ["std"] }
 

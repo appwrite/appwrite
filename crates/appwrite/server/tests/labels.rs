@@ -6,8 +6,9 @@
 //!
 //! Not compared: `usage.metric`, `usage.params` and `audits.userId`, which
 //! nothing in this repository or in Cloud reads (`getLabel()`); `docs`, which
-//! only spec generation reads; and `cache.params` and `cache.negotiate`, which
-//! no ported route sets.
+//! only spec generation reads; `cache.params`, which only retired modules
+//! set; and `cache.negotiate`, whose formats PHP reads from its configuration
+//! (`avatars/tests/remote.rs` covers them).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -408,6 +409,7 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("error", action.labels.get("error").cloned().unwrap_or_default(), page.to_owned()));
     let origin = if labels.any_origin { "*" } else { "" };
     pairs.push(("origin", text("origin").unwrap_or_default(), origin.to_owned()));
+    pairs.push(("services", text("services").unwrap_or_default(), labels.services.join(",")));
     pairs.push(("cache", flag("cache"), labels.cache.to_string()));
     pairs.push(("cache.resource", text("cache.resource").unwrap_or_default(), labels.cache_resource.to_owned()));
     pairs.push((

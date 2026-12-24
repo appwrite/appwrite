@@ -292,8 +292,10 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
 
     // Service and API toggles.
     let privileged_or_key = context.is_privileged() || context.is_key();
+    let mut services =
+        std::iter::once(context.route.namespace()).chain(context.route.labels().services.iter().copied());
     if !context.route.namespace().is_empty()
-        && context.project.service_disabled(&context.route.namespace().to_lowercase())
+        && services.any(|service| context.project.service_disabled(&service.to_lowercase()))
         && !privileged_or_key
     {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));

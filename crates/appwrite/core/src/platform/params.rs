@@ -452,14 +452,18 @@ impl<'a> ActionContext<'a> {
     }
 
     pub fn generated_avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
-        self.0.response_headers.push(("cache-control", "private, max-age=3888000".to_owned()));
-        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+        self.image("image/png", data, "private, max-age=3888000")
     }
 
     pub fn avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
+        self.image("image/png", data, "private, max-age=2592000")
+    }
+
+    /// An image, kept by clients as `cache_control` says.
+    pub fn image(&mut self, mime_type: &str, data: Vec<u8>, cache_control: &str) -> super::Reply {
         // PHP appends this after the cache hook's miss headers.
-        self.0.response_headers.push(("cache-control", "private, max-age=2592000".to_owned()));
-        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+        self.0.response_headers.push(("cache-control", cache_control.to_owned()));
+        super::Reply::with_body(utopia_http::StatusCode::OK, mime_type, data)
     }
 
     pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
