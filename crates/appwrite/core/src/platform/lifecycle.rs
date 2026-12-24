@@ -11,6 +11,7 @@
 use std::any::Any;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::time::Instant;
 
 use futures_util::FutureExt;
 use http::Method;
@@ -25,8 +26,9 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
+use crate::database::Project;
 use crate::shadow::{DryRun, Outcome, WriteResult};
-use crate::telemetry::{Matched, UserSize};
+use crate::telemetry::{Matched, SLOW_ANSWER, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
@@ -87,12 +89,23 @@ async fn dispatch(platform: &Platform, mut request: Request) -> Response {
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
-    let write = !crate::shadow::serves(request.method());
+    // A `GET` that declares an event writes too: the OAuth2 redirect creates the session.
+    let write = !crate::shadow::serves(request.method()) || (!state.is_shadow() && route.event().is_some());
     let path = route.path();
     let response = serve(platform, request, route, params).await;
     if write {
-        let result = WriteResult::of(response.status().as_u16(), response.has_header(unported::HEADER));
-        state.write_results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(path))]);
+        let status = response.extensions().get::<Failed>().map_or(response.status().as_u16(), |failed| failed.0);
+        let result = WriteResult::of(status, response.has_header(unported::HEADER));
+        let console = response.extensions().get::<Matched>().is_some_and(|matched| matched.project == Project::CONSOLE);
+        let mut attributes = vec![
+            ("result", Value::from(result.name())),
+            ("http.route", Value::from(path)),
+            ("console", Value::from(console)),
+        ];
+        if let Some(provider) = response.extensions().get::<SignInProvider>() {
+            attributes.push(("provider", Value::from(provider.0)));
+        }
+        state.write_results.add(1, &attributes);
     }
     response
 }
@@ -103,7 +116,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
     match routed_preflight(&mut context).await {
-        Ok(()) => preflight::preflight(&state, &context.request),
+        Ok(()) => preflight::preflight(&state, &platform.routes, &context.request),
         Err(error) => {
             let mut response = finalize(context, Err(error));
             response.extensions_mut().insert(Matched::default());
@@ -135,7 +148,11 @@ fn decline(state: &super::State, route: &Route, reason: impl Reason, kind: crate
     unported::count(state, reason, route.path());
     let mut response = refusal(state, &crate::Error::with_message(kind, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path()), ..Matched::default() });
+    response.extensions_mut().insert(Matched {
+        route: Some(route.path()),
+        log_refusals: route.labels().log_refusals && !state.is_shadow(),
+        ..Matched::default()
+    });
     response
 }
 
@@ -185,8 +202,8 @@ async fn dry_run(
 
 /// Ends a dry run, if `response` is one's: the shutdown work that publishes, recorded with the
 /// size the response has now, as the usage of the write would count it. Answers as the action
-/// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
-/// (a 200).
+/// did, or, when the request asks for the effects, with
+/// `{"mode", "status", "speed", "body", "effects"}` (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     let Some(Pending { run, body, results, route, error }) = response.extensions_mut().remove::<Pending>() else {
         return response;
@@ -217,6 +234,8 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     let envelope = serde_json::json!({
         "mode": run.mode().as_str(),
         "status": response.status().as_u16(),
+        // Its length is part of the bytes the usage counts and differs from PHP's by itself.
+        "speed": response.header("x-debug-speed").first(),
         "body": body,
         "effects": run.effects(),
     });
@@ -227,9 +246,20 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     enveloped
 }
 
+/// Left in the extensions of a response sent before its request failed (the OAuth2 redirect to the
+/// failure URL): the error's status, which the response does not show.
+#[derive(Clone, Copy)]
+struct Failed(u16);
+
+/// The OAuth2 provider a sign-in goes through, for `rust.writes.results`: a key of the
+/// `oAuthProviders` config, never the request's own text, which would make a series of its own.
+#[derive(Clone, Copy)]
+pub(super) struct SignInProvider(pub &'static str);
+
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
+    let started = Instant::now();
     let state = platform.state.clone();
     let unmatched = std::ptr::eq(Arc::as_ptr(&route), Arc::as_ptr(&platform.routes.wildcard));
     if !route.has_group(Group::Api) && !route.has_group(Group::S3) && request.has_invalid_form_encoding() {
@@ -295,13 +325,23 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         project: context.project.id.clone(),
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
+        log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
     } else {
         None
     };
+    let provider = context.extensions.remove::<SignInProvider>();
+    let result = responding(&context, result).await;
+    let slow = MaybeSlow::of(&context, &result, started);
     let mut response = finalize(context, result);
+    if let Some(slow) = slow {
+        response.extensions_mut().insert(slow);
+    }
+    if let Some(provider) = provider {
+        response.extensions_mut().insert(provider);
+    }
     if let Some(stage) = stage {
         response.extensions_mut().insert(stage);
     }
@@ -309,8 +349,45 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     response
 }
 
+/// Runs [`super::Hooks::responding`] on a success the action answered. The request's writes are
+/// made, so a hook that panics is reported and the response sent as it is.
+async fn responding(context: &Context, result: Result<Response>) -> Result<Response> {
+    let mut response = result?;
+    let answered = context.route.has_group(Group::Api) && context.sent.is_none() && !context.failed;
+    if answered && response.status().as_u16() < 400 && !context.state.is_shadow() {
+        // Called inside the guard: a hook can panic before it returns its future.
+        let hook = async { context.state.hooks.responding(context, &mut response).await };
+        if let Err(panic) = AssertUnwindSafe(hook).catch_unwind().await {
+            tracing::error!(error = %panicked(panic.as_ref()).message, "A hook before the response panicked");
+        }
+    }
+    Ok(response)
+}
+
+/// What [`super::layers::TelemetryLayer`] needs of a request whose answer may be slow
+/// ([`super::Hooks::slow_answer`]).
+#[derive(Clone)]
+pub(super) struct MaybeSlow {
+    pub state: Arc<super::State>,
+    pub project: Arc<crate::database::Project>,
+    pub plan: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+impl MaybeSlow {
+    /// `None` for a request whose answer cannot be slow, which is spared the plan's copy.
+    fn of(context: &Context, result: &Result<Response>, started: Instant) -> Option<Self> {
+        let timed_out = matches!(result, Err(error) if error.kind == crate::ErrorType::DatabaseTimeout);
+        if !(timed_out || started.elapsed() >= SLOW_ANSWER / 2) || !context.project_found || context.state.is_shadow() {
+            return None;
+        }
+        let state = context.state.clone();
+        let plan = state.hooks.plan(context);
+        Some(Self { state, project: context.project.clone(), plan })
+    }
+}
+
 /// The server error of a panic, with its message.
-fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
+pub(super) fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
     let message =
         panic.downcast_ref::<&str>().map(|m| (*m).to_owned()).or_else(|| panic.downcast_ref::<String>().cloned());
     crate::Error::internal(message.unwrap_or_else(|| "The request handler panicked.".to_owned()))
@@ -421,10 +498,12 @@ pub(super) async fn authenticate(context: &mut Context, matched: bool) -> Result
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
+    // PHP runs these by the order of the route's groups, which name `auth` before `session` and
+    // `recentSession`: a method that is off is refused before the caller's session is looked at.
+    auth_methods::auth_methods(context).await?;
     session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
-    auth_methods::auth_methods(context).await?;
     Ok(())
 }
 
@@ -489,7 +568,11 @@ fn merge_s3_expose_headers(cors: &mut Vec<(&'static str, String)>) {
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
-    let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
+    let mut cors = if context.state.hooks.permissive_origin(&context.route) {
+        network::permissive_cors_headers(origin, context.state.hooks.cors())
+    } else {
+        network::cors_headers(origin, &allowed, context.state.hooks.cors())
+    };
     let s3 = context.route.has_group(Group::S3);
     if s3 {
         merge_s3_expose_headers(&mut cors);
@@ -504,7 +587,10 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     // security headers when they came before it); an error after it only
     // skips the shutdown hooks.
     if let Some(mut sent) = context.sent.take() {
-        context.failed |= result.is_err();
+        if let Err(error) = &result {
+            context.failed = true;
+            sent.extensions_mut().insert(Failed(error.code));
+        }
         if context.sent_secured {
             for (k, v) in &cors {
                 sent.add(k, v);
@@ -572,6 +658,16 @@ fn send(context: Context, mut response: Response, api: bool, action: bool) -> Re
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
+        response.extensions_mut().insert(job);
+    } else if is_error
+        && api
+        && !context.failed
+        && scheduled
+        && (!context.events.batch.is_empty() || !context.events.deletes.is_empty() || !context.events.queued.is_empty())
+    {
+        // A multi-item operation (such as S3 DeleteObjects) may commit earlier items before a later
+        // item fails; flush only those explicitly queued side effects so committed deletes are not lost.
+        let job = shutdown::prepare_committed(context, response.status());
         response.extensions_mut().insert(job);
     }
     response

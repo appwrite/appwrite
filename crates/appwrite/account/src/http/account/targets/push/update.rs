@@ -83,6 +83,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         }
     }
 
+    context.commit();
     let updated = match db.update_document("targets", target.id(), changes).await {
         Ok(updated) => Target::from(&updated),
         Err(error) if error.is_a(Kind::Duplicate) => return Err(Error::new(ErrorType::UserTargetAlreadyExists)),

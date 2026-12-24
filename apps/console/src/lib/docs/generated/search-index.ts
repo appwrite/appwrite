@@ -7025,6 +7025,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "tooling/ai/vibe-coding/autohive",
+    "title": "Autohive",
+    "description": "Connect Autohive agents to the Appwrite MCP server so your team's agents can look up data, change resources with approval, and search the Appwrite docs.",
+    "excerpt": "Autohive is an agentic AI platform where teams build, share, and manage AI agents across their business. The Appwrite integration in the Autohive Marketplace connects those agents to the Appwrite MCP server, so an agent can look up users, inspect databases and storage, change resources with your approval, and search the Appwrite documentation. The Autohive integration connects to Appwrite Cloud through the hosted MCP server. For self-hosted Appwrite, use the local MCP server with an AI tool that runs it…",
+    "breadcrumbs": [
+      "Tooling",
+      "Vibe coding",
+      "Autohive"
+    ]
+  },
+  {
     "slug": "tooling/ai/vibe-coding/bolt",
     "title": "Bolt",
     "description": "Learn how to connect the Appwrite MCP server to Bolt for AI-assisted development with access to the Appwrite API and documentation.",

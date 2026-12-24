@@ -10,6 +10,10 @@ inputs:
     description: Docker Hub token; pulls run anonymously without it
     required: false
     default: ''
+  maintenance:
+    description: Also pull the inactive cohort's maintenance scheduler; 'true' pulls it
+    required: false
+    default: 'false'
   services:
     description: Also pull the compose service images and the job sidecar; 'false' pulls the Appwrite image only
     required: false
@@ -29,6 +33,7 @@ runs:
       shell: bash
       env:
         SERVICES: ${{ inputs.services }}
+        MAINTENANCE: ${{ inputs.maintenance }}
       run: |
         # A registry that resets the connection fails a pull now and then.
         pull() {
@@ -98,3 +103,8 @@ runs:
         docker tag "$mails_image" appwrite-worker-mails-dev
         docker tag "$screenshots_image" appwrite-worker-screenshots-dev
         docker tag "$webhooks_image" appwrite-worker-webhooks-dev
+        if [ "$MAINTENANCE" = true ]; then
+          maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
+          pull "$maintenance_image"
+          docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev
+        fi

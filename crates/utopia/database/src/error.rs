@@ -53,6 +53,9 @@ pub(crate) enum Mark {
     /// The `Unconfirmed` failure of a commit, not one its callback threw
     /// (`$unconfirmedCommits`).
     UnconfirmedCommit = 4,
+    /// A [`Kind::Duplicate`] whose colliding key the engine named, and it is the document id's
+    /// (`Exception\Identifier`).
+    Identifier = 8,
 }
 
 /// The codes a driver error carries besides the integer code.
@@ -94,6 +97,10 @@ pub enum Kind {
     /// `Exception\Unconfirmed`: a commit could not be confirmed, so its
     /// writes may or may not be stored.
     Unconfirmed,
+    /// `Exception\Collision`: a create of an upsert batch that a concurrent
+    /// write stored first, which rolls the batch's transaction back so the
+    /// batch can run again as an update; wraps the [`Kind::Duplicate`] error.
+    Collision,
     /// `Exception\Character`: a value has characters the adapter cannot store.
     Character,
     /// `Exception\Conflict`: the document changed after the request started.
@@ -197,6 +204,7 @@ impl Kind {
             Kind::Mismatch => "Utopia\\Database\\Exception\\Mismatch",
             Kind::Refused => "Utopia\\Database\\Exception\\Refused",
             Kind::Unconfirmed => "Utopia\\Database\\Exception\\Unconfirmed",
+            Kind::Collision => "Utopia\\Database\\Exception\\Collision",
             Kind::Character => "Utopia\\Database\\Exception\\Character",
             Kind::Conflict => "Utopia\\Database\\Exception\\Conflict",
             Kind::Dependency => "Utopia\\Database\\Exception\\Dependency",
@@ -239,7 +247,7 @@ impl Kind {
     /// The kind of errors of the PHP class `class` (the inverse of
     /// [`Kind::php_class`]); `None` for a class no kind stands for.
     pub fn from_php_class(class: &str) -> Option<Kind> {
-        const ALL: [Kind; 43] = [
+        const ALL: [Kind; 44] = [
             Kind::Database,
             Kind::Authorization,
             Kind::Schema,
@@ -247,6 +255,7 @@ impl Kind {
             Kind::Mismatch,
             Kind::Refused,
             Kind::Unconfirmed,
+            Kind::Collision,
             Kind::Character,
             Kind::Conflict,
             Kind::Dependency,
@@ -425,6 +434,18 @@ impl Error {
         self.driver.as_ref().map_or(&[], |d| d.labels.as_slice())
     }
 
+    /// The [`Kind::Collision`] of `duplicate`, the failed create of an
+    /// upsert batch: its message, its code (its string code when it has
+    /// one), and wrapping it (`new Exception\Collision($duplicate, ...)`).
+    pub(crate) fn collision(duplicate: Error) -> Self {
+        let collision = Error::from_bytes(Kind::Collision, duplicate.message_bytes().to_vec());
+        let collision = match duplicate.state() {
+            Some(state) => collision.with_string_code(state.as_bytes()),
+            None => collision.with_code(duplicate.code()),
+        };
+        collision.with_previous(duplicate)
+    }
+
     /// The same error wrapping `previous`.
     pub fn with_previous(mut self, previous: Error) -> Self {
         self.previous = Some(Box::new(previous));
@@ -441,8 +462,12 @@ impl Error {
         self.kind
     }
 
-    /// The PHP class of the error.
+    /// The PHP class of the error: its kind's, or `Exception\Identifier` for a [`Kind::Duplicate`]
+    /// whose colliding key is the document id's.
     pub fn php_class(&self) -> &'static str {
+        if self.kind == Kind::Duplicate && self.is_marked(Mark::Identifier) {
+            return "Utopia\\Database\\Exception\\Identifier";
+        }
         self.kind.php_class()
     }
 
@@ -614,5 +639,22 @@ mod tests {
         assert!(e.is_a(Kind::Database));
         assert!(!e.is_a(Kind::NotFound));
         assert_eq!(e.php_class(), "Utopia\\Database\\Exception\\Unique");
+    }
+
+    /// PHP: `Exception\Collision`, a database exception wrapping the
+    /// duplicate it reports.
+    #[test]
+    fn a_collision_wraps_its_duplicate() {
+        let duplicate = Error::unique("Unique index violation").with_string_code(b"23000");
+        let collision = Error::collision(duplicate.clone());
+        assert_eq!(collision.php_class(), "Utopia\\Database\\Exception\\Collision");
+        assert_eq!(Kind::from_php_class("Utopia\\Database\\Exception\\Collision"), Some(Kind::Collision));
+        assert!(collision.is_a(Kind::Database));
+        assert!(!collision.is_a(Kind::Duplicate));
+        assert_eq!(
+            (collision.message(), collision.state(), collision.code()),
+            ("Unique index violation", Some("23000"), 23000)
+        );
+        assert_eq!(collision.previous(), Some(&duplicate));
     }
 }

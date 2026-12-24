@@ -8,6 +8,7 @@ use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Appwrite\Vcs\Validator\Directory;
 use Executor\Executor;
@@ -327,6 +328,7 @@ readonly class Deployments
         // Refused before it is queued: the deployment is left failed with the
         // reason, the active deployment stays live and no job is submitted.
         try {
+            static::assertBuildable($resource);
             $this->admit($resource, $deployment);
         } catch (\Throwable $error) {
             $buildLogs = $error instanceof Exception && $error->getCode() < 500
@@ -407,6 +409,25 @@ readonly class Deployments
         }
 
         return $deployment;
+    }
+
+    /**
+     * Refuses a build on a frozen runtime version. Every build passes here
+     * before admit(), which an edition may override without calling the parent.
+     * It reads the runtime from the resource it is given, so a migration can
+     * build a frozen resource on its new runtime before saving the switch.
+     *
+     * @throws Exception
+     */
+    final protected static function assertBuildable(Document $resource): void
+    {
+        $sites = $resource->getCollection() === 'sites';
+
+        RuntimeStages::current()->assertBuildable(
+            $resource->getAttribute($sites ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $sites ? 'sites' : 'functions',
+        );
     }
 
     /**
@@ -661,6 +682,18 @@ readonly class Deployments
         if ($command !== '') {
             $build->argument($command);
         }
+        // A deprecated runtime still builds, and its build log says from when it won't.
+        $notice = RuntimeStages::current()->buildNotice(
+            $resource->getAttribute($isSite ? 'buildRuntime' : 'runtime', ''),
+            new \DateTimeImmutable(),
+            $isSite ? 'sites' : 'functions',
+        );
+        $steps = \array_values(\array_filter([
+            $stage,
+            $notice === null ? null : (new Command('echo'))->argument($notice),
+            $build,
+        ]));
+
         $env = self::variables($project, $resource, $deployment, $runtime, $cpus, $memory, $endpoint, $timeout) + [
             'OPEN_RUNTIMES_BUILD_INPUT_DIR' => '/mnt/code/source',
             'OPEN_RUNTIMES_BUILD_COMPRESSION' => static::compression(),
@@ -676,7 +709,7 @@ readonly class Deployments
         return [
             'id' => static::id($projectId, $deploymentId),
             'image' => $runtime['image'],
-            'command' => ($stage === null ? $build : Command::and($stage, $build))->toString(),
+            'command' => (\count($steps) === 1 ? $steps[0] : Command::and(...$steps))->toString(),
             'cpu' => $cpus,
             'memory' => $memory,
             'timeoutSeconds' => $timeout,

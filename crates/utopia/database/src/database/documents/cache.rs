@@ -10,7 +10,7 @@ use std::future::Future;
 
 use futures_util::StreamExt;
 
-use super::super::transactions::{ContextState, PurgeEvent};
+use super::super::transactions::{AfterCommit, ContextState, PurgeEvent};
 use super::super::{Database, METADATA, TTL, warning};
 use super::cached::{create_document_cache_token, random_hex, text};
 use crate::cache::{Mutation, Target, Tokens};
@@ -419,7 +419,7 @@ impl Database {
                 collection: collection.to_owned(),
                 id: id.to_owned(),
             };
-            context.state().document_purge_events.push(event);
+            context.state().after_commit.push(AfterCommit::Purge(event));
         }
         Ok(())
     }

@@ -5,6 +5,7 @@
 use utopia_database::{Document, Query};
 
 use crate::Result;
+use crate::bus::events::RuleCreated;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 
@@ -12,8 +13,8 @@ use crate::platform::context::Context;
 /// platform's own hostnames (a known, non-test domain) creates its `rules`
 /// document and queues a certificate for it. Each hostname is looked at
 /// once per process. Never in shadow mode, which creates no rules.
-pub(in crate::platform) async fn certify(context: &Context) -> Result<()> {
-    let state = &context.state;
+pub(in crate::platform) async fn certify(context: &mut Context) -> Result<()> {
+    let state = context.state.clone();
     if state.is_shadow() {
         return Ok(());
     }
@@ -46,8 +47,8 @@ pub(in crate::platform) async fn certify(context: &Context) -> Result<()> {
 
 /// Creates the `rules` document of a platform hostname and queues its
 /// certificate, unless the rule exists.
-async fn issue(context: &Context, domain: &str) -> Result<()> {
-    let state = &context.state;
+async fn issue(context: &mut Context, domain: &str) -> Result<()> {
+    let state = context.state.clone();
     let platform_db = context.platform_db()?;
     let authorization = platform_db.authorization();
     let existing = if state.config.rules_md5 {
@@ -88,7 +89,8 @@ async fn issue(context: &Context, domain: &str) -> Result<()> {
         }
         Err(e) => return Err(e.into()),
     };
-    // `RuleCreated` has no listener in CE.
+    let created = RuleCreated { rule };
+    context.dispatch(&created).await;
     tracing::info!("Issuing a TLS certificate for the main domain ({domain}) in a few seconds...");
     let message = serde_json::json!({
         "project": {
@@ -96,7 +98,7 @@ async fn issue(context: &Context, domain: &str) -> Result<()> {
             "$sequence": console.sequence,
             "database": console.database,
         },
-        "domain": utopia_database::Value::Array(rule.array_copy()).to_json(),
+        "domain": utopia_database::Value::Array(created.rule.array_copy()).to_json(),
         "skipRenewCheck": true,
         "validationDomain": null,
         "action": "generation",

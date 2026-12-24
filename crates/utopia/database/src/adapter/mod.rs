@@ -388,7 +388,8 @@ pub struct Find {
     pub cursor_direction: CursorDirection,
     /// The permission the rows are read under (`$forPermission`).
     pub for_permission: PermissionType,
-    /// Lock the matching rows for a mutation inside the current transaction.
+    /// Whether to lock the rows found until the transaction ends
+    /// (`$forUpdate`).
     pub for_update: bool,
 }
 
@@ -401,8 +402,8 @@ impl Default for Find {
             order_types: Vec::new(),
             cursor: Array::new(),
             cursor_direction: CursorDirection::After,
-            for_update: false,
             for_permission: PermissionType::Read,
+            for_update: false,
         }
     }
 }
@@ -641,6 +642,12 @@ pub trait Adapter: Send + Sync + 'static {
     /// `getDriver()` returns the connection; Rust callers downcast the
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
+
+    /// The name of the pool the connections come from (`Pool::getPool()->name`), when they
+    /// come from one.
+    fn pool_name(&self) -> Option<&str> {
+        None
+    }
 
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
@@ -1306,8 +1313,19 @@ pub enum TransactionStrategy {
 
 /// The body of a transaction an [`Adapter::transaction_scope`] runs: given
 /// the adapter the transaction runs on, it runs [`with_transaction`]'s
-/// attempts there and says whether they succeeded.
-pub type TransactionBody<'a> = Box<dyn FnOnce(Arc<dyn Adapter>) -> BoxFuture<'a, bool> + Send + 'a>;
+/// attempts there and says how they ended.
+pub type TransactionBody<'a> = Box<dyn FnOnce(Arc<dyn Adapter>) -> BoxFuture<'a, TransactionEnd> + Send + 'a>;
+
+/// How the attempts of a [`TransactionBody`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransactionEnd {
+    /// The callback's result was returned.
+    pub succeeded: bool,
+    /// Writes of the transaction are or may be stored: it committed, its
+    /// commit could not be confirmed ([`Kind::Unconfirmed`]), or it ran
+    /// without a transaction ([`TransactionStrategy::Direct`]).
+    pub applied: bool,
+}
 
 /// Runs `callback` in a transaction (`withTransaction()`): commits when it
 /// succeeds, rolls back when it fails, and runs it again after a failure
@@ -1349,11 +1367,21 @@ where
         let (slot, callback) = (&mut slot, &mut callback);
         let body: TransactionBody<'_> = Box::new(move |inner: Arc<dyn Adapter>| {
             Box::pin(async move {
-                let Some(callback) = callback.take() else { return false };
+                let Some(callback) = callback.take() else {
+                    return TransactionEnd { succeeded: false, applied: false };
+                };
                 let result = attempts(&*inner, observer, callback).await;
                 let succeeded = result.is_ok();
+                let applied = match &result {
+                    Ok(_) => true,
+                    Err(error) if error.kind() == Kind::Unconfirmed => true,
+                    Err(_) => !matches!(
+                        inner.transaction_strategy().await,
+                        Ok(TransactionStrategy::Savepoints | TransactionStrategy::Sessions { .. })
+                    ),
+                };
                 *slot = Some(result);
-                succeeded
+                TransactionEnd { succeeded, applied }
             })
         });
         match adapter.transaction_scope(body) {
@@ -1382,6 +1410,15 @@ async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
     begun
 }
 
+/// Whether `error`, or a cause of it, is the engine's answer that it rolled
+/// the transaction back: SQLSTATE class 40 (a deadlock, a serialization
+/// failure), except `40003`, which leaves the result open.
+pub(crate) fn rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == Kind::Driver && cause.state().is_some_and(|state| state.starts_with("40") && state != "40003")
+    })
+}
+
 /// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
 async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool) + Sync)>) -> Result<bool> {
     let started = std::time::Instant::now();
@@ -1389,20 +1426,12 @@ async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
     if let Some(observer) = observer {
         match &committed {
-            Err(error) if commit_rolled_back(error) => {}
+            Err(error) if rolled_back(error) => {}
             Ok(true) => observer(true),
             Ok(false) | Err(_) => observer(false),
         }
     }
     committed
-}
-
-/// A MySQL or MariaDB deadlock rolls back the transaction. Contention
-/// alone is insufficient: it also covers statement lock wait timeouts.
-fn commit_rolled_back(error: &Error) -> bool {
-    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
-        cause.kind() == Kind::Driver && cause.state() == Some("40001") && cause.driver_code() == Some(1213)
-    })
 }
 
 /// The attempts of [`with_transaction`] on `adapter`.
@@ -1577,6 +1606,27 @@ pub trait Casting: Send + Sync {
 
     /// A datetime string as the value the engine compares stored datetimes
     /// with (`castDatetime()`).
+    fn cast_datetime(&self, value: &str) -> Result<Value>;
+
+    /// The same conversions, when they need nothing of the connection but its schema mode: a pool
+    /// then converts with them and checks no connection out.
+    fn conversion(&self) -> Option<&'static dyn Conversion> {
+        None
+    }
+}
+
+/// The conversions of a [`Casting`] adapter without a connection. `defined` is whether the
+/// connection would answer [`Capability::DefinedAttributes`].
+///
+/// Not in PHP.
+pub trait Conversion: Send + Sync {
+    /// [`Casting::cast_before`].
+    fn cast_before(&self, defined: bool, collection: &Collection, document: Document) -> Result<Document>;
+
+    /// [`Casting::cast_after`].
+    fn cast_after(&self, defined: bool, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>>;
+
+    /// [`Casting::cast_datetime`].
     fn cast_datetime(&self, value: &str) -> Result<Value>;
 }
 

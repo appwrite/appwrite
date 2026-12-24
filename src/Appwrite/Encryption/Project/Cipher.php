@@ -9,18 +9,15 @@ use Utopia\Database\Document;
  *
  * The stored JSON is `{data, iv, tag, key}`, the key named as
  * `{projectInternalId}:{keyVersion}`. A `key` means AES-256-GCM with that project
- * key, so the value carries no `method` or `version`. The authenticated data is
- * the project, collection and attribute where the value is stored, not taken from
- * the value, so a value copied to another project, collection or attribute does
- * not decrypt. A value that does not decrypt is an error: it is never retried
- * with another key.
+ * key and no additional authenticated data, so the value carries no `method` or
+ * `version`, and it reads the same wherever its project stores it. A value naming
+ * another project's key is refused. A value that does not decrypt is an error: it is
+ * never retried with another key.
  */
 final class Cipher
 {
     /** The cipher Keys::get hands out keys for, so a key is only ever used with the cipher its row names */
     public const string METHOD = Keys::ALGORITHM;
-
-    private const string AAD_PREFIX = 'appwrite/1';
 
     private const int KEY_LENGTH = 32;
 
@@ -53,7 +50,7 @@ final class Cipher
         $key = $this->key($project, $keyVersion);
         $iv = \random_bytes(self::IV_LENGTH);
         $tag = '';
-        $data = \openssl_encrypt($plaintext, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute), self::TAG_LENGTH);
+        $data = \openssl_encrypt($plaintext, self::METHOD, $key, 0, $iv, $tag, '', self::TAG_LENGTH);
 
         if ($data === false) {
             throw new \RuntimeException('Failed to encrypt value.');
@@ -113,7 +110,7 @@ final class Cipher
         }
 
         $key = $this->key($project, (int) $keyVersion);
-        $plaintext = \openssl_decrypt($data, self::METHOD, $key, 0, $iv, $tag, self::aad($project, $collection, $attribute));
+        $plaintext = \openssl_decrypt($data, self::METHOD, $key, 0, $iv, $tag, '');
 
         if ($plaintext === false) {
             throw new \RuntimeException("Encrypted value of {$name} does not decrypt with project key {$keyId}.");
@@ -141,14 +138,6 @@ final class Cipher
         }
 
         return $key;
-    }
-
-    /**
-     * Authenticated data: the project, collection and attribute where the value is stored.
-     */
-    private static function aad(string $project, string $collection, string $attribute): string
-    {
-        return self::AAD_PREFIX . '|' . $project . '|' . $collection . '|' . $attribute;
     }
 
     /**

@@ -45,9 +45,10 @@ impl Microsoft {
         Ok(field(&self.app_secret()?, "clientSecret"))
     }
 
-    /// `getTenantID()`: `$secret['tenantID'] ?? ''`.
+    /// `getTenantID()`: `common` for a provider configured before there was a tenant to name.
     fn tenant(&self) -> Outcome<String> {
-        Ok(field(&self.app_secret()?, "tenantID"))
+        let secret = self.app_secret()?;
+        Ok(if empty(secret.get("tenantID")) { "common".to_owned() } else { field(&secret, "tenantID") })
     }
 
     /// `getPrompt()`: `\implode(' ', $secret['prompt'] ?? [])`.

@@ -62,7 +62,7 @@
 //! password validation, session attributes) run, and a client of their own is not recorded.
 //!
 //! With `X-Appwrite-Shadow-Effects: 1` the answer is a 200 holding
-//! `{"mode", "status", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
+//! `{"mode", "status", "speed", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
 //! "pubsub", "skipped"}}`; without it, the response alone.
 //!
 //! ## The two modes
@@ -126,8 +126,11 @@
 //!   ([`lane`]);
 //! * `shadow.dry_run.results` {`result` ([`WriteResult`]), `http.route`}: how the dry runs that
 //!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
-//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`}: how the writes a live process
-//!   served ended, so a route PHP no longer serves can be compared with its PHP baseline;
+//! * `rust.writes.results` {`result` ([`WriteResult`]), `http.route`, `console`}: how the writes a
+//!   live process served ended, so a route PHP no longer serves can be compared with its PHP
+//!   baseline, and whether the project was the console's (`false` too for a request refused before
+//!   its project is known). The OAuth2 redirect counts too, by its error when it redirects to the
+//!   failure URL, and names its `provider`;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -462,7 +465,7 @@ pub fn key(secret: &str) -> String {
     mac.update(KEY_LABEL);
     mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
 }
-/// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
+/// `1`: answer with `{"mode", "status", "speed", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
 /// (the [module docs](self)).

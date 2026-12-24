@@ -13,6 +13,7 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
+use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
 use crate::database::{Connections, Databases};
@@ -57,7 +58,7 @@ fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
 /// Shared state, created once at startup.
 pub struct State {
     pub config: Config,
-    pub databases: Databases,
+    pub databases: Arc<Databases>,
     pub projects: ProjectStore,
     pub cache: Arc<Cache>,
     /// Publishes onto the queues the workers consume, through [`Hooks::broker`]'s broker or
@@ -77,6 +78,7 @@ pub struct State {
     pub(crate) continent_codes: Option<Vec<String>>,
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
+    pub(crate) runtime_stages: crate::runtimes::Stages,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
     pub(crate) console_variables: Option<crate::console::variables::Settings>,
@@ -86,6 +88,8 @@ pub struct State {
     pub geo: Geo,
     pub pwned: Pwned,
     pub hooks: Arc<dyn Hooks>,
+    /// The edition's listeners ([`Hooks::listeners`]).
+    pub bus: Arc<Bus>,
     /// The hostnames whose certificate this process has seen to, or found
     /// it need not (PHP's `certifiedDomains` table).
     pub certified: std::sync::Mutex<HashSet<String>>,
@@ -101,6 +105,8 @@ pub struct State {
     pub eligible_creates: Counter,
     /// Temporary Cloud create and update readbacks by operation, verdict and skip reason.
     pub create_readbacks: Counter,
+    /// `databases.transactions.commits`, by [`crate::telemetry::CommitState`].
+    pub transaction_commits: crate::telemetry::TransactionCommits,
     /// Concurrent after-send writer checks. Leave room for foreground requests.
     pub readback_readers: Arc<utopia_async::sync::Semaphore>,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
@@ -115,6 +121,8 @@ pub struct State {
     pub shares: crate::share::Shares,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
+    /// The work done after the answers, which a stopping process finishes ([`crate::jobs`]).
+    pub jobs: crate::jobs::Jobs,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
     /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
@@ -149,6 +157,14 @@ pub struct Backends {
 }
 
 impl State {
+    /// Counts an execution's job that could not be published, by the `step` it belongs to.
+    pub(crate) fn execution_publish_failed(&self, step: &'static str) {
+        tracing::error!(step, "execution publish failed");
+        self.telemetry
+            .counter("functions.execution.publish.failures", None, None)
+            .add(1, &[("step", utopia_telemetry::Value::from(step))]);
+    }
+
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
@@ -199,6 +215,7 @@ impl State {
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
+                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry);
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);
@@ -213,8 +230,10 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state = Self::with_backends(config, hooks, shadow, backends).await?;
-        state.databases.dedicated_cache = dedicated;
+        let state = Self::with_backends(config, hooks, shadow, backends).await?;
+        if let Some(dedicated) = dedicated {
+            let _ = state.databases.dedicated_cache.set(dedicated);
+        }
         let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
@@ -227,7 +246,7 @@ impl State {
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
-        if let Some(cache) = &self.databases.dedicated_cache {
+        if let Some(cache) = self.databases.dedicated_cache.get() {
             cache.set_telemetry(telemetry.clone());
         }
         self.http = HttpInstruments::new(&*telemetry);
@@ -237,6 +256,7 @@ impl State {
         self.dry_runs = dry_runs(&*telemetry);
         self.eligible_creates = eligible_creates(&*telemetry);
         self.create_readbacks = create_readbacks(&*telemetry);
+        self.transaction_commits = crate::telemetry::TransactionCommits::new(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
@@ -309,6 +329,12 @@ impl State {
             Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
             None => Geo::embedded(),
         };
+        let runtime_stages = crate::runtimes::Stages::load(
+            &config.runtime_stages,
+            &config.asset("app/config/runtime-stages.json"),
+            &config.runtime_stages_overrides,
+        )
+        .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
@@ -318,8 +344,8 @@ impl State {
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
         let edition = hooks.clone();
-        Ok(Self {
-            databases: Databases::new(
+        let databases = Arc::new(
+            Databases::new(
                 pools,
                 cache.clone(),
                 &config.platform_namespace,
@@ -335,6 +361,19 @@ impl State {
             .with_project_hooks(hooks.project_hooks(&config))
             .with_project_handle(Box::new(move |project, db| edition.project_handle(project, db)))
             .with_tenant_hooks(hooks.tenant_hooks(&config)),
+        );
+        // The `encrypt` filter reads project keys from this state's platform database.
+        let platform = Arc::downgrade(&databases);
+        crate::database::project_keys::read_from(
+            &config.platform_namespace,
+            Arc::new(move || match platform.upgrade() {
+                Some(databases) => databases.platform(Databases::unchecked()),
+                None => Err(crate::Error::internal("The platform database is closed.")),
+            }),
+        );
+
+        Ok(Self {
+            databases,
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -346,6 +385,7 @@ impl State {
             eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
             continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
             locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
+            runtime_stages,
             locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
             organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
             avatars: crate::avatars::Catalogs::load(&config).await,
@@ -356,6 +396,7 @@ impl State {
             dictionary,
             geo,
             pwned,
+            bus: Arc::new(Bus::new(hooks.listeners())),
             hooks,
             certified: std::sync::Mutex::default(),
             shadow,
@@ -367,10 +408,12 @@ impl State {
             dry_runs: dry_runs(&NoTelemetry),
             eligible_creates: eligible_creates(&NoTelemetry),
             create_readbacks: create_readbacks(&NoTelemetry),
+            transaction_commits: crate::telemetry::TransactionCommits::new(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
+            jobs: crate::jobs::Jobs::default(),
             fallback: fallback(&NoTelemetry),
             profiler: None,
             runtime_delay: None,
@@ -1034,17 +1077,15 @@ mod tests {
     /// A Redis that answers `PING` with `PONG` (`HGET` misses, `PUBLISH`
     /// reaches no one) and records which connection sent it. Returns its port.
     fn tagging_redis(received: Received) -> u16 {
-        tagging_redis_on(0, received)
+        tagging_redis_with_ping(received, b"+PONG\r\n")
     }
 
-    /// [`tagging_redis`] on `port`, or on a free one for 0.
-    fn tagging_redis_on(port: u16, received: Received) -> u16 {
-        tagging_redis_with_ping(port, received, b"+PONG\r\n")
+    fn tagging_redis_with_ping(received: Received, ping_reply: &'static [u8]) -> u16 {
+        tagging_redis_on(std::net::TcpListener::bind("127.0.0.1:0").unwrap(), received, ping_reply)
     }
 
-    fn tagging_redis_with_ping(port: u16, received: Received, ping_reply: &'static [u8]) -> u16 {
+    fn tagging_redis_on(listener: std::net::TcpListener, received: Received, ping_reply: &'static [u8]) -> u16 {
         use std::io::{BufRead, BufReader, Read, Write};
-        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
             for (n, stream) in listener.incoming().flatten().enumerate() {
@@ -1162,7 +1203,7 @@ mod tests {
         // An empty reply leaves the socket open without answering PING.
         for reply in [b"+UNEXPECTED\r\n".as_slice(), b"-ERR private adapter detail\r\n", b""] {
             let failed = Received::default();
-            let port = tagging_redis_with_ping(0, failed.clone(), reply);
+            let port = tagging_redis_with_ping(failed.clone(), reply);
             let client = redis_client(&local("_APP_CONNECTIONS_PUBSUB", port).url()).unwrap();
             let connection = ConnectionManager::new(client).await.unwrap();
             // Half a second of slack over the three-second limit, so a longer limit fails here.
@@ -1205,8 +1246,10 @@ mod tests {
         let port = tagging_redis(Received::default());
         let serving = redis_client(&local("_APP_CONNECTIONS_CACHE", port).url()).unwrap();
         let serving = ConnectionManager::new(serving).await.unwrap();
-        // Bound, then closed: nothing listens there.
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Bound but not listening: it refuses connections, and no other process gets the port.
+        let reserved = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+        reserved.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into()).unwrap();
+        let closed = reserved.local_addr().unwrap().as_socket().unwrap().port();
         let client = redis_client(&local("_APP_CONNECTIONS_CACHE", closed).url()).unwrap();
         let telemetry = utopia_telemetry::MemoryTelemetry::new();
         let every = Duration::from_millis(20);
@@ -1220,7 +1263,8 @@ mod tests {
         let timed_pings = telemetry.values(Histogram, "cache.connection.ping").unwrap_or_default().len();
         assert!(timed_pings > failed * 2, "{timed_pings} timed, {failed} failures");
 
-        tagging_redis_on(closed, Received::default());
+        reserved.listen(128).unwrap();
+        tagging_redis_on(reserved.into(), Received::default(), b"+PONG\r\n");
         let spare = || pings().iter().any(|p| format!("{p:?}").contains("\"spare\""));
         for _ in 0..200 {
             if spare() {
@@ -1259,6 +1303,78 @@ mod tests {
         assert_ne!(senders(&received, "PUBLISH"), cache, "pub/sub has its own");
         let opened: HashSet<usize> = received.lock().unwrap().iter().map(|(n, _)| *n).collect();
         assert_eq!(opened.len(), 2);
+    }
+
+    /// Each failed command of the cache counts once by its reason, a pipeline's too; one the cache
+    /// answers with the script itself does not.
+    #[utopia_async::test]
+    async fn failed_cache_commands_count_by_reason() {
+        use utopia_cache::redis::aio::ConnectionLike;
+        use utopia_cache::redis::{Cmd, Pipeline, RedisError, RedisFuture, Value, cmd};
+        use utopia_telemetry::Kind::Counter;
+
+        /// Answers a command as its name says.
+        #[derive(Clone)]
+        struct Answers;
+        fn answer(name: &[u8]) -> Result<Value, RedisError> {
+            use utopia_cache::redis::{ErrorKind, ServerErrorKind};
+            Err(match name {
+                b"LATE" => std::io::Error::from(std::io::ErrorKind::TimedOut).into(),
+                b"LOST" => std::io::Error::from(std::io::ErrorKind::BrokenPipe).into(),
+                b"SCRIPT" => (ErrorKind::Server(ServerErrorKind::NoScript), "no script").into(),
+                b"REFUSED" => (ErrorKind::Server(ServerErrorKind::ReadOnly), "read only").into(),
+                _ => return Ok(Value::Okay),
+            })
+        }
+        impl ConnectionLike for Answers {
+            fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
+                let Some(utopia_cache::redis::Arg::Simple(name)) = cmd.args_iter().next() else { unreachable!() };
+                Box::pin(std::future::ready(answer(name)))
+            }
+            fn req_packed_commands<'a>(
+                &'a mut self,
+                cmd: &'a Pipeline,
+                _: usize,
+                _: usize,
+            ) -> RedisFuture<'a, Vec<Value>> {
+                Box::pin(async move {
+                    let mut answers = Vec::new();
+                    for cmd in cmd.cmd_iter() {
+                        answers.push(self.req_packed_command(cmd).await?);
+                    }
+                    Ok(answers)
+                })
+            }
+            fn get_db(&self) -> i64 {
+                0
+            }
+        }
+
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let mut connection = crate::telemetry::CountedConnection::new(Answers, &telemetry);
+        let counted = || {
+            let points = telemetry.points(Counter, "cache.command.failures").unwrap();
+            ["timeout", "connection", "other"].map(|reason| {
+                let ours = |point: &&utopia_telemetry::Point| {
+                    point.attributes == [("reason".to_owned(), reason.to_owned().into())]
+                };
+                let values: Vec<_> = points.iter().filter(ours).map(|point| point.value).collect();
+                values
+            })
+        };
+        let zero = || vec![0_i64.into()];
+        cmd("GET").exec_async(&mut connection).await.unwrap();
+        cmd("SCRIPT").exec_async(&mut connection).await.unwrap_err();
+        assert_eq!(counted(), [zero(), zero(), zero()]);
+        for name in ["LATE", "LOST", "REFUSED"] {
+            cmd(name).exec_async(&mut connection).await.unwrap_err();
+        }
+        let one = || vec![0_i64.into(), 1_i64.into()];
+        assert_eq!(counted(), [one(), one(), one()]);
+        let mut pipeline = Pipeline::new();
+        pipeline.cmd("GET").cmd("LATE").cmd("GET");
+        pipeline.exec_async(&mut connection).await.unwrap_err();
+        assert_eq!(counted(), [vec![0_i64.into(), 1_i64.into(), 3_i64.into()], one(), one()]);
     }
 
     /// A pool of `size` connections that counts how many it opens and fails

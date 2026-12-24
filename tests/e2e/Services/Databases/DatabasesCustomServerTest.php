@@ -523,6 +523,10 @@ final class DatabasesCustomServerTest extends Scope
             'past' => ['count32', 10, ['value' => 1, $bound => 10], $limit],
             'big' => ['wide', 9007199254740993, ['value' => 2], 9007199254740993 + 2 * $sign],
             'float' => ['amount', 1.25, ['value' => 0.125], 1.25 + 0.125 * $sign],
+            'floatExact' => ['amount', 1.25, ['value' => 0.125, $bound => 1.25 + 0.125 * $sign], 1.25 + 0.125 * $sign],
+            'floatPast' => ['amount', 1.25, ['value' => 0.25, $bound => 1.25 + 0.125 * $sign], $limit],
+            'fractionalExact' => ['count32', 10, ['value' => 2, $bound => 10 + 2.5 * $sign], 10 + 2 * $sign],
+            'fractionalPast' => ['count32', 10, ['value' => 3, $bound => 10 + 2.5 * $sign], $limit],
             'null' => ['count32', null, ['value' => 3], 3 * $sign],
             'negative' => ['count32', 10, ['value' => -1], 'general_argument_invalid'],
             'round' => ['count32', 10, ['value' => 1.5], 10 + 2 * $sign],
@@ -543,6 +547,7 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertSame(is_string($expected) ? 400 : 200, $result['headers']['status-code'], "$url " . ($result['body']['message'] ?? ''));
             if (is_string($expected)) {
                 $this->assertSame($expected, $result['body']['type'], $url);
+                $values[] = $result['body']['message'];
             } else {
                 $values[] = $result['body'][$column];
             }

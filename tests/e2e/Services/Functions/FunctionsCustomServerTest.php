@@ -3509,6 +3509,126 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testBinaryResponseIsRefusedWithoutAJSONAcceptHeader(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test Binary executions',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('binary-response'),
+            'activate' => true
+        ]);
+
+        foreach (['', '*/*'] as $runs => $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], $this->getHeaders()));
+
+            $this->assertSame(400, $execution['headers']['status-code']);
+            $this->assertStringContainsString('Failed to parse response', (string) $execution['body']['message']);
+
+            // Each call ran the function once, and its log is kept.
+            $this->assertEventually(function () use ($functionId, $runs): void {
+                $executions = $this->listExecutions($functionId);
+                $this->assertSame($runs + 1, $executions['body']['total']);
+                foreach ($executions['body']['executions'] as $stored) {
+                    $this->assertSame('completed', $stored['status']);
+                }
+            });
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testAsyncExecutionTakesOnlyValidUtf8(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test async characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('basic'),
+            'activate' => true
+        ]);
+
+        $create = fn (array $params): array => $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'accept' => 'application/json',
+        ], $this->getHeaders()), ['async' => 'true', ...$params]);
+        $scheduledAt = \date('Y-m-d\TH:i:00.000\Z', \time() + 86400);
+
+        foreach ([[], ['scheduledAt' => $scheduledAt]] as $schedule) {
+            foreach (['path' => "/\xff", 'headers' => ['x-note' => "\xff"], 'body' => "\xff"] as $param => $value) {
+                $execution = $create([$param => $value, ...$schedule]);
+                $this->assertSame(400, $execution['headers']['status-code']);
+                $this->assertSame('general_argument_invalid', $execution['body']['type']);
+                $this->assertStringContainsString("`{$param}`", (string) $execution['body']['message']);
+            }
+        }
+
+        $ids = [];
+        foreach ([[], ['scheduledAt' => $scheduledAt]] as $schedule) {
+            $execution = $create(['path' => '/é', 'headers' => ['x-note' => 'é'], 'body' => '€', ...$schedule]);
+            $this->assertSame(202, $execution['headers']['status-code']);
+            $ids[] = $execution['body']['$id'];
+        }
+
+        // Only the valid ones are ever listed.
+        $this->assertEventually(function () use ($functionId, $ids): void {
+            $executions = $this->listExecutions($functionId);
+            $this->assertEqualsCanonicalizing($ids, \array_column($executions['body']['executions'], '$id'));
+            $this->assertEqualsCanonicalizing(['completed', 'scheduled'], \array_column($executions['body']['executions'], 'status'));
+            $this->assertSame(['/é', '/é'], \array_column($executions['body']['executions'], 'requestPath'));
+        }, 60000, 500);
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testLogCharactersDoNotFailAnExecution(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test log characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('log-characters'),
+            'activate' => true
+        ]);
+
+        $execution = $this->createExecution($functionId);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame('invalid', $execution['body']['responseBody']);
+        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body']['logs']);
+        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body']['errors']);
+
+        $execution = $this->createExecution($functionId, ['path' => '/?long=1']);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame('long', $execution['body']['responseBody']);
+        foreach (['logs' => 'Logs', 'errors' => 'Errors'] as $key => $kind) {
+            $text = (string) $execution['body'][$key];
+            $this->assertStringStartsWith("[WARNING] {$kind} truncated", $text);
+            $this->assertStringNotContainsString("\u{FFFD}", $text);
+            // At most the character the limit falls into is left out.
+            $this->assertLessThanOrEqual(APP_FUNCTION_LOG_LENGTH_LIMIT, \strlen($text));
+            $this->assertGreaterThan(APP_FUNCTION_LOG_LENGTH_LIMIT - 4, \strlen($text));
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
     public function testCreateCustomExecutionBinaryRequest()
     {
         $functionId = $this->setupFunction([
@@ -3579,6 +3699,14 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertArrayHasKey('base', $runtime);
         $this->assertArrayHasKey('supports', $runtime);
 
+        // No lifecycle schedule is configured in the test env, so every version is supported.
+        $this->assertSame('supported', $runtime['stage']);
+        $this->assertNull($runtime['deprecatedAt']);
+        $this->assertNull($runtime['frozenAt']);
+        $this->assertNull($runtime['migratedAt']);
+        $this->assertNull($runtime['removedAt']);
+        $this->assertNull($runtime['replacement']);
+
         // An API key holds no 'public' scope of its own, but must still reach public endpoints
         $runtimes = $this->client->call(Client::METHOD_GET, '/functions/runtimes', array_merge([
             'content-type' => 'application/json',
@@ -3603,6 +3731,12 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertNotEmpty($runtimes['body']['runtimes']);
         $this->assertSame(['node'], \array_unique(\array_column($runtimes['body']['runtimes'], 'key')));
         $this->assertSame(\count($runtimes['body']['runtimes']), $runtimes['body']['total']);
+
+        // Test for SUCCESS: filtered by lifecycle stage
+        $runtimes = $list([Query::equal('stage', ['supported'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertNotEmpty($runtimes['body']['runtimes']);
+        $this->assertSame(0, $list([Query::equal('stage', ['frozen'])])['body']['total']);
 
         // Test for SUCCESS: a runtime missing from the allowlist stays hidden
         $runtimes = $list([Query::equal('$id', ['java-25'])]);
@@ -4263,6 +4397,47 @@ final class FunctionsCustomServerTest extends Scope
             'x-appwrite-jwt' => $jwt['body']['jwt'],
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testFunctionsDomainKeepsTheLogEntryOfInvalidCharacters(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Domain with log characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+            'execute' => ['any'],
+        ]);
+        $domain = $this->setupFunctionDomain($functionId);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('log-characters'),
+            'activate' => true,
+        ]);
+
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://' . $domain);
+
+        foreach (['/' => 'invalid', '/?long=1' => 'long'] as $path => $body) {
+            $response = $proxyClient->call(Client::METHOD_GET, $path, [], [], false);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($body, $response['body']);
+
+            $this->assertEventually(function () use ($functionId, $response, $body): void {
+                $execution = $this->getExecution($functionId, $response['headers']['x-appwrite-execution-id']);
+                $this->assertSame(200, $execution['headers']['status-code'], $body);
+                $this->assertSame('completed', $execution['body']['status']);
+                foreach (['logs' => 'Logs', 'errors' => 'Errors'] as $key => $kind) {
+                    if ($body === 'long') {
+                        $this->assertStringStartsWith("[WARNING] {$kind} truncated", $execution['body'][$key]);
+                    } else {
+                        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body'][$key]);
+                    }
+                }
+            }, 30_000, 500);
+        }
 
         $this->cleanupFunction($functionId);
     }

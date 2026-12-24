@@ -90,7 +90,7 @@ impl Lookup for Recursive {
 }
 
 /// `ip`, `ip:port`, `[ipv6]` or `[ipv6]:port`.
-fn parse(server: &str) -> Result<(String, u16), Error> {
+pub(crate) fn parse(server: &str) -> Result<(String, u16), Error> {
     let mut host = server;
     let mut digits = "53";
     if let Some(inner) = server.strip_prefix('[') {

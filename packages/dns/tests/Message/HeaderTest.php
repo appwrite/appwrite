@@ -25,6 +25,7 @@ final class HeaderTest extends TestCase
             answerCount: 2,
             authorityCount: 3,
             additionalCount: 4,
+            authenticated: true,
         );
 
         $binary = $header->encode();
@@ -42,6 +43,7 @@ final class HeaderTest extends TestCase
         $this->assertSame(2, $decoded->answerCount);
         $this->assertSame(3, $decoded->authorityCount);
         $this->assertSame(4, $decoded->additionalCount);
+        $this->assertTrue($decoded->authenticated);
     }
 
     public function testDecodeThrowsOnShortData(): void

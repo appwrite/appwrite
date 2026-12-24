@@ -42,8 +42,9 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .ok_or_else(|| Error::new(ErrorType::GeneralServerError))?;
 
     context.commit();
+    // Nothing was removed: the team is gone since it was read.
     if !db.delete_document("teams", &team.id).await? {
-        return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove team from DB"));
+        return Err(Error::new(ErrorType::TeamNotFound));
     }
     db.authorization()
         .skip(db.delete_documents("memberships", queries, BATCH_SIZE, Some(&mut PurgeMember { db: &db })))

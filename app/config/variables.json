@@ -1481,6 +1481,24 @@
                 "filter": ""
             },
             {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES",
+                "description": "The runtime lifecycle schedule that ships with Appwrite (app/config/runtime-stages.json). 'enabled' enforces it: from a version's deprecation date it can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. 'announce' only reports it, in the runtimes lists, build logs and Console, and refuses nothing. The default value is 'disabled'.",
+                "introduction": "2.9.0",
+                "default": "disabled",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES",
+                "description": "Replaces the lifecycle schedule of individual runtime versions, as a JSON object keyed by runtime version with \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version, for example to freeze a version early. Applies when _APP_COMPUTE_RUNTIME_STAGES is 'enabled' or 'announce'. Empty by default.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_COMPUTE_BUILD_TIMEOUT",
                 "description": "The maximum number of seconds allowed as a timeout value when building a new function or site. The default value is 2700 seconds.",
                 "introduction": "1.7.0",
@@ -1547,7 +1565,7 @@
                 "name": "_APP_FUNCTIONS_RUNTIMES",
                 "description": "This option allows you to enable or disable runtime environments for cloud functions. Disable unused runtimes to save disk space.\n\nTo enable cloud function runtimes, pass a list of enabled environments separated by a comma.\n\nCurrently, supported environments are: {runtimes}",
                 "introduction": "0.8.0",
-                "default": "node-16.0,node-22,php-8.0,python-3.9,ruby-3.0",
+                "default": "node-26,php-8.4,python-3.14,ruby-4.0",
                 "required": false,
                 "question": "",
                 "filter": ""
@@ -1802,7 +1820,7 @@
                 "name": "_APP_SITES_RUNTIMES",
                 "description": "This option allows you to enable or disable runtime environments for Sites. Disable unused runtimes to save disk space.\n\nTo enable cloud site runtimes, pass a list of enabled environments separated by a comma.\n\nCurrently, supported environments are: {runtimes}",
                 "introduction": "1.7.0",
-                "default": "static-1,node-22,flutter-3.29",
+                "default": "static-1,node-26,flutter-3.44",
                 "required": false,
                 "question": "",
                 "filter": ""
@@ -2118,6 +2136,15 @@
                 "description": "How often, in seconds, the scheduler runs maintenance for each project not accessed in the last 30 days or never accessed. Projects are spread across five-minute slices, so use a multiple of 300; a value under 600 gives a single slice that reaches every inactive project on each run. The scheduler dispatches each slice to the maintenance worker, which defers a slice while the deletes queue is backed up; a slice still deferred after a full interval gives way to its next run. The default value is 604800 seconds (7 days).",
                 "introduction": "2.6.0",
                 "default": "604800",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_MAINTENANCE_INACTIVE_LOOP",
+                "description": "Whether the PHP scheduler runs the maintenance of projects not accessed in the last 30 days or never accessed. Set to 'disabled' only while the task-schedule-maintenance service runs, which then schedules those projects alone; with neither, they get no maintenance. The default value is 'enabled'.",
+                "introduction": "2.9.0",
+                "default": "enabled",
                 "required": false,
                 "question": "",
                 "filter": ""

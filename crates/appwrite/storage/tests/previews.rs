@@ -39,6 +39,19 @@ fn image(format: OutputFormat) -> Vec<u8> {
 
 /// File `id` of bucket `public` (`bucket_1`): `data` at a path ending in `name`, of type `mime`.
 async fn put(db: &Database, dir: &std::path::Path, id: &str, name: &str, mime: &str, data: &[u8]) {
+    put_with(db, dir, id, name, mime, data, &[]).await;
+}
+
+/// [`put`], with `extra` fields.
+async fn put_with(
+    db: &Database,
+    dir: &std::path::Path,
+    id: &str,
+    name: &str,
+    mime: &str,
+    data: &[u8],
+    extra: &[(&str, Value)],
+) {
     let path = dir.join(format!("{id}-{name}"));
     std::fs::write(&path, data).unwrap();
     let fields = [
@@ -54,6 +67,7 @@ async fn put(db: &Database, dir: &std::path::Path, id: &str, name: &str, mime: &
         ("chunksUploaded", Value::Int(1)),
         ("algorithm", Value::from("none")),
     ];
+    let fields: Vec<(&str, Value)> = fields.into_iter().chain(extra.iter().cloned()).collect();
     db.create_document("bucket_1", document(id, &[], &fields)).await.unwrap();
 }
 
@@ -82,6 +96,10 @@ async fn serving(test: &str) -> (Platform, Database) {
     put(&db, &dir, "gif", "photo.gif", "image/gif", &image(OutputFormat::Gif)).await;
     put(&db, &dir, "text", "notes.txt", "text/plain", b"not an image").await;
     put(&db, &dir, "broken", "broken.png", "image/png", &image(OutputFormat::Png)[..60]).await;
+    // Its key wrapped by the project's key, which is not served yet.
+    let metadata = r#"{"encryption":{"key":"a2V5","projectKey":"1:1"}}"#;
+    let extra = [("metadata", Value::from(metadata)), ("openSSLCipher", Value::from("aes-256-gcm-segmented"))];
+    put_with(&db, &dir, "projectkey", "photo.png", "image/png", &image(OutputFormat::Png), &extra).await;
     let platform = platform(&pools, Arc::new(utopia_cache::Memory::new()), fake_redis(Commands::default()), None).await;
     (platform, db)
 }
@@ -466,6 +484,19 @@ async fn heic_and_avif_previews_render_through_libheif() {
     }
 
     cleanup(test);
+}
+
+/// What this port leaves to PHP: a file whose key is wrapped by its project's key, refused with
+/// `general_not_implemented` and its reason, nothing rendered or recorded.
+#[utopia_async::test]
+async fn a_project_keyed_file_is_refused_to_php() {
+    let (platform, db) = serving("previews-refused").await;
+    let answer = preview(&platform, "projectkey", "width=10", &[ADA]).await;
+    assert_eq!(answer.kind(), "general_not_implemented");
+    assert_eq!(answer.header("x-appwrite-unported-reason"), "projectKey");
+    settle().await;
+    assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
+    cleanup("previews-refused");
 }
 
 /// PHP's own answers: invalid params, a damaged image and a missing file.

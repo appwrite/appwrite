@@ -234,6 +234,29 @@ final class FunctionsCustomClientTest extends Scope
             'async' => true,
         ]);
         $this->assertEquals(202, $execution['headers']['status-code']);
+
+        // Only the body describes the execution, and a queued one is answered in JSON.
+        // Rust's create_execution.rs holds the same.
+        foreach ([
+            '' => 'application/json, text/plain, */*',
+            '?body=other&path=/other&method=GET&headers[x-other]=1&functionId=other' => 'application/json',
+            '?project[]=other' => 'multipart/form-data',
+        ] as $query => $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions' . $query, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], [
+                'async' => true,
+                'path' => '/sent',
+                'method' => 'PUT',
+            ]);
+            $this->assertSame(202, $execution['headers']['status-code'], $query);
+            $this->assertStringStartsWith('application/json', $execution['headers']['content-type']);
+            $this->assertSame($functionId, $execution['body']['resourceId']);
+            $this->assertSame('/sent', $execution['body']['requestPath']);
+            $this->assertSame('PUT', $execution['body']['requestMethod']);
+        }
     }
 
     public function testCreateExecutionReservedHeaderSpoof()

@@ -192,7 +192,7 @@ jobs:
 
   checks:
     name: Checks
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
     runs-on: gcrunner=${{ github.run_id }}-checks/runner=standard
@@ -356,10 +356,11 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --json
           --output semgrep.json
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
 
       - name: Fail on new ERROR findings outside the baseline
         run: node .semgrep/baseline.js check semgrep.json
@@ -370,10 +371,15 @@ jobs:
           semgrep scan
           --config .semgrep
           --metrics=off
+          --timeout 60
           --exclude .semgrep
           --sarif
           --output semgrep.sarif
-          src/Appwrite app/controllers app/init
+          src/Appwrite app/controllers app/init crates/appwrite apps
+
+      - name: Drop baselined findings from the SARIF
+        if: always() && hashFiles('semgrep.json') != '' && hashFiles('semgrep.sarif') != ''
+        run: node .semgrep/baseline.js sarif semgrep.json semgrep.sarif
 
       - name: Comment new findings on the PR
         if: always() && github.event_name == 'pull_request'
@@ -635,7 +641,7 @@ jobs:
     name: Extension / ${{ matrix.task }}
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build
+    runs-on: gcrunner=${{ github.run_id }}-extension-${{ strategy.job-index }}/runner=build/disk=${{ matrix.task == 'tests' && 150 || 100 }}gb
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -733,6 +739,9 @@ jobs:
                 fi
               done &&
               [ -z "$ring" ] &&
+              cargo fmt --all --check --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
               cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
@@ -832,7 +841,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -869,6 +878,22 @@ jobs:
               build-args: |
                 DEBUG=false
                 TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-schedule-maintenance
+            if: runner.environment == 'self-hosted' && matrix.group == 'Tasks'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-schedule-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-schedule-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-schedule-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-schedule-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
@@ -1286,6 +1311,16 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: cargo test --locked -p utopia-database --all-features
 
+      - name: Test the databases routes over HTTP against MariaDB and MySQL
+        env:
+          RUSTC_WRAPPER: ${{ steps.kache.outputs.bin }}/kache
+          KACHE_CONFIG: ${{ steps.kache.outputs.config }}/config.toml
+          KACHE_DEFERRED_DURABILITY: '0'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
+
   build-rust:
     name: Build / Rust
     needs: changes
@@ -1405,6 +1440,11 @@ jobs:
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
         run: docker compose up -d --quiet-pull --no-build --wait
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
 
       # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users and
       # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
@@ -1566,6 +1606,35 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/phpunit --group graphqlUsers /usr/src/code/tests/e2e/Services/GraphQL/GraphQLCustomServerTest.php
 
+      - name: Run pings on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/General/PingTest.php \
+            --filter testPing --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run presences on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Presences
+
+      - name: Run notifications on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
+            --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1643,6 +1712,19 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Console \
             --filter 'testGetConsoleResource|testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run Functions and Sites catalog lists through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
+            /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
@@ -1676,6 +1758,29 @@ jobs:
               --fail-on-skipped --fail-on-empty-test-suite --log-junit tests/junit-rust-sql.xml \
               /usr/src/code/tests/e2e/Services/Databases/DatabasesCustomServerTest.php
           test -s tests/junit-rust-sql.xml
+
+      - name: Run GitHub events on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          docker compose run -d --no-deps --name vcs-rust -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-rust -e _APP_CONSOLE_DOMAIN=vcs-rust -e _APP_RUST_FALLBACK_ENDPOINT= \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust
+          trap 'docker rm -f vcs-rust' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-rust /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://vcs-rust/v1 \
+            -e _APP_VCS_GITHUB_PRIVATE_KEY=unused \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/VCSGitHub/VCSGitHubConsoleClientTest.php \
+            --filter '/::testCreateEventWithoutLinkedRepository$/' --fail-on-skipped --fail-on-empty-test-suite
+          docker compose exec -T appwrite curl -s -o /dev/null -D - -X POST -H 'X-GitHub-Event: ping' -d '{}' \
+            http://vcs-rust/v1/vcs/github/events | tr -d '\r' | grep -ix 'x-appwrite-unported-reason: vcsSignature'
 
       # Both runtimes must serve lists cached by the other on every engine.
       - name: Compare list cache, model bytes and transaction reads against PHP and Rust
@@ -1768,8 +1873,10 @@ jobs:
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
+          # PHP records a project's first ping. The ping test checks that Rust declines it.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
+            /v1/ping first-ping
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
@@ -1777,7 +1884,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId/operations bulk
             /v1/tablesdb/transactions/:transactionId/operations transaction
             /v1/databases/transactions/:transactionId transaction
+            /v1/databases/transactions/:transactionId transactionPermissions
             /v1/tablesdb/transactions/:transactionId transaction
+            /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
             /v1/account/tokens/oauth2/:provider oauth2Provider
@@ -1853,6 +1962,11 @@ jobs:
           _APP_BROWSER_HOST: http://invalid-browser/v1
         run: docker compose up -d --quiet-pull --no-build --wait
 
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
       - name: Verify the shadow Rust API is up and refuses a plain write
         run: |
           docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
@@ -1866,6 +1980,22 @@ jobs:
 
       - name: Replay immediate async executions on the shadow API
         run: docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/ExecutionReplayTest.php
+
+      - name: Replay GitHub events on the shadow API
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          docker compose run -d --no-deps --name vcs-shadow -l traefik.enable=false \
+            -e _APP_DOMAIN=vcs-shadow -e _APP_CONSOLE_DOMAIN=vcs-shadow \
+            -e "_APP_CONNECTIONS_DATABASE=db_main=${_APP_DB_ADAPTER}://user:password@${_APP_DB_HOST}:${_APP_DB_PORT}/appwrite" \
+            appwrite-rust-shadow
+          trap 'docker rm -f vcs-shadow' EXIT
+          for attempt in {1..30}; do
+            docker exec vcs-shadow /usr/local/bin/appwrite-rust health && break
+            [ "$attempt" -lt 30 ] || exit 1
+            sleep 1
+          done
+          docker compose exec -T appwrite vendor/bin/phpunit tests/e2e/dry-run/GitHubEventsReplayTest.php
 
       - name: Run Account with each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1972,6 +2102,11 @@ jobs:
         timeout-minutes: 5
         run: docker compose up -d --quiet-pull --wait
 
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
+
       - name: Wait for Open Runtimes
         timeout-minutes: 3
         run: |
@@ -2041,6 +2176,11 @@ jobs:
       - name: Load and Start Appwrite
         timeout-minutes: 5
         run: docker compose up -d --quiet-pull --wait
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
 
       - name: Run Security Tests
         timeout-minutes: 20
@@ -2157,6 +2297,7 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
+          maintenance: ${{ matrix.service.name == 'Projects' }}
 
       - name: Pull the Rust API
         timeout-minutes: 20
@@ -2175,6 +2316,7 @@ jobs:
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Load and Start Appwrite
+        id: start
         timeout-minutes: 5
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -2187,6 +2329,22 @@ jobs:
           _APP_MAINTENANCE_INTERVAL: ${{ matrix.service.name == 'Projects' && '30' || '' }}
           _APP_MAINTENANCE_INACTIVE_INTERVAL: ${{ matrix.service.name == 'Projects' && '30' || '' }}
         run: docker compose up -d --quiet-pull --wait
+
+      - name: Test the server starts without creating a console key
+        if: matrix.service.name == 'Projects'
+        timeout-minutes: 3
+        run: |
+          while [ "$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -H 'X-Appwrite-Project: console' http://appwrite/v1/account)" != "401" ]; do
+            sleep 1
+          done
+          docker compose exec -T -e _APP_E2E_FRESH_INSTANCE=enabled \
+            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+            appwrite test tests/e2e/Services/Projects/ProjectsCustomServerTest.php --filter=testBootCreatesNoConsoleKey --fail-on-skipped
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
 
       - name: Wait for Open Runtimes
         timeout-minutes: 3
@@ -2228,7 +2386,7 @@ jobs:
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --exclude-group maintenanceStandby --exclude-group maintenanceTakeover --log-junit "tests/e2e/Services/$suite/junit.xml" \
               || failed="$failed $suite"
             echo "::endgroup::"
           done
@@ -2236,6 +2394,29 @@ jobs:
             echo "::error::E2E suites failed:$failed"
             exit 1
           fi
+
+      # The rollout of apps/task-schedule-maintenance: it stands by beside the PHP inactive loop, then
+      # publishes alone once that loop is off. Compose reads the environment the stack was started with.
+      - name: Hand inactive maintenance over to Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.service.name == 'Projects' }}
+        timeout-minutes: 15
+        env:
+          _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
+          _APP_MAINTENANCE_INTERVAL: '30'
+          _APP_MAINTENANCE_INACTIVE_INTERVAL: '30'
+        run: |
+          projects() {
+            docker compose exec -T -e CI -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              appwrite test tests/e2e/Services/Projects/ProjectsCustomServerTest.php \
+              --fail-on-skipped --fail-on-empty-test-suite "$@"
+          }
+
+          docker compose up -d --no-deps --no-build appwrite-task-schedule-maintenance
+          projects --group=maintenanceStandby
+
+          _APP_MAINTENANCE_INACTIVE_LOOP=disabled docker compose up -d --no-deps --no-build appwrite-task-scheduler
+          projects --group=maintenanceTakeover
+          projects --filter='/::test(Active|Inactive)ProjectGetsMaintenance$/'
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
@@ -2338,6 +2519,11 @@ jobs:
           else
             docker compose up -d --quiet-pull --wait
           fi
+
+      - name: Give the console its key
+        # A fresh install creates no keys (appwrite-labs/cloud#9309); CI migrates as an upgrade does
+        timeout-minutes: 5
+        run: docker compose exec -T appwrite migrate
 
       - name: Wait for Open Runtimes
         if: matrix.config.wait == 'executor'

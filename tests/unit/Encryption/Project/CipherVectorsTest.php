@@ -143,20 +143,37 @@ final class CipherVectorsTest extends TestCase
         $this->assertSame('written under version 2', $this->cipher->decrypt(\json_decode($second, true), '42', 'database_1_collection_2', 'secret'));
     }
 
-    public static function copies(): \Iterator
+    /**
+     * Sealed with no additional authenticated data: what a writer of this format produces, built here
+     * with OpenSSL directly rather than through Cipher::encrypt.
+     */
+    public function testAValueSealedWithoutAdditionalDataDecryptsUnderItsProjectKey(): void
     {
-        yield 'another project' => ['43', 'database_1_collection_2', 'secret'];
-        yield 'another collection' => ['42', 'database_1_collection_3', 'secret'];
-        yield 'another attribute' => ['42', 'database_1_collection_2', 'notes'];
+        $key = \hex2bin(self::fixture()['projectKeys'][0]['key']);
+        $iv = \random_bytes(12);
+        $tag = '';
+        $data = \openssl_encrypt('sealed without context', 'aes-256-gcm', $key, 0, $iv, $tag, '', 16);
+        $value = ['data' => $data, 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag), 'key' => '42:1'];
+
+        $this->assertSame('sealed without context', $this->cipher->decrypt($value, '42', 'database_1_collection_3', 'notes'));
     }
 
-    #[DataProvider('copies')]
-    public function testAValueCopiedToAnotherProjectCollectionOrAttributeIsAnError(string $project, string $collection, string $attribute): void
+    public function testAValueNamingAnotherProjectsKeyIsAnError(): void
     {
         $value = \json_decode($this->cipher->encrypt('copied value', '42', 'database_1_collection_2', 'secret', 1), true);
         $this->assertSame('copied value', $this->cipher->decrypt($value, '42', 'database_1_collection_2', 'secret'));
 
-        $this->decryptError($value, $project, $collection, $attribute);
+        $error = $this->decryptError($value, '43', 'database_1_collection_2', 'secret');
+
+        $this->assertStringContainsString('names project key 42:1, but is stored in project 43', $error->getMessage());
+    }
+
+    public function testAValueReadWithoutItsCollectionOrAttributeIsAnError(): void
+    {
+        $value = \json_decode($this->cipher->encrypt('value', '42', 'database_1_collection_2', 'secret', 1), true);
+
+        $this->assertStringContainsString('collection and attribute', $this->decryptError($value, '42', '', 'secret')->getMessage());
+        $this->assertStringContainsString('collection and attribute', $this->decryptError($value, '42', 'database_1_collection_2', '')->getMessage());
     }
 
     public function testEncryptRefusesAMissingProjectKey(): void
