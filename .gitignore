@@ -31,6 +31,7 @@ tests/playwright/screenshots
 .playwright-mcp/
 .phpstan-cache-deadcode
 auth.json
+!/app/config/models/auth.json
 .pi/
 src/Appwrite/Platform/Modules/Databases/_semgrep_prove/
 /packages/*/composer.linked.json
