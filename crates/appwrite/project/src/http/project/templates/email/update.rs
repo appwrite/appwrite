@@ -47,7 +47,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         ("message", message),
         ("subject", subject),
     ];
-    let template = ctx.change_project(|project| change(project, &key, &changes)).await?;
+    let (_, template) = ctx.change_project(|project| change(project, &key, &changes)).await?;
     ctx.event_param("templateId", template_id.clone());
 
     Ok(ctx.ok(&EmailTemplate::new(&template_id, &locale, &template).rendered(ctx.render())))
