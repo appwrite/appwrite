@@ -2830,6 +2830,7 @@ trait DatabasesBase
             ]);
             $this->assertEquals(200, $encrypted['headers']['status-code']);
             $this->assertEquals(150, $encrypted['body']['size']);
+            $this->assertTrue($encrypted['body']['encrypt']);
 
             $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
                 $this->getRecordIdParam() => Id::unique(),
@@ -2848,6 +2849,7 @@ trait DatabasesBase
             ]);
             $this->assertEquals(200, $plain['headers']['status-code']);
             $this->assertEquals(10, $plain['body']['size']);
+            $this->assertFalse($plain['body']['encrypt']);
         }
     }
 
