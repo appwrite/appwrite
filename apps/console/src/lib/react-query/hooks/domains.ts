@@ -20,6 +20,13 @@ import type { Models } from '@appwrite.io/console'
 import { buildAttributePrefixSearchQueries } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import {
+  isDelegationSettling,
+  updateDomainDelegation,
+  type DnsProviderChoice,
+  type ReviewedDnsRecord,
+} from '@/lib/domains/delegation'
+import { updateDomainDnssec } from '@/lib/domains/dnssec'
 import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
 import { batchDomainPriceRequests } from '@/lib/domains/prices'
 import { DEFAULT_STALE_TIME, DEFAULT_PAGE_SIZE } from './constants'
@@ -28,6 +35,7 @@ import { Dependencies } from './dependencies'
 export { DOMAIN_PRICES_BATCH_SIZE } from '@/lib/domains/prices'
 
 const DOMAIN_TRANSFER_STATUS_POLL_MS = 15_000
+const DOMAIN_SETTLING_POLL_MS = 5_000
 
 // ============================================================================
 // QUERY FUNCTIONS
@@ -370,6 +378,23 @@ export async function retryDomainVerification(domainId: string) {
 }
 
 /**
+ * Send the registrant verification email of a domain again.
+ *
+ * The pinned SDK predates this route; call
+ * `sdk.forConsole.domains.createRegistrantVerification()` once it has it.
+ */
+export async function resendRegistrantVerification(domainId: string) {
+  const { client } = sdk.forConsole.domains
+  await client.call(
+    'post',
+    new URL(
+      `${client.config.endpoint}/domains/${encodeURIComponent(domainId)}/registrant/verification`,
+    ),
+    { 'content-type': 'application/json' },
+  )
+}
+
+/**
  * Mutation function to move a domain to a different organization
  *
  * @param domainId - The domain ID
@@ -409,6 +434,28 @@ export async function updateDomainAutoRenewal(
     domainId,
     autoRenewal,
   })
+}
+
+/**
+ * Read or change the WHOIS privacy of a domain.
+ *
+ * The pinned SDK predates this route; call `sdk.forConsole.domains.getPrivacy()`
+ * and `updatePrivacy()` once it has them.
+ */
+async function callDomainPrivacy(
+  method: 'get' | 'patch',
+  domainId: string,
+  payload: { enabled?: boolean } = {},
+): Promise<{ enabled: boolean }> {
+  const { client } = sdk.forConsole.domains
+  return await client.call(
+    method,
+    new URL(
+      `${client.config.endpoint}/domains/${encodeURIComponent(domainId)}/privacy`,
+    ),
+    { 'content-type': 'application/json' },
+    payload,
+  )
 }
 
 /**
@@ -1130,7 +1177,74 @@ export function useDomainPrices(
  * @returns Domain details with loading state
  */
 export function useDomain(domainId: string | null | undefined) {
-  return useQuery(domainQueryOptions(domainId))
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    ...domainQueryOptions(domainId),
+    refetchInterval: (query) =>
+      isDelegationSettling(query.state.data) ? DOMAIN_SETTLING_POLL_MS : false,
+  })
+
+  // The worker copies records and switches nameservers on its own, so the
+  // records can change whenever the domain moves on.
+  const settling = isDelegationSettling(query.data)
+  const wasSettling = useRef(settling)
+  useEffect(() => {
+    if (wasSettling.current && !settling) {
+      void queryClient.invalidateQueries({
+        queryKey: ['dns-records', 'domain', domainId],
+      })
+    }
+    wasSettling.current = settling
+  }, [settling, domainId, queryClient])
+
+  return query
+}
+
+/** The records copied from the previous DNS provider that the owner still has to update. */
+export function useDomainReviewRecords(
+  domainId: string | null | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['dns-records', 'domain', domainId, 'review'],
+    queryFn: async () => {
+      const [flagged, all] = await Promise.all([
+        sdk.forConsole.domains.listRecords({
+          domainId: domainId!,
+          queries: [Query.equal('review', ['provider']), Query.limit(100)],
+        }),
+        sdk.forConsole.domains.listRecords({
+          domainId: domainId!,
+          queries: [Query.limit(1)],
+        }),
+      ])
+      return {
+        records: flagged.dnsRecords as ReviewedDnsRecord[],
+        flagged: flagged.total,
+        total: all.total,
+      }
+    },
+    enabled: !!domainId && enabled,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
+}
+
+/** Settle who serves a transferred domain's DNS. */
+export function useUpdateDomainDelegation(domainId: string) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (provider: DnsProviderChoice) =>
+      updateDomainDelegation(domainId, provider),
+    onSuccess: (domain) => {
+      queryClient.setQueryData(['domain', domainId], domain)
+      void queryClient.invalidateQueries({ queryKey: ['domains'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['dns-records', 'domain', domainId],
+      })
+    },
+  })
 }
 
 /**
@@ -1334,6 +1448,57 @@ export function useUpdateDomainAutoRenewal(
       queryClient.invalidateQueries({
         queryKey: Dependencies.DOMAINS,
       })
+    },
+  })
+}
+
+/**
+ * Hook to fetch the WHOIS privacy of a domain registered with Appwrite
+ */
+export function useDomainPrivacy(domainId: string) {
+  return useQuery({
+    queryKey: ['domain', domainId, 'privacy'],
+    queryFn: () => callDomainPrivacy('get', domainId),
+    staleTime: DEFAULT_STALE_TIME,
+  })
+}
+
+/**
+ * Mutation hook to turn the WHOIS privacy of a domain on or off
+ */
+export function useUpdateDomainPrivacy() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      domainId,
+      enabled,
+    }: {
+      domainId: string
+      enabled: boolean
+    }) => callDomainPrivacy('patch', domainId, { enabled }),
+    onSuccess: (privacy, { domainId }) => {
+      queryClient.setQueryData(['domain', domainId, 'privacy'], privacy)
+    },
+  })
+}
+
+/**
+ * Mutation hook to turn the DNSSEC of a domain on or off
+ */
+export function useUpdateDomainDnssec() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      domainId,
+      enabled,
+    }: {
+      domainId: string
+      enabled: boolean
+    }) => updateDomainDnssec(domainId, enabled),
+    onSuccess: (domain, { domainId }) => {
+      queryClient.setQueryData(['domain', domainId], domain)
     },
   })
 }

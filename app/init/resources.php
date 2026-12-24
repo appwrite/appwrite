@@ -4,6 +4,8 @@ use Appwrite\Autogravity\Client as AutogravityClient;
 use Appwrite\Autogravity\Detector as AutogravityDetector;
 use Appwrite\Certificates\Certificates;
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Alert as AlertPublisher;
 use Appwrite\Event\Publisher\Audit as AuditPublisher;
@@ -25,17 +27,18 @@ use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Publisher\Video as VideoPublisher;
 use Appwrite\Execution\Store as ExecutionStore;
-use Appwrite\Exiftool\Client as ExiftoolClient;
-use Appwrite\Geo\Client as GeoClient;
+use Appwrite\Locking\Locks;
+use Appwrite\Logs\Adapter\ClickHouse as LogsClickHouse;
+use Appwrite\Logs\Logs;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Messaging\Provider as MessagingProvider;
 use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
+use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
-use Appwrite\Screenshots\Client as ScreenshotsClient;
+use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Vcs\Factory as VcsFactory;
@@ -56,12 +59,12 @@ use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Client\Psr18\StreamingClientInterface;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
 use Utopia\DNS\Lookup\Recursive;
 use Utopia\DSN\DSN;
-use Utopia\Lock\Distributed;
 use Utopia\Messaging\Adapter\SMS as SMSAdapter;
 use Utopia\Pools\Adapter\Swoole as SwoolePoolAdapter;
 use Utopia\Pools\Group;
@@ -106,7 +109,8 @@ $container->set('executor', fn () => new Executor(), []);
 // container's _APP_ALLOWED_INTERNAL_ADDRESSES lists (empty by default; the dev stack lists its
 // own network). A malformed range throws rather than being skipped. Shared per process: without
 // connection reuse every request opens its own handle, and each with*() returns a copy.
-// cURL counts decoded bytes against the size cap and aborts the transfer once it is passed.
+// The size cap applies to the decoded body too: the adapter aborts the transfer once the decoded
+// bytes pass it, so a small compressed response cannot expand past it in memory.
 $container->set('clientForOAuth2', fn () => new Client(new CurlAdapter(options: [
     \CURLOPT_MAXFILESIZE_LARGE => APP_STORAGE_READ_BUFFER,
 ]), new PublicInternet(
@@ -167,14 +171,6 @@ $container->set('jobs', function () {
     return new Jobs($client);
 }, []);
 
-$container->set('screenshots', function () {
-    $client = (new Client(new CurlAdapter()))
-        ->withBaseUri(System::getEnv('_APP_BROWSER_HOST', 'http://appwrite-browser:3000/v1'))
-        ->withTimeout((int) System::getEnv('_APP_SITES_TIMEOUT', 60));
-
-    return new ScreenshotsClient($client);
-}, []);
-
 $container->set('autogravity', function (Cache $cache) {
     $host = System::getEnv('_APP_AUTOGRAVITY_HOST', '');
     $client = $host === ''
@@ -185,17 +181,6 @@ $container->set('autogravity', function (Cache $cache) {
 
     return new AutogravityDetector($client === null ? null : new AutogravityClient($client), $cache);
 }, ['cache']);
-
-$container->set('exiftool', function () {
-    $host = System::getEnv('_APP_EXIFTOOL_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new ExiftoolClient($client);
-}, []);
 
 $container->set('telemetry', fn () => new NoTelemetry(), []);
 
@@ -294,9 +279,10 @@ $container->set('usageConnection', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
 
     $connection = System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection);
     if ($connection === '') {
@@ -320,9 +306,10 @@ $container->set('executionStore', function (): ExecutionStore {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -336,6 +323,36 @@ $container->set('executionStore', function (): ExecutionStore {
         client: $client,
         retention: (int) System::getEnv('_APP_MAINTENANCE_RETENTION_EXECUTION', 1209600),
     );
+}, []);
+
+$container->set('logs', function () {
+    $client = new HttpClientPool(new Connections(
+        new SwoolePoolAdapter(),
+        'logs',
+        max(1, (int) System::getEnv('_APP_POOL_SIZE_EXECUTIONS', 2)),
+        fn () => new Client((new SwooleClientAdapter())->withConnectionReuse()),
+        timeout: 3.0,
+    ));
+
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
+    $connection = System::getEnv(
+        '_APP_CONNECTIONS_DB_EXECUTIONS',
+        System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
+    );
+    if ($connection === '') {
+        $connection = $defaultConnection;
+    }
+
+    return new Logs(new LogsClickHouse(
+        dsn: $connection,
+        client: $client,
+        // Function and site runtime logs are what Alloy collects today.
+        table: 'runtime_logs',
+        retention: (int) System::getEnv('_APP_MAINTENANCE_RETENTION_EXECUTION', 1209600),
+    ));
 }, []);
 
 $container->set('publisherForBuilds', fn (Publisher $publisher) => new BuildPublisher(
@@ -397,8 +414,11 @@ $container->set('databaseFactory', fn (Registry $register, Group $pools, Cache $
 $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(
     APP_DATABASE_TIMEOUT_MILLISECONDS_API,
     APP_DATABASE_QUERY_MAX_VALUES,
-    ['host' => \gethostname(), 'project' => 'console']
+    ['host' => \gethostname(), 'project' => 'console', 'scope' => 'boot']
 ), ['databaseFactory']);
+
+// Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+$container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
 $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     $cache = $register->get('cache', fresh: true);
@@ -407,17 +427,14 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
     return $cache;
 }, ['register', 'telemetry']);
 
-$container->set('cacheControlForStorage', fn () => fn (StorageCacheControl $config): string => \sprintf('private, max-age=%d', $config->maxAge));
+// Cloud replaces this with a Fastly purge of the video Surrogate-Key.
+// Self-hosted has no CDN in front of playback, so the default does nothing.
+$container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
-$container->set('locks', fn (Group $pools) => fn (string $key, int $ttl, callable $callback, float $timeout = 0.0): mixed => $pools->get('lock')->use(
-    function (\Redis $redis) use ($key, $ttl, $callback, $timeout): mixed {
-        // The callback receives the lock so long-running holders can refresh
-        // the lease and verify it is still theirs before committing work.
-        $lock = new Distributed($redis, $key, ttl: $ttl);
 
-        return $lock->withLock(fn () => $callback($lock), timeout: $timeout);
-    }
-), ['pools']);
+$container->set('locks', fn (Group $pools) => Locks::using($pools), ['pools']);
+
+$container->set('uploads', fn (Group $pools) => new Uploads(fn (callable $callback): mixed => $pools->get('lock')->use($callback)), ['pools']);
 
 // The lease spans the callback; throwing from it makes the pool reconnect the socket.
 $container->set('timelimit', fn (Group $pools) => fn (string $key, int $limit, int $seconds, callable $callback): mixed => $pools->get('abuse')->use(
@@ -537,13 +554,6 @@ $container->set('cacheClient', fn () => new HttpClientPool(new Connections(
     ),
     timeout: 1.0,
 )), []);
-
-$container->set('geoClient', function () {
-    $endpoint = System::getEnv('_APP_GEO_ENDPOINT', '');
-    $secret = System::getEnv('_APP_GEO_SECRET', '');
-
-    return empty($endpoint) || empty($secret) ? null : GeoClient::pooled($endpoint, $secret);
-}, []);
 
 $container->set('passwordsDictionary', fn ($register) => $register->get('passwordsDictionary'), ['register']);
 

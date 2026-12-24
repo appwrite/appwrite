@@ -1027,6 +1027,59 @@ trait MigrationsBase
         }, 60_000, 1_000);
     }
 
+    public function testKeyCreatedMigrationRetryRequiresTheCreationScopes(): void
+    {
+        $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
+        ], [
+            'resources' => [Resource::TYPE_USER],
+            'endpoint' => $this->webEndpoint,
+            'projectId' => $this->getProject()['$id'],
+            'apiKey' => 'invalid',
+        ]);
+
+        $this->assertSame(202, $migration['headers']['status-code']);
+        $this->assertIsArray($migration['body']['options']['scopes']);
+
+        $migrationId = $migration['body']['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $this->assertEventually(function () use ($migrationId, $headers) {
+            $response = $this->client->call(Client::METHOD_GET, '/migrations/' . $migrationId, $headers);
+
+            $this->assertSame('failed', $response['body']['status']);
+        }, 60_000, 1_000);
+
+        /**
+         * Test for FAILURE: a recorded grant does not stand in for the retrying key's own scopes
+         */
+        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['migrations.write']),
+        ]);
+
+        $this->assertSame(401, $retry['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $retry['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['migrations.write', 'users.write']),
+        ]);
+
+        $this->assertSame(204, $retry['headers']['status-code']);
+    }
+
     public function testAppwriteMigrationRejectsApiKeyBroaderThanGrant(): void
     {
         $migration = $this->client->call(Client::METHOD_POST, '/migrations/appwrite', [
@@ -2991,13 +3044,17 @@ trait MigrationsBase
         $this->assertSame(200, $completedExecution['responseStatusCode'], 'Execution returned an unexpected status: ' . json_encode($completedExecution, JSON_PRETTY_PRINT));
         $this->assertArrayNotHasKey('logs', $completedExecution, 'Realtime sent execution logs to a project user: ' . json_encode($completedExecution, JSON_PRETTY_PRINT));
 
-        $stored = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $destinationProject['$id'],
-            'x-appwrite-key' => $destinationProject['apiKey'],
-        ]);
-        $this->assertSame(200, $stored['headers']['status-code']);
-        $this->assertStringContainsString('body-is-test', (string) $stored['body']['logs'], 'Execution completed without the logs it printed: ' . json_encode($stored['body'], JSON_PRETTY_PRINT));
+        // The executions worker stores the completed execution after realtime announces it, so
+        // the stored copy can still read as waiting for a moment.
+        $this->assertEventually(function () use ($functionId, $executionId, $destinationProject) {
+            $stored = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $destinationProject['$id'],
+                'x-appwrite-key' => $destinationProject['apiKey'],
+            ]);
+            $this->assertSame(200, $stored['headers']['status-code']);
+            $this->assertStringContainsString('body-is-test', (string) $stored['body']['logs'], 'Execution completed without the logs it printed: ' . json_encode($stored['body'], JSON_PRETTY_PRINT));
+        });
 
         // Cleanup
         $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId, [
@@ -3043,7 +3100,8 @@ trait MigrationsBase
         $site = $this->client->call(Client::METHOD_POST, '/sites', $sourceHeaders, [
             'siteId' => Id::unique(),
             'name' => 'Storefront',
-            'framework' => 'other',
+            'framework' => 'sveltekit',
+            'adapter' => 'ssr',
             'buildRuntime' => 'node-22',
         ]);
         $this->assertSame(201, $site['headers']['status-code'], 'Create site failed: ' . json_encode($site['body'], JSON_PRETTY_PRINT));
@@ -3102,6 +3160,12 @@ trait MigrationsBase
         $secrets = \array_column($functionVariables['body']['variables'], 'secret', 'key');
         \ksort($secrets);
         $this->assertSame(['API_TOKEN' => true, 'REGION' => false], $secrets, 'The function must not take the site\'s variable.');
+
+        $site = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId, $destinationHeaders);
+
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame('sveltekit', $site['body']['framework']);
+        $this->assertSame('ssr', $site['body']['adapter']);
 
         $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders);
 
@@ -3269,7 +3333,7 @@ trait MigrationsBase
         $stdout = '';
         $stderr = '';
         $folderPath = realpath(__DIR__ . '/../../../resources/sites') . "/$site";
-        $tarPath = "$folderPath/code.tar.gz";
+        $tarPath = \sys_get_temp_dir() . '/appwrite-site-' . $site . '-' . \getmypid() . '-' . \uniqid('', true) . '.tar.gz';
 
         $tar = (new Command('tar'))
             ->option('--exclude', 'code.tar.gz')
@@ -3279,6 +3343,12 @@ trait MigrationsBase
             ->option('-C', $folderPath)
             ->argument('.');
         Console::execute($tar, '', $stdout, $stderr);
+
+        register_shutdown_function(static function () use ($tarPath) {
+            if (\is_file($tarPath)) {
+                @\unlink($tarPath);
+            }
+        });
 
         return new CURLFile($tarPath, 'application/x-gzip', \basename($tarPath));
     }
@@ -5103,6 +5173,80 @@ trait MigrationsBase
         }, 60_000, 500);
     }
 
+    public function testCSVImportRetryByKeyRequiresRowsWrite(): void
+    {
+        [$databaseId, $tableId, $bucketId, $fileId] = $this->prepareCsvImportFixture('retry-scopes');
+
+        $this->assertImportRetryByKeyRequiresRowsWrite(fn (): array => $this->performCsvMigration([
+            'fileId' => $fileId,
+            'bucketId' => $bucketId,
+            'databaseId' => $databaseId,
+            'collectionId' => $tableId,
+        ]));
+    }
+
+    public function testJSONImportRetryByKeyRequiresRowsWrite(): void
+    {
+        [$databaseId, $tableId, $bucketId, $fileId] = $this->prepareJsonImportFixture('retry-scopes');
+
+        $this->assertImportRetryByKeyRequiresRowsWrite(fn (): array => $this->performJsonMigration([
+            'fileId' => $fileId,
+            'bucketId' => $bucketId,
+            'databaseId' => $databaseId,
+            'collectionId' => $tableId,
+        ]));
+    }
+
+    /**
+     * Runs an import twice so the second fails on duplicate ids, then retries that key-created
+     * import: the worker writes this project's rows directly, so the key needs rows.write itself.
+     *
+     * @param callable(): array<string, mixed> $import
+     */
+    private function assertImportRetryByKeyRequiresRowsWrite(callable $import): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $first = $import();
+        $this->assertEventually(function () use ($first, $headers) {
+            $migration = $this->client->call(Client::METHOD_GET, '/migrations/' . $first['body']['$id'], $headers);
+            $this->assertEquals('completed', $migration['body']['status']);
+        }, 10_000, 500);
+
+        $second = $import();
+        $migrationId = $second['body']['$id'];
+        $this->assertEventually(function () use ($migrationId, $headers) {
+            $migration = $this->client->call(Client::METHOD_GET, '/migrations/' . $migrationId, $headers);
+            $this->assertEquals('failed', $migration['body']['status']);
+        }, 60_000, 500);
+
+        /**
+         * Test for FAILURE
+         */
+        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['migrations.write']),
+        ]);
+
+        $this->assertSame(401, $retry['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $retry['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $retry = $this->client->call(Client::METHOD_PATCH, '/migrations/' . $migrationId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['migrations.write', 'rows.write']),
+        ]);
+
+        $this->assertSame(204, $retry['headers']['status-code']);
+    }
+
     private function performCsvMigration(array $body): array
     {
         return $this->client->call(Client::METHOD_POST, '/migrations/csv', [
@@ -5610,7 +5754,7 @@ trait MigrationsBase
         $this->assertStringContainsStringIgnoringCase('Your data export has been completed successfully', $lastEmail['text']);
 
         // Extract download URL from email HTML
-        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/push[^"]*)"/', $lastEmail['html'], $matches);
+        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/download[^"]*)"/', $lastEmail['html'], $matches);
         $this->assertNotEmpty($matches[1], 'Download URL not found in email');
         $downloadUrl = html_entity_decode($matches[1]);
 
@@ -5618,15 +5762,15 @@ trait MigrationsBase
         $components = \parse_url($downloadUrl);
         $this->assertNotEmpty($components);
         \parse_str($components['query'] ?? '', $queryParams);
-        $this->assertArrayHasKey('jwt', $queryParams, 'JWT not found in download URL');
-        $this->assertNotEmpty($queryParams['jwt']);
-        $this->assertArrayHasKey('project', $queryParams, 'Project not found in download URL');
+        $this->assertArrayHasKey('token', $queryParams, 'Token not found in download URL');
+        $this->assertNotEmpty($queryParams['token']);
+        $this->assertSame('console', $queryParams['project'] ?? null, 'Console project not found in download URL');
         $this->assertStringContainsString('/storage/buckets/default/files/', $downloadUrl);
 
-        // Test download with JWT
+        // Test download with stateless resource token
         $path = \str_replace('/v1', '', $components['path']);
-        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&jwt=' . $queryParams['jwt']);
-        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with JWT');
+        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token'], decode: false);
+        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with token');
 
         // Verify the downloaded content is valid CSV
         $csvData = $downloadWithJwt['body'];
@@ -5800,6 +5944,8 @@ trait MigrationsBase
         $this->assertEquals('Migration SMTP', $response['body']['name']);
         $this->assertEquals('email', $response['body']['type']);
         $this->assertEquals('smtp', $response['body']['provider']);
+        $this->assertSame('', $response['body']['options']['encryption']);
+        $this->assertTrue($response['body']['options']['autoTLS']);
 
         // Cleanup
         $this->client->call(Client::METHOD_DELETE, '/messaging/providers/' . $providerId, [
@@ -6377,6 +6523,79 @@ trait MigrationsBase
         ]);
     }
 
+    public function testAppwriteMigrationMessagingPushMessage(): void
+    {
+        $this->getDestinationProject(true);
+
+        $topic = $this->client->call(Client::METHOD_POST, '/messaging/topics', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'topicId' => Id::unique(),
+            'name' => 'Migration Push Topic',
+        ]);
+
+        $this->assertEquals(201, $topic['headers']['status-code']);
+        $topicId = $topic['body']['$id'];
+
+        $message = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'messageId' => Id::unique(),
+            'topics' => [$topicId],
+            'title' => 'Migration push title',
+            'body' => 'Migration push body',
+            'mutableContent' => true,
+            'scheduledAt' => (new \DateTime('+1 year'))->format(\DateTime::ATOM),
+        ]);
+
+        $this->assertEquals(201, $message['headers']['status-code']);
+        $this->assertEquals('scheduled', $message['body']['status']);
+        $messageId = $message['body']['$id'];
+
+        $result = $this->performMigrationSync([
+            'resources' => [
+                Resource::TYPE_TOPIC,
+                Resource::TYPE_MESSAGE,
+            ],
+            'endpoint' => $this->webEndpoint,
+            'projectId' => $this->getProject()['$id'],
+            'apiKey' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals('completed', $result['status']);
+        $this->assertEquals(0, $result['statusCounters'][Resource::TYPE_MESSAGE]['error']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getDestinationProject()['$id'],
+            'x-appwrite-key' => $this->getDestinationProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('scheduled', $response['body']['status']);
+        $this->assertEquals('Migration push title', $response['body']['data']['title']);
+        $this->assertTrue($response['body']['data']['mutableContent']);
+
+        // Cleanup
+        foreach ([$this->getProject(), $this->getDestinationProject()] as $project) {
+            $this->client->call(Client::METHOD_DELETE, '/messaging/messages/' . $messageId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $project['$id'],
+                'x-appwrite-key' => $project['apiKey'],
+            ]);
+
+            $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $topicId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $project['$id'],
+                'x-appwrite-key' => $project['apiKey'],
+            ]);
+        }
+    }
+
     public function testAppwriteMigrationMessagingScheduledMessage(): void
     {
         $this->getDestinationProject(true);
@@ -6763,17 +6982,17 @@ trait MigrationsBase
                 });
                 $this->assertNotEmpty($email);
                 $this->assertEquals('Your CSV export is ready', $email['subject']);
-                \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/push[^"]*)"/', $email['html'], $matches);
+                \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/download[^"]*)"/', $email['html'], $matches);
                 $this->assertNotEmpty($matches[1], 'Download URL not found in email');
                 $downloadUrl = html_entity_decode($matches[1]);
                 $components = \parse_url($downloadUrl);
                 $this->assertNotEmpty($components);
                 \parse_str($components['query'] ?? '', $queryParams);
-                $this->assertArrayHasKey('jwt', $queryParams);
-                $this->assertArrayHasKey('project', $queryParams);
+                $this->assertArrayHasKey('token', $queryParams);
+                $this->assertSame('console', $queryParams['project'] ?? null);
 
                 $path = \str_replace('/v1', '', $components['path']);
-                $downloadResponse = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&jwt=' . $queryParams['jwt']);
+                $downloadResponse = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token']);
                 $this->assertEquals(200, $downloadResponse['headers']['status-code']);
 
                 $csvData = $downloadResponse['body'];
@@ -8213,7 +8432,7 @@ trait MigrationsBase
         $this->assertStringContainsStringIgnoringCase('Your data export has been completed successfully', $lastEmail['text']);
 
         // Extract download URL from email HTML
-        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/push[^"]*)"/', $lastEmail['html'], $matches);
+        \preg_match('/href="([^"]*\/storage\/buckets\/[^"]*\/download[^"]*)"/', $lastEmail['html'], $matches);
         $this->assertNotEmpty($matches[1], 'Download URL not found in email');
         $downloadUrl = html_entity_decode($matches[1]);
 
@@ -8221,15 +8440,15 @@ trait MigrationsBase
         $components = \parse_url($downloadUrl);
         $this->assertNotEmpty($components);
         \parse_str($components['query'] ?? '', $queryParams);
-        $this->assertArrayHasKey('jwt', $queryParams, 'JWT not found in download URL');
-        $this->assertNotEmpty($queryParams['jwt']);
-        $this->assertArrayHasKey('project', $queryParams, 'Project not found in download URL');
+        $this->assertArrayHasKey('token', $queryParams, 'Token not found in download URL');
+        $this->assertNotEmpty($queryParams['token']);
+        $this->assertSame('console', $queryParams['project'] ?? null, 'Console project not found in download URL');
         $this->assertStringContainsString('/storage/buckets/default/files/', $downloadUrl);
 
-        // Test download with JWT
+        // Test download with stateless resource token
         $path = \str_replace('/v1', '', $components['path']);
-        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&jwt=' . $queryParams['jwt']);
-        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with JWT');
+        $downloadWithJwt = $this->client->call(Client::METHOD_GET, $path . '?project=' . $queryParams['project'] . '&token=' . $queryParams['token'], decode: false);
+        $this->assertEquals(200, $downloadWithJwt['headers']['status-code'], 'Failed to download file with token');
 
         // Verify the downloaded content is valid JSON
         $jsonData = $downloadWithJwt['body'];

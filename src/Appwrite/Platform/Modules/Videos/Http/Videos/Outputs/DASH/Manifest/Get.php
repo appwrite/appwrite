@@ -9,9 +9,9 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
-use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
@@ -33,7 +33,7 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/outputs/dash/master.mpd')
             ->desc('Get DASH manifest')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('sdk', new Method(
@@ -50,12 +50,12 @@ class Get extends Base
                 ],
                 contentType: ContentType::ANY,
                 type: MethodType::LOCATION,
-                locationAuth: ['Project', 'ImpersonateUserId'],
+                locationAuth: ['Project', 'Environment', 'ImpersonateUserId'],
             ))
             ->param('videoId', '', new UID(), 'Video unique ID.')
             ->inject('response')
             ->inject('dbForProject')
-            ->inject('project')
+            ->inject('request')
             ->inject('user')
             ->inject('authorization')
             ->callback($this->action(...));
@@ -65,10 +65,10 @@ class Get extends Base
         string $videoId,
         Response $response,
         Database $dbForProject,
-        Document $project,
+        Request $request,
         User $user,
         Authorization $authorization
     ): void {
-        $this->sendDashMaster($videoId, self::OUTPUT_DASH, $response, $dbForProject, $project, $user, $authorization);
+        $this->sendDashMaster($videoId, self::OUTPUT_DASH, $response, $dbForProject, $request, $user, $authorization);
     }
 }

@@ -396,4 +396,50 @@ class BulkInsertTest extends TestCase
             $jsonEachRow,
         );
     }
+
+    public function testBulkInsertSparseEmitsColumnlessEnvelopeAndPreservesPerRowKeys(): void
+    {
+        $result = new Builder()
+            ->into('analytics.events')
+            ->bulkInsertSparse(Format::JSONEachRow, [
+                ['id' => 1, 'is_bot' => 0],
+                ['id' => 2, 'city' => 'Berlin'],
+                ['id' => 3],
+            ]);
+
+        $this->assertInstanceOf(FormattedInsertStatement::class, $result);
+        $this->assertSame(
+            'INSERT INTO `analytics`.`events` FORMAT JSONEachRow',
+            $result->query,
+        );
+        $this->assertSame([], $result->bindings);
+        $this->assertSame([], $result->columns);
+        $this->assertSame('JSONEachRow', $result->format);
+        $this->assertSame(
+            '{"id":1,"is_bot":0}' . "\n"
+            . '{"id":2,"city":"Berlin"}' . "\n"
+            . '{"id":3}',
+            $result->body,
+        );
+    }
+
+    public function testBulkInsertSparseEmptyIterableEmitsBareEnvelope(): void
+    {
+        $result = new Builder()
+            ->into('events')
+            ->bulkInsertSparse(Format::JSONEachRow, []);
+
+        $this->assertSame('INSERT INTO `events` FORMAT JSONEachRow', $result->query);
+        $this->assertSame([], $result->columns);
+        $this->assertSame('', $result->body);
+    }
+
+    public function testBulkInsertSparseRejectsPositionalFormat(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        new Builder()
+            ->into('events')
+            ->bulkInsertSparse(Format::TabSeparated, [['id' => 1]]);
+    }
 }

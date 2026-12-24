@@ -17,6 +17,8 @@ use Utopia\Validator\Text;
  */
 class VariableKey extends Text
 {
+    private const string IDENTIFIER_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_';
+
     public function __construct(int $length = 0)
     {
         parent::__construct($length, 1);
@@ -35,7 +37,7 @@ class VariableKey extends Text
 
     public function isValid(mixed $value): bool
     {
-        return parent::isValid($value) && \preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $value) === 1;
+        return parent::isValid($value) && self::isName($value, self::IDENTIFIER_CHARACTERS);
     }
 
     /**
@@ -52,6 +54,13 @@ class VariableKey extends Text
             return false;
         }
 
-        return \preg_match('/^[-._a-zA-Z][-._a-zA-Z0-9]*$/', $key) === 1;
+        return self::isName($key, self::IDENTIFIER_CHARACTERS . '-.');
+    }
+
+    private static function isName(string $key, string $characters): bool
+    {
+        return $key !== ''
+            && !\ctype_digit($key[0])
+            && \strspn($key, $characters) === \strlen($key);
     }
 }

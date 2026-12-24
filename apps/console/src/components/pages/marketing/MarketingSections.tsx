@@ -14,7 +14,6 @@ type MarketingHeroSectionProps = {
   title: string
   description: string
   align?: 'center' | 'left'
-  gradientTitle?: boolean
   wideFooter?: boolean
   children?: ReactNode
   footer?: ReactNode
@@ -27,7 +26,6 @@ export function MarketingHeroSection({
   title,
   description,
   align = 'center',
-  gradientTitle = false,
   wideFooter = false,
   children,
   footer,
@@ -45,10 +43,6 @@ export function MarketingHeroSection({
     >
       <HomeSoftLights variant="hero" />
       <div
-        className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px]"
-        aria-hidden
-      />
-      <div
         className={cn(
           'relative z-[1] mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20',
           isCenter ? 'text-center' : 'text-start',
@@ -57,7 +51,7 @@ export function MarketingHeroSection({
         {eyebrow ? (
           <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
             {t(eyebrow)}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </p>
         ) : null}
         {leading ? (
@@ -75,15 +69,13 @@ export function MarketingHeroSection({
           className={cn(
             'font-aeonik-pro text-balance font-normal leading-none tracking-tight',
             eyebrow || leading ? 'mt-4' : '',
-            gradientTitle
-              ? 'text-gradient-brand sm:text-[40px] lg:text-[48px] text-[32px]'
-              : 'text-foreground sm:text-[40px] lg:text-[48px] text-[32px]',
+            'text-foreground sm:text-[40px] lg:text-[48px] text-[32px]',
             isCenter && 'mx-auto max-w-4xl',
             !isCenter && 'max-w-3xl',
           )}
         >
           {t(title)}
-          {!gradientTitle ? <span className="text-[var(--brand-cta)]">_</span> : null}
+          <span aria-hidden="true" className="heading-cursor" />
         </h1>
         <p
           className={cn(
@@ -165,7 +157,7 @@ export function MarketingSectionHeading({
         )}
       >
         {t(title)}
-        <span className="text-[var(--brand-cta)]">_</span>
+        <span aria-hidden="true" className="heading-cursor" />
       </h2>
       {description ? (
         <p
@@ -542,7 +534,7 @@ export function MarketingCtaSection({
       <div className="relative mx-auto max-w-xl px-4 py-16 text-center sm:px-6 sm:py-20">
         <h2 className="font-aeonik-pro text-[28px] font-normal leading-tight text-foreground sm:text-[32px]">
           {t(title)}
-          <span className="text-[var(--brand-cta)]">_</span>
+          <span aria-hidden="true" className="heading-cursor" />
         </h2>
         {description ? (
           <p className="mt-4 text-[14px] leading-7 text-muted-foreground">{t(description)}</p>

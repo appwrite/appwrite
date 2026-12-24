@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use Utopia\Auth\Hashes\Scrypt;
 
-#[RequiresPhpExtension('scrypt')]
+#[RequiresPhpExtension('utopia')]
 final class ScryptTest extends TestCase
 {
     private Scrypt $scrypt;
@@ -34,7 +34,7 @@ final class ScryptTest extends TestCase
 
         $this->assertIsString($salt);
         $this->assertNotSame('', $salt);
-        $this->assertNotSame($salt, (new Scrypt())->getOption('salt'));
+        $this->assertNotSame($salt, new Scrypt()->getOption('salt'));
     }
 
     public function testCustomOptions(): void

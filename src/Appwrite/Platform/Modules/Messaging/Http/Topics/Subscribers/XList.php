@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Messaging\Http\Topics\Subscribers;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -61,10 +62,11 @@ class XList extends Action
             ->inject('dbForProject')
             ->inject('authorization')
             ->inject('response')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(string $topicId, array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response)
+    public function action(string $topicId, array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response, Searches $searches)
     {
         try {
             $queries = Query::parseQueries($queries);
@@ -72,7 +74,7 @@ class XList extends Action
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
-        if (!empty($search)) {
+        if ($search !== '') {
             $queries[] = Query::search('search', $search);
         }
 
@@ -103,7 +105,12 @@ class XList extends Action
             $cursor->setValue($cursorDocument);
         }
         try {
-            $subscribers = $dbForProject->find('subscribers', $queries);
+            [$subscribers, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $dbForProject->find('subscribers', $queries),
+                $includeTotal ? fn (): int => $dbForProject->count('subscribers', $queries, APP_LIMIT_COUNT) : null,
+            );
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }
@@ -125,7 +132,7 @@ class XList extends Action
         $response
             ->dynamic(new Document([
                 'subscribers' => $subscribers,
-                'total' => $includeTotal ? $dbForProject->count('subscribers', $queries, APP_LIMIT_COUNT) : 0,
+                'total' => $total,
             ]), Response::MODEL_SUBSCRIBER_LIST);
     }
 }

@@ -12,6 +12,8 @@ class APNS extends PushAdapter
 {
     protected const NAME = 'APNS';
 
+    protected const string JWT_ALGORITHM = 'ES256';
+
     public function __construct(
         private readonly string $authKey,
         private readonly string $authKeyId,
@@ -78,6 +80,12 @@ class APNS extends PushAdapter
         if (!\is_null($message->getMutableContent())) {
             $payload['aps']['mutable-content'] = (int) $message->getMutableContent();
         }
+        // APNs has no image field: the URL goes beside `aps`, and mutable-content runs the app's notification
+        // service extension so it can download and attach it. Without it iOS could never show the image.
+        if (!\is_null($message->getImage())) {
+            $payload['image'] = $message->getImage();
+            $payload['aps']['mutable-content'] = 1;
+        }
 
         $priority = null;
         if (!\is_null($message->getPriority())) {
@@ -109,7 +117,7 @@ class APNS extends PushAdapter
         $jwt = JWT::encode(
             $claims,
             $this->authKey,
-            'ES256',
+            self::JWT_ALGORITHM,
             $this->authKeyId,
         );
 

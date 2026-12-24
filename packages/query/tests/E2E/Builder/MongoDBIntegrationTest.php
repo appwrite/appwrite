@@ -414,7 +414,8 @@ class MongoDBIntegrationTest extends IntegrationTestCase
 
         $this->assertGreaterThan(0, \count($rows));
         // User 1 has orders of 29.99 + 49.99 = 79.98
-        $user1 = \array_values(\array_filter($rows, fn (array $r): bool => $r['user_id'] === 1))[0];
+        $user1 = array_first(\array_filter($rows, fn (array $r): bool => $r['user_id'] === 1));
+        $this->assertNotNull($user1);
         $this->assertEqualsWithDelta(79.98, $user1['total'], 0.01);
     }
 
@@ -730,8 +731,8 @@ class MongoDBIntegrationTest extends IntegrationTestCase
         /** @var array<int, array<string, mixed>> $lowBucket */
         $lowBucket = (array) $rows[0]['lowScores'];
 
-        $highFirst = (array) \array_values($highBucket)[0];
-        $lowFirst = (array) \array_values($lowBucket)[0];
+        $highFirst = (array) array_first($highBucket);
+        $lowFirst = (array) array_first($lowBucket);
 
         $this->assertSame(5, $highFirst['cnt']);
         $this->assertSame(5, $lowFirst['cnt']);

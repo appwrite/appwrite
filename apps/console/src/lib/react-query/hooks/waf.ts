@@ -12,7 +12,13 @@ import {
   keepPreviousData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { ID, Query, WafRuleAction, type Models } from '@appwrite.io/console'
+import {
+  ID,
+  Query,
+  WafRuleAction,
+  type Models,
+  type Waf,
+} from '@appwrite.io/console'
 import type { FirewallRule } from '@/lib/firewall/types'
 import type { FirewallSchedulePayload } from '@/lib/firewall/schedule'
 import { sdk } from '@/lib/appwrite/sdk'
@@ -21,6 +27,7 @@ import { DEFAULT_PAGE_SIZE, DEFAULT_STALE_TIME } from './constants'
 import {
   CHALLENGE_DIFFICULTY_DEFAULT,
   CHALLENGE_TTL_DEFAULT,
+  challengeRuleFields,
   getRuleChallenge,
   type FirewallCreatableAction,
 } from '@/lib/firewall/actions'
@@ -100,6 +107,12 @@ export type CreateFirewallRuleInput = {
   challengeType?: string
   difficulty?: number
   ttl?: number
+  /** Password challenges only. */
+  password?: string
+  /** Password challenges only: wrong guesses allowed per window. */
+  attempts?: number
+  /** Password challenges only: the window, in seconds. */
+  attemptsInterval?: number
   /** When the rule is active. Leave out for always active. */
   schedule?: FirewallSchedulePayload
 }
@@ -127,6 +140,12 @@ export type UpdateFirewallRuleInput = {
   challengeType?: string
   difficulty?: number
   ttl?: number
+  /** Password challenges only. Leave out to keep the stored password. */
+  password?: string
+  /** Password challenges only: wrong guesses allowed per window. */
+  attempts?: number
+  /** Password challenges only: the window, in seconds. */
+  attemptsInterval?: number
   /** Leave out to keep the stored schedule; an empty object removes it. */
   schedule?: FirewallSchedulePayload | Record<string, never>
 }
@@ -357,11 +376,14 @@ export function useFirewallResourceNames(
   }
 }
 
-async function createFirewallRule(
-  projectId: string,
+/**
+ * Creates a rule through `waf`: a project's WAF service, or the Admin API's
+ * stand-in for the Console's own rules (`adminPreview.waf()`).
+ */
+export async function createFirewallRule(
+  waf: Waf,
   input: CreateFirewallRuleInput,
 ) {
-  const waf = sdk.forProject(projectId).waf
   const ruleId = input.ruleId?.trim() || ID.unique()
   const base = {
     ruleId,
@@ -381,13 +403,7 @@ async function createFirewallRule(
     case WafRuleAction.Deny:
       return waf.createDenyRule(base)
     case WafRuleAction.Challenge:
-      // challengeType is optional; omit to let the API apply its default.
-      return waf.createChallengeRule({
-        ...base,
-        challengeType: input.challengeType?.trim() || undefined,
-        difficulty: input.difficulty,
-        ttl: input.ttl,
-      })
+      return waf.createChallengeRule({ ...base, ...challengeRuleFields(input) })
     case WafRuleAction.RateLimit:
       return waf.createRateLimitRule({
         ...base,
@@ -410,11 +426,11 @@ async function createFirewallRule(
   }
 }
 
-async function updateFirewallRule(
-  projectId: string,
+/** Updates a rule through `waf`; fields left undefined keep their stored value. */
+export async function updateFirewallRule(
+  waf: Waf,
   input: UpdateFirewallRuleInput,
 ) {
-  const waf = sdk.forProject(projectId).waf
   const base = {
     ruleId: input.ruleId,
     resourceType: input.resourceType,
@@ -433,12 +449,7 @@ async function updateFirewallRule(
     case WafRuleAction.Deny:
       return waf.updateDenyRule(base)
     case WafRuleAction.Challenge:
-      return waf.updateChallengeRule({
-        ...base,
-        challengeType: input.challengeType,
-        difficulty: input.difficulty,
-        ttl: input.ttl,
-      })
+      return waf.updateChallengeRule({ ...base, ...challengeRuleFields(input) })
     case WafRuleAction.RateLimit:
       return waf.updateRateLimitRule({
         ...base,
@@ -467,7 +478,7 @@ export function useCreateFirewallRule(projectId: string | null | undefined) {
   return useMutation({
     mutationFn: async (input: CreateFirewallRuleInput) => {
       if (!projectId) throw new Error('Project ID is required')
-      return createFirewallRule(projectId, input)
+      return createFirewallRule(sdk.forProject(projectId).waf, input)
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
@@ -485,7 +496,7 @@ export function useUpdateFirewallRule(projectId: string | null | undefined) {
   return useMutation({
     mutationFn: async (input: UpdateFirewallRuleInput) => {
       if (!projectId) throw new Error('Project ID is required')
-      return updateFirewallRule(projectId, input)
+      return updateFirewallRule(sdk.forProject(projectId).waf, input)
     },
     onSuccess: async (_data, variables) => {
       await queryClient.refetchQueries({
@@ -628,7 +639,7 @@ export function useSetFirewallAttackMode(
       if (!enabled) {
         if (!existing?.enabled) return existing
         const challenge = getRuleChallenge(existing)
-        return updateFirewallRule(projectId, {
+        return updateFirewallRule(sdk.forProject(projectId).waf, {
           ruleId: existing.$id,
           action: WafRuleAction.Challenge,
           enabled: false,
@@ -645,7 +656,7 @@ export function useSetFirewallAttackMode(
       const conditions = getAttackModeConditions()
       if (existing) {
         const challenge = getRuleChallenge(existing)
-        return updateFirewallRule(projectId, {
+        return updateFirewallRule(sdk.forProject(projectId).waf, {
           ruleId: existing.$id,
           action: WafRuleAction.Challenge,
           enabled: true,
@@ -660,7 +671,7 @@ export function useSetFirewallAttackMode(
         })
       }
 
-      return createFirewallRule(projectId, {
+      return createFirewallRule(sdk.forProject(projectId).waf, {
         ruleId: getAttackModeRuleId(normalizedResourceId),
         action: WafRuleAction.Challenge,
         resourceType,
@@ -837,9 +848,6 @@ export function useFirewallRuleImpactUnion(
   const isFetching = queries.some((query) => query.isFetching)
   const isError = enabled && queries.some((query) => query.isError)
   const error = queries.find((query) => query.error)?.error
-  const impactDataKey = queries
-    .map((query) => query.dataUpdatedAt ?? 0)
-    .join(',')
   const impact = useMemo(() => {
     if (!enabled || conditionSets.length === 0) return undefined
     const results = queries
@@ -847,7 +855,7 @@ export function useFirewallRuleImpactUnion(
       .filter((data): data is FirewallRuleImpactData => data != null)
     if (results.length !== conditionSets.length) return undefined
     return mergeFirewallRuleImpactUnion(results)
-  }, [enabled, conditionSets.length, impactDataKey, queries])
+  }, [enabled, conditionSets.length, queries])
 
   return {
     impact,
@@ -962,7 +970,8 @@ export function useFirewallConditionBreakdowns(
 /**
  * Prefetch a Firewall tab: the rules for its scope, the unfiltered total the
  * plan limit counts, the attack mode rule, and (in the background) traffic.
- * Call from the function, site and project settings Firewall tab loaders.
+ * Call from the function and site Firewall tab loaders, and the project
+ * Firewall page's API tab.
  */
 export async function prefetchFirewallTabData(
   queryClient: QueryClient,

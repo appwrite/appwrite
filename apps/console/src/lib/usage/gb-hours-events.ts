@@ -1,6 +1,7 @@
 import type { DateRange } from 'react-day-picker'
 import {
   fetchProjectUsageMetricsOverview,
+  USAGE_RESOURCE_BREAKDOWN_DIMENSIONS,
   type FetchUsageOverviewOptions,
   type UsageChartInterval,
   type UsageChartPoint,
@@ -14,11 +15,13 @@ import {
   formatGbHoursValue,
   mbSecondsToGbHours,
 } from '@/lib/usage/format-metric'
+import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
 
-/** Combined MB-seconds metrics that roll up to GB-hours (overview). */
+/** Combined MB-seconds metrics that roll up to GB-hours (overview), as billed. */
 export const GB_HOURS_MB_SECONDS_METRICS = [
   'executions.mbSeconds',
   'builds.mbSeconds',
+  'sandboxes.mbSeconds',
 ] as const
 
 /** Function execution and build MB-seconds rolled up to GB-hours. */
@@ -33,7 +36,25 @@ export const SITE_GB_HOURS_MB_SECONDS_METRICS = [
   'sites.builds.mbSeconds',
 ] as const
 
-const GB_HOURS_BREAKDOWN_DIMENSIONS = ['resourceId', 'resourceType'] as const
+/**
+ * Video encode MB-seconds. The videos worker publishes encode compute on the
+ * shared `executions.mbSeconds` counter tagged `service=videos`, so it is
+ * already part of the combined GB-hours total and is billed with it.
+ */
+export const VIDEO_GB_HOURS_MB_SECONDS_METRICS = [
+  'executions.mbSeconds',
+] as const
+
+/** Usage `service` tag the videos worker sets on its encode compute. */
+export const VIDEO_USAGE_SERVICE = 'videos' as const
+
+/**
+ * Sandbox run time in MB-seconds: Cloud charges every running sandbox a minute
+ * at a time at its size, and bills it as GB-hours with executions and builds.
+ */
+export const SANDBOX_GB_HOURS_MB_SECONDS_METRICS = [
+  'sandboxes.mbSeconds',
+] as const
 
 export type GbHoursChartPoint = UsageChartPoint
 export type GbHoursTopConsumer = UsageTopEndpoint
@@ -82,7 +103,7 @@ async function fetchGbHoursOverviewForMetrics(
     dateRange,
     metrics,
     interval,
-    GB_HOURS_BREAKDOWN_DIMENSIONS,
+    USAGE_RESOURCE_BREAKDOWN_DIMENSIONS,
     COMPUTE_BREAKDOWN_RESOURCE_LIMIT,
     options,
   )
@@ -137,6 +158,48 @@ export async function fetchProjectSiteGbHoursOverview(
     projectId,
     dateRange,
     SITE_GB_HOURS_MB_SECONDS_METRICS,
+    interval,
+    options,
+  )
+}
+
+/**
+ * Chart series for video encode compute. Encode events carry no `resourceId`,
+ * so there is no per-resource breakdown.
+ */
+export async function fetchProjectVideoGbHoursOverview(
+  projectId: string,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  options?: FetchUsageOverviewOptions,
+): Promise<ProjectGbHoursOverview> {
+  return fetchGbHoursOverviewForMetrics(
+    projectId,
+    dateRange,
+    VIDEO_GB_HOURS_MB_SECONDS_METRICS,
+    interval,
+    {
+      ...options,
+      includeBreakdown: false,
+      queries: buildUsageResourceFilterQueries({
+        queries: options?.queries,
+        service: VIDEO_USAGE_SERVICE,
+      }),
+    },
+  )
+}
+
+/** Chart series + per-sandbox breakdown of sandbox run time. */
+export async function fetchProjectSandboxGbHoursOverview(
+  projectId: string,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  options?: FetchUsageOverviewOptions,
+): Promise<ProjectGbHoursOverview> {
+  return fetchGbHoursOverviewForMetrics(
+    projectId,
+    dateRange,
+    SANDBOX_GB_HOURS_MB_SECONDS_METRICS,
     interval,
     options,
   )

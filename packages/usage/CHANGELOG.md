@@ -1,6 +1,80 @@
 # Changelog
 
-## 0.17.0 (unreleased) — utopia-php/database 8
+## Unreleased
+
+### Added
+
+- Gauges carry `parentInternalId`: the parent project's internal id when the
+  tenant is an environment, NULL otherwise. It is a gauge-only dimension with
+  a bloom_filter skip index; events have no such column, since callers already
+  store an environment's events under its parent. `migrate()` adds the column
+  and index to an existing gauges table without rewriting a part, and
+  `inspect()` reports them missing until it has.
+- A gauge batch names `parentInternalId` only when one of its rows sets it, so
+  a gauges table that does not have the column yet keeps taking batches that
+  leave it unset.
+- The Database adapter's collection appends the gauge-only column and index
+  after `type`, so a collection created by an earlier release keeps its order.
+- `ClickHouse::switchInsertedAtDefault(string $type)` changes `insertedAt`'s
+  default from `time` to `now64(3)`, so rows record when they reached the
+  table. It is a metadata change and rewrites no part. It refuses while any
+  part does not store the column, on the replica that answers or on any other
+  replica of the cluster, because such a part would take the switch time for
+  every row at its next merge. It returns `false` when the default is already
+  `now64(3)`, and `migrate()` never moves it back.
+- `ClickHouse::getInsertedAtBacklogAllReplicas(string $type)` lists the parts
+  without the column on every replica of the cluster the server's `{cluster}`
+  macro names, by replica and partition, through `clusterAllReplicas`. It
+  returns `null` when the server has no such macro and the table is not
+  replicated, and throws for a replicated table without one rather than
+  checking a single replica.
+
+### Fixed
+
+- The ClickHouse adapter sends a read (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`,
+  `EXISTS`, `EXPLAIN`) once more, on a new request, when its connection was
+  dropped (reset, refused, closed, broken pipe, empty reply). A read that
+  timed out is not sent again, so a heavy query does not double the load on a
+  server that is already slow.
+  A pooled keep-alive connection that the server closed while idle fails its
+  next request with "Connection reset by peer"; a caller that polls (such as
+  cloud's `task-usage-inserted-at`, every 30 s) met it on the first read after
+  each pause. Writes are still sent once, because a failed `INSERT` or `ALTER`
+  may have run.
+- `migrate()` no longer rebuilds a skip index over the whole table when it
+  drops another index that duplicates it. An extra index with the same column
+  and type as a defined one (such as an old `index-resource` beside
+  `index-resourceType`) is dropped, and the defined index is materialized only
+  when it was missing; a live, correct defined index is left as it is. Before,
+  the drop always came with a table-wide `MATERIALIZE INDEX`.
+
+## 0.18.0 — insertedAt
+
+### Added
+
+- The events and gauges tables carry `insertedAt DateTime64(3, 'UTC')`, when a
+  row reached the table, defaulting to `time`. `migrate()` adds it to new and
+  existing tables as a metadata-only change and never alters it afterwards, so
+  a default switched later stays switched. Parts written before the column
+  existed do not store it: reads evaluate the default, the row's own `time`.
+- `ClickHouse::materializeInsertedAt(string $type, ?string $partition = null)`
+  stores the column in those parts, as a mutation over one partition
+  (`202611`) or, without one, the whole table. Nothing calls it for you, and
+  it does not wait for the mutation.
+- `inspect()` reports `column.missing` for a table without `insertedAt`, and
+  `column.unmaterialized` with the partitions, parts and rows that do not
+  store it yet.
+- `ClickHouse::getInsertedAtBacklog(string $type)` returns the same as a list
+  of `partition`, `parts` and `rows`, oldest first, for a caller that drives
+  the materialization partition by partition; `null` when the table lacks the
+  column. It reads the replica that answers.
+
+Do not change the default to `now64()` until `inspect()` reports no
+`column.unmaterialized` for the table: a part that does not store the column
+reads the new default, and the next merge or mutation writes it, so every
+older row would be stamped with that moment for good.
+
+## 0.17.0 — utopia-php/database 10
 
 ### Added
 
@@ -10,6 +84,13 @@
   already could. `setup()` adds the column to an existing event table, and the
   daily materialized view still groups by resource identity, so billing sums
   every member.
+- `Usage::inspect()` reports where the storage differs from what `migrate()`
+  leaves, without changing it. The ClickHouse adapter lists missing tables,
+  missing or drifted columns and skip indexes, an index that duplicates a
+  defined one, a missing projection, the partitions whose parts a projection
+  has not been built for, and mutations that are unfinished or failing. It
+  does not compare retention or a projection's definition. Other adapters
+  report nothing.
 - `Usage::migrate()` brings an existing schema up to date (tables, the daily
   materialized view, columns, skip indexes and projections) without touching
   an existing table's retention. A table it creates carries the configured
@@ -20,6 +101,18 @@
 
 ### Fixed
 
+- A grouped event read filtered on `teamInternalId` is served by a
+  projection. The `resourceType` event projection now carries the team and
+  is named `p_by_resourceType_teamInternalId`. `migrate()` adds it to an
+  existing table, where it covers only parts written afterwards. Run
+  `ALTER TABLE <events> MATERIALIZE PROJECTION p_by_resourceType_teamInternalId`
+  once so older data is covered. On a large table run it one partition at a
+  time, newest first, by appending `IN PARTITION <partition>` (`202611` for
+  November 2026); without the clause every run rewrites the whole table.
+  Until a partition is materialized, its older and newer parts do not merge
+  with each other. The previous `p_by_resourceType` is left in
+  place and still serves reads without a team filter. Drop it by hand once
+  the new projection is materialized.
 - The Database adapter's `setup()` (and so `migrate()`) adds the attributes
   and indexes an existing `usage` collection lacks. It used to stop at the
   existing collection, so a column added to the schema never reached a
@@ -48,7 +141,7 @@
 
 ### Breaking
 
-- Requires PHP 8.5 and utopia-php/database 8. The Docker test image builds
+- Requires PHP 8.5 and utopia-php/database 10. The Docker test image builds
   on `php:8.5.8-cli-alpine`.
 
 ### Changed
@@ -67,10 +160,8 @@
 - The Database adapter compiles `contains()` through `containsString()`
   instead of the deprecated `contains()` factory. Matching is unchanged: a
   substring match on the column.
-- `utopia-php/database` is required as `^8.1.2` (was `^7.0.0`) and
-  `utopia-php/query` as `^0.7` (was `^0.6 || ^0.7`). `minimum-stability`
-  stays `stable`: every dependency, utopia-php/database 8.1.2 included, is
-  tagged.
+- `utopia-php/database` is required as `^10.3.1` (was `^7.0.0`) and
+  `utopia-php/query` as `^0.8.0` (was `^0.6 || ^0.7`).
 
 ## Unreleased — query 0.6.x builder
 

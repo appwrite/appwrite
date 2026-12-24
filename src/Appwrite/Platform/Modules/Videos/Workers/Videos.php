@@ -2,18 +2,28 @@
 
 namespace Appwrite\Platform\Modules\Videos\Workers;
 
+use Ahc\Jwt\JWT;
+use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Message\Video as VideoMessage;
 use Appwrite\Event\Message\VideoAction;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception as AppwriteException;
+use Appwrite\Platform\Modules\Compute\Specification;
 use Appwrite\Platform\Modules\Videos\Base;
 use Appwrite\Storage\Encryption;
 use Appwrite\Usage\Context;
 use Appwrite\Usage\Video as VideoUsage;
+use Appwrite\Utopia\Response\Model\Video as VideoModel;
+use Appwrite\Utopia\Response\Model\VideoCaption as VideoCaptionModel;
+use Appwrite\Utopia\Response\Model\VideoRendition as VideoRenditionModel;
 use Appwrite\Video\Dash as DashManifest;
 use Appwrite\Video\Uploader;
 use Captioning\Format\SubripFile;
+use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
+use Utopia\Client\Client;
 use Utopia\Compression\Algorithms\GZIP;
 use Utopia\Compression\Algorithms\Zstd;
 use Utopia\Compression\Compression;
@@ -29,6 +39,8 @@ use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Platform\Action;
+use Utopia\Psr7\Method;
+use Utopia\Psr7\Request\Factory as RequestFactory;
 use Utopia\Psr7\Stream;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
@@ -90,6 +102,54 @@ class Videos extends Action
     /** Packaged media segment length in seconds (HLS / DASH / CMAF). */
     private const SEGMENT_DURATION = 4;
 
+    /**
+     * H.264 quality under the profile's bitrate. utopia-php/video writes the
+     * profile's rate as -maxrate with a two-second -bufsize, so a rendition never
+     * streams above it, and the CRF decides how much of it a scene spends.
+     *
+     * At 22, smooth, dark or grainy pictures stopped at a quarter to a half of
+     * their profile and broke into blocks and banding (a 2160p rendition at
+     * 4 Mb/s of 16). 18 is about where x264 output stops looking lossy, so a
+     * detailed picture fills its profile and an easy one, like a screen
+     * recording, still stops well short of it instead of padding out to the cap.
+     */
+    private const H264_CRF = 18;
+
+    /**
+     * Encoder speed per _APP_VIDEOS_PRESET, as the libvpx-vp9 -cpu-used it maps
+     * to. The keys are the x264/x265 preset names, which H.264 and HEVC take as
+     * they are. `medium` is what every codec ran before the preset existed:
+     * the x264/x265 default and the VP9 format's own -cpu-used 2. libvpx stops
+     * getting faster above 5 in good-quality mode.
+     *
+     * At 720p from a 1080p source, `faster` used 34% less CPU than `medium` for
+     * H.264, 27% less for HEVC and 26% less for VP9, at the same bitrate and an
+     * SSIM within 0.004 of it.
+     */
+    private const PRESETS = [
+        'ultrafast' => 5,
+        'superfast' => 5,
+        'veryfast' => 5,
+        'faster' => 4,
+        'fast' => 3,
+        'medium' => 2,
+        'slow' => 1,
+        'slower' => 0,
+        'veryslow' => 0,
+        'placebo' => 0,
+    ];
+
+    private const PRESET = 'faster';
+
+    /**
+     * Sample rate every rendition's audio is written at. loudnorm works at
+     * 192 kHz and hands that on, so without a resample after it AAC picks the
+     * highest rate it supports and writes 96 kHz audio: more CPU for every
+     * filter and the encoder after it, and a rate some players refuse. Opus
+     * only takes 48 kHz.
+     */
+    private const SAMPLE_RATE = 48000;
+
     /** Seconds one embedded caption track may take to extract before it counts as failed. */
     private const SUBTITLE_TIMEOUT = 60;
 
@@ -118,6 +178,12 @@ class Videos extends Action
      * and caption passes that run before it.
      */
     private const PRESIGN_SLACK = 3600;
+
+    /** Longest an ephemeral API key is accepted for, which bounds a source read with one. */
+    private const KEY_SECONDS = 86400;
+
+    /** Seconds the API is given to answer for a source before it is copied instead. */
+    private const SOURCE_TIMEOUT = 10;
 
     /** Histogram bucket boundaries in seconds. */
     private const JOB_BUCKETS = [1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600];
@@ -150,6 +216,7 @@ class Videos extends Action
             ->inject('usage')
             ->inject('publisherForUsage')
             ->inject('telemetry')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -164,6 +231,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Telemetry $telemetry,
+        Keys $projectKeys,
     ): void {
         $payload = $message->getPayload();
 
@@ -211,13 +279,16 @@ class Videos extends Action
         $this->record($inflight, 1, ['action' => $action->value]);
 
         try {
-            match ($action) {
+            // A job never uses the nested lists. Skipped for the whole job, no
+            // read or write of a video, rendition or caption loads one.
+            $dbForProject->skipFilters(fn () => match ($action) {
                 VideoAction::Timeline => $this->timeline(
                     $dbForProject,
                     $deviceForFiles,
                     $deviceForVideos,
                     $queueForRealtime,
                     $project,
+                    $projectKeys,
                     $videoMessage,
                     $telemetry
                 ),
@@ -227,6 +298,7 @@ class Videos extends Action
                     $deviceForVideos,
                     $queueForRealtime,
                     $project,
+                    $projectKeys,
                     $videoMessage,
                     $telemetry
                 ),
@@ -238,10 +310,11 @@ class Videos extends Action
                     $usage,
                     $publisherForUsage,
                     $project,
+                    $projectKeys,
                     $videoMessage,
                     $telemetry
                 ),
-            };
+            }, APP_VIDEOS_SUBQUERIES);
         } finally {
             $this->record($inflight, -1, ['action' => $action->value]);
         }
@@ -256,6 +329,7 @@ class Videos extends Action
         Device $deviceForVideos,
         Realtime $queueForRealtime,
         Document $project,
+        Keys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -268,22 +342,23 @@ class Videos extends Action
         $outcome = 'error';
 
         try {
-            Console::info('Videos worker: timeline started for video ' . $video->getId());
-            // Compare-and-swap: only one updateDocuments may leave pending.
+            $this->log('Videos worker: timeline started for video ' . $video->getId());
+            // Compare-and-swap: only one lock may leave pending.
             // A deleted video or a stale redelivery updates nothing and stops
             // before download or tiling.
-            $updated = $dbForProject->updateDocuments(
+            $updated = Base::updateDocumentIf(
+                $dbForProject,
                 'videos',
+                $video->getId(),
+                [
+                    Query::equal('timelineStatus', [Base::STATUS_PENDING]),
+                ],
                 new Document([
                     'timelineStatus' => Base::STATUS_STARTED,
                     'timelineError' => null,
-                ]),
-                [
-                    Query::equal('$id', [$video->getId()]),
-                    Query::equal('timelineStatus', [Base::STATUS_PENDING]),
-                ]
+                ])
             );
-            if ($updated === 0) {
+            if ($updated === null) {
                 $current = $dbForProject->getDocument('videos', $video->getId());
                 $outcome = $current->isEmpty() ? 'halted' : 'duplicate';
                 return;
@@ -302,7 +377,7 @@ class Videos extends Action
                 \uniqid('', true)
             );
             $stage = 'download';
-            [$video, $inPath] = $this->prepareSource(
+            [$video, $inPath, $headers] = $this->prepareSource(
                 $dbForProject,
                 $deviceForFiles,
                 $deviceForVideos,
@@ -310,7 +385,7 @@ class Videos extends Action
                 $workspace,
                 $queueForRealtime,
                 $project,
-                $permissions,
+                $projectKeys,
                 $telemetry,
                 VideoAction::Timeline->value,
                 $stage
@@ -325,7 +400,7 @@ class Videos extends Action
                 $permissions
             );
 
-            $encoder = $this->encoder($this->timeout($video, 1));
+            $encoder = $this->encoder($this->timeout($video, 1), $headers);
 
             // Prefer dimensions over bitrate: many containers (VBR MKV, some DivX)
             // report width/height but leave bitrate as 0, and empty(0) is true in PHP.
@@ -416,7 +491,7 @@ class Videos extends Action
                     'image/jpeg'
                 );
 
-                // Relative to /v1/videos/{videoId}/timelines so the player resolves
+                // Relative to /v1/videos/{videoId}/timeline so the player resolves
                 // to /v1/videos/{videoId}/thumbnails/{thumbnailId}.
                 $urls[$fileName] = 'thumbnails/' . $thumbnail->getId();
             }
@@ -458,7 +533,7 @@ class Videos extends Action
                 $parked = $this->timelineStatus($dbForProject, $video, Base::STATUS_ERROR, $reason);
             } catch (\Throwable $park) {
                 // A bookkeeping failure must not replace the job failure.
-                Console::error('Videos worker: failed to park timeline for video ' . $video->getId() . ': ' . $park->getMessage());
+                $this->log('Videos worker: failed to park timeline for video ' . $video->getId() . ': ' . $park->getMessage(), 'error');
                 Span::add('error.park_failed', true);
                 $parked = $video;
             }
@@ -502,6 +577,7 @@ class Videos extends Action
         Device $deviceForVideos,
         Realtime $queueForRealtime,
         Document $project,
+        Keys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -533,21 +609,22 @@ class Videos extends Action
         $claimed = false;
 
         try {
-            // Compare-and-swap: only one updateDocuments may leave pending.
+            // Compare-and-swap: only one lock may leave pending.
             // A delete that wins while still pending removes the row, this
             // updates nothing, and the job stops before download.
-            $updated = $dbForProject->updateDocuments(
+            $updated = Base::updateDocumentIf(
+                $dbForProject,
                 'videosCaptions',
+                $caption->getId(),
+                [
+                    Query::equal('status', [Base::STATUS_PENDING]),
+                ],
                 new Document([
                     'status' => Base::STATUS_STARTED,
                     'error' => null,
-                ]),
-                [
-                    Query::equal('$id', [$caption->getId()]),
-                    Query::equal('status', [Base::STATUS_PENDING]),
-                ]
+                ])
             );
-            if ($updated === 0) {
+            if ($updated === null) {
                 $outcome = 'duplicate';
                 return;
             }
@@ -575,16 +652,12 @@ class Videos extends Action
 
             $stage = 'download';
             $phaseStart = \microtime(true);
-            $file = $this->resolveFile(
-                $dbForProject,
-                $caption->getAttribute('bucketId', ''),
-                $caption->getAttribute('fileId', '')
-            );
+            $file = $this->resolveFile($dbForProject, $caption);
             Span::add('caption.source_name', (string) $file->getAttribute('name', ''));
             Span::add('caption.source_path', (string) $file->getAttribute('path', ''));
             Span::add('caption.source_mime', (string) $file->getAttribute('mimeType', ''));
             Span::add('caption.source_size', (int) $file->getAttribute('sizeOriginal', 0));
-            $downloaded = $this->download($deviceForFiles, $file, $workspace['inDir']);
+            $downloaded = $this->download($deviceForFiles, $file, new Encryption($file, $project, $projectKeys), $workspace['inDir']);
             $ext = \strtolower(\pathinfo($downloaded, PATHINFO_EXTENSION));
             Span::add('caption.source_ext', $ext);
             $this->phase($telemetry, VideoAction::Caption->value, 'download', $phaseStart);
@@ -627,9 +700,11 @@ class Videos extends Action
                 $caption,
                 $captionPath,
                 $queueForRealtime,
-                $project,
-                $permissions
+                $project
             );
+            // The caption joins or updates the video's captions list. Purge
+            // before any listener reacts and re-reads the master manifest.
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
             $this->phase($telemetry, VideoAction::Caption->value, 'persist', $phaseStart);
             Span::add('caption.size', (int) $caption->getAttribute('size', 0));
             $outcome = 'ready';
@@ -656,6 +731,7 @@ class Videos extends Action
                             'error' => $reason,
                         ])
                     );
+                    $dbForProject->purgeCachedDocument('videos', $video->getId());
                     $this->notify(
                         $queueForRealtime,
                         $project,
@@ -669,7 +745,7 @@ class Videos extends Action
                     );
                 } catch (\Throwable $park) {
                     // A bookkeeping failure must not replace the job failure.
-                    Console::error('Videos worker: failed to park caption ' . $caption->getId() . ': ' . $park->getMessage());
+                    $this->log('Videos worker: failed to park caption ' . $caption->getId() . ': ' . $park->getMessage(), 'error');
                     Span::add('error.park_failed', true);
                 }
             }
@@ -710,6 +786,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Document $project,
+        Keys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -771,21 +848,22 @@ class Videos extends Action
             }
 
             // Compare-and-swap: concurrent coroutines can both see `pending`;
-            // only one updateDocuments may transition the row. Claim before
+            // only one lock may transition the row. Claim before
             // downloading so a duplicate redelivery never fetches the source.
-            $updated = $dbForProject->updateDocuments(
+            $updated = Base::updateDocumentIf(
+                $dbForProject,
                 'videosRenditions',
+                $rendition->getId(),
+                [
+                    Query::equal('status', [Base::STATUS_PENDING]),
+                ],
                 new Document([
                     'startedAt' => DateTime::now(),
                     'status' => Base::STATUS_STARTED,
                     'progress' => '0',
-                ]),
-                [
-                    Query::equal('$id', [$rendition->getId()]),
-                    Query::equal('status', [Base::STATUS_PENDING]),
-                ]
+                ])
             );
-            if ($updated === 0) {
+            if ($updated === null) {
                 // A sibling coroutine won the claim.
                 $outcome = 'duplicate';
                 $status = Base::STATUS_STARTED;
@@ -794,14 +872,19 @@ class Videos extends Action
 
             $rendition = $dbForProject->getDocument('videosRenditions', $rendition->getId());
             $claimed = true;
+            // The queued message carries the video as it was when the rendition
+            // was created; its read permissions may have been narrowed since.
+            $video = $dbForProject->getDocument('videos', $videoId);
+            $permissions = $this->readPermissions($video);
             Span::add('rendition.name', (string) $rendition->getAttribute('name', ''));
             Span::add('rendition.output', $output);
             Span::add('rendition.codec', $codec);
-            Console::info(
+            $this->log(
                 $tag . ' started as ' . $rendition->getAttribute('name', '')
                 . ' (' . $output . ', ' . $codec . ')'
             );
             $stage = 'download';
+            $this->log($tag . ' download start');
             $this->notify(
                 $queueForRealtime,
                 $project,
@@ -820,23 +903,24 @@ class Videos extends Action
                 Base::JOB_RENDITION,
                 $rendition->getId()
             );
-            [$video, $inPath] = $this->prepareSource(
+            [$video, $inPath, $headers] = $this->prepareSource(
                 $dbForProject,
                 $deviceForFiles,
                 $deviceForVideos,
-                $dbForProject->getDocument('videos', $videoId),
+                $video,
                 $workspace,
                 $queueForRealtime,
                 $project,
-                $permissions,
+                $projectKeys,
                 $telemetry,
                 VideoAction::Encode->value,
                 $stage
             );
+            $this->log($tag . ' download done');
 
             // Silent reporters: failures reach the span through the exception,
             // so the library must not print its own copy to stdout.
-            $probe = new FFprobe();
+            $probe = new FFprobe(protocols: Base::SOURCE_PROTOCOLS, formats: Base::SOURCE_FORMATS, options: Base::SOURCE_OPTIONS, headers: $headers);
             $probe->setReporter(new Silent());
             $timeout = $this->timeout(
                 $video,
@@ -845,12 +929,18 @@ class Videos extends Action
             );
             Span::add('encode.timeout', $timeout);
             $threads = $this->threads();
-            $packager = new Packager(new FFmpeg(timeout: $timeout, threads: $threads), probe: $probe, reporter: new Silent());
+            $packager = new Packager(
+                new FFmpeg(timeout: $timeout, threads: $threads, protocols: Base::SOURCE_PROTOCOLS, formats: Base::SOURCE_FORMATS, options: Base::SOURCE_OPTIONS, headers: $headers),
+                probe: $probe,
+                reporter: new Silent()
+            );
 
             $stage = 'probe';
+            $this->log($tag . ' probe start');
             if (!$packager->valid($inPath)) {
                 throw new AppwriteException(AppwriteException::VIDEO_NOT_VALID);
             }
+            $this->log($tag . ' probe done');
             $stage = 'encode';
 
             $representation = new Representation(
@@ -866,33 +956,53 @@ class Videos extends Action
             Span::add('encoder.name', $packager->getName());
             Span::add('encoder.threads', $threads);
 
-            Console::info($tag . ' encoding (timeout ' . $timeout . 's, ' . $threads . ' threads)');
+            $this->log($tag . ' conversion start');
+            $this->log($tag . ' encoding (timeout ' . $timeout . 's, ' . $threads . ' threads)');
 
             // Apply loudnorm only when the probe found an audio stream.
             // On inputs under 3s loudnorm falls back to a linear gain from the
             // integrated loudness, which is -inf for digital silence, so it
             // emits NaN samples that the AAC encoder rejects. The aeval stage
-            // maps those back to silence.
+            // maps those back to silence, and aresample brings the 192 kHz
+            // loudnorm works at back down (SAMPLE_RATE).
             $params = ['-dn', '-sn'];
+
+            // The adapter's thread count is written before the input, where
+            // ffmpeg applies it to the decoder alone. Left to itself the
+            // encoder starts a thread per CPU of the node, not of this
+            // container, and each one holds frames in memory.
+            if ($threads > 0) {
+                $params[] = '-threads';
+                $params[] = (string) $threads;
+            }
             if (\trim((string) $video->getAttribute('audioCodec', '')) !== '') {
                 $params[] = '-af';
-                $params[] = 'loudnorm=I=-14:TP=-1.5:LRA=11,aeval=if(isnan(val(ch))+isinf(val(ch))\,0\,val(ch)):c=same';
+                $params[] = 'loudnorm=I=-14:TP=-1.5:LRA=11,aeval=if(isnan(val(ch))+isinf(val(ch))\,0\,val(ch)):c=same,aresample=' . self::SAMPLE_RATE;
             }
 
+            $preset = $this->preset();
+            Span::add('encoder.preset', $preset);
+
+            // Written after the format's own defaults, so the VP9 speed replaces
+            // its -cpu-used 2. x264 and x265 apply a preset before any option
+            // given beside it, so -bf, -g and the CRF still hold.
             $format = match ($codec) {
                 Base::CODEC_HEVC => (new HEVC())
                     ->crf(22)
                     ->keyframe(2.0)
-                    ->params($params),
+                    ->params([...$params, '-preset', $preset]),
                 Base::CODEC_VP9 => (new VP9())
                     ->crf(32)
                     ->keyframe(2.0)
-                    ->params($params),
+                    ->params([...$params, '-cpu-used', (string) self::PRESETS[$preset]]),
+                // A 10-bit source would otherwise come out as 10-bit H.264,
+                // which browsers do not play and which nearly doubles the
+                // memory the encode needs.
                 default => (new X264())
-                    ->crf(22)
+                    ->crf(self::H264_CRF)
                     ->bframes(3)
                     ->keyframe(2.0)
-                    ->params($params),
+                    ->params([...$params, '-preset', $preset, '-pix_fmt', 'yuv420p']),
             };
 
             // FFmpeg writes each segment's duration only into a SegmentTimeline,
@@ -909,12 +1019,22 @@ class Videos extends Action
             $path = $deviceForVideos->getPath($video->getId())
                 . '/' . $rendition->getAttribute('name')
                 . '-' . $rendition->getId() . '/';
+            // Persist before the first segment write so a kill mid-upload still
+            // leaves a path the delete worker can remove.
+            $rendition = $dbForProject->updateDocument(
+                'videosRenditions',
+                $rendition->getId(),
+                new Document([
+                    'path' => $path,
+                ])
+            );
             // Segments go up while ffmpeg runs, from a coroutine of their own:
             // the hand-over never waits, so the store's time never counts
             // against the ffmpeg timeout, and scratch holds only the segments
             // the store has not taken yet.
             $uploader = new Uploader($deviceForVideos, $path);
             $uploader->start();
+            $this->log($tag . ' upload start');
 
             // The claim wrote '0'.
             $lastProgress = 0;
@@ -938,7 +1058,7 @@ class Videos extends Action
                         $wrote = true;
                         $uploader->take($written);
                     })
-                    ->on(Packager::PROGRESS, function (mixed $progress) use ($dbForProject, $queueForRealtime, $project, $permissions, &$rendition, &$lastProgress, &$halted, &$last, &$advancedAt, &$advancedTime) {
+                    ->on(Packager::PROGRESS, function (mixed $progress) use ($dbForProject, $queueForRealtime, $project, $videoId, &$permissions, &$rendition, &$lastProgress, &$halted, &$last, &$advancedAt, &$advancedTime) {
                         if (!$progress instanceof Progress) {
                             return;
                         }
@@ -984,6 +1104,7 @@ class Videos extends Action
                                 'progress' => (string) $percentage,
                             ])
                         );
+                        $permissions = $this->currentReadPermissions($dbForProject, $videoId);
                         $this->notify(
                             $queueForRealtime,
                             $project,
@@ -1016,7 +1137,7 @@ class Videos extends Action
             // pack() was the last reader; free a copied or decoded source before
             // persist/upload. A source read in place or over a URL is not ours.
             if (\str_starts_with($inPath, $workspace['inDir']) && \is_file($inPath) && !@\unlink($inPath)) {
-                Console::warning('Videos worker: failed to remove source after encode: ' . $inPath);
+                $this->log('Videos worker: failed to remove source after encode: ' . $inPath, 'warning');
                 Span::add('source.cleanup_failed', true);
             }
             if ($last !== null && $last->speed > 0) {
@@ -1047,10 +1168,10 @@ class Videos extends Action
             $stage = 'persist';
             $phaseStart = \microtime(true);
             // Drop any leftover segments from a previous attempt at the same id.
-            // deleteDocuments paginates internally, so a long rendition's >1000
-            // segment rows (a ~100-minute HLS ladder at 4s segments) are all
-            // removed, not just the first APP_LIMIT_SUBQUERY page.
-            $dbForProject->deleteDocuments('videosRenditionsSegments', [
+            // deleteMatchingDocuments pages internally, so a long rendition's
+            // >1000 segment rows (a ~100-minute HLS ladder at 4s segments)
+            // are all removed, not just the first APP_LIMIT_SUBQUERY page.
+            Base::deleteMatchingDocuments($dbForProject, 'videosRenditionsSegments', [
                 Query::equal('renditionInternalId', [$rendition->getSequence()]),
             ]);
 
@@ -1065,26 +1186,20 @@ class Videos extends Action
             Span::add('rendition.segments', \count($package->segments()));
             Span::add('rendition.files', \count($package->files()));
 
-            $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-            if (
-                $current->isEmpty()
-                || $current->getAttribute('status') !== Base::STATUS_STARTED
-            ) {
+            [$advanced, $current] = $this->advance($dbForProject, $rendition->getId(), Base::STATUS_STARTED, new Document(\array_filter([
+                'status' => Base::STATUS_ENDED,
+                'endedAt' => DateTime::now(),
+                'metadata' => $metadata,
+                'targetDuration' => $targetDuration,
+            ], fn ($value) => $value !== null)));
+            if (!$advanced) {
                 $outcome = 'halted';
                 $status = (string) $current->getAttribute('status', '');
                 return;
             }
-
-            $rendition = $dbForProject->updateDocument(
-                'videosRenditions',
-                $rendition->getId(),
-                new Document(\array_filter([
-                    'status' => Base::STATUS_ENDED,
-                    'endedAt' => DateTime::now(),
-                    'metadata' => $metadata,
-                    'targetDuration' => $targetDuration,
-                ], fn ($value) => $value !== null))
-            );
+            $rendition = $current;
+            $dbForProject->purgeCachedDocument('videos', $videoId);
+            $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
                 $queueForRealtime,
                 $project,
@@ -1097,42 +1212,36 @@ class Videos extends Action
                 $permissions
             );
 
-            Console::info($tag . ' conversion done');
+            $this->log($tag . ' conversion done');
 
             $stage = 'upload';
             $phaseStart = \microtime(true);
-            // Every segment went through the uploader, init and last ones included:
-            // the final scan inside pack() reports them all, and no output writes
-            // manifests. This only waits for the store to take what was still queued
-            // when ffmpeg exited.
+            // Upload already ran for the whole encode. Every segment went through
+            // the uploader, init and last ones included: the final scan inside
+            // pack() reports them all, and no output writes manifests. This only
+            // waits for the store to take what was still queued when ffmpeg exited.
             $storageBytes = $uploader->finish();
             $this->phase($telemetry, VideoAction::Encode->value, 'upload', $phaseStart);
             Span::add('rendition.size', $storageBytes);
-            Console::info($tag . ' upload done');
+            $this->log($tag . ' upload done');
 
             $stage = 'finalize';
-            $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-            if (
-                $current->isEmpty()
-                || $current->getAttribute('status') !== Base::STATUS_ENDED
-            ) {
+            $this->log($tag . ' finalize start');
+            [$advanced, $current] = $this->advance($dbForProject, $rendition->getId(), Base::STATUS_ENDED, new Document([
+                'status' => Base::STATUS_READY,
+                'progress' => '100',
+                // Retained bytes. The usage event is skipped; StatsResources
+                // sums this column into the videos.storage gauge.
+                'size' => $storageBytes,
+            ]));
+            if (!$advanced) {
                 $outcome = 'halted';
                 $status = (string) $current->getAttribute('status', '');
                 return;
             }
-
-            $rendition = $dbForProject->updateDocument(
-                'videosRenditions',
-                $rendition->getId(),
-                new Document([
-                    'status' => Base::STATUS_READY,
-                    'path' => $path,
-                    'progress' => '100',
-                    // Retained bytes. The usage event is skipped; StatsResources
-                    // sums this column into the videos.storage gauge.
-                    'size' => $storageBytes,
-                ])
-            );
+            $rendition = $current;
+            $dbForProject->purgeCachedDocument('videos', $videoId);
+            $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
                 $queueForRealtime,
                 $project,
@@ -1146,7 +1255,7 @@ class Videos extends Action
             );
             $outcome = 'ready';
             $status = Base::STATUS_READY;
-            Console::info($tag . ' ready');
+            $this->log($tag . ' ready');
         } catch (\Throwable $th) {
             $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
             // The progress listener stopped ffmpeg because the row left `started`.
@@ -1178,6 +1287,8 @@ class Videos extends Action
                             'error' => $reason,
                         ])
                     );
+                    $dbForProject->purgeCachedDocument('videos', $videoId);
+                    $permissions = $this->currentReadPermissions($dbForProject, $videoId);
                     $this->notify(
                         $queueForRealtime,
                         $project,
@@ -1192,7 +1303,7 @@ class Videos extends Action
                     $status = Base::STATUS_ERROR;
                 } catch (\Throwable $park) {
                     // A bookkeeping failure must not replace the job failure.
-                    Console::error('Videos worker: failed to park rendition ' . $rendition->getId() . ': ' . $park->getMessage());
+                    $this->log('Videos worker: failed to park rendition ' . $rendition->getId() . ': ' . $park->getMessage(), 'error');
                     Span::add('error.park_failed', true);
                 }
             }
@@ -1260,10 +1371,11 @@ class Videos extends Action
                         $project,
                         $publisherForUsage,
                         $storageBytes,
-                        $computeMs
+                        $computeMs,
+                        $this->specification()
                     );
                 } catch (\Throwable $th) {
-                    Console::error('Failed to publish video usage for ' . $tag . ': ' . $th->getMessage());
+                    $this->log('Failed to publish video usage for ' . $tag . ': ' . $th->getMessage(), 'error');
                     Span::add('usage.publish_failed', true);
                 }
             }
@@ -1275,7 +1387,7 @@ class Videos extends Action
                 try {
                     $deviceForVideos->delete($path, true);
                 } catch (\Throwable $th) {
-                    Console::warning('Videos worker: failed to remove partial rendition ' . $path . ': ' . $th->getMessage());
+                    $this->log('Videos worker: failed to remove partial rendition ' . $path . ': ' . $th->getMessage(), 'warning');
                     Span::add('rendition.cleanup_failed', true);
                 }
             }
@@ -1305,7 +1417,16 @@ class Videos extends Action
             if (\str_starts_with($detail, $srtPath)) {
                 $detail = \ltrim(\substr($detail, \strlen($srtPath)));
             }
-            throw new AppwriteException(AppwriteException::VIDEO_CAPTION_NOT_VALID, 'Caption ' . $detail, previous: $th);
+            // Files without a .srt or .vtt extension land here too, so name both
+            // accepted formats rather than the library's "not a proper .srt file".
+            if (\str_starts_with($detail, 'is not a proper .srt file')) {
+                $detail = \ltrim(\substr($detail, \strlen('is not a proper .srt file')), ' .');
+            }
+            $message = 'Caption is not a valid SubRip (.srt) or WebVTT (.vtt) file';
+            if ($detail !== '') {
+                $message .= ': ' . \trim($detail, '() ');
+            }
+            throw new AppwriteException(AppwriteException::VIDEO_CAPTION_NOT_VALID, $message, previous: $th);
         }
         $webvtt->build();
         $webvtt->save($vttPath);
@@ -1381,8 +1502,6 @@ class Videos extends Action
 
     /**
      * Write a staged WebVTT file as the caption's single segment and mark ready.
-     *
-     * @param array<string> $permissions
      */
     private function persistCaptionVtt(
         Database $dbForProject,
@@ -1391,10 +1510,9 @@ class Videos extends Action
         Document $caption,
         string $vttPath,
         Realtime $queueForRealtime,
-        Document $project,
-        array $permissions
+        Document $project
     ): Document {
-        $dbForProject->deleteDocuments('videosCaptionsSegments', [
+        Base::deleteMatchingDocuments($dbForProject, 'videosCaptionsSegments', [
             Query::equal('captionInternalId', [$caption->getSequence()]),
         ]);
 
@@ -1435,6 +1553,8 @@ class Videos extends Action
                 'size' => $bytes,
             ])
         );
+        $dbForProject->purgeCachedDocument('videosCaptions', $caption->getId());
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
         $this->notify(
             $queueForRealtime,
             $project,
@@ -1444,7 +1564,7 @@ class Videos extends Action
                 'videoId' => $caption->getAttribute('videoId', $video->getId()),
                 'captionId' => $caption->getId(),
             ],
-            $permissions
+            $this->currentReadPermissions($dbForProject, $video->getId())
         );
 
         return $caption;
@@ -1459,7 +1579,6 @@ class Videos extends Action
      * returns false so the caller can release `captionsExtracted` and a later
      * job can retry. Tracks already stored are reused instead of inserted again.
      *
-     * @param array<string> $permissions
      * @return bool True when every text track was stored or permanently skipped
      */
     private function extractEmbeddedCaptions(
@@ -1471,7 +1590,6 @@ class Videos extends Action
         Encoder $encoder,
         Realtime $queueForRealtime,
         Document $project,
-        array $permissions,
         Telemetry $telemetry
     ): bool {
         try {
@@ -1600,13 +1718,14 @@ class Videos extends Action
                         $queueForRealtime,
                         $project,
                         $caption,
-                        'videos.[videoId].captions.[captionId].update',
+                        'videos.[videoId].captions.[captionId].create',
                         [
                             'videoId' => $video->getId(),
                             'captionId' => $caption->getId(),
                         ],
-                        $permissions
+                        $this->currentReadPermissions($dbForProject, $video->getId())
                     );
+                    $dbForProject->purgeCachedDocument('videos', $video->getId());
                 }
 
                 $this->persistCaptionVtt(
@@ -1616,8 +1735,7 @@ class Videos extends Action
                     $caption,
                     $vttPath,
                     $queueForRealtime,
-                    $project,
-                    $permissions
+                    $project
                 );
                 $registered++;
                 $this->record($extracted, 1, ['result' => 'registered', 'codec' => $codec]);
@@ -1650,11 +1768,12 @@ class Videos extends Action
                                     'videoId' => $video->getId(),
                                     'captionId' => $caption->getId(),
                                 ],
-                                $permissions
+                                $this->currentReadPermissions($dbForProject, $video->getId())
                             );
+                            $dbForProject->purgeCachedDocument('videos', $video->getId());
                         } catch (\Throwable $park) {
                             // The failed extract or registration owns warning.message.
-                            Console::error('Videos worker: failed to park embedded caption ' . $caption->getId() . ': ' . $park->getMessage());
+                            $this->log('Videos worker: failed to park embedded caption ' . $caption->getId() . ': ' . $park->getMessage(), 'error');
                             Span::add('captions.error.park_failed', true);
                         }
                     }
@@ -1689,8 +1808,9 @@ class Videos extends Action
                         'videoId' => $video->getId(),
                         'captionId' => $caption->getId(),
                     ],
-                    $permissions
+                    $this->currentReadPermissions($dbForProject, $video->getId())
                 );
+                $dbForProject->purgeCachedDocument('videos', $video->getId());
                 Span::add('captions.default.id', $caption->getId());
                 break;
             }
@@ -1831,13 +1951,12 @@ class Videos extends Action
     }
 
     /**
-     * Download the storage file into the job directory, probe metadata once,
-     * and extract embedded captions. A failed extract clears captionsExtracted
-     * so a later job can retry.
+     * Find where the source is read from, copying it into the job directory
+     * only when it must be, probe metadata once, and extract embedded captions.
+     * A failed extract clears captionsExtracted so a later job can retry.
      *
      * @param array{basePath: string, inDir: string, outDir: string} $workspace
-     * @param array<string> $permissions
-     * @return array{0: Document, 1: string}
+     * @return array{0: Document, 1: string, 2: array<string, string>} the video, the path or URL of its source, and the headers a URL is requested with
      */
     private function prepareSource(
         Database $dbForProject,
@@ -1847,7 +1966,7 @@ class Videos extends Action
         array $workspace,
         Realtime $queueForRealtime,
         Document $project,
-        array $permissions,
+        Keys $projectKeys,
         Telemetry $telemetry,
         string $action,
         string &$stage
@@ -1858,11 +1977,7 @@ class Videos extends Action
 
         $stage = 'download';
         $phaseStart = \microtime(true);
-        $file = $this->resolveFile(
-            $dbForProject,
-            $video->getAttribute('bucketId', ''),
-            $video->getAttribute('fileId', '')
-        );
+        $file = $this->resolveFile($dbForProject, $video);
         Span::add('source.name', (string) $file->getAttribute('name', ''));
         Span::add('source.path', (string) $file->getAttribute('path', ''));
         Span::add('source.mime', (string) $file->getAttribute('mimeType', ''));
@@ -1871,17 +1986,23 @@ class Videos extends Action
         Span::add('source.compression', (string) $file->getAttribute('algorithm', Compression::NONE));
         // A copy can take as long as the file is large, and the span is printed
         // only when the job ends.
-        Console::info(
+        $this->log(
             'Reading video ' . $video->getId() . ' of project ' . $project->getId()
             . ' for ' . $action . ' (' . (int) $file->getAttribute('sizeOriginal', 0) . ' bytes)'
         );
-        $inPath = $this->source($deviceForFiles, $file, $workspace['inDir']);
+        [$inPath, $headers, $read, $why] = $this->source($deviceForFiles, $file, $project, new Encryption($file, $project, $projectKeys), $workspace['inDir']);
+        Span::add('source.read', $read);
+        Span::add('source.reason', $why);
+        $this->log(
+            'Read video ' . $video->getId() . ' of project ' . $project->getId()
+            . ' via ' . $read . ': ' . $why
+        );
         $this->phase($telemetry, $action, 'download', $phaseStart);
 
         if ((int) $video->getAttribute('duration', 0) <= 0) {
             $stage = 'probe';
             $phaseStart = \microtime(true);
-            $video = $this->probe($dbForProject, $video, $inPath);
+            $video = $this->probe($dbForProject, $video, $inPath, $this->encoder(headers: $headers));
             $this->phase($telemetry, $action, 'probe', $phaseStart);
             $this->notify(
                 $queueForRealtime,
@@ -1889,7 +2010,7 @@ class Videos extends Action
                 $video,
                 'videos.[videoId].update',
                 ['videoId' => $video->getId()],
-                $permissions
+                $this->currentReadPermissions($dbForProject, $video->getId())
             );
         }
 
@@ -1904,16 +2025,17 @@ class Videos extends Action
         if (!$video->getAttribute('captionsExtracted', false)) {
             // Claim before extract so two jobs cannot register the same tracks.
             // Release the claim unless extraction finishes, so a later job retries.
-            $claimed = $dbForProject->updateDocuments(
+            $claimed = Base::updateDocumentIf(
+                $dbForProject,
                 'videos',
-                new Document(['captionsExtracted' => true]),
+                $video->getId(),
                 [
-                    Query::equal('$id', [$video->getId()]),
                     Query::equal('captionsExtracted', [false]),
-                ]
+                ],
+                new Document(['captionsExtracted' => true])
             );
 
-            if ($claimed > 0) {
+            if ($claimed !== null) {
                 $stage = 'captions';
                 $phaseStart = \microtime(true);
                 $extracted = false;
@@ -1924,10 +2046,9 @@ class Videos extends Action
                         $video,
                         $inPath,
                         $workspace['outDir'],
-                        $this->encoder(),
+                        $this->encoder(headers: $headers),
                         $queueForRealtime,
                         $project,
-                        $permissions,
                         $telemetry
                     );
                 } catch (\Throwable $th) {
@@ -1937,13 +2058,14 @@ class Videos extends Action
                 }
 
                 if (!$extracted) {
-                    $dbForProject->updateDocuments(
+                    Base::updateDocumentIf(
+                        $dbForProject,
                         'videos',
-                        new Document(['captionsExtracted' => false]),
+                        $video->getId(),
                         [
-                            Query::equal('$id', [$video->getId()]),
                             Query::equal('captionsExtracted', [true]),
-                        ]
+                        ],
+                        new Document(['captionsExtracted' => false])
                     );
                 }
 
@@ -1953,7 +2075,7 @@ class Videos extends Action
             }
         }
 
-        return [$video, $inPath];
+        return [$video, $inPath, $headers];
     }
 
     private function cleanup(string $basePath): void
@@ -1968,22 +2090,32 @@ class Videos extends Action
         // A sweep removing the same tree at the same time fails the walk but
         // leaves nothing behind, which is all that matters here.
         if (!(new Local(\rtrim($root, '/')))->deletePath(\substr($basePath, \strlen($root))) && \is_dir($basePath)) {
-            Console::error('Failed removing files from [' . $basePath . ']');
+            $this->log('Failed removing files from [' . $basePath . ']', 'error');
             Span::add('workspace.cleanup_failed', true);
         }
     }
 
-    private function resolveFile(Database $dbForProject, string $bucketId, string $fileId): Document
+    /**
+     * Load the source file a video or caption was created from.
+     *
+     * Bucket and file IDs can be reused once deleted, so the documents found
+     * under them must still carry the internal IDs recorded when access was
+     * checked; anything else is a different file and is treated as missing.
+     * Files uploaded before buckets' internal IDs were recorded on them leave
+     * the bucket's empty, so only a recorded one is compared.
+     */
+    private function resolveFile(Database $dbForProject, Document $source): Document
     {
-        $bucket = $dbForProject->getDocument('buckets', $bucketId);
+        $bucket = $dbForProject->getDocument('buckets', (string) $source->getAttribute('bucketId', ''));
+        $bucketInternalId = (string) $source->getAttribute('bucketInternalId', '');
 
-        if ($bucket->isEmpty()) {
+        if ($bucket->isEmpty() || ($bucketInternalId !== '' && (string) $bucket->getSequence() !== $bucketInternalId)) {
             throw new AppwriteException(AppwriteException::STORAGE_BUCKET_NOT_FOUND);
         }
 
-        $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId);
+        $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), (string) $source->getAttribute('fileId', ''));
 
-        if ($file->isEmpty()) {
+        if ($file->isEmpty() || (string) $file->getSequence() !== (string) $source->getAttribute('fileInternalId', '')) {
             throw new AppwriteException(AppwriteException::STORAGE_FILE_NOT_FOUND);
         }
 
@@ -1993,24 +2125,86 @@ class Videos extends Action
     /**
      * Where ffmpeg reads a video source from, copying it only when it must.
      *
-     * Encrypted or compressed uploads are decoded into the workspace: a
-     * segmented file in segments, straight to disk; an older one whole.
-     * Otherwise a local device's file is read where it is,
-     * and an S3 device's through a presigned URL that ffmpeg range-reads, so the
-     * workspace never holds a copy. The URL is a credential: it is kept off
+     * A file encrypted in segments is read through the Storage download
+     * endpoint, which decrypts just the segments each range covers. One
+     * encrypted or compressed any other way is decoded whole into the
+     * workspace. Otherwise a local device's file is read where it is, and an
+     * S3 device's through a presigned URL. ffmpeg range-reads either URL, so
+     * the workspace never holds a copy. Both carry a credential: the presigned
+     * URL in its query, the endpoint in the returned headers. They are kept off
      * spans, logs and stored errors, and only `source.path` is recorded. An
-     * encode the URL cannot outlive is copied instead.
+     * encode the credential cannot outlive is copied instead.
+     *
+     * @return array{string, array<string, string>, string, string} the path or URL, the headers a URL is requested with, how it is read (appwrite, s3, local or copy), and why
      */
-    private function source(Device $deviceForFiles, Document $file, string $inDir): string
+    private function source(Device $deviceForFiles, Document $file, Document $project, Encryption $encryption, string $inDir): array
     {
         $fullPath = (string) $file->getAttribute('path', '');
         $encoded = !empty($file->getAttribute('openSSLCipher'))
             || $file->getAttribute('algorithm', Compression::NONE) !== Compression::NONE;
         $device = $deviceForFiles instanceof TelemetryDevice ? $deviceForFiles->getDevice() : $deviceForFiles;
 
-        if ($encoded || (!$device instanceof Local && !$device instanceof S3)) {
-            Span::add('source.read', 'copy');
-            return $this->download($deviceForFiles, $file, $inDir);
+        // The credential has to outlive the longest encode the timeout allows,
+        // plus the probe and caption passes before it. A timeout of 0 leaves
+        // that encode unbounded, so it is copied: a credential that expires
+        // mid-read fails a later range request. Clamping the lifetime instead
+        // would hide the same gap.
+        $cap = $this->cap();
+        $expires = $cap + self::PRESIGN_SLACK;
+
+        // Why the source is copied, when it is.
+        $compression = (string) $file->getAttribute('algorithm', Compression::NONE);
+        $why = match (true) {
+            !$encoded => '',
+            empty($file->getAttribute('openSSLCipher')) => 'compressed with ' . $compression,
+            $compression !== Compression::NONE => 'encrypted, and compressed with ' . $compression,
+            default => 'encrypted whole, not in segments',
+        };
+
+        if ($encryption->isSegmented()) {
+            // The host the API answers on from inside the network; none means
+            // the worker has no way to reach it.
+            $host = System::getEnv('_APP_MIGRATION_HOST', '');
+            $why = match (true) {
+                $host === '' => 'encrypted in segments, and no API host is set',
+                $cap <= 0 => 'encrypted in segments, and no encode timeout bounds an API key',
+                $expires > self::KEY_SECONDS => 'encrypted in segments, and the encode timeout outlasts an API key',
+                default => '',
+            };
+
+            if ($why === '') {
+                $url = 'http://' . $host . '/v1/storage/buckets/' . $file->getAttribute('bucketId')
+                    . '/files/' . $file->getId() . '/download';
+                // A key is only taken with the project it was issued for named beside it.
+                $headers = [
+                    'X-Appwrite-Project' => $project->getId(),
+                    'X-Appwrite-Key' => $this->key($project, $expires),
+                ];
+
+                $refusal = $this->refusal($url, $headers);
+                if ($refusal === '') {
+                    return [$url, $headers, 'appwrite', 'encrypted in segments, decrypted by the API range by range'];
+                }
+
+                // The API can refuse a project the worker may still read for:
+                // one that is paused, over a limit, or behind its own rules.
+                // Said now, as the copy that follows can take a while.
+                Span::add('source.fallback', true);
+                $this->log(
+                    'Storage API did not serve file ' . $file->getId() . ' of project ' . $project->getId()
+                    . ' (' . $refusal . '), copying it instead',
+                    'warning'
+                );
+                $why = 'encrypted in segments, and the API did not serve it: ' . $refusal;
+            }
+        }
+
+        if ($encoded) {
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', $why];
+        }
+
+        if (!$device instanceof Local && !$device instanceof S3) {
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', 'its device is neither local nor S3'];
         }
 
         if (!$deviceForFiles->exists($fullPath)) {
@@ -2019,33 +2213,77 @@ class Videos extends Action
         }
 
         if ($device instanceof Local) {
-            Span::add('source.read', 'local');
-            return $fullPath;
+            return [$fullPath, [], 'local', 'stored as is on a local device'];
         }
 
-        // The URL has to outlive the longest encode the timeout allows, plus
-        // the probe and caption passes before it. A timeout of 0 leaves that
-        // encode unbounded, and SigV4 will not sign past 7 days, so either
-        // case is copied: a URL that expires mid-read fails a later range
-        // request. Clamping the lifetime instead would hide the same gap.
-        $cap = $this->cap();
-        $expires = $cap + self::PRESIGN_SLACK;
-        if ($cap > 0 && $expires <= S3::MAX_PRESIGN_SECONDS) {
-            Span::add('source.read', 'url');
-
-            return $device->getPresignedUrl($fullPath, $expires);
+        if ($cap <= 0) {
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', 'no encode timeout bounds a presigned URL'];
         }
 
-        Span::add('source.read', 'copy');
+        // SigV4 will not sign past 7 days.
+        if ($expires > S3::MAX_PRESIGN_SECONDS) {
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', 'the encode timeout outlasts a presigned URL'];
+        }
 
-        return $this->download($deviceForFiles, $file, $inDir);
+        return [$device->getPresignedUrl($fullPath, $expires), [], 's3', 'stored as is on S3'];
+    }
+
+    /**
+     * An API key for this job alone: it reads files, for as long as the job may
+     * run, and its requests are not counted as the project's traffic.
+     */
+    private function key(Document $project, int $seconds): string
+    {
+        $jwt = new JWT(SigningKey::current(), 'HS256', $seconds, 0);
+
+        return API_KEY_EPHEMERAL . '_' . $jwt->encode([
+            Key::PURPOSE_CLAIM => Key::PURPOSE,
+            'projectId' => $project->getId(),
+            'projectSequence' => $project->getSequence(),
+            'disabledMetrics' => [
+                METRIC_NETWORK_REQUESTS,
+                METRIC_NETWORK_INBOUND,
+                METRIC_NETWORK_OUTBOUND,
+            ],
+            'scopes' => ['files.read'],
+        ]);
+    }
+
+    /**
+     * Why the API does not answer a range of the source, asked for its first
+     * byte: its status and error type, or the failure to reach it. Empty when
+     * it does.
+     *
+     * @param array<string, string> $headers
+     */
+    private function refusal(string $url, array $headers): string
+    {
+        try {
+            $response = (new Client(new CurlAdapter()))
+                ->withConnectTimeout(self::SOURCE_TIMEOUT)
+                ->withTimeout(self::SOURCE_TIMEOUT)
+                ->withHeaders([...$headers, 'Range' => 'bytes=0-0'])
+                ->sendRequest((new RequestFactory())->createRequest(Method::GET, $url));
+        } catch (\Throwable $error) {
+            // The class alone: a transport message can quote the request.
+            return 'request failed with ' . $error::class;
+        }
+
+        if ($response->getStatusCode() === 206) {
+            return '';
+        }
+
+        $body = \json_decode((string) $response->getBody(), true);
+        $type = \is_array($body) && \is_string($body['type'] ?? null) ? ' ' . $body['type'] : '';
+
+        return 'status ' . $response->getStatusCode() . $type;
     }
 
     /**
      * Download a Storage file into a local temp directory, decrypting and
      * decompressing when needed. Returns the absolute local path.
      */
-    private function download(Device $deviceForFiles, Document $file, string $inDir): string
+    private function download(Device $deviceForFiles, Document $file, Encryption $encryption, string $inDir): string
     {
         $fullPath = $file->getAttribute('path', '');
         $basename = \basename($fullPath);
@@ -2070,7 +2308,6 @@ class Videos extends Action
             return $localPath;
         }
 
-        $encryption = new Encryption($file);
         if ($encryption->isSegmented()) {
             // Decrypted segment by segment straight into the workspace, so a
             // source of any size is never held whole in memory.
@@ -2184,6 +2421,9 @@ class Videos extends Action
         $longest = 0.0;
         $declared = 0.0;
         $streams = [];
+        // One insert per batch rather than one round trip per segment: a
+        // two-hour rendition at 4s segments has 1800 rows.
+        $rows = [];
 
         foreach ($package->variants() as $index => $variant) {
             $streamId = $index;
@@ -2198,7 +2438,8 @@ class Videos extends Action
                     $longest = $segment->duration;
                 }
 
-                $dbForProject->createDocument('videosRenditionsSegments', new Document(\array_filter([
+                $rows[] = new Document(\array_filter([
+                    '$id' => Id::unique(),
                     'renditionId' => $rendition->getId(),
                     'renditionInternalId' => $rendition->getSequence(),
                     'streamId' => $streamId,
@@ -2210,8 +2451,15 @@ class Videos extends Action
                         ? DashManifest::duration($segment->duration)
                         : null,
                     'isInit' => $segment->init ? 1 : 0,
-                ], fn ($value) => $value !== null)));
+                    // Bytes of this segment on the videos device, taken before
+                    // the file left scratch.
+                    'size' => $segment->size,
+                ], fn ($value) => $value !== null));
             }
+        }
+
+        if ($rows !== []) {
+            $dbForProject->createDocuments('videosRenditionsSegments', $rows);
         }
 
         $targetDuration = $longest > 0
@@ -2224,6 +2472,8 @@ class Videos extends Action
                 $targetDuration = (string) (int) \ceil((float) $metaTarget);
             }
         }
+
+        $dbForProject->purgeCachedDocument('videosRenditions', $rendition->getId());
 
         return match ($output) {
             Base::OUTPUT_HLS => [['hls' => $streams], $targetDuration],
@@ -2384,15 +2634,22 @@ class Videos extends Action
 
     /**
      * @param int $timeout Seconds an ffmpeg run may take; 0 disables the limit.
+     * @param array<string, string> $headers Headers a source read from the API is requested with.
      */
-    private function encoder(int $timeout = 0): Encoder
+    private function encoder(int $timeout = 0, array $headers = []): Encoder
     {
         // Silent reporters: failures reach the span through the exception, so
         // the library must not print its own copy to stdout.
-        $probe = new FFprobe();
+        // Sources are user uploads: only plain media containers, opened from
+        // the workspace or a presigned URL, so nothing in them is followed.
+        $probe = new FFprobe(protocols: Base::SOURCE_PROTOCOLS, formats: Base::SOURCE_FORMATS, options: Base::SOURCE_OPTIONS, headers: $headers);
         $probe->setReporter(new Silent());
 
-        return new Encoder(new FFmpeg(timeout: $timeout, threads: $this->threads()), $probe, new Silent());
+        return new Encoder(
+            new FFmpeg(timeout: $timeout, threads: $this->threads(), protocols: Base::SOURCE_PROTOCOLS, formats: Base::SOURCE_FORMATS, options: Base::SOURCE_OPTIONS, headers: $headers),
+            $probe,
+            new Silent()
+        );
     }
 
     /**
@@ -2402,6 +2659,59 @@ class Videos extends Action
     private function threads(): int
     {
         return (int) System::getEnv('_APP_VIDEOS_THREADS', '4');
+    }
+
+    /**
+     * Encoder speed preset from _APP_VIDEOS_PRESET, one of the PRESETS keys.
+     * Anything else, a typo included, encodes at the default.
+     */
+    private function preset(): string
+    {
+        $preset = \strtolower(\trim(System::getEnv('_APP_VIDEOS_PRESET', self::PRESET)));
+
+        return isset(self::PRESETS[$preset]) ? $preset : self::PRESET;
+    }
+
+    /**
+     * Encode size billed as executions.mbSeconds with service videos: the
+     * container's effective memory (MiB) and CPU, capped by the catalog row
+     * for `_APP_VIDEOS_SPECIFICATION` so unbounded workers do not bill the host.
+     *
+     * @return array{memory: int, cpus: float}
+     */
+    private function specification(): array
+    {
+        $measuredMemory = System::getMemory();
+        $measuredCpus = System::getCPU();
+        // Strictly less than the host total means a cgroup limit is in effect.
+        // Equal means unlimited (or a limit equal to the host), so not "from the container".
+        $memoryFromContainer = $measuredMemory < System::getMemoryTotal();
+        $cpusFromContainer = $measuredCpus < (float) System::getCPUCores();
+
+        $billed = VideoUsage::encodeSpecification(
+            System::getEnv('_APP_VIDEOS_SPECIFICATION', Specification::S_4VCPU_4GB),
+            $measuredMemory,
+            $measuredCpus,
+        );
+
+        $this->log(\sprintf(
+            'Encode bill size: memory=%dMiB (measured=%dMiB, fromContainer=%s) cpus=%g (measured=%g, fromContainer=%s)',
+            $billed['memory'],
+            $measuredMemory,
+            $memoryFromContainer ? 'yes' : 'no',
+            $billed['cpus'],
+            $measuredCpus,
+            $cpusFromContainer ? 'yes' : 'no',
+        ));
+
+        Span::add('encode.bill.memory', $billed['memory']);
+        Span::add('encode.bill.cpus', $billed['cpus']);
+        Span::add('encode.bill.measured_memory', $measuredMemory);
+        Span::add('encode.bill.measured_cpus', $measuredCpus);
+        Span::add('encode.bill.memory_from_container', $memoryFromContainer);
+        Span::add('encode.bill.cpus_from_container', $cpusFromContainer);
+
+        return $billed;
     }
 
     /**
@@ -2586,14 +2896,37 @@ class Videos extends Action
      * Sparse timeline state write on the video row after a claim has won.
      * An empty result means the video was deleted mid-job and there is
      * nothing left to update or notify. The pending→started claim itself
-     * uses updateDocuments so overlapping deliveries cannot both proceed.
+     * uses updateDocumentIf so overlapping deliveries cannot both proceed.
      */
     private function timelineStatus(Database $dbForProject, Document $video, string $status, ?string $error = null): Document
     {
-        return $dbForProject->updateDocument('videos', $video->getId(), new Document([
+        $updated = $dbForProject->updateDocument('videos', $video->getId(), new Document([
             'timelineStatus' => $status,
             'timelineError' => $error,
         ]));
+
+        // Purge again once the write has returned, before realtime tells a client
+        // to read the video. A reader can refill the pre-commit row after the
+        // purge inside the update, and this job skips the nested-list filters,
+        // so that refill would keep the previous timelineStatus.
+        if (!$updated->isEmpty()) {
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Read permissions of the video as it is now. Rendition events carry no
+     * permissions of their own, so they are delivered with these, and the
+     * video's permissions can change while a job is queued or running. A video
+     * that is gone yields an empty set, so its events are dropped.
+     *
+     * @return array<string>
+     */
+    private function currentReadPermissions(Database $dbForProject, string $videoId): array
+    {
+        return $this->readPermissions($dbForProject->getDocument('videos', $videoId));
     }
 
     /**
@@ -2635,6 +2968,17 @@ class Videos extends Action
         array $params,
         array $permissions
     ): void {
+        // Realtime sends the stored document, so apply the response model's unit and type conversions.
+        $model = match ($document->getCollection()) {
+            'videos' => new VideoModel(),
+            'videosRenditions' => new VideoRenditionModel(),
+            'videosCaptions' => new VideoCaptionModel(),
+            default => null,
+        };
+        if ($model !== null) {
+            $document = $model->filter(clone $document);
+        }
+
         $payload = $document->getArrayCopy();
         if (empty($payload['$permissions'])) {
             $payload['$permissions'] = $permissions;
@@ -2652,5 +2996,33 @@ class Videos extends Action
         $queueForRealtime
             ->setPayload($payload)
             ->trigger();
+    }
+
+    /**
+     * Log a job message with a UTC second timestamp.
+     */
+    private function log(string $message, string $type = 'info'): void
+    {
+        $line = '[' . \gmdate('Y-m-d\TH:i:s') . '] ' . $message;
+        match ($type) {
+            'error' => Console::error($line),
+            'warning' => Console::warning($line),
+            default => Console::info($line),
+        };
+    }
+
+    /**
+     * @return array{bool, Document} whether the rendition moved on from $from, and the row written or found
+     */
+    private function advance(Database $dbForProject, string $renditionId, string $from, Document $changes): array
+    {
+        return $dbForProject->withTransaction(function () use ($dbForProject, $renditionId, $from, $changes): array {
+            $current = $dbForProject->getDocument('videosRenditions', $renditionId, forUpdate: true);
+            if ($current->isEmpty() || $current->getAttribute('status') !== $from) {
+                return [false, $current];
+            }
+
+            return [true, $dbForProject->updateDocument('videosRenditions', $renditionId, $changes)];
+        });
     }
 }

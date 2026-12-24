@@ -32,6 +32,7 @@ import {
   passkeySignInErrorMessage,
   signInWithPasskey,
 } from '@/lib/passkeys'
+import { useAccountBlockedToast } from '@/hooks/use-account-blocked-toast'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -49,6 +50,10 @@ import {
   toRedirectNavigateOptions,
 } from '@/lib/post-auth-navigation'
 import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
+import {
+  ADD_ACCOUNT_SEARCH_PARAM,
+  isAddAccountSearch,
+} from '@/lib/console-devices'
 
 const searchSchema = z.object({
   redirect: z
@@ -57,12 +62,13 @@ const searchSchema = z.object({
     .refine((val) => !val || isValidRelativeRedirect(val), {
       message: 'Redirect must be a relative URL',
     }),
+  /** Set by the server when a provider sign-in fails. */
+  error: z.unknown().optional(),
   // Operator account switching: when an operator is already signed in, this keeps
   // the sign-in form (instead of bouncing to the console) so a second account can
   // join the account switching device. See ConsoleAccountSwitcherDialog.
-  // The router JSON-parses search values, so `?addAccount=1` arrives as the
-  // number 1. Keep it a number (a string would be re-serialized as `"1"` in the
-  // URL), and never fail the sign-in page over this flag.
+  // The router keeps plain search values as strings, so `?addAccount=1` arrives
+  // as '1'; coerce it, and never fail the sign-in page over this flag.
   addAccount: z.coerce.number().optional().catch(undefined),
 })
 
@@ -77,7 +83,7 @@ export const Route = createFileRoute('/_auth/sign-in')({
     if (account) {
       // Operator adding another account to the switcher: keep the sign-in form
       // rather than bouncing the already-signed-in operator back to the console.
-      if ((location.search as { addAccount?: number }).addAccount === 1) {
+      if (isAddAccountSearch(location.search)) {
         return
       }
       if (requiresConsoleEmailVerification(account)) {
@@ -118,6 +124,7 @@ function SignInPage() {
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
+  const showBlocked = useAccountBlockedToast(search.error)
   const [oauthLoading, setOauthLoading] = useState<OAuthLoginMethod | null>(
     null,
   )
@@ -131,14 +138,21 @@ function SignInPage() {
       const successUrl = resolvedRedirect
         ? `${window.location.origin}${resolvedRedirect}`
         : `${window.location.origin}${CONSOLE_ENTRY_PATH}`
-      const failureUrl = `${window.location.origin}/sign-in${search.redirect ? `?redirect=${encodeURIComponent(search.redirect)}` : ''}`
+      const failureUrl = new URL('/sign-in', window.location.origin)
+      if (search.redirect) {
+        failureUrl.searchParams.set('redirect', search.redirect)
+      }
+      // Without this, the loader sends a signed-in operator to the console before the error shows.
+      if (isAddAccountSearch(search)) {
+        failureUrl.searchParams.set(ADD_ACCOUNT_SEARCH_PARAM, '1')
+      }
 
       setLastLoginMethod(provider)
 
       const url = await sdk.forConsole.account.createOAuth2Session({
         provider: CONSOLE_OAUTH_PROVIDERS[provider],
         success: successUrl,
-        failure: failureUrl,
+        failure: failureUrl.toString(),
       })
 
       if (typeof url === 'string') {
@@ -243,6 +257,11 @@ function SignInPage() {
     onError: async (error: unknown) => {
       if (await openMfaIfRequired(error)) return
 
+      if (error instanceof AppwriteException && error.type === 'user_blocked') {
+        showBlocked()
+        return
+      }
+
       // Show error for other failures
       toast.error(getErrorMessage(error, t('Failed to sign in')))
       console.error('Sign in error:', error)
@@ -271,7 +290,7 @@ function SignInPage() {
       // A passkey session already satisfies MFA, so finishSignIn's account
       // refresh is the only account.get needed.
       await sdk.forConsole.account.createSession({
-        userId: token.userId,
+        tokenId: token.$id,
         secret: token.secret,
       })
     },
@@ -288,6 +307,11 @@ function SignInPage() {
       if (await openMfaIfRequired(error)) return
       // Autofill starts before any choice, so stay quiet until the user has picked a passkey.
       if (request.mediation === 'conditional' && !request.selected) return
+
+      if (error instanceof AppwriteException && error.type === 'user_blocked') {
+        showBlocked()
+        return
+      }
 
       toast.error(
         passkeySignInErrorMessage(error, t) ??
@@ -373,6 +397,8 @@ function SignInPage() {
             ? handlePasskeySignIn
             : undefined
         }
+        // Everyone on Cloud can sign in with SSO; `/sso` is gated the same way.
+        showSSO={features.sso}
         isLoading={signInMutation.isPending || passkeyBusy || isOpeningMfa}
         oauthLoading={oauthLoading}
         redirect={search.redirect}

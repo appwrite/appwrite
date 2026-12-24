@@ -1,0 +1,34 @@
+---
+layout: changelog
+title: Announcing Appwrite 2.8 for self-hosted deployments
+date: 2026-12-10
+cover: /images/changelog/2026-12-08.avif
+tags: infrastructure, functions, sites, auth, storage
+---
+
+Appwrite 2.8 is now available for self-hosting. It brings the products we launched at Init 5 last week to your own server, and it is the first release to run parts of Appwrite's move to Rust.
+
+This release includes:
+
+- Monitors, Reviews and Videos: alerts with severities and escalations, AI reviews for every pull request with the model of your choice, and adaptive video streams encoded on your own workers.
+- The first Rust workers, for email delivery and execution logs, and a native Rust extension that replaces ImageMagick.
+- Random database and ClickHouse passwords for every new install.
+- Account switching, about 20 new OAuth2 providers, streaming responses for Functions and Sites, leaner storage encryption and signed webhooks.
+
+Passwordless sign-in, origin checks and MFA become stricter, so read the breaking changes in the release notes before you upgrade. Upgrading from 2.7.5 or 1.9.6 is one command and one migration.
+
+{% arrow_link href="/blog/post/appwrite-2-8-self-hosted" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/advanced/self-hosting/installation" %}
+Install Appwrite 2.8.0
+{% /arrow_link %}
+
+{% arrow_link href="/docs/advanced/self-hosting/production/updates#upgrading-to-latest" %}
+Upgrade your self-hosted instance
+{% /arrow_link %}
+
+{% arrow_link href="https://github.com/appwrite/appwrite/releases/tag/2.8.0" %}
+View the release notes on GitHub
+{% /arrow_link %}

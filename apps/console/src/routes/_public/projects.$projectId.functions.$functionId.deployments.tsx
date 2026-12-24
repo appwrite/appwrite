@@ -7,7 +7,8 @@ import {
   DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks'
 import { ensureQueryDataIfFound } from '@/lib/react-query/ensure-query-data-if-found'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { getRedeploySourceDeploymentId } from '@/lib/utils/deployment-status'
 
 function isDeploymentsListPath(pathname: string) {

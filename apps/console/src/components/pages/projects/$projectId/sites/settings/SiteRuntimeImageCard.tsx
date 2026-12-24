@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { Models } from '@appwrite.io/console'
@@ -20,6 +20,7 @@ import {
   useSiteFrameworks,
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
+import { siteRuntimesQueryOptions } from '@/lib/runtime-lifecycle'
 
 interface SiteRuntimeImageCardProps {
   projectId: string | null | undefined
@@ -46,10 +47,43 @@ export function SiteRuntimeImageCard({
     [frameworks, site?.framework],
   )
 
-  const availableRuntimes = useMemo(() => {
+  const frameworkRuntimes = useMemo(() => {
     if (!currentFramework) return []
-    return currentFramework.runtimes || []
+    return (currentFramework.runtimes || []).map((runtime: unknown) =>
+      String((runtime as { $id?: string }).$id ?? runtime),
+    )
   }, [currentFramework])
+
+  // The framework list leaves out versions that can no longer be picked, so a
+  // site still on one keeps it as an option, marked by its lifecycle stage.
+  const { data: siteRuntimes } = useQuery(siteRuntimesQueryOptions(projectId))
+  const currentStage = siteRuntimes?.find(
+    (runtime) => runtime.$id === site?.buildRuntime,
+  )?.stage
+  const availableRuntimes = useMemo(
+    () =>
+      site?.buildRuntime &&
+      frameworkRuntimes.length > 0 &&
+      !frameworkRuntimes.includes(site.buildRuntime)
+        ? [site.buildRuntime, ...frameworkRuntimes]
+        : frameworkRuntimes,
+    [frameworkRuntimes, site?.buildRuntime],
+  )
+  const stageLabel = (runtimeId: string): string | null => {
+    if (
+      runtimeId !== site?.buildRuntime ||
+      frameworkRuntimes.includes(runtimeId)
+    )
+      return null
+    if (currentStage === 'deprecated') return t('Deprecated')
+    if (
+      currentStage === 'frozen' ||
+      currentStage === 'migrated' ||
+      currentStage === 'removed'
+    )
+      return t('Frozen')
+    return t('Not available')
+  }
 
   const [buildRuntime, setBuildRuntime] = useSyncStateFromServer(
     site?.buildRuntime || '',
@@ -64,10 +98,7 @@ export function SiteRuntimeImageCard({
     },
     onSuccess: (updated) => {
       toast.success(t('Runtime settings updated successfully'))
-      queryClient.setQueryData(
-        ['site', 'project', projectId, siteId],
-        updated,
-      )
+      queryClient.setQueryData(['site', 'project', projectId, siteId], updated)
       queryClient.invalidateQueries({
         queryKey: ['sites', 'project', projectId],
       })
@@ -118,14 +149,18 @@ export function SiteRuntimeImageCard({
                 <SelectValue placeholder={t('Select an image')} />
               </SelectTrigger>
               <SelectContent>
-                {availableRuntimes.map((runtime: unknown) => {
-                  const rt = runtime as { $id?: string; name?: string }
-                  const runtimeId = String(rt.$id ?? runtime)
+                {availableRuntimes.map((runtimeId) => {
+                  const label = stageLabel(runtimeId)
                   return (
                     <SelectItem key={runtimeId} value={runtimeId}>
                       <div className="flex items-center gap-2">
                         <RuntimeIcon runtime={runtimeId} size="sm" />
-                        {rt.name ?? runtimeId}
+                        {runtimeId}
+                        {label ? (
+                          <span className="text-[11px] text-muted-foreground">
+                            {label}
+                          </span>
+                        ) : null}
                       </div>
                     </SelectItem>
                   )

@@ -150,8 +150,12 @@ export function BuildTriggersCard({
       : { projectId, siteId: resourceId }
 
   const saved = useMemo(
-    () => getResourceBuildTriggers(resource),
-    [resource.providerBranches, resource.providerPaths, resource.$id],
+    () =>
+      getResourceBuildTriggers({
+        providerBranches: resource.providerBranches,
+        providerPaths: resource.providerPaths,
+      }),
+    [resource.providerBranches, resource.providerPaths],
   )
 
   const [providerBranches, setProviderBranches] = useState<string[]>(

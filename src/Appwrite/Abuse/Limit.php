@@ -4,6 +4,7 @@ namespace Appwrite\Abuse;
 
 use Appwrite\Utopia\Request;
 use Utopia\Database\Document;
+use Utopia\Emails\Email;
 use Utopia\Http\Route;
 
 /**
@@ -100,7 +101,28 @@ final readonly class Limit
      */
     public function key(array $values): string
     {
-        return \implode(',', \array_map(fn (string $part): string => $part . ':' . ($values[$part] ?? ''), $this->by));
+        return \implode(',', \array_map(fn (string $part): string => $part . ':' . $this->value($part, $values), $this->by));
+    }
+
+    /**
+     * A part naming several params, `param.a|b`, is kept per whichever of them the request carries, so a value
+     * counts once under either name.
+     *
+     * @param array<string, string> $values
+     */
+    private function value(string $part, array $values): string
+    {
+        if (! \str_starts_with($part, 'param.')) {
+            return $values[$part] ?? '';
+        }
+
+        foreach (\explode('|', \substr($part, \strlen('param.'))) as $name) {
+            if (($values['param.' . $name] ?? '') !== '') {
+                return $values['param.' . $name];
+            }
+        }
+
+        return '';
     }
 
     /**
@@ -125,9 +147,10 @@ final readonly class Limit
         foreach (\array_merge($request->getParams(), $pathParams) as $key => $value) {
             if (! empty($value)) {
                 $value = (\is_array($value) || \is_object($value)) ? (string) \json_encode($value) : (string) $value;
-                // Sign in matches emails, and directories match usernames, case-insensitively, so the limit must too
+                // Sign in matches emails, and directories match usernames, case-insensitively, so the limit must too. On
+                // the console the aliases of one inbox (`a.lex+1@gmail.com`, `alex@gmail.com`) share a count too.
                 $values['param.' . $key] = match ($key) {
-                    'email' => \strtolower($value),
+                    'email' => $project->getId() === 'console' ? self::canonical(\strtolower($value)) : \strtolower($value),
                     'username' => \strtolower(\trim($value)),
                     default => $value,
                 };
@@ -135,5 +158,18 @@ final readonly class Limit
         }
 
         return $values;
+    }
+
+    /**
+     * The canonical form of an address, or the address as written when it has none: the route rejects an address
+     * it cannot parse, and until then the address counts on its own.
+     */
+    private static function canonical(string $email): string
+    {
+        try {
+            return (new Email($email))->getCanonical();
+        } catch (\Throwable) {
+            return $email;
+        }
     }
 }

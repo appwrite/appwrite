@@ -10,22 +10,22 @@
             "rule": "secret-compare-timing",
             "severity": "WARNING",
             "path": "app/controllers/shared/api.php",
-            "line": 1135,
+            "line": 1217,
             "text": "$signature !== $cacheLog->getAttribute('signature')) {"
         },
         {
-            "rule": "weak-secret-env-default",
-            "severity": "WARNING",
-            "path": "app/init/resources.php",
-            "line": 254,
-            "text": "System::getEnv('_APP_USAGE_PASS', 'appwrite'))"
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Auth/Validator/PasswordStrength.php",
+            "line": 87,
+            "text": "\\preg_match('/[^\\p{L}\\p{N}\\s]/u', $value)) {"
         },
         {
-            "rule": "weak-secret-env-default",
-            "severity": "WARNING",
-            "path": "app/init/resources.php",
-            "line": 280,
-            "text": "System::getEnv('_APP_USAGE_PASS', 'appwrite'))"
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/AvatarPhotos/Providers/Initials.php",
+            "line": 107,
+            "text": "\\preg_match('/^[\\p{L}\\p{N}]/u', $word) === 1,"
         },
         {
             "rule": "guest-write-without-abuse-limit",
@@ -35,6 +35,48 @@
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')"
         },
         {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/XList.php",
+            "line": 41,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/databases/:databaseId/collections')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/databases')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/DocumentsDB/Collections/XList.php",
+            "line": 31,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/documentsdb/:databaseId/collections')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/DocumentsDB/XList.php",
+            "line": 25,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/documentsdb')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/TablesDB/Tables/XList.php",
+            "line": 32,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/tablesdb/:databaseId/tables')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/TablesDB/XList.php",
+            "line": 25,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/tablesdb')"
+        },
+        {
             "rule": "guest-write-without-abuse-limit",
             "severity": "WARNING",
             "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Documents/Queries/Create.php",
@@ -42,11 +84,158 @@
             "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/vectorsdb/:databaseId/collections/:collectionId/documents/query')"
         },
         {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/XList.php",
+            "line": 31,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vectorsdb/:databaseId/collections')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/XList.php",
+            "line": 25,
+            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vectorsdb')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Deployments/XList.php",
+            "line": 37,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/functions/:functionId/deployments')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Functions/Http/Functions/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/functions')"
+        },
+        {
             "rule": "guest-write-without-abuse-limit",
             "severity": "WARNING",
             "path": "src/Appwrite/Platform/Modules/Functions/Http/Jobs/Event/Create.php",
             "line": 33,
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/jobs/event')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Messages/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/messages')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Providers/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/providers')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Topics/Subscribers/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/topics/:topicId/subscribers')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Messaging/Http/Topics/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/messaging/topics')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Migrations/Http/Migrations/XList.php",
+            "line": 31,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/migrations')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Organization/Http/Projects/XList.php",
+            "line": 41,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/organization/projects')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Projects/Http/Projects/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/projects')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Proxy/Http/Rules/XList.php",
+            "line": 36,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/proxy/rules')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Sites/Http/Deployments/XList.php",
+            "line": 37,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/sites/:siteId/deployments')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/Sites/Http/Sites/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/sites')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/Namespaces/XList.php",
+            "line": 35,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/installations/:installationId/namespaces')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/Repositories/Branches/XList.php",
+            "line": 36,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/github/installations/:installationId/providerRepositories/:providerRepositoryId/branches')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/Repositories/XList.php",
+            "line": 41,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/github/installations/:installationId/providerRepositories')"
+        },
+        {
+            "rule": "list-search-param",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Modules/VCS/Http/Installations/XList.php",
+            "line": 38,
+            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/vcs/installations')"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Platform/Tasks/SDKs.php",
+            "line": 689,
+            "text": "\\preg_match('#(https://github\\.com/[^\\s]+/pull/\\d+)#', $line, $urlMatch)) {"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Template/Template.php",
+            "line": 180,
+            "text": "\\preg_match_all('!([A-Z][A-Z0-9]*(?=$|[A-Z][a-z0-9])|[A-Za-z][a-z0-9]+)!', $input, $matches);"
+        },
+        {
+            "rule": "regular-expression",
+            "severity": "ERROR",
+            "path": "src/Appwrite/Template/Template.php",
+            "line": 198,
+            "text": "\\preg_replace('/(?<!^)([A-Z][a-z]|(?<=[a-z])[^a-z\\s]|(?<=[A-Z])[0-9_])/', '-$1', $input)));"
         }
     ]
 }

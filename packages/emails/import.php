@@ -8,6 +8,7 @@ use Utopia\Validator\Boolean;
 use Utopia\Validator\Text;
 
 const CONFIG_DIR = __DIR__.'/data';
+const OUTPUT_DIR = __DIR__.'/../../crates/utopia/emails/data';
 
 /**
  * Source configurations for disposable email domains
@@ -79,7 +80,7 @@ function updateDisposableDomains(bool $commit, bool $force, string $source): voi
         }
 
         $allDomains = fetchAllSources($sources, 'disposable');
-        $currentDomains = loadCurrentConfig('disposable-domains.php');
+        $currentDomains = loadCurrentConfig('disposable-domains.txt');
 
         if (empty($allDomains)) {
             Console::error('Failed to fetch disposable email domains or list is empty');
@@ -101,7 +102,7 @@ function updateDisposableDomains(bool $commit, bool $force, string $source): voi
         Console::info('- New domains count: '.count($allDomains));
 
         if ($commit) {
-            saveConfig('disposable-domains.php', $allDomains, 'Disposable Email Domains');
+            saveConfig('disposable-domains.txt', $allDomains, 'Disposable Email Domains');
             Console::success('Successfully updated disposable email domains configuration');
         } else {
             Console::warning('Changes not yet committed to config file. Please provide --commit=true argument to commit changes.');
@@ -132,7 +133,7 @@ function updateFreeDomains(bool $commit, bool $force, string $source): void
         }
 
         $allDomains = fetchAllSources($sources, 'free');
-        $currentDomains = loadCurrentConfig('free-domains.php');
+        $currentDomains = loadCurrentConfig('free-domains.txt');
 
         if (empty($allDomains)) {
             Console::error('Failed to fetch free email domains or list is empty');
@@ -154,7 +155,7 @@ function updateFreeDomains(bool $commit, bool $force, string $source): void
         Console::info('- New domains count: '.count($allDomains));
 
         if ($commit) {
-            saveConfig('free-domains.php', $allDomains, 'Free Email Domains');
+            saveConfig('free-domains.txt', $allDomains, 'Free Email Domains');
             Console::success('Successfully updated free email domains configuration');
         } else {
             Console::warning('Changes not yet committed to config file. Please provide --commit=true argument to commit changes.');
@@ -199,8 +200,8 @@ function showStats(): void
     Console::title('Email Domains Statistics');
 
     try {
-        $disposableDomains = loadCurrentConfig('disposable-domains.php');
-        $freeDomains = loadCurrentConfig('free-domains.php');
+        $disposableDomains = loadCurrentConfig('disposable-domains.txt');
+        $freeDomains = loadCurrentConfig('free-domains.txt');
 
         Console::info('Current Domain Statistics:');
         Console::info('├─ Disposable domains: '.count($disposableDomains));
@@ -663,17 +664,19 @@ function isValidDomain(string $domain): bool
 }
 
 /**
- * Load current configuration
+ * Load current domain list
  */
 function loadCurrentConfig(string $filename): array
 {
-    $filepath = CONFIG_DIR.'/'.$filename;
+    $filepath = OUTPUT_DIR.'/'.$filename;
 
     if (! file_exists($filepath)) {
         return [];
     }
 
-    return include $filepath;
+    $lines = file($filepath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+
+    return $lines === false ? [] : $lines;
 }
 
 /**
@@ -685,35 +688,22 @@ function isConfigUpToDate(array $currentDomains, array $newDomains): bool
 }
 
 /**
- * Save configuration to file
+ * Save domain list to file (one domain per line)
  */
 function saveConfig(string $filename, array $domains, string $description): void
 {
-    $configFile = CONFIG_DIR.'/'.$filename;
-    $lastUpdated = date('Y-m-d H:i:s');
+    $configFile = OUTPUT_DIR.'/'.$filename;
 
     // Sort domains for consistent output
     sort($domains);
 
-    $configContent = "<?php\n\n";
-    $configContent .= "/**\n";
-    $configContent .= " * {$description}\n";
-    $configContent .= " *\n";
-    $configContent .= " * This file contains a list of known {$description}.\n";
-    $configContent .= " * Last updated: {$lastUpdated}\n";
-    $configContent .= " *\n";
-    $configContent .= " * Format: Indexed array of domain names\n";
-    $configContent .= " */\n\n";
-    $configContent .= "return [\n";
-
-    // Add domains with proper escaping and formatting
+    $lines = '';
     foreach ($domains as $domain) {
-        // Escape single quotes and backslashes in domain names
-        $escapedDomain = addslashes($domain);
-        $configContent .= "    '{$escapedDomain}',\n";
+        if (! is_string($domain) || $domain === '' || strpbrk($domain, "\r\n") !== false) {
+            throw new \Exception('Invalid domain entry: '.var_export($domain, true));
+        }
+        $lines .= $domain."\n";
     }
-
-    $configContent .= "];\n";
 
     // Ensure directory exists
     if (! is_dir(dirname($configFile))) {
@@ -721,22 +711,22 @@ function saveConfig(string $filename, array $domains, string $description): void
     }
 
     // Write file
-    $result = file_put_contents($configFile, $configContent);
+    $result = file_put_contents($configFile, $lines);
 
     if ($result === false) {
-        throw new \Exception("Failed to write config file: {$configFile}");
+        throw new \Exception("Failed to write domain list file: {$configFile}");
     }
 
-    // Validate the generated PHP file
-    validateGeneratedPhp($configFile, $domains);
+    // Validate the generated list file
+    validateGeneratedList($configFile, $domains);
 
-    Console::info("✓ Saved {$description} config: {$configFile}");
+    Console::info("✓ Saved {$description} list: {$configFile}");
 }
 
 /**
- * Validate that the generated PHP file is syntactically correct and contains expected data
+ * Validate that the generated domain list file contains expected data
  */
-function validateGeneratedPhp(string $filepath, array $expectedDomains): void
+function validateGeneratedList(string $filepath, array $expectedDomains): void
 {
     // Check if file exists and is readable
     if (! file_exists($filepath) || ! is_readable($filepath)) {
@@ -748,39 +738,19 @@ function validateGeneratedPhp(string $filepath, array $expectedDomains): void
         throw new \Exception("Generated file is empty: {$filepath}");
     }
 
-    // Try to include the file to check for syntax errors
-    $oldErrorReporting = error_reporting(E_ALL);
-    $oldDisplayErrors = ini_set('display_errors', 0);
+    $lines = file($filepath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
 
-    ob_start();
-    $included = include $filepath;
-    $output = ob_get_clean();
-
-    error_reporting($oldErrorReporting);
-    ini_set('display_errors', $oldDisplayErrors);
-
-    if ($included === false) {
-        throw new \Exception("Generated PHP file has syntax errors: {$filepath}");
+    if ($lines === false) {
+        throw new \Exception("Failed to read generated file: {$filepath}");
     }
 
-    // Verify the included data is an array
-    if (! is_array($included)) {
-        throw new \Exception("Generated file does not return an array: {$filepath}");
-    }
-
-    // Verify the array contains the expected domains
-    $includedDomains = array_values($included);
+    // Verify the list contains the expected domains
     $expectedDomainsSorted = array_values(array_unique($expectedDomains));
-    sort($includedDomains);
+    sort($lines);
     sort($expectedDomainsSorted);
 
-    if ($includedDomains !== $expectedDomainsSorted) {
+    if ($lines !== $expectedDomainsSorted) {
         throw new \Exception("Generated file does not contain expected domains: {$filepath}");
-    }
-
-    // Check for any output (should be none for a clean PHP file)
-    if (! empty($output)) {
-        throw new \Exception("Generated file produces unexpected output: {$filepath}");
     }
 }
 

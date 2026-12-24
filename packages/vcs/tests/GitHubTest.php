@@ -14,9 +14,12 @@ use Utopia\VCS\Exception\RepositoryNotFound;
 final class GitHubTest extends Base
 {
     /** @var array<string> */
+    #[\Override]
     protected static array $supportedWebhookScopes = [GitHub::WEBHOOK_SCOPE_INSTALLATION, GitHub::WEBHOOK_SCOPE_REPOSITORY];
 
+    #[\Override]
     protected static string $eventHeader = 'x-github-event';
+    #[\Override]
     protected static string $signatureHeader = 'x-hub-signature-256';
 
     protected function createAdapter(): GitHub
@@ -122,6 +125,48 @@ final class GitHubTest extends Base
         $this->assertSame('1234', $result['installationId']);
     }
 
+    public function testGetEventInstallationRepositories(): void
+    {
+        $payload = (string) json_encode([
+            'action' => 'added',
+            'installation' => [
+                'id' => 1234,
+                'account' => ['login' => 'appwrite'],
+            ],
+            'repository_selection' => 'all',
+            'repositories_added' => [
+                ['id' => 583127841, 'name' => 'appwrite', 'full_name' => 'appwrite/appwrite'],
+                ['id' => '943139433', 'name' => 'console'],
+                ['name' => 'no-id'],
+                'not-a-repository',
+            ],
+            'repositories_removed' => [],
+        ]);
+
+        $events = $this->vcsAdapter->getEvents(GitHub::EVENT_INSTALLATION_REPOSITORIES, $payload);
+
+        $this->assertSame([[
+            'action' => 'added',
+            'installationId' => '1234',
+            'userName' => 'appwrite',
+            'repositoriesAdded' => ['583127841', '943139433'],
+            'repositoriesRemoved' => [],
+        ]], $events);
+    }
+
+    public function testGetEventInstallationHasNoRepositories(): void
+    {
+        $payload = (string) json_encode([
+            'action' => 'deleted',
+            'installation' => ['id' => 1234, 'account' => ['login' => 'appwrite']],
+        ]);
+
+        $events = $this->vcsAdapter->getEvents(GitHub::EVENT_INSTALLATION, $payload);
+
+        $this->assertSame([], $events[0]['repositoriesAdded']);
+        $this->assertSame([], $events[0]['repositoriesRemoved']);
+    }
+
     public function testGetEventIssueCommentOnPullRequest(): void
     {
         $events = $this->vcsAdapter->getEvents(GitHub::EVENT_ISSUE_COMMENT, $this->commentPayload(GitHub::EVENT_ISSUE_COMMENT));
@@ -132,6 +177,7 @@ final class GitHubTest extends Base
             'owner' => self::EVENT_OWNER,
             'installationId' => '9876',
             'pullRequestNumber' => 42,
+            'pullRequestAuthor' => 'hubot',
             'action' => 'created',
             'commentId' => 1001,
             'commentKind' => 'issue',
@@ -159,6 +205,32 @@ final class GitHubTest extends Base
         $this->assertSame('review', $events[0]['commentKind']);
         $this->assertSame(42, $events[0]['pullRequestNumber']);
         $this->assertSame(900, $events[0]['commentReplyToId']);
+        $this->assertSame('hubot', $events[0]['pullRequestAuthor']);
+    }
+
+    public function testGetEventPullRequestAuthor(): void
+    {
+        $payload = (string) json_encode([
+            'action' => 'opened',
+            'number' => 42,
+            'pull_request' => [
+                'user' => ['login' => 'hubot', 'avatar_url' => 'https://avatars.githubusercontent.com/u/1'],
+                'head' => ['ref' => 'feature', 'sha' => 'abc', 'user' => ['login' => self::EVENT_OWNER]],
+                'base' => ['user' => ['login' => self::EVENT_OWNER]],
+            ],
+            'sender' => ['html_url' => 'https://github.com/octocat'],
+            'repository' => [
+                'id' => (int) self::EVENT_REPOSITORY_ID,
+                'name' => self::EVENT_REPOSITORY_NAME,
+                'owner' => ['login' => self::EVENT_OWNER],
+            ],
+            'installation' => ['id' => 9876],
+        ]);
+
+        $events = $this->vcsAdapter->getEvents(GitHub::EVENT_PULL_REQUEST, $payload);
+
+        $this->assertCount(1, $events);
+        $this->assertSame('hubot', $events[0]['pullRequestAuthor']);
     }
 
     private function commentPayload(string $event, bool $pullRequest = true, ?int $replyTo = null): string
@@ -186,9 +258,9 @@ final class GitHubTest extends Base
         ];
 
         if ($event === GitHub::EVENT_ISSUE_COMMENT) {
-            $payload['issue'] = ['number' => 42] + ($pullRequest ? ['pull_request' => ['url' => 'https://api.github.com/pulls/42']] : []);
+            $payload['issue'] = ['number' => 42, 'user' => ['login' => 'hubot']] + ($pullRequest ? ['pull_request' => ['url' => 'https://api.github.com/pulls/42']] : []);
         } else {
-            $payload['pull_request'] = ['number' => 42];
+            $payload['pull_request'] = ['number' => 42, 'user' => ['login' => 'hubot']];
         }
 
         return (string) json_encode($payload);
@@ -489,6 +561,8 @@ final class GitHubTest extends Base
             $this->fail('A failed installation lookup must throw');
         } catch (\Exception $error) {
             $this->assertNotInstanceOf(OwnerNotFound::class, $error);
+            $this->assertSame($status, $error->getCode());
+            $this->assertStringContainsString("Status: {$status}", $error->getMessage());
         }
     }
 
@@ -507,6 +581,36 @@ final class GitHubTest extends Base
         $adapter = $this->installationResponse(200, ['account' => ['login' => 'appwrite']]);
 
         $this->assertSame('appwrite', $adapter->getOwnerName('1234'));
+    }
+
+    public function testGetOwnerNameAsksOncePerInstallation(): void
+    {
+        $adapter = new class (new Cache(new None())) extends GitHub {
+            protected string $jwtToken = 'app-token';
+
+            /** @var list<string> */
+            public array $paths = [];
+
+            protected function call(string $method, string $path = '', array $headers = [], array $params = [], bool $decode = true, bool $followRedirects = true): array
+            {
+                $this->paths[] = $path;
+
+                return \count($this->paths) === 1
+                    ? ['headers' => ['status-code' => 429], 'body' => []]
+                    : ['headers' => ['status-code' => 200], 'body' => ['account' => ['login' => $path]]];
+            }
+        };
+
+        try {
+            $adapter->getOwnerName('1');
+            $this->fail('A failed installation lookup must throw');
+        } catch (\Exception) {
+        }
+
+        foreach (['1', '1', '2', '1', '2'] as $installationId) {
+            $this->assertSame("/app/installations/{$installationId}", $adapter->getOwnerName($installationId));
+        }
+        $this->assertSame(['/app/installations/1', '/app/installations/1', '/app/installations/2'], $adapter->paths, 'A failure is not remembered');
     }
 
     public function testCreateAccessTokenLimitsItToTheRepositoriesAndPermissions(): void

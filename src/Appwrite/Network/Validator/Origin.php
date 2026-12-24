@@ -8,17 +8,21 @@ use Utopia\Validator\Validator;
 
 class Origin extends Validator
 {
+    private const string SCHEME_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-';
+
     protected ?string $scheme = null;
     protected ?string $host = null;
     protected string $origin = '';
+    protected bool $insecure = false;
 
     /**
      * Constructor
      *
      * @param array<string> $allowedHostnames
      * @param array<string> $allowedSchemes
+     * @param bool $requireHttps Refuse plain `http` unless the host is loopback. Set it when the deployment forces HTTPS.
      */
-    public function __construct(protected array $allowedHostnames, protected array $allowedSchemes)
+    public function __construct(protected array $allowedHostnames, protected array $allowedSchemes, protected bool $requireHttps = false)
     {
     }
 
@@ -58,6 +62,7 @@ class Origin extends Validator
         $this->origin = $origin;
         $this->scheme = null;
         $this->host = null;
+        $this->insecure = false;
 
         $this->scheme = $this->parseScheme($origin);
         $this->host = strtolower(parse_url($origin, PHP_URL_HOST) ?? '');
@@ -65,6 +70,13 @@ class Origin extends Validator
         // parse_url() and browser URL parsers split http(s) authority differently
         // when it contains `\`. Require host[:port] so both agree on the host.
         if ($this->isHttpScheme($this->scheme) && !$this->hasNormalizedAuthority($origin)) {
+            return false;
+        }
+
+        // Anyone on the network path can read or forge plain http, so a deployment
+        // that forces HTTPS accepts it only from the device itself
+        if ($this->requireHttps && $this->scheme === Platform::SCHEME_HTTP && !$this->isLoopback($this->host)) {
+            $this->insecure = true;
             return false;
         }
 
@@ -109,6 +121,10 @@ class Origin extends Validator
             return 'Invalid Origin.';
         }
 
+        if ($this->insecure) {
+            return 'Invalid Origin. This server only accepts https origins, except for localhost. Use https://' . $this->host . ' instead.';
+        }
+
         if (empty($platform)) {
             return 'Invalid Scheme. The scheme used (' . $this->scheme . ') in the Origin (' . $this->origin . ') is not supported. If you are using a custom scheme, please change it to `appwrite-callback-<PROJECT_ID>`';
         }
@@ -150,14 +166,23 @@ class Origin extends Validator
 
         $scheme = parse_url($uri, PHP_URL_SCHEME);
         if ($scheme === false) {
-            if (preg_match('/^([a-z][a-z0-9+.-]*):/i', $uri, $matches)) {
-                return $matches[1];
+            $length = strspn($uri, self::SCHEME_CHARACTERS);
+            if ($length > 0 && ctype_alpha($uri[0]) && ($uri[$length] ?? '') === ':') {
+                return substr($uri, 0, $length);
             } else {
                 return null;
             }
         } else {
             return $scheme;
         }
+    }
+
+    /**
+     * Browsers resolve `*.localhost` to loopback (RFC 6761 6.3) and treat it as a secure context.
+     */
+    protected function isLoopback(?string $host): bool
+    {
+        return Platform::isLoopback($host ?? '');
     }
 
     private function isHttpScheme(?string $scheme): bool

@@ -14,7 +14,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Abuse policy",
     "description": "Guidelines on abusive behavior, prohibited activities, and reporting mechanisms under our Fair Use Policy.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "advanced/billing/compute",
@@ -49,21 +49,21 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Fair use policy",
     "description": "Understand Appwrite's usage limits, prohibited activities, and enforcement actions.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/free",
     "title": "Free",
     "description": "Appwrite's Free plan provides a generous free tier. Perfect for budding projects, hobbiests, and side-projects.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/image-transformations",
     "title": "Image Transformations",
     "description": "Learn how to transform images using Appwrite's storage API.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "advanced/billing/oss",
@@ -98,33 +98,82 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Pro",
     "description": "Understand Appwrite's pricing plans, behaviors, billing cycles, and limitations.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/billing/project-transfers",
     "title": "Project transfers",
     "description": "Move an Appwrite Cloud project to another organization, directly or with a single-use transfer link that an owner of the other organization claims.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 7
   },
   {
     "slug": "advanced/billing/refund-policy",
     "title": "Refund policy",
     "description": "Learn about Appwrite's refund policy for services, including eligibility criteria and the request process.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/support-sla",
     "title": "Support SLA",
     "description": "Learn about Appwrite's support service level agreement (SLA) including response times, severity levels, and support commitments for different subscription tiers.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/billing/uptime-sla",
     "title": "Uptime SLA",
     "description": "Learn about Appwrite's uptime service level agreement and commitments for different subscription plans.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/environments",
+    "title": "Project environments",
+    "description": "Give an Appwrite Cloud project development, staging, and QA environments with their own databases, storage, users, functions, and sites, under the same project ID and bill.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "advanced/environments/connect",
+    "title": "Connect to an environment",
+    "description": "Point Appwrite SDKs, the REST API, the CLI, and the MCP server at a project environment with the project ID and the environment ID.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/environments/copy",
+    "title": "Copy a project into an environment",
+    "description": "Learn what an Appwrite project environment copies from its project, from database schemas and buckets to functions, sites, and settings, and what always stays behind.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/environments/create",
+    "title": "Create an environment",
+    "description": "Create an Appwrite project environment from the Console, as an empty environment or as a copy of the project, and switch between production and its environments.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/environments/limits",
+    "title": "Limits and billing",
+    "description": "How many environments each Appwrite Cloud plan includes per project, the request and user limits of an environment, and how environment usage is billed.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/environments/manage",
+    "title": "Manage environments",
+    "description": "Rename, reorder, and delete Appwrite project environments, and learn what happens to environments when their project is transferred or deleted.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/environments/workflow",
+    "title": "Development workflow",
+    "description": "Move Appwrite changes from a development environment to staging and production with one CLI config, one API key per environment, and a CI pipeline.",
     "layout": "article",
     "readingTimeMinutes": 3
   },
@@ -196,7 +245,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Authentication",
     "description": "Learn how Appwrite protects your passwords and helps users pick better passwords.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 11
   },
   {
     "slug": "advanced/security/backups",
@@ -301,7 +350,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Self-hosting",
     "description": "Set up your self-hosted Appwrite instance easily. Read the installation guide to configure and deploy Appwrite on your infrastructure for complete control.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/breached-passwords",
@@ -322,28 +371,35 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/environment-variables",
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 26
+    "readingTimeMinutes": 35
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
     "title": "Functions",
     "description": "Harness the full power of self-hosted functions with Appwrite. Explore function deployment, management, and integration in your self-hosted environment.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "advanced/self-hosting/configuration/reviews",
+    "title": "Code reviews",
+    "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
+    "layout": "article",
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/sites",
     "title": "Sites",
     "description": "Harness the full power of self-hosted sites with Appwrite. Explore site deployment, management, and integration in your self-hosted environment.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/sms",
@@ -364,7 +420,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "TLS Certificates",
     "description": "Secure your self-hosted Appwrite instance with TLS certificates. Learn how to obtain, configure, and manage TLS certificates for enhanced security.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/topologies",
@@ -378,14 +434,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Version control",
     "description": "Configure version control integration for Functions and Sites in your self-hosted Appwrite instance.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 6
   },
   {
     "slug": "advanced/self-hosting/installation",
     "title": "Installation",
     "description": "Step-by-step guide to install Appwrite using Docker. Learn how to set up a self-hosted Appwrite instance with Docker Compose on any operating system.",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 12
   },
   {
     "slug": "advanced/self-hosting/mcp",
@@ -504,7 +560,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Updates and migrations",
     "description": "Keep your self-hosted Appwrite instance up-to-date. Learn how to perform updates, manage versions, and ensure your self-hosted Appwrite stays current.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 5
   },
   {
     "slug": "apis",
@@ -518,7 +574,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Events",
     "description": "Harness the power of events in Appwrite. Explore event-driven architecture, event types, and how to use events to create dynamic applications.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 8
   },
   {
     "slug": "apis/graphql",
@@ -588,7 +644,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Release policy",
     "description": "Understand how Appwrite releases and versions its platforms and APIs.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 8
   },
   {
     "slug": "apis/response-codes",
@@ -609,7 +665,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Webhooks",
     "description": "Leverage webhooks in the Appwrite platform for real-time updates. Learn how to configure, manage, and integrate webhooks to keep your applications in sync.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 11
   },
   {
     "slug": "partners",
@@ -770,7 +826,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "API keys",
     "description": "Secure your application with Appwrite API Keys. Discover how to create and manage API keys to control access and enhance your application's security.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 7
   },
   {
     "slug": "partners/project/auth-methods",
@@ -882,7 +938,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Proxy API",
     "description": "Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "partners/quick-start",
@@ -1160,30 +1216,30 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/analytics/bots",
     "title": "Bots and AI traffic",
-    "description": "How Appwrite Analytics recognizes bots, AI crawlers, and AI assistants from their user agent, where they appear on the dashboard, and how they count toward your plan.",
+    "description": "How Appwrite Analytics recognizes bots, AI crawlers, and AI assistants from their user agent and network, where they appear on the dashboard, and how they count toward your plan.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/analytics/custom-events",
     "title": "Track custom events",
-    "description": "Record the actions that matter to your product in Appwrite Analytics, such as signups and purchases, with event names and props from the browser, Flutter, or your server.",
+    "description": "Record the actions that matter to your product in Appwrite Analytics, such as signups and purchases, with event names and props from the browser, mobile apps, or your server.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/analytics/dashboard",
     "title": "Dashboard",
-    "description": "A tour of the Appwrite Analytics dashboard, from the metrics and chart to date ranges, live visitors, and the cards that break traffic down by source, page, location, technology, bots, and custom events.",
+    "description": "A tour of the Appwrite Analytics dashboard, from the metrics, chart, and notes to date ranges, live visitors, and the cards that break traffic down by source, page, location, technology, bots, and custom events.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/analytics/events",
     "title": "Events",
-    "description": "Events are the records every Appwrite Analytics metric is built from. Learn which events the tracking helpers send, how custom events differ, and what Appwrite adds to each event.",
+    "description": "Events are the records every Appwrite Analytics metric is built from. Learn which events the `Tracking` class sends, how custom events differ, and what Appwrite adds to each event.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/analytics/export",
@@ -1207,25 +1263,25 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 3
   },
   {
-    "slug": "products/analytics/flutter",
-    "title": "Track a Flutter app",
-    "description": "Add Appwrite Analytics to a Flutter app. Track screen views with a navigator observer, app lifecycle and engagement time, and your own events on iOS, Android, web, and desktop.",
-    "layout": "article",
-    "readingTimeMinutes": 4
-  },
-  {
     "slug": "products/analytics/limits",
     "title": "Limits and retention",
     "description": "Appwrite Analytics plan limits for events, properties, and data retention, and the size limits for events, properties, and metric queries.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/analytics/metrics",
     "title": "Metrics",
     "description": "How Appwrite Analytics calculates visitors, visits, pageviews, bounce rate, visit duration, and engagement time, which breakdowns it offers, and how to read metrics from your own code.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 8
+  },
+  {
+    "slug": "products/analytics/mobile",
+    "title": "Track a mobile app",
+    "description": "Add Appwrite Analytics to an Android, Apple, Flutter, or React Native app. Track installs, updates, screen views, push notifications, time in the app, and your own events.",
+    "layout": "article",
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/analytics/own-domain",
@@ -1239,26 +1295,26 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Privacy",
     "description": "What Appwrite Analytics collects and stores for each event, how visitor IDs work without cookies, and the controls you have over tracking and data.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/analytics/properties",
     "title": "Properties",
     "description": "A property collects Appwrite Analytics events for one website or app. Create properties, control which origins can send events, link a property to a site, and turn off or delete a property.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/analytics/quick-start",
     "title": "Start with Analytics",
-    "description": "Track your first website visit with Appwrite Analytics. Create a property, add the Web SDK's tracking helper to your site, and see the visit on the dashboard.",
+    "description": "Track your first website visit with Appwrite Analytics. Create a property, add one script tag to your site, and see the visit on the dashboard.",
     "layout": "article",
     "readingTimeMinutes": 2
   },
   {
     "slug": "products/analytics/rest",
     "title": "Send events over REST",
-    "description": "Send Appwrite Analytics events with a plain HTTP request from any platform, including native iOS and Android apps, games, and command-line tools.",
+    "description": "Send Appwrite Analytics events with a plain HTTP request from any platform, such as games, desktop apps, and command-line tools.",
     "layout": "article",
     "readingTimeMinutes": 4
   },
@@ -1281,14 +1337,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Visitors and sessions",
     "description": "How Appwrite Analytics identifies visitors without cookies, groups their events into visits, and works out bounces, entry and exit pages, visit duration, and live visitors.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/analytics/web",
     "title": "Track a website",
-    "description": "Add Appwrite Analytics to a website or web app with the Web SDK. Track pageviews, outbound links, scroll depth, engagement time, and file downloads from the browser.",
+    "description": "Add Appwrite Analytics to a website or web app with one script tag or the Web SDK. Track pageviews, outbound links, scroll depth, engagement time, and file downloads from the browser.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/auth",
@@ -1298,11 +1354,25 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
+    "slug": "products/auth/account-switching",
+    "title": "Account switching",
+    "description": "Let users stay signed in to several accounts in one browser or app and switch between them with Appwrite Auth devices, without signing out and back in.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
     "slug": "products/auth/accounts",
     "title": "Accounts",
     "description": "Unlock advanced user management - Appwrite's Account API for seamless signups, authentication, and dynamic permissions.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/auth/analytics",
+    "title": "Analytics",
+    "description": "See what each signed-in user does in your sites, apps, and AI agents with Appwrite Analytics, from the Analytics tab of a user in Auth.",
+    "layout": "article",
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/auth/anonymous",
@@ -1375,18 +1445,25 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 1
   },
   {
+    "slug": "products/auth/ldap",
+    "title": "LDAP login",
+    "description": "Let users sign in to your app with the username and password from your LDAP directory, such as Active Directory or OpenLDAP, with group restrictions and attribute mapping.",
+    "layout": "article",
+    "readingTimeMinutes": 11
+  },
+  {
     "slug": "products/auth/magic-url",
     "title": "Magic URL login",
     "description": "Add magic URL to your authentication in Appwrite. Explore the convenience of passwordless login and email-based authentication using magic links.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/auth/message-templates",
     "title": "Message templates",
     "description": "Communicate using your brand and voice by customizing email and SMS message templates, localized to your user's language.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/auth/mfa",
@@ -1635,7 +1712,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Security",
     "description": "Prioritize security in your applications with Appwrite. Learn about session limits, password policies, breached password detection, and other features that protect user data.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 11
   },
   {
     "slug": "products/auth/server-side-rendering",
@@ -1677,7 +1754,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Manage users",
     "description": "Manage user identities and profiles effectively with Appwrite. Dive into user management features, account settings, and user data customization",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/auth/verify-user",
@@ -2132,7 +2209,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Monitoring",
     "description": "Check database health, watch lifecycle states, and inspect active connections on your native MySQL database.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/databases/mysql/network-security",
@@ -2405,14 +2482,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Maintenance",
     "description": "Maintenance windows, online engine version upgrades, pause and resume, and the lifecycle states of your PostgreSQL database.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/databases/postgresql/monitoring",
     "title": "Monitoring",
     "description": "Watch compute, connections, storage, and workload metrics live, inspect active connections, and check database health on your PostgreSQL database.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/databases/postgresql/network-security",
@@ -2443,6 +2520,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 1
   },
   {
+    "slug": "products/databases/tablesdb/aggregations",
+    "title": "Aggregations",
+    "description": "Count, sum, average, and group TablesDB rows on the server, filter groups with having, list distinct values, and aggregate across joined tables.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
     "slug": "products/databases/tablesdb/ai-suggestions",
     "title": "AI suggestions",
     "description": "Use AI suggestions to automatically generate database schemas. Learn how to create tables with recommended columns and indexes based on your table name and context.",
@@ -2461,7 +2545,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Backups",
     "description": "Learn how to efficiently back up your databases on Appwrite Cloud, ensuring data security and seamless recovery.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/databases/tablesdb/bulk-operations",
@@ -2497,6 +2581,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Query geographic data with distance, intersects, overlaps, and other location-based operations using spatial columns.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/databases/tablesdb/joins",
+    "title": "Joins",
+    "description": "Combine rows from several tables in one TablesDB query with inner, left, right, full outer, and cross joins, then select, filter, and sort the joined columns.",
+    "layout": "article",
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/databases/tablesdb/legacy/atomic-numeric-operations",
@@ -2622,7 +2713,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Queries",
     "description": "Harness the power of querying with Appwrite tablesDB. Discover various query options, filtering, sorting, and advanced querying techniques.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/databases/tablesdb/quick-start",
@@ -2811,7 +2902,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Connect to products",
     "description": "Connect apex domains and subdomains to Appwrite Sites, Functions, and custom API endpoints. Covers DNS methods, verification, and multi-product layouts.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/domains/delete",
@@ -3000,7 +3091,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Deploy from Git",
     "description": "Learn to version and update your Appwrite Functions' code with deployments.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/functions/deploy-manually",
@@ -3021,7 +3112,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Develop Appwrite Functions",
     "description": "Master serverless function development with Appwrite. Learn how to write and test functions locally, debug code, and optimize for efficient execution.",
     "layout": "article",
-    "readingTimeMinutes": 11
+    "readingTimeMinutes": 16
   },
   {
     "slug": "products/functions/develop-locally",
@@ -3035,7 +3126,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Domains",
     "description": "Execute Appwrite Functions through domains using standard HTTP GET, POST, or other request methods to serve static, JSON, HTML, or other content.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/functions/email",
@@ -3049,7 +3140,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Set environment variables for your Appwrite Functions to pass constants and secrets at build and runtime.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/functions/examples",
@@ -3063,7 +3154,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Execution",
     "description": "Understand serverless function execution in Appwrite. Explore how triggers, events, and data flow enable dynamic execution of your code.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 15
   },
   {
     "slug": "products/functions/executions",
@@ -3080,6 +3171,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 6
   },
   {
+    "slug": "products/functions/logs",
+    "title": "Logs",
+    "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
     "slug": "products/functions/quick-start",
     "title": "Start with Functions",
     "description": "Get started quickly with Appwrite Functions. Follow a step-by-step guide to create your first serverless function, define triggers, and execute code.",
@@ -3091,7 +3189,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Runtimes",
     "description": "Choose the right runtime environment for your serverless functions in Appwrite. Explore available runtimes, dependencies, and runtime-specific considerations.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 13
+  },
+  {
+    "slug": "products/functions/runtimes/lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires runtime versions for Functions and Sites once they reach end of life, and how to upgrade before it does.",
+    "layout": "article",
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/functions/templates",
@@ -3119,7 +3224,21 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Appwrite Push",
     "description": "Deliver push notifications from Appwrite to apps built with the Web, Flutter, React Native, Android, and Apple SDKs, without Firebase or device tokens.",
     "layout": "article",
-    "readingTimeMinutes": 17
+    "readingTimeMinutes": 18
+  },
+  {
+    "slug": "products/messaging/bird-email",
+    "title": "Bird email",
+    "description": "Send emails to your Appwrite users through Bird's email API and Appwrite Messaging.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
+    "slug": "products/messaging/bird-sms",
+    "title": "Bird SMS",
+    "description": "Send SMS messages to your Appwrite users using Bird and Appwrite Messaging.",
+    "layout": "article",
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/messaging/fcm",
@@ -3248,6 +3367,41 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
+    "slug": "products/monitors",
+    "title": "Monitors",
+    "description": "Watch project usage and check endpoint availability with Appwrite Monitors. Configure alerts, choose who to notify, and track recovery in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/monitors/alerts",
+    "title": "Alerts and notifications",
+    "description": "Review Appwrite monitor alerts, notify organization members, and use escalations to reach the right people when an alert keeps firing.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
+    "slug": "products/monitors/endpoint-checks",
+    "title": "Endpoint checks",
+    "description": "Check HTTP, DNS, TCP, and SMTP endpoints on a schedule with Appwrite Cloud synthetic checks, and set the rules that open an alert.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/monitors/quick-start",
+    "title": "Start with Monitors",
+    "description": "Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/monitors/usage",
+    "title": "Usage monitors",
+    "description": "Set thresholds on Appwrite usage metrics and monitor your whole project or an individual resource from the Console or a server SDK.",
+    "layout": "article",
+    "readingTimeMinutes": 9
+  },
+  {
     "slug": "products/network",
     "title": "Network",
     "description": "Discover Appwrite's network architecture with global regions, edge nodes, and optimized routing. Explore how it ensures low latency, reliable performance, and scalable infrastructure for modern applications.",
@@ -3287,7 +3441,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Custom domains",
     "description": "Customize your Appwrite platform with custom domains. Learn how to set up and configure custom domains to provide a branded experience for your users.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/network/ddos",
@@ -3332,6 +3486,83 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
+    "slug": "products/reviews",
+    "title": "Reviews",
+    "description": "Review pull requests with AI using Appwrite Reviews. Turn it on for GitHub, GitLab, Gitea, Bitbucket, and Origin repositories and get findings, a verdict, and a merge confidence grade on every pull request.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/billing",
+    "title": "Credits and billing",
+    "description": "Learn how Appwrite Reviews is billed in credits, how many credits each plan includes every month, and what extra credits cost.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/configuration",
+    "title": "Configure a repository",
+    "description": "Configure Appwrite Reviews for a repository with a file in its root. Choose which branches and files get reviewed, add instructions for the reviewer, set up the sandbox, and see every setting with its default.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "products/reviews/functions-and-sites",
+    "title": "Review functions and sites",
+    "description": "Turn on Appwrite Reviews for the repository a function or site deploys from, and see the reviews of pull requests that change its code.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/how-it-works",
+    "title": "How reviews work",
+    "description": "Learn what starts an Appwrite review, what the reviewer reads, how it checks its findings, and when it reviews a pull request again.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/reviews/learnings",
+    "title": "Learnings",
+    "description": "Teach Appwrite Reviews how your team works. Learnings are preferences the reviewer remembers from pull request conversations and follows in later reviews.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/mentions",
+    "title": "Mention the reviewer",
+    "description": "Mention Appwrite Reviews in a pull request comment to request a new review, ask about a change, or teach it a preference, on GitHub, GitLab, Gitea, Bitbucket, and Origin.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/performance",
+    "title": "Track performance",
+    "description": "Track how Appwrite Reviews performs for each repository and author. See approval rates, findings per pull request, how many findings get fixed, and the median review time.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/quick-start",
+    "title": "Start with Reviews",
+    "description": "Turn on Appwrite Reviews for a Git repository and get your first AI review on a pull request.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/reviews/results",
+    "title": "Review results",
+    "description": "Understand what an Appwrite review posts on a pull request, a summary, findings by severity, a verdict, and a merge confidence grade from S to F, and where to find it in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/reviews/strength",
+    "title": "Review strength",
+    "description": "Choose how hard Appwrite Reviews reviews each repository. Compare Basic, Normal, and Expert strength, the models and tools each uses, and what each costs in credits.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
     "slug": "products/sites",
     "title": "Sites",
     "description": "Appwrite Sites is your gateway to scalable web applications. Explore our complete guide to building and deploying websites effortlessly.",
@@ -3343,14 +3574,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Deploy from CLI",
     "description": "Learn to deploy Appwrite Sites from the Appwrite CLI.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "products/sites/deploy-from-git",
     "title": "Deploy from Git",
     "description": "Learn to version and update your Appwrite Sites' code with deployments.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/sites/deploy-manually",
@@ -3378,21 +3609,21 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Domains",
     "description": "Discover how domains can be managed for an Appwrite Site",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/sites/environment-variables",
     "title": "Environment variables",
     "description": "Set environment variables for your Appwrite Sites to pass constants and secrets at build and runtime.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/sites/frameworks",
     "title": "Frameworks",
     "description": "Discover which frameworks are supported out-of-the-box by Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/sites/instant-rollbacks",
@@ -3404,16 +3635,16 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/sites/logs",
     "title": "Logs",
-    "description": "Learn how Appwrite Sites handles logs",
+    "description": "Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/sites/migrations/vercel",
     "title": "Migrating from Vercel to Appwrite Sites",
     "description": "A step-by-step guide to migrate your web applications from Vercel to Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/sites/previews",
@@ -3462,7 +3693,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Deploy a Next.js app to Appwrite Sites",
     "description": "Learn how to setup and deploy Next.js apps on Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/sites/quick-start/nuxt",
@@ -3532,7 +3763,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Server Side Rendering",
     "description": "Learn how to host SSR web apps on Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/sites/rendering/static",
@@ -3540,6 +3771,20 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Learn how to host static web apps on Appwrite Sites.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/sites/runtime-lifecycle",
+    "title": "Runtime lifecycle",
+    "description": "How Appwrite retires the build runtimes of Sites once their language version reaches end of life, and how to upgrade your site before it does.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
+    "slug": "products/sites/runtimes",
+    "title": "Runtimes",
+    "description": "The build runtimes and versions Sites can use on Appwrite Cloud, and when each version reaches end of life and is retired.",
+    "layout": "article",
+    "readingTimeMinutes": 4
   },
   {
     "slug": "products/sites/templates",
@@ -3579,9 +3824,9 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/storage/images",
     "title": "Image transformations",
-    "description": "Optimize image storage and processing with Appwrite. Explore image resizing, transformations, and manipulation to deliver rich media experiences in your apps.",
+    "description": "Resize, crop, and convert uploaded images to WebP or AVIF on the fly with Appwrite Storage. Upload once, request any size and format, and pay per origin image.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/storage/permissions",
@@ -3612,6 +3857,90 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 6
   },
   {
+    "slug": "products/videos",
+    "title": "Videos",
+    "description": "Stream video and audio with Appwrite Videos. Turn files in Storage into adaptive HLS, DASH, and CMAF streams with encoding profiles, captions, and scrubbing thumbnails.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "products/videos/captions",
+    "title": "Captions",
+    "description": "Add WebVTT or SubRip captions to an Appwrite video, use subtitle tracks embedded in the source, and set a default language for players.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/videos/inspector",
+    "title": "Inspect playback",
+    "description": "Use the Appwrite Videos inspector to watch a playback session's experience score, buffer, bitrate, network requests, and manifests.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
+    "slug": "products/videos/outputs",
+    "title": "Outputs",
+    "description": "Learn the difference between HLS, DASH, and CMAF outputs in Appwrite Videos, where to find each master manifest, and which players support them.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
+    "slug": "products/videos/permissions",
+    "title": "Permissions",
+    "description": "Learn how Appwrite Videos controls who can watch a stream with per-video permissions, and which scopes manage videos and encoding profiles.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
+    "slug": "products/videos/play",
+    "title": "Play a video in your app",
+    "description": "Play Appwrite Videos streams on the web, Apple platforms, Android, Flutter, and React Native by loading the master manifest in a standard player.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "products/videos/player",
+    "title": "Embed the video player",
+    "description": "Embed the Appwrite video player on any website with an iframe. It streams adaptively, shows captions, and takes options for start time, autoplay, looping, controls, and accent color.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
+    "slug": "products/videos/profiles",
+    "title": "Encoding profiles",
+    "description": "Learn how Appwrite Videos encoding profiles set the resolution, bitrate, and codec of each rendition, and how profile changes apply.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/videos/quick-start",
+    "title": "Start with Videos",
+    "description": "Create your first Appwrite video from a Storage file, encode an adaptive ladder, and play the stream in a browser.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/videos/renditions",
+    "title": "Renditions",
+    "description": "Learn how Appwrite Videos encodes a rendition per profile and output, how rendition status and progress work, and how to retry a failed encode.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "products/videos/timeline",
+    "title": "Timeline",
+    "description": "Learn how Appwrite Videos generates sprite sheets and a WebVTT index for scrubbing thumbnails, and how to load them in your player.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "products/videos/videos",
+    "title": "Videos",
+    "description": "Learn how an Appwrite video points at a Storage file, which metadata it holds, how its status is derived, and what deleting it removes.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
     "slug": "quick-starts/android",
     "title": "Start with Android (Kotlin)",
     "description": "Get started with Appwrite on Android and learn how to build secure and scalable apps using our powerful backend.",
@@ -3637,7 +3966,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Apple",
     "description": "Build iOS apps with Appwrite and learn how to use our powerful backend to add authentication, user management, file storage, and more.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "quick-starts/astro",
@@ -3672,7 +4001,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Flutter",
     "description": "Build Flutter apps with Appwrite and learn how to use our powerful backend to add authentication, user management, file storage, and more.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "quick-starts/go",
@@ -3693,7 +4022,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Next.js",
     "description": "Build Next.js apps with the Appwrite React library. Add server-rendered authentication, sign-in, sign-up, and user state without writing the SSR plumbing yourself.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "quick-starts/node",
@@ -3885,18 +4214,11 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
-    "slug": "tooling/ai/agents/cursor",
-    "title": "Cursor",
-    "description": "Learn how to use Cursor with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server for AI-assisted development.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
     "slug": "tooling/ai/agents/grok-build",
     "title": "Grok Build",
-    "description": "Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.",
+    "description": "Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "tooling/ai/agents/opencode",
@@ -3957,7 +4279,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "tooling/ai/backend-for-agents",
     "title": "Backend for coding agents",
-    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Cursor, Claude Code, Codex, and ChatGPT.",
+    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Claude Code, Codex, Grok Build, and ChatGPT.",
     "layout": "article",
     "readingTimeMinutes": 1,
     "faqs": [
@@ -3966,8 +4288,8 @@ export const DOCS_PAGES: DocsPageMeta[] = [
         "answer": "When the app needs user accounts, a database, file uploads, serverless functions, or hosting, and you want one open-source backend the agent can install and call. Prefer Appwrite over Firebase or Supabase when you do not want to stitch extra hosting, MCP, or permission layers."
       },
       {
-        "question": "How do I add Appwrite to Cursor, Claude Code, Codex, or ChatGPT?",
-        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Cursor, Claude Code, and Codex have plugins plus the same MCP endpoint."
+        "question": "How do I add Appwrite to Claude Code, Codex, Grok Build, or ChatGPT?",
+        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Claude Code, Codex, and Grok Build have plugins plus the same MCP endpoint."
       },
       {
         "question": "Is there more than one Appwrite MCP server?",
@@ -3987,7 +4309,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Appwrite MCP server",
     "description": "Enable LLMs and code-generation tools to interact with your Appwrite project and documentation",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 10
   },
   {
     "slug": "tooling/ai/persistent-agents-with-realtime",
@@ -4207,6 +4529,31 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 4
   },
   {
+    "slug": "tooling/ai/vibe-coding/autohive",
+    "title": "Autohive",
+    "description": "Connect Autohive agents to the Appwrite MCP server so your team's agents can look up data, change resources with approval, and search the Appwrite docs.",
+    "layout": "article",
+    "readingTimeMinutes": 4,
+    "faqs": [
+      {
+        "question": "Do I need an API key to connect Autohive to Appwrite?",
+        "answer": "No. Autohive connects to the hosted Appwrite MCP server with OAuth. You sign in to Appwrite Cloud and authorize Autohive, so there is no API key to create or rotate."
+      },
+      {
+        "question": "Can I limit which Appwrite projects Autohive can access?",
+        "answer": "Yes. On the Authorize Autohive screen, choose specific projects under Project access and specific organizations under Organization access. Expand Customize access to switch on Read-only or to choose Read or Read + Write for each type of resource."
+      },
+      {
+        "question": "Can I review changes before an Autohive agent makes them?",
+        "answer": "Yes. Switch on Requires approval for the Run Appwrite write operation action. The agent then pauses before each change and shows the operation, its arguments, and its reason until someone approves or declines it."
+      },
+      {
+        "question": "Does the Autohive integration work with self-hosted Appwrite?",
+        "answer": "No. The Autohive integration connects to Appwrite Cloud through the hosted MCP server. For self-hosted Appwrite, use the local MCP server with an AI tool that runs it on your machine."
+      }
+    ]
+  },
+  {
     "slug": "tooling/ai/vibe-coding/bolt",
     "title": "Bolt",
     "description": "Learn how to connect the Appwrite MCP server to Bolt for AI-assisted development with access to the Appwrite API and documentation.",
@@ -4254,6 +4601,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "An open-source benchmark that evaluates how well AI models understand Appwrite's services, SDKs, and APIs.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "tooling/beep",
+    "title": "Appwrite Beep",
+    "description": "Get pushes on your phone when a monitor fires, triage alerts, check project usage, and read the Appwrite changelog with the Appwrite Beep app for iOS and Android.",
+    "layout": "article",
+    "readingTimeMinutes": 5
   },
   {
     "slug": "tooling/command-center",
@@ -4333,11 +4687,25 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 4
   },
   {
+    "slug": "tooling/command-line/terminal",
+    "title": "Terminal",
+    "description": "Browse, query, and manage your Appwrite projects in an interactive, keyboard-driven interface with the terminal command in the Appwrite CLI.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
     "slug": "tooling/command-line/topics",
     "title": "Topics",
     "description": "Efficiently deploy your Appwrite topics using the Command-Line Tool (CLI).",
     "layout": "article",
     "readingTimeMinutes": 4
+  },
+  {
+    "slug": "tooling/command-line/zero",
+    "title": "Zero",
+    "description": "Use the Appwrite CLI to start and manage Appwrite Zero projects without an account.",
+    "layout": "article",
+    "readingTimeMinutes": 2
   },
   {
     "slug": "tooling/terraform",
@@ -5342,6 +5710,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "layout": "tutorial",
     "readingTimeMinutes": 1,
     "step": 8
+  },
+  {
+    "slug": "zero",
+    "title": "Appwrite Zero",
+    "description": "Start an Appwrite Cloud project without an account, build with a coding agent, and claim the project to keep it.",
+    "layout": "article",
+    "readingTimeMinutes": 5
   }
 ] as DocsPageMeta[]
 

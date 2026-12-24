@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import * as actualConsoleProfile from '../../src/hooks/use-console-profile.ts'
 import * as actualConsoleProfiles from '../../src/lib/console-profiles.ts'
 import * as actualHooks from '../../src/lib/react-query/hooks/index.ts'
+import * as actualConsoleVariables from '../../src/lib/react-query/hooks/console-variables.ts'
 import * as actualProxyDomains from '../../src/lib/utils/proxy-domains.ts'
 
 GlobalRegistrator.register()
@@ -19,9 +20,14 @@ const consoleRoot = join(import.meta.dir, '../..')
 const consoleProfilePath = join(consoleRoot, 'src/hooks/use-console-profile.ts')
 const consoleProfilesPath = join(consoleRoot, 'src/lib/console-profiles.ts')
 const hooksPath = join(consoleRoot, 'src/lib/react-query/hooks/index.ts')
+const consoleVariablesPath = join(
+  consoleRoot,
+  'src/lib/react-query/hooks/console-variables.ts',
+)
 const proxyDomainsPath = join(consoleRoot, 'src/lib/utils/proxy-domains.ts')
 // Copy the real module now: the namespace import is live and points at the mock once it is set.
 const realProxyDomains = { ...actualProxyDomains }
+const realConsoleProfiles = { ...actualConsoleProfiles }
 const inputPath = join(consoleRoot, 'src/components/ui/input.tsx')
 const docsRouteLinkPath = join(
   consoleRoot,
@@ -55,6 +61,10 @@ function installMocks() {
     ...actualRouter,
     useNavigate: () => () => {},
     useParams: () => ({ projectId: 'project1', functionId: 'function1' }),
+    useLocation: (opts?: { select?: (location: { pathname: string }) => unknown }) => {
+      const location = { pathname: '/project1/functions/function1/domains' }
+      return opts?.select ? opts.select(location) : location
+    },
   }))
 
   mock.module(consoleProfilePath, () => ({
@@ -93,6 +103,11 @@ function installMocks() {
     useDeleteDomain: () => mutation(async () => ({})),
   }))
 
+  mock.module(consoleVariablesPath, () => ({
+    ...actualConsoleVariables,
+    useConsoleVariables: () => ({ emailDomain: 'appwrite.email' }),
+  }))
+
   mock.module(inputPath, () => ({ Input: FakeInput }))
 
   mock.module(docsRouteLinkPath, () => ({
@@ -107,6 +122,7 @@ afterAll(async () => {
   mock.restore()
   // mock.restore leaves module mocks in place
   mock.module(proxyDomainsPath, () => realProxyDomains)
+  mock.module(consoleProfilesPath, () => realConsoleProfiles)
   await GlobalRegistrator.unregister()
 })
 
@@ -120,6 +136,7 @@ describe('AddSmtpDomainWizard claim step', () => {
     const { AddSmtpDomainWizard } = await import(wizardPath)
     const view = render(createElement(AddSmtpDomainWizard))
 
+    fireEvent.click(view.getByText('Custom domain'))
     act(() => typeDomain('mail.example.com'))
     fireEvent.click(view.getByText('Add'))
 

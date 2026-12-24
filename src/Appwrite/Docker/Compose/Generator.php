@@ -43,7 +43,23 @@ class Generator
      * Services behind a profile that are kept, without the profile, only when their param is true.
      */
     private const array OPTIONAL_SERVICE_GROUPS = [
-        'reviews' => ['appwrite-hansi'],
+        'reviews' => ['appwrite-reviews'],
+    ];
+
+    private const string RUST_SERVICE = 'appwrite-rust';
+
+    /**
+     * The Rust modules Traefik sends the API's module prefixes to (`/v1/tablesdb` is Databases').
+     */
+    private const array RUST_MODULES = ['account', 'users', 'teams', 'databases', 'messaging', 'functions', 'sites'];
+
+    /**
+     * The Rust modules each database's E2E lane covers, where it is not every module. Rust
+     * declines the others (`_APP_RUST_ROUTES_DISABLED`) and its fallback has PHP serve them.
+     * Extend a list when its lane runs that module's suites.
+     */
+    private const array RUST_TESTED = [
+        'mongodb' => ['users'],
     ];
 
     private const array LOCAL_VOLUME_PREPENDS = [
@@ -80,10 +96,8 @@ class Generator
         ],
     ];
 
-    private const array YAML_DOCUMENT_MARKER_PATTERNS = [
-        '/^---\R/',
-        '/\R\\.\\.\\.\R?$/',
-    ];
+    private const string YAML_DOCUMENT_START = "---\n";
+    private const string YAML_DOCUMENT_END = "\n...\n";
 
     /**
      * @var array<string, mixed>
@@ -207,6 +221,17 @@ class Generator
                     unset($services[$service]);
                 }
             }
+        }
+
+        $tested = self::RUST_TESTED[$this->params['database']] ?? null;
+        if ($tested !== null && isset($services[self::RUST_SERVICE]['environment'])) {
+            $disabled = \implode(',', \array_values(\array_diff(self::RUST_MODULES, $tested)));
+            foreach ($services[self::RUST_SERVICE]['environment'] as &$variable) {
+                if ($variable === '_APP_RUST_ROUTES_DISABLED') {
+                    $variable = '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-' . $disabled . '}';
+                }
+            }
+            unset($variable);
         }
 
         foreach (self::TOPOLOGY_SERVICE_GROUPS as $param => $config) {
@@ -380,8 +405,12 @@ class Generator
     {
         $yaml = \yaml_emit($compose, YAML_UTF8_ENCODING, YAML_LN_BREAK);
 
-        foreach (self::YAML_DOCUMENT_MARKER_PATTERNS as $pattern) {
-            $yaml = \preg_replace($pattern, '', $yaml) ?? $yaml;
+        if (\str_starts_with($yaml, self::YAML_DOCUMENT_START)) {
+            $yaml = \substr($yaml, \strlen(self::YAML_DOCUMENT_START));
+        }
+
+        if (\str_ends_with($yaml, self::YAML_DOCUMENT_END)) {
+            $yaml = \substr($yaml, 0, -\strlen(self::YAML_DOCUMENT_END));
         }
 
         return $yaml;

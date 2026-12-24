@@ -1,0 +1,164 @@
+//! Onboarding stages (PHP: `app/controllers/shared/api.php`, the `api`
+//! group's shutdown hook that completes the project's onboarding stages;
+//! hooks.json `onboarding`).
+
+use php_std::datetime::{DateTime, TzInfo};
+use php_std::json::Flags;
+use serde_json::{Map, Value};
+use utopia_database::datetime::Timestamp;
+use utopia_database::{Document, Kind};
+
+use super::Job;
+use crate::auth::KeyType;
+use crate::database::project::{ONBOARDING, Project};
+use crate::database::{Databases, filters};
+use crate::platform::context::Mode;
+
+impl Job {
+    pub(super) async fn onboarding(&self) {
+        if !self.status.is_success() || self.project.is_console() {
+            return;
+        }
+        // The route's SDK method, and the CLI or MCP install named by the
+        // client's SDK headers.
+        let mut methods: Vec<String> = Vec::new();
+        let sdk = self.request.sdk_name.as_str();
+        let cli = matches!(sdk, "cli" | "Command Line") || self.request.sdk_language == "cli";
+        // A request from the project's own app or server code: the same callers that count
+        // towards the project's requests (`network.requests` in the usage hook), so not the
+        // Console team.
+        let app_request = !self.privileged;
+        if !app_request && self.route.namespace().is_empty() && sdk != "mcp" && !cli {
+            return;
+        }
+        let method = format!("{}.{}", self.route.namespace(), self.route.sdk_method());
+        if ONBOARDING.contains(&method.as_str()) {
+            methods.push(method);
+        }
+        let install = match sdk {
+            "mcp" => Some("mcp.install"),
+            _ if cli => Some("cli.install"),
+            _ => None,
+        };
+        if let Some(install) = install.filter(|i| ONBOARDING.contains(i)) {
+            methods.push(install.to_owned());
+        }
+        if app_request && ONBOARDING.contains(&"app.request") {
+            methods.push("app.request".to_owned());
+        }
+        if methods.is_empty() {
+            return;
+        }
+        if self.project.onboarding.is_none() || pending(&self.project, &methods).is_empty() {
+            return;
+        }
+        let actor_type = match self.key_kind {
+            Some(KeyType::Account) => "keyAccount",
+            Some(KeyType::Organization) => "keyOrganization",
+            Some(_) => "keyProject",
+            None if self.has_user => {
+                if self.mode == Mode::Admin {
+                    "admin"
+                } else {
+                    "user"
+                }
+            }
+            None => "guest",
+        };
+        let at = Timestamp::now().format();
+        let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
+        Databases::scope(&db, &self.scope);
+        let project = self.project.clone();
+        let state = self.state.clone();
+        let lock_key = format!("lock:platform:{}:onboarding", project.sequence);
+        let _ = self
+            .state
+            .lock
+            .try_with_key(&lock_key, async move {
+                // The stages are one JSON attribute, written whole. Write only if the project is
+                // unchanged since it was read, so a skip or another request's stage written
+                // meanwhile is kept: on a conflict, read it again and complete the stages there.
+                let mut read = project.document.clone();
+                for _ in 0..ATTEMPTS {
+                    let current = Project::from(&read);
+                    let methods = pending(&current, &methods);
+                    let Some(stages) = current.onboarding.filter(|_| !methods.is_empty()) else { return };
+                    let Some(encoded) = encode_stages(stages, methods, &at, actor_type) else { return };
+                    let mut updates = Document::default();
+                    updates.put("onboarding", utopia_database::Value::from(encoded.as_str()));
+                    // PHP: `new \DateTime($project->getUpdatedAt() ?? 'now')`. Never without a date, which
+                    // would write unguarded.
+                    let Some(since) = read
+                        .updated_at()
+                        .into_iter()
+                        .chain(["now"])
+                        .find_map(|at| DateTime::new(at.as_bytes(), None, &TzInfo::utc()).ok())
+                    else {
+                        return;
+                    };
+                    let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+                    let write =
+                        db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &project.id, updates));
+                    match db.with_request_timestamp(Some(since), write).await {
+                        Ok(_) => return state.projects.forget(&project.id),
+                        Err(error) if error.is_a(Kind::Conflict) => {}
+                        // A missing `onboarding` attribute must not break the request.
+                        Err(_) => return,
+                    }
+                    let again = db.get_document("projects", &project.id, Vec::new(), false);
+                    let Ok(document) = db.skip_filters(Some(skipped.as_slice()), again).await else { return };
+                    read = document;
+                }
+            })
+            .await;
+    }
+}
+
+/// How often the stages are written before a project that keeps changing is left alone.
+const ATTEMPTS: usize = 3;
+
+/// The stages of `methods` that `project` has not completed.
+fn pending(project: &Project, methods: &[String]) -> Vec<String> {
+    let status = |method: &str| project.onboarding.as_ref()?.get(method)?.get("status")?.as_str();
+    methods.iter().filter(|method| status(method) != Some("completed")).cloned().collect()
+}
+
+// The json filter passes text through. Skip the update if the stages cannot be encoded.
+fn encode_stages(mut stages: Map<String, Value>, methods: Vec<String>, at: &str, actor: &str) -> Option<String> {
+    for method in methods {
+        let row = serde_json::json!({"status": "completed", "at": at, "actorType": actor});
+        stages.insert(method, row);
+    }
+    php_std::json::to_string(&Value::Object(stages), Flags::UNESCAPED_UNICODE).ok()
+}
+
+#[cfg(test)]
+mod onboarding_tests {
+    #[test]
+    fn onboarding_keeps_numeric_entries_and_skips_failed_conversions() {
+        use super::Project;
+        use utopia_database::value::{Str, list};
+        use utopia_database::{Document, Value};
+
+        let mut row = Document::default();
+        row.put("onboarding", list(["existing".into()]));
+        let stages = Project::from(&row).onboarding.unwrap();
+        let encoded = super::encode_stages(stages, vec!["users.create".into()], "now", "user").unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(saved["0"], "existing");
+        assert_eq!(saved["users.create"]["status"], "completed");
+
+        row.put("onboarding", list([Value::Str(Str::copy_from(b"x\xff"))]));
+        assert!(Project::from(&row).onboarding.is_none());
+    }
+
+    /// The stages match `app/config/onboarding.json`.
+    #[test]
+    fn stages_follow_the_php_config() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/onboarding.json");
+        let source = std::fs::read_to_string(path).expect("onboarding.json");
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source).unwrap();
+        let keys: Vec<&str> = map.iter().filter(|(_, v)| v.as_bool() == Some(true)).map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, super::ONBOARDING);
+    }
+}

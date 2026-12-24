@@ -236,7 +236,7 @@ export function BuyDomainWizard({
           isDomainLimitReached ? (
             <p className="pt-1 text-center text-[12px] text-amber-600 dark:text-amber-400">
               {t('Your current plan includes up to')} {domainsLimit}{' '}
-              {t('domains')}. <UpgradePlanLink orgId={orgId} />{' '}
+              {t('domains')}. <UpgradePlanLink orgId={orgId} analytics="buy-domain-upgrade" />{' '}
               {t('to buy another domain.')}
             </p>
           ) : null

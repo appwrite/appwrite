@@ -69,6 +69,12 @@ use Utopia\Telemetry\Histogram;
  */
 final class Scheduler
 {
+    /**
+     * Seconds an incremental sync reaches back past the previous one. A writer
+     * stamps a change before committing it, so a read between the two misses it.
+     */
+    private const int SYNC_OVERLAP = 10;
+
     /** @var array<string, Registered> */
     private array $entries = [];
 
@@ -246,7 +252,7 @@ final class Scheduler
         $syncStart = $this->clock->now();
 
         $source = $this->source;
-        $since = $this->lastSyncAt;
+        $since = $this->lastSyncAt?->modify('-' . self::SYNC_OVERLAP . ' seconds');
 
         // A change feed cannot report a hard delete, so only a full
         // snapshot converges removals; incremental syncs fill the gaps
@@ -670,7 +676,7 @@ final class Scheduler
         $this->running = true;
 
         try {
-            while ($this->running) {
+            while ($this->isRunning()) {
                 if (!$this->elect() instanceof Claim) {
                     $this->clock->sleep((float) $this->tickSeconds);
                     continue;
@@ -681,7 +687,7 @@ final class Scheduler
                 $this->deliver($this->tick(), $handler);
                 $this->commit();
 
-                if (!$this->running) {
+                if (!$this->isRunning()) {
                     break;
                 }
 
@@ -706,6 +712,15 @@ final class Scheduler
     public function stop(): void
     {
         $this->running = false;
+    }
+
+    /**
+     * Whether {@see Scheduler::run()} is looping with no stop asked for. The
+     * handler run() calls may call stop(), so this is read on every check.
+     */
+    public function isRunning(): bool
+    {
+        return $this->running;
     }
 
     /**

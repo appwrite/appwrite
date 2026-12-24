@@ -8,6 +8,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\DSN\DSN;
 use Utopia\Messaging\Adapter\Email as EmailAdapter;
+use Utopia\Messaging\Adapter\Email\Bird as BirdEmail;
 use Utopia\Messaging\Adapter\Email\Mailgun;
 use Utopia\Messaging\Adapter\Email\Resend;
 use Utopia\Messaging\Adapter\Email\Sendgrid;
@@ -18,12 +19,14 @@ use Utopia\Messaging\Adapter\Push as PushAdapter;
 use Utopia\Messaging\Adapter\Push\FCM;
 use Utopia\Messaging\Adapter\Push\Mock as PushMock;
 use Utopia\Messaging\Adapter\SMS as SMSAdapter;
+use Utopia\Messaging\Adapter\SMS\Bird;
 use Utopia\Messaging\Adapter\SMS\Fast2SMS;
 use Utopia\Messaging\Adapter\SMS\GEOSMS;
 use Utopia\Messaging\Adapter\SMS\Inforu;
 use Utopia\Messaging\Adapter\SMS\Mock;
 use Utopia\Messaging\Adapter\SMS\Msg91;
 use Utopia\Messaging\Adapter\SMS\Telesign;
+use Utopia\Messaging\Adapter\SMS\Telnyx;
 use Utopia\Messaging\Adapter\SMS\TextMagic;
 use Utopia\Messaging\Adapter\SMS\Twilio;
 use Utopia\Messaging\Adapter\SMS\Vonage;
@@ -53,6 +56,7 @@ class Provider
     public function sms(Document $provider): ?SMSAdapter
     {
         $credentials = $provider->getAttribute('credentials');
+        $options = $provider->getAttribute('options', []);
 
         $adapter = match ($provider->getAttribute('provider')) {
             'mock' => (new Mock('username', 'password'))->setEndpoint('http://request-catcher-sms:5000/'),
@@ -69,6 +73,10 @@ class Provider
             'telesign' => new Telesign(
                 $credentials['customerId'] ?? '',
                 $credentials['apiKey'] ?? ''
+            ),
+            'telnyx' => new Telnyx(
+                $credentials['apiKey'] ?? '',
+                $options['from'] ?? null
             ),
             'msg91' => new Msg91(
                 $credentials['senderId'] ?? '',
@@ -89,6 +97,10 @@ class Provider
                 $credentials['senderId'] ?? '',
                 $credentials['apiKey'] ?? '',
             ),
+            'bird' => !empty($credentials['apiKey']) ? new Bird(
+                $credentials['apiKey'],
+                $options['from'] ?? null
+            ) : null,
             default => null
         };
 
@@ -124,6 +136,7 @@ class Provider
             ),
             'sendgrid' => new Sendgrid($apiKey),
             'resend' => new Resend($apiKey),
+            'bird' => !empty($apiKey) ? new BirdEmail($apiKey) : null,
             'ses' => new SES(
                 $credentials['accessKey'] ?? '',
                 $credentials['secretKey'] ?? '',

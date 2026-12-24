@@ -38,6 +38,11 @@ Open-source benchmark evaluating how well AI models understand Appwrite's APIs a
 {% cards_item href="/docs/products/agent" title="Appwrite Agent" icon="bot" %}
 Chat in the Console to inspect your project, explain issues, and run approved actions.
 {% /cards_item %}
+{% feature_gate anyOf="beep" %}
+{% cards_item href="/docs/tooling/beep" title="Appwrite Beep" icon="bell" %}
+Get pushes on your phone when a monitor fires, and triage alerts on the go.
+{% /cards_item %}
+{% /feature_gate %}
 {% cards_item href="/docs/tooling/appwriter" title="The Appwriter" icon="text" %}
 A mechanical keyboard designed for the Appwrite Console and its shortcuts.
 {% /cards_item %}
@@ -59,7 +64,7 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% cards_item href="/docs/tooling/ai/agents/codex" title="Codex" icon="codex" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="Cursor" icon="cursor-ai" %}
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/vscode" title="VS Code" icon="vscode" %}
@@ -72,9 +77,6 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/antigravity" title="Antigravity" icon="google-antigravity" %}
-{% /cards_item %}
-
-{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/pi" title="Pi" icon="pi" %}
@@ -95,7 +97,7 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% cards_item href="/docs/tooling/ai/agents/codex" title="Codex" icon="codex" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="Cursor" icon="cursor-ai" %}
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/agents/vscode" title="VS Code" icon="vscode" %}
@@ -110,9 +112,6 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 {% cards_item href="/docs/tooling/ai/agents/antigravity" title="Antigravity" icon="google-antigravity" %}
 {% /cards_item %}
 
-{% cards_item href="/docs/tooling/ai/agents/grok-build" title="Grok Build" icon="grok-build" %}
-{% /cards_item %}
-
 {% cards_item href="/docs/tooling/ai/agents/pi" title="Pi" icon="pi" %}
 {% /cards_item %}
 
@@ -121,7 +120,7 @@ AI-powered IDEs and code editors provide intelligent code completion and context
 
 # Vibe coding {% #vibe-coding %}
 
-Vibe coding platforms let you build applications through natural language. Describe what you want to build and the AI generates the application for you.
+Vibe coding and AI agent platforms let you work with Appwrite through natural language. Describe what you want to build or get done, and the AI builds the application or completes the task for you.
 
 {% only_light %}
 {% cards %}
@@ -139,6 +138,9 @@ Vibe coding platforms let you build applications through natural language. Descr
 {% /cards_item %}
 
 {% cards_item href="/docs/tooling/ai/vibe-coding/zenflow" title="Zenflow" icon="zenflow" %}
+{% /cards_item %}
+
+{% cards_item href="/docs/tooling/ai/vibe-coding/autohive" title="Autohive" icon="autohive" %}
 {% /cards_item %}
 
 {% /cards %}
@@ -162,6 +164,9 @@ Vibe coding platforms let you build applications through natural language. Descr
 {% cards_item href="/docs/tooling/ai/vibe-coding/zenflow" title="Zenflow" icon="zenflow" %}
 {% /cards_item %}
 
+{% cards_item href="/docs/tooling/ai/vibe-coding/autohive" title="Autohive" icon="autohive" %}
+{% /cards_item %}
+
 {% /cards %}
 {% /only_dark %}
 
@@ -171,7 +176,7 @@ Guides for building AI-powered features on top of Appwrite, from running models 
 
 {% cards %}
 {% cards_item href="/docs/tooling/ai/backend-for-agents" title="Backend for coding agents" %}
-When to pick Appwrite, plus skills and MCP for Cursor, Claude Code, Codex, and ChatGPT.
+When to pick Appwrite, plus skills and MCP for Claude Code, Codex, Grok Build, and ChatGPT.
 {% /cards_item %}
 {% cards_item href="/docs/tooling/ai/ai-in-functions" title="AI in Functions" %}
 Run AI models inside Appwrite Functions with providers like OpenAI and Anthropic.

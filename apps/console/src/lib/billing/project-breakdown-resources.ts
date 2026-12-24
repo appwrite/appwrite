@@ -20,6 +20,7 @@ export type BillingProjectResourceCategory =
   | 'compute'
   | 'avatars'
   | 'realtime'
+  | 'reviews'
   | 'addons'
 
 export type BillingProjectResourceMapping = {
@@ -67,6 +68,7 @@ export const BILLING_PROJECT_RESOURCE_CATEGORY_ORDER: BillingProjectResourceCate
     'compute',
     'avatars',
     'realtime',
+    'reviews',
   ]
 
 export const BILLING_PROJECT_RESOURCE_CATEGORY_LABELS: Record<
@@ -82,6 +84,7 @@ export const BILLING_PROJECT_RESOURCE_CATEGORY_LABELS: Record<
   compute: 'Compute',
   avatars: 'Avatars',
   realtime: 'Realtime',
+  reviews: 'Reviews',
 }
 
 type PlanUsageNameMap = Record<string, { name?: string } | undefined>
@@ -282,6 +285,12 @@ const BASE_PROJECT_RESOURCES: Record<string, BillingProjectResourceMapping> = {
     planKey: 'authPhone',
     category: 'auth',
   },
+  reviewCredits: {
+    name: 'Code review credits',
+    format: 'number',
+    planKey: 'reviewCredits',
+    category: 'reviews',
+  },
 }
 
 /** Display order for resources within each billing category. */
@@ -300,6 +309,7 @@ export const BILLING_PROJECT_RESOURCE_ID_ORDER: string[] = [
   'realtime',
   'realtimeMessages',
   'realtimeBandwidth',
+  'reviewCredits',
 ]
 
 function formatDedicatedDbEngineLabel(engine: string): string {
@@ -713,6 +723,34 @@ export function groupBillingProjectResources(
   }))
 }
 
+type RecordedBillingLine = {
+  resourceId?: string | null
+  type?: string | null
+  amount: number
+}
+
+/**
+ * Recorded invoice lines that no usage category shows. Cloud records a usage
+ * line for every metric a project used, priced or not: metrics billed inside
+ * another resource (builds and deployments storage are part of storage) and
+ * metrics no plan charges for (users) arrive as $0 lines. Those carry no
+ * charge and no category, so they are left out; any other line is kept.
+ */
+export function getUncategorizedBillingLines<T extends RecordedBillingLine>(
+  items: readonly T[],
+  categories: readonly BillingProjectResourceCategoryGroup[],
+): T[] {
+  return items.filter(
+    (item) =>
+      !(item.type === 'usage' && item.amount === 0) &&
+      !categories.some((category) =>
+        category.resources.some(
+          (resource) => resource.resourceId === item.resourceId,
+        ),
+      ),
+  )
+}
+
 export type BillingProjectBreakdown = {
   projectId: string
   projectName: string
@@ -727,20 +765,12 @@ export type AggregationResourceLike = {
   name?: string
 }
 
-const BILLING_PLAN_RESOURCE_PROPERTY_MAP: Record<string, string> = {
-  bandwidth: 'bandwidth',
-  storage: 'storage',
-  users: 'users',
-  executions: 'executions',
+const BILLING_PLAN_RESOURCE_PROPERTY_MAP: Partial<
+  Record<string, keyof Models.BillingPlan>
+> = {
   gbHours: 'GBHours',
   databaseReads: 'databasesReads',
   databaseWrites: 'databasesWrites',
-  imageTransformations: 'imageTransformations',
-  screenshotsGenerated: 'screenshotsGenerated',
-  authPhone: 'authPhone',
-  realtime: 'realtime',
-  realtimeMessages: 'realtimeMessages',
-  realtimeBandwidth: 'realtimeBandwidth',
 }
 
 function getBillingPlanRawResourceLimit(
@@ -749,9 +779,13 @@ function getBillingPlanRawResourceLimit(
 ): number | null {
   if (!plan) return null
 
-  const planProperty = BILLING_PLAN_RESOURCE_PROPERTY_MAP[planKey] || planKey
-  const limitValue = (plan as unknown as Record<string, unknown>)[planProperty]
-  if (limitValue === null || limitValue === undefined) return null
+  const planProperty = BILLING_PLAN_RESOURCE_PROPERTY_MAP[planKey]
+  // Plans can include new metrics before they appear in the generated SDK.
+  const limitValue: unknown = planProperty
+    ? plan[planProperty]
+    : Reflect.get(plan, planKey)
+  if (typeof limitValue !== 'number' && typeof limitValue !== 'string')
+    return null
 
   const numValue = Number(limitValue)
   if (!Number.isFinite(numValue)) return null
@@ -913,6 +947,10 @@ export function buildOrganizationUsageCategoriesFromAggregation(
         aggregationResources,
         'realtimeBandwidth',
       ),
+    },
+    reviewCredits: {
+      usage: aggregationResourceValue(aggregationResources, 'reviewCredits'),
+      cost: aggregationResourceAmount(aggregationResources, 'reviewCredits'),
     },
   }
 

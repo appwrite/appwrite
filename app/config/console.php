@@ -53,6 +53,8 @@ $console = [
         'freeEmails' => false,
         'corporateEmails' => false,
         'invalidateSessions' => true,
+        // The Console has no screen to show or approve a QR code, so nobody can sign in to an admin account with one
+        'qr' => false,
         // Passkey sign-in bound to the console's host; _APP_CONSOLE_PASSKEY_ORIGINS adds origins under it
         ...PasskeyConsole::getAuths(Config::getParam('platform')['consoleUrl'], System::getEnv('_APP_CONSOLE_PASSKEY_ORIGINS', '')),
     ],
@@ -77,6 +79,9 @@ $console = [
         'googleEnabled' => true,
         'googleSecret' => System::getEnv('_APP_CONSOLE_GOOGLE_SECRET', ''),
         'googleAppid' => System::getEnv('_APP_CONSOLE_GOOGLE_APP_ID', ''),
+        'chatgptEnabled' => true,
+        'chatgptSecret' => System::getEnv('_APP_CONSOLE_CHATGPT_SECRET', ''),
+        'chatgptAppid' => System::getEnv('_APP_CONSOLE_CHATGPT_APP_ID', ''),
     ],
     'smtpBaseTemplate' => APP_BRANDED_EMAIL_BASE_TEMPLATE,
 ];

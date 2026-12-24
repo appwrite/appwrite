@@ -1,9 +1,6 @@
 import { ImageFormat, ImageGravity } from '@appwrite.io/console'
 import type { CodeEditorLanguage } from '@/components/global/shared/CodeEditor'
-import {
-  IMAGE_GRAVITY_AUTO,
-  type ImageTransformState,
-} from './transform-image-wizard-state'
+import type { ImageTransformState } from './transform-image-wizard-state'
 
 export type TransformImageCodeSdkId =
   | 'web'
@@ -103,7 +100,6 @@ export const TRANSFORM_IMAGE_CODE_SDK_OPTIONS: readonly TransformImageCodeSdkOpt
   ] as const
 
 function gravityEnumKeyForWeb(g: ImageTransformState['gravity']): string {
-  if (g === IMAGE_GRAVITY_AUTO) return 'Auto'
   const entry = (
     Object.keys(ImageGravity) as (keyof typeof ImageGravity)[]
   ).find((k) => ImageGravity[k] === g)
@@ -172,6 +168,19 @@ function goOutputString(s: ImageTransformState): string | null {
 
 function escapeDartString(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+}
+
+/** Dart enum member for an API value: `top-left` → `topLeft`. */
+function dartEnumMember(value: string): string {
+  const [first, ...rest] = value.split('-')
+  return (
+    first + rest.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join('')
+  )
+}
+
+/** Kotlin enum member for an API value: `top-left` → `TOP_LEFT`. */
+function kotlinEnumMember(value: string): string {
+  return value.toUpperCase().replaceAll('-', '_')
 }
 
 function pushCommonJsPreviewFields(
@@ -247,7 +256,7 @@ export function buildNodeSnippet(
   const lines: string[] = [
     `import { Client, Storage, ImageFormat, ImageGravity } from 'node-appwrite'`,
     ``,
-    `// Node.js (server): same preview URL builder as the Web SDK, using node-appwrite.`,
+    `// Node.js (server): node-appwrite downloads the transformed image.`,
     `// Use setKey with your API key (or setSession for user context). Never ship keys to clients.`,
     ``,
     `const client = new Client()`,
@@ -257,10 +266,14 @@ export function buildNodeSnippet(
     ``,
     `const storage = new Storage(client)`,
     ``,
-    `const previewUrl = storage.getFilePreview({`,
+    `const preview = await storage.getFilePreview({`,
   ]
   pushCommonJsPreviewFields(lines, s, bucketId, fileId)
-  lines.push(`})`, ``, `// previewUrl is a string URL; use fetch(previewUrl) or pass to clients as needed.`)
+  lines.push(
+    `})`,
+    ``,
+    `// preview is the image as an ArrayBuffer, e.g. Buffer.from(preview)`,
+  )
   return lines.join('\n')
 }
 
@@ -283,10 +296,14 @@ export function buildDenoSnippet(
     ``,
     `const storage = new Storage(client)`,
     ``,
-    `const previewUrl = storage.getFilePreview({`,
+    `const preview = await storage.getFilePreview({`,
   ]
   pushCommonJsPreviewFields(lines, s, bucketId, fileId)
-  lines.push(`})`)
+  lines.push(
+    `})`,
+    ``,
+    `// preview is the image as an ArrayBuffer, e.g. new Uint8Array(preview)`,
+  )
   return lines.join('\n')
 }
 
@@ -302,7 +319,9 @@ export function buildFlutterSnippet(
   const bid = escapeDartString(bucketId)
   const fid = escapeDartString(fileId)
   const lines: string[] = [
+    `import 'dart:typed_data';`,
     `import 'package:appwrite/appwrite.dart';`,
+    `import 'package:appwrite/enums.dart' as enums;`,
     ``,
     `// Add appwrite to pubspec.yaml, then run dart pub get.`,
     `// Browser / Flutter app: sign in first (e.g. Account.createEmailSession).`,
@@ -315,13 +334,13 @@ export function buildFlutterSnippet(
     ``,
     `  final storage = Storage(client);`,
     ``,
-    `  final String previewUrl = storage.getFilePreview(`,
+    `  final Uint8List preview = await storage.getFilePreview(`,
     `    bucketId: '${bid}',`,
     `    fileId: '${fid}',`,
   ]
   if (s.width !== null) lines.push(`    width: ${s.width},`)
   if (s.height !== null) lines.push(`    height: ${s.height},`)
-  lines.push(`    gravity: '${escapeDartString(String(s.gravity))}',`)
+  lines.push(`    gravity: enums.ImageGravity.${dartEnumMember(s.gravity)},`)
   lines.push(`    quality: ${s.quality},`)
   if (s.borderWidth > 0) lines.push(`    borderWidth: ${s.borderWidth},`)
   if (s.borderColor.trim())
@@ -335,18 +354,9 @@ export function buildFlutterSnippet(
     lines.push(
       `    background: '${escapeDartString(s.background.replace(/^#/, ''))}',`,
     )
-  if (s.output) {
-    const outKey = imageFormatEnumKeyForSdk(s.output)
-    if (outKey) lines.push(`    output: ImageFormat.${outKey},`)
-  }
-  lines.push(
-    `  );`,
-    ``,
-    `  // Example: Image.network(previewUrl)`,
-    `  // ignore: avoid_print`,
-    `  print(previewUrl);`,
-    `}`,
-  )
+  if (s.output)
+    lines.push(`    output: enums.ImageFormat.${dartEnumMember(s.output)},`)
+  lines.push(`  );`, ``, `  // Example: Image.memory(preview)`, `}`)
   return lines.join('\n')
 }
 
@@ -446,41 +456,53 @@ export function buildAndroidKotlinSnippet(
   s: ImageTransformState,
   apiEndpoint: string,
 ): string {
-  const grav = gravityRestString(s.gravity)
   const lines: string[] = [
+    `import android.content.Context`,
     `import io.appwrite.Client`,
+    `import io.appwrite.enums.ImageFormat`,
+    `import io.appwrite.enums.ImageGravity`,
     `import io.appwrite.services.Storage`,
     ``,
-    `// Android (Kotlin): getFilePreview returns a URL string when using the Android SDK (see Appwrite docs).`,
+    `// Android (Kotlin): getFilePreview returns the image bytes. It suspends, so call`,
+    `// loadPreview from a coroutine, e.g. lifecycleScope.launch { loadPreview(this@MainActivity) }`,
     ``,
-    `val client = Client(context)`,
-    `    .setEndpoint(${JSON.stringify(apiEndpoint)})`,
-    `    .setProject(${JSON.stringify(projectId)})`,
-    `val storage = Storage(client)`,
-    `val previewUrl = storage.getFilePreview(`,
-    `    bucketId = ${JSON.stringify(bucketId)},`,
-    `    fileId = ${JSON.stringify(fileId)},`,
+    `suspend fun loadPreview(context: Context): ByteArray {`,
+    `    val client = Client(context)`,
+    `        .setEndpoint(${JSON.stringify(apiEndpoint)})`,
+    `        .setProject(${JSON.stringify(projectId)})`,
+    `    val storage = Storage(client)`,
+    `    val preview = storage.getFilePreview(`,
+    `        bucketId = ${JSON.stringify(bucketId)},`,
+    `        fileId = ${JSON.stringify(fileId)},`,
   ]
-  if (s.width !== null) lines.push(`    width = ${s.width},`)
-  if (s.height !== null) lines.push(`    height = ${s.height},`)
-  lines.push(`    gravity = ${JSON.stringify(grav)},`)
-  lines.push(`    quality = ${s.quality},`)
-  if (s.borderWidth > 0) lines.push(`    borderWidth = ${s.borderWidth},`)
+  if (s.width !== null) lines.push(`        width = ${s.width},`)
+  if (s.height !== null) lines.push(`        height = ${s.height},`)
+  lines.push(`        gravity = ImageGravity.${kotlinEnumMember(s.gravity)},`)
+  lines.push(`        quality = ${s.quality},`)
+  if (s.borderWidth > 0) lines.push(`        borderWidth = ${s.borderWidth},`)
   if (s.borderColor.trim())
     lines.push(
-      `    borderColor = ${JSON.stringify(s.borderColor.replace(/^#/, ''))},`,
+      `        borderColor = ${JSON.stringify(s.borderColor.replace(/^#/, ''))},`,
     )
-  if (s.borderRadius > 0) lines.push(`    borderRadius = ${s.borderRadius},`)
-  if (s.opacity < 1) lines.push(`    opacity = ${s.opacity},`)
-  if (s.rotation !== 0) lines.push(`    rotation = ${s.rotation},`)
+  if (s.borderRadius > 0)
+    lines.push(`        borderRadius = ${s.borderRadius},`)
+  if (s.opacity < 1)
+    lines.push(
+      `        opacity = ${Number.isInteger(s.opacity) ? `${s.opacity}.0` : s.opacity},`,
+    )
+  if (s.rotation !== 0) lines.push(`        rotation = ${s.rotation},`)
   if (s.background.trim())
     lines.push(
-      `    background = ${JSON.stringify(s.background.replace(/^#/, ''))},`,
+      `        background = ${JSON.stringify(s.background.replace(/^#/, ''))},`,
     )
-  if (s.output) {
-    lines.push(`    output = ${JSON.stringify(String(s.output).toLowerCase())},`)
-  }
-  lines.push(`)`)
+  if (s.output)
+    lines.push(`        output = ImageFormat.${kotlinEnumMember(s.output)},`)
+  lines.push(
+    `    )`,
+    `    // Example: BitmapFactory.decodeByteArray(preview, 0, preview.size)`,
+    `    return preview`,
+    `}`,
+  )
   return lines.join('\n')
 }
 

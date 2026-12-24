@@ -2,7 +2,9 @@
 
 namespace Tests\E2E\Services\Proxy;
 
+use Appwrite\Platform\Modules\Proxy\Action;
 use Tests\E2E\Client;
+use Tests\E2E\Support\Proxy\ProxyHelpers;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\System\System;
@@ -10,6 +12,12 @@ use Utopia\System\System;
 trait ProxyBase
 {
     use ProxyHelpers;
+
+    private const string CONTESTED_ZONE = 'contested.webapp.com';
+    private const string HOLDER_PROOF_ZONE = 'holder-proof-%s.webapp.com';
+    private const string CLAIMANT_PROOF_ZONE = 'claimant-proof-%s.webapp.com';
+    private const string HOLDER_PROJECT = 'proxy-holder-%s';
+    private const string CLAIMANT_PROJECT = 'proxy-claimant-%s';
 
     protected function tearDown(): void
     {
@@ -524,6 +532,60 @@ trait ProxyBase
         });
     }
 
+    public function testContestedCustomDomainRuleIsNotRouted(): void
+    {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
+        $siteId = $this->setupSite()['siteId'];
+
+        $domain = \uniqid() . '-site-contested.custom.localhost';
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://appwrite.test');
+        $proxyClient->addHeader('x-appwrite-hostname', $domain);
+
+        $unknown = $proxyClient->call(Client::METHOD_GET, '/contact');
+
+        $ruleId = $this->setupSiteRule($domain, $siteId);
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
+        $body = \is_string($response['body']) ? $response['body'] : \json_encode($response['body']);
+        $this->assertStringNotContainsString('Contact page', $body);
+
+        $sitesDomain = \uniqid() . '.' . \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
+        $sitesRuleId = $this->setupSiteRule($sitesDomain, $siteId);
+        $rule = $this->getRule($sitesRuleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('verified', $rule['body']['status']);
+
+        $sitesClient = new Client();
+        $sitesClient->setEndpoint('http://appwrite.test');
+        $sitesClient->addHeader('x-appwrite-hostname', $sitesDomain);
+        $response = $sitesClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $this->cleanupRule($ruleId);
+        $this->cleanupRule($sitesRuleId);
+        $this->cleanupSite($siteId);
+    }
+
     public function testCreateSiteBranchRule(): void
     {
         $domain = \uniqid() . '-site-branch.custom.localhost';
@@ -770,17 +832,20 @@ trait ProxyBase
         $this->assertEquals(200, $rule['headers']['status-code']);
         $this->assertEquals($domain, $rule['body']['domain']);
         $this->assertEquals('manual', $rule['body']['trigger']);
-        $this->assertArrayHasKey('$id', $rule['body']);
+        $this->assertSame($ruleId, $rule['body']['$id']);
+        $this->assertSame('api', $rule['body']['type']);
+        $this->assertArrayNotHasKey('projectInternalId', $rule['body']);
+        $this->assertArrayNotHasKey('certificateId', $rule['body']);
         $this->assertArrayHasKey('domain', $rule['body']);
-        $this->assertArrayHasKey('type', $rule['body']);
         $this->assertArrayHasKey('redirectUrl', $rule['body']);
         $this->assertArrayHasKey('redirectStatusCode', $rule['body']);
         $this->assertArrayHasKey('deploymentResourceType', $rule['body']);
+        $this->assertNull($rule['body']['deploymentResourceType']);
         $this->assertArrayHasKey('deploymentId', $rule['body']);
         $this->assertArrayHasKey('deploymentResourceId', $rule['body']);
         $this->assertArrayHasKey('deploymentVcsProviderBranch', $rule['body']);
         $this->assertArrayHasKey('logs', $rule['body']);
-        $this->assertArrayHasKey('renewAt', $rule['body']);
+        $this->assertSame('', $rule['body']['renewAt']);
         // No certificate was requested for an unverified domain
         $this->assertArrayHasKey('expireAt', $rule['body']);
         $this->assertSame('', $rule['body']['expireAt']);
@@ -790,144 +855,293 @@ trait ProxyBase
         $this->cleanupRule($ruleId);
     }
 
+    public function testGetRuleResponseFormats(): void
+    {
+        $ruleId = $this->setupAPIRule(\uniqid() . '-format.custom.localhost');
+        try {
+            foreach (['1.6.0', '1.7.0'] as $format) {
+                $headers = array_merge([
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                    'x-appwrite-response-format' => $format,
+                ], $this->getHeaders());
+                $detail = $this->client->call(Client::METHOD_GET, '/proxy/rules/' . $ruleId, $headers);
+                $list = $this->client->call(Client::METHOD_GET, '/proxy/rules', $headers, [
+                    'queries' => [Query::equal('$id', [$ruleId])->toString()],
+                ]);
+                $this->assertSame(200, $detail['headers']['status-code']);
+                $this->assertSame(200, $list['headers']['status-code']);
+                $this->assertCount(1, $list['body']['rules']);
+                foreach ([$detail['body'], $list['body']['rules'][0]] as $rule) {
+                    $this->assertSame($ruleId, $rule['$id']);
+                    $this->assertArrayHasKey('redirectUrl', $rule);
+                    if ($format === '1.6.0') {
+                        $this->assertSame('', $rule['resourceType']);
+                        $this->assertSame('', $rule['resourceId']);
+                        foreach (['deploymentResourceType', 'deploymentResourceId', 'type', 'trigger', 'triggerData', 'redirectStatusCode', 'deploymentId', 'deploymentVcsProviderBranch'] as $field) {
+                            $this->assertArrayNotHasKey($field, $rule);
+                        }
+                    } else {
+                        $this->assertSame('api', $rule['type']);
+                        $this->assertNull($rule['deploymentResourceType']);
+                        $this->assertArrayHasKey('deploymentResourceId', $rule);
+                        $this->assertArrayNotHasKey('resourceType', $rule);
+                        $this->assertArrayNotHasKey('resourceId', $rule);
+                    }
+                }
+            }
+        } finally {
+            $this->cleanupRule($ruleId);
+        }
+    }
+
+    public function testGetRuleFromOtherProject(): void
+    {
+        $other = $this->getProject(true);
+        $created = $this->createAPIRuleFor($other['$id'], \uniqid() . '-other.custom.localhost');
+        $this->assertSame(201, $created['headers']['status-code']);
+        $ruleId = $created['body']['$id'];
+
+        try {
+            $owned = $this->getRuleFor($other['$id'], $ruleId);
+            $this->assertSame(200, $owned['headers']['status-code']);
+            $this->assertSame($ruleId, $owned['body']['$id']);
+
+            // A rule belonging to another project looks just like a missing rule.
+            foreach ([$ruleId, \uniqid('missing')] as $id) {
+                $response = $this->getRule($id);
+                $this->assertSame(404, $response['headers']['status-code']);
+                $this->assertSame('rule_not_found', $response['body']['type']);
+            }
+        } finally {
+            $this->cleanupRuleFor($other['$id'], $ruleId);
+        }
+    }
+
     public function testListRules()
     {
-        $rules = $this->listRules();
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        foreach ($rules['body']['rules'] as $rule) {
-            $rule = $this->deleteRule($rule['$id']);
-            $this->assertEquals(204, $rule['headers']['status-code']);
+        $prefix = \uniqid();
+        $ids = [];
+
+        try {
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(0, $rules['body']['total']);
+            $this->assertCount(0, $rules['body']['rules']);
+
+            $rule1Domain = $prefix . '-list1.custom.localhost';
+            $rule1Id = $this->setupAPIRule($rule1Domain);
+            $this->assertNotEmpty($rule1Id);
+            $ids[] = $rule1Id;
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(1, $rules['body']['total']);
+            $this->assertCount(1, $rules['body']['rules']);
+            $this->assertEquals($rule1Domain, $rules['body']['rules'][0]['domain']);
+
+            $this->assertEquals('manual', $rules['body']['rules'][0]['trigger']);
+            $this->assertArrayHasKey('$id', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('domain', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('type', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('redirectUrl', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('redirectStatusCode', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('deploymentResourceType', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('deploymentId', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('deploymentResourceId', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('deploymentVcsProviderBranch', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('logs', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('renewAt', $rules['body']['rules'][0]);
+            $this->assertArrayHasKey('expireAt', $rules['body']['rules'][0]);
+            $this->assertSame('', $rules['body']['rules'][0]['expireAt']);
+            $this->assertArrayHasKey('certificateStatus', $rules['body']['rules'][0]);
+            $this->assertSame('', $rules['body']['rules'][0]['certificateStatus']);
+
+            $rule2Domain = $prefix . '-list2.custom.localhost';
+            $rule2Id = $this->setupAPIRule($rule2Domain);
+            $this->assertNotEmpty($rule2Id);
+            $ids[] = $rule2Id;
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(2, $rules['body']['total']);
+            $this->assertCount(2, $rules['body']['rules']);
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(2, $rules['body']['total']);
+            $this->assertCount(1, $rules['body']['rules']);
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::equal('$id', [$rule1Id])->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(1, $rules['body']['total']);
+            $this->assertCount(1, $rules['body']['rules']);
+            $this->assertEquals($rule1Domain, $rules['body']['rules'][0]['domain']);
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderDesc('$id')->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertCount(2, $rules['body']['rules']);
+            $this->assertEquals($rule2Id, $rules['body']['rules'][0]['$id']);
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::equal('domain', [$rule2Domain])->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(1, $rules['body']['total']);
+            $this->assertCount(1, $rules['body']['rules']);
+            $this->assertEquals($rule2Id, $rules['body']['rules'][0]['$id']);
+
+            $rules = $this->listRules([
+                'search' => $rule1Domain,
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderDesc('$createdAt')->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $ruleIds = \array_column($rules['body']['rules'], '$id');
+            $this->assertContains($rule1Id, $ruleIds);
+
+            $rules = $this->listRules([
+                'search' => $rule2Domain,
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderDesc('$createdAt')->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $ruleIds = \array_column($rules['body']['rules'], '$id');
+            $this->assertContains($rule2Id, $ruleIds);
+
+            $rules = $this->listRules([
+                'search' => $rule1Id,
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderDesc('$createdAt')->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $ruleDomains = \array_column($rules['body']['rules'], 'domain');
+            $this->assertContains($rule1Domain, $ruleDomains);
+
+            $rules = $this->listRules([
+                'search' => $rule2Id,
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderDesc('$createdAt')->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $ruleDomains = \array_column($rules['body']['rules'], 'domain');
+            $this->assertContains($rule2Domain, $ruleDomains);
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::search('domain', $rule1Domain)->toString(),
+                ],
+            ]);
+            $this->assertEquals(400, $rules['headers']['status-code']);
+            $this->assertSame('general_query_invalid', $rules['body']['type']);
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderAsc('$id')->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertCount(1, $rules['body']['rules']);
+            $cursorId = $rules['body']['rules'][0]['$id'];
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                    Query::orderAsc('$id')->toString(),
+                    Query::cursorAfter(new Document(['$id' => $cursorId]))->toString(),
+                    Query::limit(1)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(2, $rules['body']['total']);
+            $this->assertCount(1, $rules['body']['rules']);
+            $this->assertNotEquals($cursorId, $rules['body']['rules'][0]['$id']);
+            $this->assertContains($rules['body']['rules'][0]['$id'], [$rule1Id, $rule2Id]);
+
+            foreach ($ids as $id) {
+                $this->cleanupRule($id);
+            }
+            $ids = [];
+
+            $rules = $this->listRules([
+                'queries' => [
+                    Query::startsWith('domain', $prefix)->toString(),
+                ],
+            ]);
+            $this->assertEquals(200, $rules['headers']['status-code']);
+            $this->assertEquals(0, $rules['body']['total']);
+            $this->assertCount(0, $rules['body']['rules']);
+        } finally {
+            foreach ($ids as $id) {
+                $this->deleteRule($id);
+            }
         }
+    }
 
-        $rules = $this->listRules();
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertEquals(0, $rules['body']['total']);
-        $this->assertCount(0, $rules['body']['rules']);
-
-        $rule1Domain = \uniqid() . '-list1.custom.localhost';
-        $rule1Id = $this->setupAPIRule($rule1Domain);
-        $this->assertNotEmpty($rule1Id);
-
-        $rules = $this->listRules();
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertEquals(1, $rules['body']['total']);
-        $this->assertCount(1, $rules['body']['rules']);
-        $this->assertEquals($rule1Domain, $rules['body']['rules'][0]['domain']);
-
-        $this->assertEquals('manual', $rules['body']['rules'][0]['trigger']);
-        $this->assertArrayHasKey('$id', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('domain', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('type', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('redirectUrl', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('redirectStatusCode', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('deploymentResourceType', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('deploymentId', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('deploymentResourceId', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('deploymentVcsProviderBranch', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('logs', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('renewAt', $rules['body']['rules'][0]);
-        $this->assertArrayHasKey('expireAt', $rules['body']['rules'][0]);
-        $this->assertSame('', $rules['body']['rules'][0]['expireAt']);
-        $this->assertArrayHasKey('certificateStatus', $rules['body']['rules'][0]);
-        $this->assertSame('', $rules['body']['rules'][0]['certificateStatus']);
-
-        $rule2Domain = \uniqid() . '-list1.custom.localhost';
-        $rule2Id = $this->setupAPIRule($rule2Domain);
-        $this->assertNotEmpty($rule2Id);
-
-        $rules = $this->listRules();
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertEquals(2, $rules['body']['total']);
-        $this->assertCount(2, $rules['body']['rules']);
-
-        $rules = $this->listRules([
-            'queries' => [
-                Query::limit(1)->toString()
-            ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertEquals(2, $rules['body']['total']);
-        $this->assertCount(1, $rules['body']['rules']);
-
-        $rules = $this->listRules([
-            'queries' => [
-                Query::equal('$id', [$rule1Id])->toString()
-            ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertCount(1, $rules['body']['rules']);
-        $this->assertEquals($rule1Domain, $rules['body']['rules'][0]['domain']);
-
-        $rules = $this->listRules([
-            'queries' => [
-                Query::orderDesc('$id')->toString()
-            ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertCount(2, $rules['body']['rules']);
-        $this->assertEquals($rule2Id, $rules['body']['rules'][0]['$id']);
-
-        $rules = $this->listRules([
-            'queries' => [
-                Query::equal('domain', [$rule2Domain])->toString()
-            ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertCount(1, $rules['body']['rules']);
-        $this->assertEquals($rule2Id, $rules['body']['rules'][0]['$id']);
-
-        $rules = $this->listRules([
-            'search' => $rule1Domain,
-            'queries' => [ Query::orderDesc('$createdAt')->toString() ]
-        ]);
-
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $ruleIds = \array_column($rules['body']['rules'], '$id');
-        $this->assertContains($rule1Id, $ruleIds);
-
-        $rules = $this->listRules([
-            'search' => $rule2Domain,
-            'queries' => [ Query::orderDesc('$createdAt')->toString() ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $ruleIds = \array_column($rules['body']['rules'], '$id');
-        $this->assertContains($rule2Id, $ruleIds);
-
-        $rules = $this->listRules([
-            'search' => $rule1Id,
-            'queries' => [ Query::orderDesc('$createdAt')->toString() ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $ruleDomains = \array_column($rules['body']['rules'], 'domain');
-        $this->assertContains($rule1Domain, $ruleDomains);
-
-        $rules = $this->listRules([
-            'search' => $rule2Id,
-            'queries' => [ Query::orderDesc('$createdAt')->toString() ]
-        ]);
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $ruleDomains = \array_column($rules['body']['rules'], 'domain');
-        $this->assertContains($rule2Domain, $ruleDomains);
-
-        $rules = $this->listRules([
-            'queries' => [
-                Query::search('domain', $rule1Domain)->toString(),
-            ],
-        ]);
-        $this->assertEquals(400, $rules['headers']['status-code']);
-        $this->assertSame('general_query_invalid', $rules['body']['type']);
-
-        $rules = $this->listRules();
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        foreach ($rules['body']['rules'] as $rule) {
-            $rule = $this->deleteRule($rule['$id']);
-            $this->assertEquals(204, $rule['headers']['status-code']);
+    public function testListRulesFilteredCursorTotals(): void
+    {
+        $prefix = \uniqid();
+        $ids = [];
+        try {
+            foreach (['a', 'b', 'c'] as $suffix) {
+                $ids[] = $this->setupAPIRule($prefix . '-' . $suffix . '.custom.localhost');
+            }
+            [$first, $second] = $ids;
+            $queries = [
+                Query::equal('$id', [$first, $second])->toString(),
+                Query::orderAsc('domain')->toString(),
+                Query::cursorAfter(new Document(['$id' => $first]))->toString(),
+                Query::limit(1)->toString(),
+            ];
+            foreach ([true, false] as $includeTotal) {
+                $page = $this->listRules(['queries' => $queries, 'total' => $includeTotal]);
+                $this->assertSame(200, $page['headers']['status-code']);
+                $this->assertSame($includeTotal ? 2 : 0, $page['body']['total']);
+                $this->assertSame([$second], \array_column($page['body']['rules'], '$id'));
+            }
+        } finally {
+            foreach ($ids as $id) {
+                $this->cleanupRule($id);
+            }
         }
-
-        $rules = $this->listRules();
-        $this->assertEquals(200, $rules['headers']['status-code']);
-        $this->assertEquals(0, $rules['body']['total']);
-        $this->assertCount(0, $rules['body']['rules']);
     }
 
     public function testListRulesCursorFromOtherProject(): void
@@ -947,6 +1161,15 @@ trait ProxyBase
         /**
          * Test for SUCCESS
          */
+        $page = $this->listRules([
+            'queries' => [
+                Query::equal('$id', [$ruleId, $otherRule['body']['$id']])->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame(1, $page['body']['total']);
+        $this->assertSame([$ruleId], \array_column($page['body']['rules'], '$id'));
+
         $rules = $this->listRules([
             'queries' => [
                 Query::cursorAfter(new Document(['$id' => $ruleId]))->toString(),
@@ -1109,6 +1332,158 @@ trait ProxyBase
         $this->assertEmpty($rule['body']['logs']);
 
         $this->cleanupRule($rule['body']['$id']);
+    }
+
+    public function testRuleVerificationOfDomainAssignedToAnotherProject(): void
+    {
+        $fixture = \uniqid($this->getSide() . '-');
+
+        // The domain resolves to the instance, which every project on it shares, so
+        // that alone cannot say whose domain it is. Its owner published an ownership
+        // proof naming a different project, which settles it against this one.
+        $rule = $this->createAPIRule("{$fixture}.claimed.webapp.com");
+        $this->assertEquals(201, $rule['headers']['status-code']);
+        $this->assertEquals('unverified', $rule['body']['status']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['logs']);
+
+        $ruleId = $rule['body']['$id'];
+        $rule = $this->updateRuleStatus($ruleId);
+        $this->assertEquals(400, $rule['headers']['status-code']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['message']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertEquals(200, $rule['headers']['status-code']);
+        $this->assertEquals('unverified', $rule['body']['status']);
+
+        $this->cleanupRule($ruleId);
+    }
+
+    public function testContestedRuleRequiresOwnershipProof(): void
+    {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
+        $domain = \uniqid($this->getSide() . '-') . '.' . self::CONTESTED_ZONE;
+
+        $rule = $this->createAPIRule($domain);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $this->assertSame('verifying', $rule['body']['status']);
+        $ruleId = $rule['body']['$id'];
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+        $this->assertStringContainsString(Action::OWNERSHIP_PREFIX . $domain, $claim['body']['message']);
+        $this->assertStringContainsString($claimant['$id'], $claim['body']['message']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        // The A record still reaches the instance, but no longer says whose domain it is
+        $rule = $this->updateRuleStatus($ruleId);
+        $this->assertSame(400, $rule['headers']['status-code']);
+        $this->assertSame('rule_verification_failed', $rule['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $this->cleanupRule($ruleId);
+    }
+
+    public function testContestedRuleOfProvenHolderIsKept(): void
+    {
+        $claimant = $this->getProject(true);
+        $holderId = \sprintf(self::HOLDER_PROJECT, $this->getSide());
+        $this->setupFixedProject($holderId);
+        $domain = \uniqid($this->getSide() . '-') . '.' . \sprintf(self::HOLDER_PROOF_ZONE, $this->getSide());
+
+        try {
+            $rule = $this->createAPIRuleFor($holderId, $domain);
+            $this->assertSame(201, $rule['headers']['status-code']);
+            $this->assertSame('verifying', $rule['body']['status']);
+            $ruleId = $rule['body']['$id'];
+
+            $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+            $this->assertSame(409, $claim['headers']['status-code']);
+            $this->assertSame('rule_claim_required', $claim['body']['type']);
+            $this->assertStringContainsString(Action::OWNERSHIP_PREFIX . $domain, $claim['body']['message']);
+
+            $rule = $this->getRuleFor($holderId, $ruleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertNotContains(true, \array_column($this->getOwnershipRecords($rule['body']), 'required'));
+
+            $rule = $this->updateRuleStatusFor($holderId, $ruleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertSame('verifying', $rule['body']['status']);
+
+            $this->cleanupRuleFor($holderId, $ruleId);
+        } finally {
+            $this->cleanupFixedProject($holderId);
+        }
+    }
+
+    public function testContestedRuleIsTakenByProvenClaimant(): void
+    {
+        $claimantId = \sprintf(self::CLAIMANT_PROJECT, $this->getSide());
+        $domain = \uniqid($this->getSide() . '-') . '.' . \sprintf(self::CLAIMANT_PROOF_ZONE, $this->getSide());
+
+        $rule = $this->createAPIRule($domain);
+        $this->assertSame(201, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertStringContainsString('is assigned to another project', $rule['body']['logs']);
+        $ruleId = $rule['body']['$id'];
+
+        $this->setupFixedProject($claimantId);
+
+        try {
+            $claim = $this->createAPIRuleFor($claimantId, $domain);
+            $this->assertSame(201, $claim['headers']['status-code']);
+            $this->assertSame('verifying', $claim['body']['status']);
+            $claimId = $claim['body']['$id'];
+
+            $rule = $this->getRule($ruleId);
+            $this->assertSame(404, $rule['headers']['status-code']);
+
+            $rule = $this->createAPIRule($domain);
+            $this->assertSame(409, $rule['headers']['status-code']);
+            $this->assertSame('rule_claim_required', $rule['body']['type']);
+
+            $claim = $this->getRuleFor($claimantId, $claimId);
+            $this->assertSame(200, $claim['headers']['status-code']);
+            $this->assertNotContains(true, \array_column($this->getOwnershipRecords($claim['body']), 'required'));
+
+            $this->cleanupRuleFor($claimantId, $claimId);
+        } finally {
+            $this->cleanupFixedProject($claimantId);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     */
+    private function assertOwnershipRequired(array $rule, string $domain, string $projectId): void
+    {
+        $records = $this->getOwnershipRecords($rule);
+        $this->assertCount(1, $records, 'Expected one TXT ownership record: ' . \json_encode($rule['records'] ?? []));
+        $this->assertSame($domain, $records[0]['name']);
+        $this->assertSame($projectId, $records[0]['expected']);
+        $this->assertTrue($records[0]['required']);
+        $this->assertNotSame('verified', $records[0]['status']);
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     * @return array<array<string, mixed>>
+     */
+    private function getOwnershipRecords(array $rule): array
+    {
+        return \array_values(\array_filter(
+            $rule['records'] ?? [],
+            fn (array $record): bool => $record['type'] === Action::OWNERSHIP_TYPE,
+        ));
     }
 
     public function testUpdateRuleVerificationWithSameDataUpdatesTimestamp(): void

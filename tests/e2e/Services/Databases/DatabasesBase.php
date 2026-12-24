@@ -3,21 +3,20 @@
 namespace Tests\E2E\Services\Databases;
 
 use Appwrite\Extend\Exception;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\SchemaPolling;
-use Tests\E2E\Services\Databases\Queries\AggregateShape;
-use Tests\E2E\Services\Databases\Queries\DottedPaths;
-use Tests\E2E\Services\Databases\Queries\JoinAliasDefault;
-use Tests\E2E\Services\Databases\Queries\JoinCombos;
-use Tests\E2E\Services\Databases\Queries\JoinOperators;
-use Tests\E2E\Services\Databases\Queries\JoinPermissions;
-use Tests\E2E\Services\Databases\Queries\JoinProjection;
-use Tests\E2E\Services\Databases\Queries\JoinTypes;
-use Tests\E2E\Services\Databases\Queries\RejectedMethods;
-use Tests\E2E\Services\Databases\Queries\RejectedValues;
-use Tests\E2E\Services\Databases\Queries\StatisticalAggregates;
-use Tests\E2E\Services\Databases\Queries\Totals;
+use Tests\E2E\Support\Databases\Oracle\Assertions;
+use Tests\E2E\Support\Databases\Oracle\Customer;
+use Tests\E2E\Support\Databases\Oracle\Fixture;
+use Tests\E2E\Support\Databases\Oracle\Join;
+use Tests\E2E\Support\Databases\Oracle\Order;
+use Tests\E2E\Support\Databases\Oracle\Pair;
+use Tests\E2E\Support\Databases\Oracle\Seed;
+use Tests\E2E\Support\Databases\Oracle\Statistic;
+use Tests\E2E\Support\Databases\Oracle\Summary;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
+use Tests\E2E\Traits\InternalTableName;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -29,6 +28,7 @@ use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\Query\OrderDirection;
 use Utopia\Query\Schema\ColumnType;
 use Utopia\Query\Schema\IndexType;
 
@@ -36,19 +36,8 @@ trait DatabasesBase
 {
     use DatabasesUrlHelpers;
     use SchemaPolling;
-    use AggregateShape;
-    use JoinAliasDefault;
-    use JoinTypes;
-    use JoinOperators;
-    use JoinPermissions;
-    use JoinCombos;
-    use JoinProjection;
-    use StatisticalAggregates;
-    use RejectedMethods;
-    use RejectedValues;
-    use Totals;
-    use DottedPaths;
-    use ErrorMessages;
+    use InternalTableName;
+    use Assertions;
 
     /**
      * Static caches for test data - keyed by project ID to support parallel test runs
@@ -1200,10 +1189,12 @@ trait DatabasesBase
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
             'description' => 'Invoices and refunds',
+            'enabled' => false,
         ]);
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1211,6 +1202,7 @@ trait DatabasesBase
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1384,6 +1376,87 @@ trait DatabasesBase
         $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
             'name' => 'Catalog',
             'description' => \str_repeat('a', 1025),
+        ]);
+
+        $this->assertEquals(400, $container['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $container['body']['type']);
+    }
+
+    public function testUpdateCollectionKeepsOmittedFlags(): void
+    {
+        if ($this->getSide() === 'client') {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Secured',
+            $this->getSecurityParam() => true,
+            'enabled' => false,
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $containerId = $container['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        // A rename alone must not turn security off or re-enable the container
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertSame('Renamed', $container['body']['name']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Explicit nulls keep the stored values too
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => null,
+            'enabled' => null,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Values that are passed still apply
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => false,
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertFalse($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertTrue($container['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            'enabled' => 'sometimes',
         ]);
 
         $this->assertEquals(400, $container['headers']['status-code']);
@@ -1666,6 +1739,69 @@ trait DatabasesBase
         ]);
         $this->assertEquals(200, $upsert['headers']['status-code']);
         $this->assertEquals('v2', $upsert['body']['title']);
+    }
+
+    public function testUpsertThroughCaseVariantIdCannotOverwriteDocument(): void
+    {
+        if ($this->getSide() !== 'client') {
+            $this->markTestSkipped('The permission check only applies to non-privileged (client) callers');
+        }
+        if (!$this->getSupportForAttributes() || getenv('_APP_DB_ADAPTER') === 'mongodb') {
+            $this->markTestSkipped('MongoDB keeps a case variant of an id a separate id, which its unique index rejects');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // Any user may create; the stored document belongs to someone else
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CaseVariantUpsert',
+            'permissions' => [Permission::create(Role::users())],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        $attribute = $this->createAttribute($databaseId, $collectionId, 'string', [
+            'key' => 'title',
+            'size' => 64,
+            'required' => false,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->waitForAllAttributes($databaseId, $collectionId);
+
+        $ownerId = 'owner' . \uniqid();
+        $documentId = 'case' . \bin2hex(\random_bytes(6));
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $serverHeaders, [
+            $this->getRecordIdParam() => $documentId,
+            'data' => ['title' => 'original'],
+            'permissions' => [
+                Permission::read(Role::user($ownerId)),
+                Permission::update(Role::user($ownerId)),
+            ],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+
+        // The database matches ids without regard to case: the upper-case id names the stored document, so the
+        // upsert is an update the caller may not make, not a create that would overwrite it
+        $upsert = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, \strtoupper($documentId)), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'data' => ['title' => 'overwritten'],
+        ]);
+        $this->assertEquals(401, $upsert['headers']['status-code']);
+
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $serverHeaders);
+        $this->assertEquals(200, $stored['headers']['status-code']);
+        $this->assertEquals($documentId, $stored['body']['$id']);
+        $this->assertEquals('original', $stored['body']['title']);
+        $this->assertContains(Permission::update(Role::user($ownerId)), $stored['body']['$permissions']);
     }
 
     public function testCreateAttributes(): void
@@ -2192,6 +2328,53 @@ trait DatabasesBase
         }
     }
 
+    /**
+     * Columns that do not fit the row the adapter allows must name that limit.
+     * It used to be reported as the database running out of tables, a limit that
+     * does not exist, which discarded the only actionable detail.
+     */
+    public function testCreateCollectionInlineRowWidthExceeded(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+        if (getenv('_APP_DB_ADAPTER') === 'mongodb') {
+            $this->markTestSkipped('MongoDB has no row width limit to exceed');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $containerId = Id::unique();
+
+        // Each of these spends 16002 bytes of the row, so five of them do not fit
+        // the 65535-byte row every SQL adapter allows.
+        $schema = [];
+        for ($i = 0; $i < 5; $i++) {
+            $schema[] = ['key' => 'wide' . $i, 'type' => ColumnType::String->value, 'size' => 4000];
+        }
+
+        $wide = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => $containerId,
+            'name' => 'Wide',
+            $this->getSchemaResource() => $schema,
+        ]);
+
+        $this->assertSame(400, $wide['headers']['status-code']);
+        $this->assertSame(
+            $this->isTablesAPI() ? Exception::COLUMN_LIMIT_EXCEEDED : Exception::ATTRIBUTE_LIMIT_EXCEEDED,
+            $wide['body']['type'],
+        );
+        $this->assertStringContainsString('Document size limit of', $wide['body']['message']);
+        $this->assertStringNotContainsString('maximum number of ' . $this->getContainerResource(), $wide['body']['message']);
+
+        $missing = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+        $this->assertSame(404, $missing['headers']['status-code']);
+    }
+
     public function testCreateCollectionInlineEncryptedStringTooSmall(): void
     {
         if (!$this->getSupportForAttributes()) {
@@ -2668,6 +2851,105 @@ trait DatabasesBase
         }
     }
 
+    public function testUpdateIntegerAttributeWidensRange(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Widened integers',
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->createAttribute($databaseId, $collectionId, 'integer', [
+            'key' => 'count',
+            'required' => false,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+        $this->waitForAttribute($databaseId, $collectionId, 'count');
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -3000000000,
+            'max' => 3000000000,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-3000000000, $attribute['body']['min']);
+        $this->assertEquals(3000000000, $attribute['body']['max']);
+
+        $documentIds = [];
+
+        foreach ([2147483648, -2147483649] as $value) {
+            $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['count' => $value],
+            ]);
+            $this->assertEquals(201, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+            $documentIds[$value] = $document['body']['$id'];
+        }
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+    }
+
     public function testUpdateAttributeClearsDefault(): void
     {
         if (!$this->getSupportForAttributes()) {
@@ -3066,6 +3348,59 @@ trait DatabasesBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('relationship', $response['body']['key']);
         $this->assertEquals('plain', $response['body']['default']);
+    }
+
+    public function testCreateRelationshipAttributeDefaultTwoWayKeyConflict(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Books',
+        ]);
+
+        $this->assertEquals(201, $books['headers']['status-code']);
+        $booksId = $books['body']['$id'];
+
+        $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Authors',
+        ]);
+
+        $this->assertEquals(201, $authors['headers']['status-code']);
+        $authorsId = $authors['body']['$id'];
+
+        $author = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'author',
+        ]);
+
+        $this->assertEquals(202, $author['headers']['status-code']);
+        $this->assertSame($booksId, $author['body']['twoWayKey']);
+
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+        ]);
+
+        $this->assertEquals(409, $editor['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $editor['body']['type']);
+        $this->assertStringContainsString("'{$booksId}'", $editor['body']['message']);
+        $this->assertStringContainsString('twoWayKey', $editor['body']['message']);
     }
 
     /**
@@ -4574,6 +4909,331 @@ trait DatabasesBase
         $this->assertEquals(400, $create['headers']['status-code']);
     }
 
+    /**
+     * The engine drops a deleted column from every index that covered it, so the index documents have to
+     * follow positionally: the length and the order at the removed column's position go with it, and the
+     * ones of the columns that remain stay where they were.
+     */
+    public function testDeleteIndexedColumn(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Indexed column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'IndexedColumn',
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        foreach (['first', 'second'] as $key) {
+            $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                'key' => $key,
+                'size' => 128,
+                'required' => false,
+            ]);
+
+            $this->assertEquals(202, $column['headers']['status-code']);
+        }
+
+        $this->waitForAllAttributes($databaseId, $containerId);
+
+        // Equal lengths and equal orders, so that pruning by value cannot pass for pruning by position.
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'pair',
+            'type' => IndexType::Key->value,
+            $this->getIndexAttributesParam() => ['first', 'second'],
+            'lengths' => [64, 64],
+            'orders' => ['ASC', 'ASC'],
+        ]);
+
+        $this->assertEquals(202, $index['headers']['status-code']);
+
+        $this->waitForIndex($databaseId, $containerId, 'pair');
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'first'), $headers);
+
+        $this->assertEquals(204, $deleted['headers']['status-code']);
+
+        $this->assertEventually(function () use ($databaseId, $containerId, $headers) {
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'pair'), $headers);
+
+            $this->assertEquals(200, $index['headers']['status-code']);
+            $this->assertEquals(['second'], $index['body'][$this->getIndexAttributesParam()]);
+            $this->assertEquals([64], $index['body']['lengths']);
+            $this->assertEquals(['ASC'], $index['body']['orders']);
+        }, 60000, 500);
+
+        $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
+    public function testDeleteColumnOfProcessingIndex(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Processing index column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ProcessingIndex',
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        foreach (['email', 'shop'] as $key) {
+            $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                'key' => $key,
+                'size' => 128,
+                'required' => false,
+            ]);
+
+            $this->assertEquals(202, $column['headers']['status-code']);
+        }
+
+        $this->waitForAllAttributes($databaseId, $containerId);
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'emailShop',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['email', 'shop'],
+        ]);
+
+        $this->assertEquals(202, $index['headers']['status-code']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers);
+
+        // The worker can finish the unique index between the POST and DELETE.
+        $status = $deleted['headers']['status-code'];
+        $this->assertContains($status, [204, 409]);
+        if ($status === 409) {
+            $this->assertSame($this->isTablesAPI() ? Exception::COLUMN_INDEX_DEPENDENCY : Exception::INDEX_DEPENDENCY, $deleted['body']['type']);
+        }
+
+        $this->assertEventually(function () use ($databaseId, $containerId, $headers, $status) {
+            $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+            $this->assertSame(200, $container['headers']['status-code']);
+            $columns = \array_column($container['body'][$this->getSchemaResource()], 'status', 'key');
+            $this->assertSame('available', $columns['email'] ?? null);
+
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'emailShop'), $headers);
+            if ($status === 204) {
+                $this->assertArrayNotHasKey('shop', $columns);
+                $this->assertSame(404, $index['headers']['status-code']);
+                return;
+            }
+
+            $this->assertSame('available', $columns['shop'] ?? null);
+            $this->assertSame(200, $index['headers']['status-code']);
+            $this->assertSame('available', $index['body']['status']);
+            $this->assertSame(['email', 'shop'], $index['body'][$this->getIndexAttributesParam()]);
+        }, 60000, 500);
+
+        $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
+    /**
+     * Creating an index and deleting one of its columns at the same time interleave differently on every run, so
+     * each run checks the end state: an accepted index is never built over a column that is gone, and an
+     * available index never lists one.
+     */
+    public function testCreateIndexWhileDeletingColumn(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Concurrent index and column deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        for ($run = 0; $run < 10; $run++) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => 'Concurrent' . $run,
+            ]);
+
+            $this->assertEquals(201, $container['headers']['status-code']);
+            $containerId = $container['body']['$id'];
+
+            foreach (['email', 'shop'] as $key) {
+                $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+                    'key' => $key,
+                    'size' => 128,
+                    'required' => false,
+                ]);
+
+                $this->assertEquals(202, $column['headers']['status-code']);
+            }
+
+            $this->waitForAllAttributes($databaseId, $containerId);
+
+            [$created, $deleted] = $this->client->callConcurrently([
+                [Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+                    'key' => 'emailShop',
+                    'type' => IndexType::Unique->value,
+                    $this->getIndexAttributesParam() => ['email', 'shop'],
+                ]],
+                [Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $containerId, '', 'shop'), $headers, []],
+            ]);
+
+            $this->assertContains($created['headers']['status-code'], [202, 400], \json_encode($created['body']));
+            $this->assertContains($deleted['headers']['status-code'], [204, 409], \json_encode($deleted['body']));
+
+            $this->assertEventually(function () use ($databaseId, $containerId, $headers, $created, $deleted) {
+                $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+                $this->assertNotContains('deleting', \array_column($container['body'][$this->getSchemaResource()], 'status'));
+                $columns = \array_column($container['body'][$this->getSchemaResource()], 'key');
+
+                $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'emailShop'), $headers);
+
+                if ($created['headers']['status-code'] === 400) {
+                    $this->assertEquals(404, $index['headers']['status-code']);
+                    return;
+                }
+
+                // A unique index that loses a column is dropped, so only a delete that went ahead removes it.
+                if ($deleted['headers']['status-code'] === 204 && $index['headers']['status-code'] === 404) {
+                    return;
+                }
+
+                $this->assertEquals(200, $index['headers']['status-code']);
+                $this->assertEquals('available', $index['body']['status'], \json_encode($index['body']));
+                $this->assertSame([], \array_values(\array_diff($index['body'][$this->getIndexAttributesParam()], $columns)));
+            }, 60000, 500);
+
+            $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+        }
+    }
+
+    /**
+     * An index the engine never created is deleted by its document alone. The delete must not leave it
+     * stuck on the index being absent from the schema, since absent is the end state it asks for.
+     */
+    public function testDeleteFailedIndex(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, '/databases', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Failed index deletion',
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'FailedIndex',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        $column = $this->createAttribute($databaseId, $containerId, ColumnType::String->value, [
+            'key' => 'email',
+            'size' => 128,
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $column['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $containerId, 'email');
+
+        foreach (['first', 'second'] as $record) {
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['email' => 'duplicate@appwrite.io'],
+            ]);
+
+            $this->assertEquals(201, $created['headers']['status-code'], $record);
+        }
+
+        // A unique index over rows that already hold the same value can only fail, and only in the worker.
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'uniqueEmail',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['email'],
+        ]);
+
+        $this->assertEquals(202, $index['headers']['status-code']);
+
+        $this->assertEventually(function () use ($databaseId, $containerId, $headers) {
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'uniqueEmail'), $headers);
+
+            $this->assertEquals(200, $index['headers']['status-code']);
+            $this->assertEquals('failed', $index['body']['status']);
+        }, 60000, 500);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getIndexUrl($databaseId, $containerId, 'uniqueEmail'), $headers);
+
+        $this->assertEquals(204, $deleted['headers']['status-code']);
+
+        $this->assertEventually(function () use ($databaseId, $containerId, $headers) {
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId, 'uniqueEmail'), $headers);
+
+            $this->assertEquals(404, $index['headers']['status-code'], \json_encode($index['body']));
+        }, 60000, 500);
+
+        $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $containerId), $headers);
+    }
+
     public function testListIndexes(): void
     {
         $data = $this->setupIndexes();
@@ -5840,6 +6500,30 @@ trait DatabasesBase
             array_column($list['body'][$resource], '$id'),
             array_column($large['body'][$resource], '$id'),
         );
+
+        $values = $documentIds;
+        while (\count($values) < APP_DATABASE_QUERY_MAX_VALUES) {
+            $values[] = Id::unique();
+        }
+        $longQuery = Query::equal('$id', $values)->toString();
+        $this->assertGreaterThan(APP_LIMIT_ARRAY_ELEMENT_SIZE, \strlen($longQuery), 'The query is longer than a listed query may be');
+
+        $long = $this->client->call(Client::METHOD_POST, $url . '/query', $headers, [
+            'queries' => [$longQuery, Query::limit(10)->toString()],
+        ]);
+
+        $this->assertSame(200, $long['headers']['status-code'], 'A posted query has no length cap');
+        $this->assertSame($list['body']['total'], $long['body']['total']);
+        $this->assertSame(
+            array_column($list['body'][$resource], '$id'),
+            array_column($long['body'][$resource], '$id'),
+        );
+
+        $longList = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [$longQuery],
+        ]);
+
+        $this->assertSame(400, $longList['headers']['status-code'], 'A listed query keeps its length cap');
     }
 
     public function testListDocumentsTotalAcceptsBooleanStrings(): void
@@ -6924,7 +7608,7 @@ trait DatabasesBase
             $postIds[$title] = $post['body']['$id'];
         }
 
-        $page = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $postsId), array_merge([
+        $list = fn (string $cursor): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $postsId), array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -6932,15 +7616,32 @@ trait DatabasesBase
                 Query::join($authorsId, 'author', [Query::on('authorId', '$id')])->toString(),
                 Query::select(['authorId'])->toString(),
                 Query::orderAsc('title')->toString(),
-                Query::cursorAfter(new Document(['$id' => $postIds['Post 2']]))->toString(),
+                Query::cursorAfter(new Document(['$id' => $cursor]))->toString(),
             ],
         ]);
 
-        $this->assertSame(200, $page['headers']['status-code'], 'a cursor the caller cannot read, or a select without the order attribute, must not break the next page');
+        $page = $list($postIds['Post 1']);
+        $this->assertSame(200, $page['headers']['status-code'], 'a select without the order attribute must not break the next page');
         $this->assertSame(
-            [$postIds['Post 3'], $postIds['Post 4']],
+            $this->getSide() === 'client'
+                ? [$postIds['Post 3'], $postIds['Post 4']]
+                : [$postIds['Post 2'], $postIds['Post 3'], $postIds['Post 4']],
             \array_column($page['body'][$this->getRecordResource()], '$id'),
         );
+
+        $page = $list($postIds['Post 2']);
+        if ($this->getSide() === 'client') {
+            // The cursor's order values come from the document it names: paging from one the caller cannot
+            // read would reveal that it exists and where it sorts, so it is answered as not found.
+            $this->assertSame(400, $page['headers']['status-code'], 'a cursor the caller cannot read is not found');
+            $this->assertSame('general_cursor_not_found', $page['body']['type']);
+        } else {
+            $this->assertSame(200, $page['headers']['status-code'], 'API keys and the console page past any document');
+            $this->assertSame(
+                [$postIds['Post 3'], $postIds['Post 4']],
+                \array_column($page['body'][$this->getRecordResource()], '$id'),
+            );
+        }
     }
 
     public function testListDocumentsRejectsOrderByRelationshipWithoutColumn(): void
@@ -10377,6 +11078,85 @@ trait DatabasesBase
         $this->assertEquals('album1', $artist['body']['albums'][0]['$id']);
         $this->assertEquals('Album 1', $artist['body']['albums'][0]['name']);
         $this->assertEquals($permissions, $artist['body']['albums'][0]['$permissions']);
+
+        // Assign a separate one-way link by ID and verify it on a fresh read.
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $albumsId = $albums['body']['$id'];
+        $artistsId = $artists['body']['$id'];
+        $link = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $albumsId) . '/relationship', $headers, [
+            $this->getRelatedIdParam() => $artistsId,
+            'type' => RelationshipType::ManyToOne->value,
+            'twoWay' => false,
+            'key' => 'producer',
+            'twoWayKey' => 'productions',
+        ]);
+        $this->assertSame(202, $link['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $albumsId, 'producer');
+
+        $url = $this->getRecordUrl($databaseId, $albumsId, 'album1');
+        $artistId = $artist['body']['$id'];
+        $updated = $this->client->call(Client::METHOD_PATCH, $url, $headers, [
+            'data' => ['producer' => $artistId],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($artistId, $updated['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'artist.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+        $this->assertSame($artistId, $stored['body']['artist']['$id']);
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album2',
+            'data' => ['name' => 'Album 2', 'producer' => $artistId],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($artistId, $created['body']['producer']['$id']);
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $albumsId, 'album2'), $headers, [
+            'queries' => [Query::select(['*', 'producer.$id'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame('Album 2', $stored['body']['name']);
+        $this->assertSame($artistId, $stored['body']['producer']['$id']);
+
+        $nested = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId), $headers, [
+            $this->getRecordIdParam() => 'album3',
+            'data' => ['name' => 'Album 3', 'producer' => ['name' => 'Producer 1']],
+        ]);
+        $this->assertSame(201, $nested['headers']['status-code']);
+        $producerId = $nested['body']['producer']['$id'];
+        $this->assertNotEmpty($producerId);
+        $producerUrl = $this->getRecordUrl($databaseId, $artistsId, $producerId);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 1', $producer['body']['name']);
+
+        $albumUrl = $this->getRecordUrl($databaseId, $albumsId, 'album3');
+        $edited = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $producerId, 'name' => 'Producer 2']],
+        ]);
+        $this->assertSame(200, $edited['headers']['status-code']);
+        $this->assertSame($producerId, $edited['body']['producer']['$id']);
+        $producer = $this->client->call(Client::METHOD_GET, $producerUrl, $headers);
+        $this->assertSame(200, $producer['headers']['status-code']);
+        $this->assertSame('Producer 2', $producer['body']['name']);
+
+        $replacement = Id::unique();
+        $linked = $this->client->call(Client::METHOD_PATCH, $albumUrl, $headers, [
+            'data' => ['producer' => ['$id' => $replacement, 'name' => 'Producer 3']],
+        ]);
+        $this->assertSame(200, $linked['headers']['status-code']);
+        $stored = $this->client->call(Client::METHOD_GET, $albumUrl, $headers, [
+            'queries' => [Query::select(['*', 'producer.$id', 'producer.name'])->toString()],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($replacement, $stored['body']['producer']['$id']);
+        $this->assertSame('Producer 3', $stored['body']['producer']['name']);
     }
 
     public function testManyToManyRelationship(): void
@@ -11945,6 +12725,14 @@ trait DatabasesBase
         $this->assertSame(200, $ontoMin['headers']['status-code'], $ontoMin['body']['message'] ?? '');
         $this->assertSame(3, $ontoMin['body']['count'], 'a decrement of 0.5 subtracts 1 down to the ceiled min');
         $this->assertSame(3, $count());
+
+        $ontoMax = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
+            'value' => 1.5,
+            'max' => 5.9,
+        ]);
+        $this->assertSame(200, $ontoMax['headers']['status-code']);
+        $this->assertSame(5, $ontoMax['body']['count']);
+        $this->assertSame(5, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['count']);
 
         $zero = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $headers, [
             'value' => 0,
@@ -16119,6 +16907,45 @@ trait DatabasesBase
         }
     }
 
+    public function testGroupByWithHavingOrOverAliases(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+        $groups = fn (array $having): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::sum('releaseYear', 'total')->toString(),
+                Query::groupBy(['releaseYear'])->toString(),
+                ...\array_map(static fn (Query $query): string => $query->toString(), $having),
+            ],
+        ]);
+
+        $all = $groups([]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $totals = \array_column($all['body'][$this->getRecordResource()], 'total', 'releaseYear');
+        $least = \min($totals);
+        $most = \max($totals);
+
+        $result = $groups([Query::having([Query::or([
+            Query::greaterThanEqual('total', $most),
+            Query::lessThanEqual('total', $least),
+        ])])]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $expected = \array_keys(\array_filter($totals, static fn (int $total): bool => $total === $most || $total === $least));
+        $this->assertLessThan(\count($totals), \count($expected), 'the fixture needs a group between the extremes for having to filter');
+        $actual = \array_column($result['body'][$this->getRecordResource()], 'releaseYear');
+        \sort($expected);
+        \sort($actual);
+        $this->assertSame($expected, $actual);
+    }
+
     public function testDistinct(): void
     {
         if (!$this->getSupportForAggregations()) {
@@ -16709,5 +17536,18250 @@ trait DatabasesBase
             $apiKeyHeaders
         );
         $this->assertEquals(200, $refetched['headers']['status-code']);
+    }
+
+    /**
+     * @var array<string, array{databaseId: string, metricsId: string, groupsId: string}>
+     */
+    private static array $aggregateShapeFixtures = [];
+
+    private const array STORED_KEYS = ['$id', '$sequence', '$createdAt', '$updatedAt', '$permissions', '$databaseId', '$tableId', '$collectionId'];
+
+    public function testAggregateValuesAreTypedByMethodAndAttribute(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $rows = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::count('*', 'rows')->toString(),
+            Query::countDistinct('grp', 'groups')->toString(),
+            Query::sum('n', 'total')->toString(),
+            Query::sum('f', 'fractions')->toString(),
+            Query::avg('n', 'mean')->toString(),
+            Query::variance('n', 'spread')->toString(),
+            Query::stddev('n', 'deviation')->toString(),
+            Query::min('n', 'least')->toString(),
+            Query::max('f', 'most')->toString(),
+            Query::min('at', 'earliest')->toString(),
+        ]);
+
+        $this->assertCount(1, $rows);
+        $row = $rows[0];
+        $this->assertSame(['deviation', 'earliest', 'fractions', 'groups', 'least', 'mean', 'most', 'rows', 'spread', 'total'], $this->sortedKeys($row));
+        $this->assertSame(3, $row['rows']);
+        $this->assertSame(2, $row['groups']);
+        $this->assertSame(7, $row['total']);
+        $this->assertSame(7.5, $row['fractions']);
+        $this->assertIsFloat($row['mean']);
+        $this->assertEqualsWithDelta(7 / 3, $row['mean'], 0.0001);
+        $this->assertIsFloat($row['spread']);
+        $this->assertIsFloat($row['deviation']);
+        $this->assertSame(1, $row['least']);
+        $this->assertSame(3.5, $row['most']);
+        $this->assertSame('2023-06-01T00:00:00.000+00:00', $row['earliest']);
+    }
+
+    public function testGroupedValuesAreTypedAsRowValues(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $rows = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::count('*', 'rows')->toString(),
+            Query::groupBy(['n', 'f', 'flag', 'tags', 'at'])->toString(),
+        ]);
+
+        $this->assertCount(3, $rows);
+        $byCount = [];
+        foreach ($rows as $row) {
+            $this->assertSame(['at', 'f', 'flag', 'n', 'rows', 'tags'], $this->sortedKeys($row));
+            $this->assertSame(1, $row['rows']);
+            $byCount[$row['n']] = $row;
+        }
+        \ksort($byCount);
+
+        $this->assertSame([1, 2, 4], \array_keys($byCount));
+        $this->assertSame([1.5, true, ['p', 'q'], '2023-06-01T00:00:00.000+00:00'], [$byCount[1]['f'], $byCount[1]['flag'], $byCount[1]['tags'], $byCount[1]['at']]);
+        $this->assertSame([2.5, false, ['p'], '2023-06-02T00:00:00.000+00:00'], [$byCount[2]['f'], $byCount[2]['flag'], $byCount[2]['tags'], $byCount[2]['at']]);
+        $this->assertSame([3.5, true, [], '2023-06-01T00:00:00.000+00:00'], [$byCount[4]['f'], $byCount[4]['flag'], $byCount[4]['tags'], $byCount[4]['at']]);
+    }
+
+    public function testGroupedSystemAttributesKeepTheirPublicNames(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $stored = [];
+        foreach ($this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], []) as $record) {
+            $stored[$record['$id']] = $record;
+        }
+        $this->assertCount(3, $stored);
+
+        $rows = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::count('*', 'rows')->toString(),
+            Query::groupBy(['$id', '$sequence', '$createdAt', '$updatedAt', '$permissions'])->toString(),
+        ]);
+
+        $this->assertCount(3, $rows);
+        foreach ($rows as $row) {
+            $this->assertSame(['$createdAt', '$id', '$permissions', '$sequence', '$updatedAt', 'rows'], $this->sortedKeys($row));
+            $this->assertArrayHasKey($row['$id'], $stored);
+            $record = $stored[$row['$id']];
+            $this->assertSame($record['$sequence'], $row['$sequence']);
+            $this->assertSame($record['$createdAt'], $row['$createdAt']);
+            $this->assertSame($record['$updatedAt'], $row['$updatedAt']);
+            $this->assertSame($this->sortedValues($record['$permissions']), $this->sortedValues($row['$permissions']));
+        }
+    }
+
+    public function testGroupedJoinedAttributesAreQualifiedByTheirAlias(): void
+    {
+        if (!$this->getSupportForJoins() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support join or aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+        $join = Query::join($fixture['groupsId'], 'o', [Query::on('otherId', '$id')])->toString();
+
+        $alone = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::count('*', 'rows')->toString(),
+            $join,
+            Query::groupBy(['o.grp'])->toString(),
+        ]);
+
+        $this->assertCount(2, $alone);
+        $counts = [];
+        foreach ($alone as $row) {
+            $this->assertSame(['o.grp', 'rows'], $this->sortedKeys($row));
+            $counts[$row['o.grp']] = $row['rows'];
+        }
+        \ksort($counts);
+        $this->assertSame(['og1' => 2, 'og2' => 1], $counts);
+
+        $beside = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::count('*', 'rows')->toString(),
+            $join,
+            Query::groupBy(['grp', 'o.grp'])->toString(),
+        ]);
+
+        $this->assertCount(3, $beside);
+        $pairs = [];
+        foreach ($beside as $row) {
+            $this->assertSame(['grp', 'o.grp', 'rows'], $this->sortedKeys($row));
+            $pairs[] = $row['grp'] . ':' . $row['o.grp'];
+        }
+        \sort($pairs);
+        $this->assertSame(['a:og1', 'a:og2', 'b:og1'], $pairs);
+
+        $identified = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::sum('o.rank', 'ranks')->toString(),
+            $join,
+            Query::groupBy(['o.$id'])->toString(),
+        ]);
+
+        $this->assertCount(2, $identified);
+        $ranks = [];
+        foreach ($identified as $row) {
+            $this->assertSame(['o.$id', 'ranks'], $this->sortedKeys($row));
+            $ranks[$row['o.$id']] = $row['ranks'];
+        }
+        \ksort($ranks);
+        $this->assertSame(['g1' => 6, 'g2' => 4], $ranks);
+    }
+
+    public function testDistinctRowsCarryOnlyTheSelectedAttributes(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $rows = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::select(['grp'])->toString(),
+            Query::distinct()->toString(),
+        ]);
+
+        $this->assertCount(2, $rows);
+        foreach ($rows as $row) {
+            $this->assertSame(['grp'], \array_keys($row));
+        }
+        $this->assertSame(['a', 'b'], $this->sortedValues(\array_column($rows, 'grp')));
+    }
+
+    public function testCachedDistinctRowsCarryOnlyTheSelectedAttributes(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $selections = [
+            'grp' => [['grp'], 2],
+            '$id and grp' => [['$id', 'grp'], 3],
+        ];
+
+        foreach ($selections as $name => [$selected, $count]) {
+            $queries = [
+                Query::distinct()->toString(),
+                Query::select($selected)->toString(),
+            ];
+
+            foreach (['miss', 'hit'] as $cache) {
+                $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($fixture['databaseId'], $fixture['metricsId']), array_merge([
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                ], $this->getHeaders()), [
+                    'queries' => $queries,
+                    'ttl' => 60,
+                ]);
+
+                $this->assertSame(200, $result['headers']['status-code'], "{$name} ({$cache}): " . \json_encode($result['body']));
+                $this->assertSame($cache, $result['headers']['x-appwrite-cache'] ?? null, $name);
+
+                $rows = $result['body'][$this->getRecordResource()];
+                $this->assertCount($count, $rows, "{$name} ({$cache})");
+                $expected = $selected;
+                \sort($expected);
+                foreach ($rows as $row) {
+                    $this->assertSame($expected, $this->sortedKeys($row), "{$name} ({$cache})");
+                }
+                $this->assertSame(['a', 'b'], \array_values(\array_unique($this->sortedValues(\array_column($rows, 'grp')))), "{$name} ({$cache})");
+                if (\in_array('$id', $selected, true)) {
+                    $this->assertSame(['m1', 'm2', 'm3'], $this->sortedValues(\array_column($rows, '$id')), "{$name} ({$cache})");
+                }
+            }
+        }
+    }
+
+    public function testDistinctWithValuesIsRejected(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($fixture['databaseId'], $fixture['metricsId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => ['{"method":"distinct","values":["grp"]}'],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testUnmatchedRightJoinRowCarriesNoStoredAttributes(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $fixture = $this->setupAggregateShapeFixture();
+
+        $rows = $this->listAggregateShape($fixture['databaseId'], $fixture['metricsId'], [
+            Query::rightJoin($fixture['groupsId'], 'o', [Query::on('otherId', '$id')])->toString(),
+            Query::select(['grp', 'o.grp'])->toString(),
+        ]);
+
+        $this->assertCount(4, $rows);
+        $unmatched = [];
+        foreach ($rows as $row) {
+            if ($row['grp'] === null) {
+                $unmatched[] = $row;
+                continue;
+            }
+
+            $this->assertIsString($row['$id']);
+            $this->assertNotSame('', $row['$id']);
+            $this->assertIsString($row['$sequence']);
+            $this->assertNotSame('', $row['$createdAt']);
+        }
+
+        $this->assertCount(1, $unmatched);
+        $this->assertSame('og3', $unmatched[0]['o.grp']);
+        foreach (self::STORED_KEYS as $key) {
+            $this->assertArrayNotHasKey($key, $unmatched[0]);
+        }
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return list<array<string, mixed>>
+     */
+    private function listAggregateShape(string $databaseId, string $containerId, array $queries): array
+    {
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $queries,
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], \json_encode($result['body']) ?: '');
+
+        return $result['body'][$this->getRecordResource()];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return list<string>
+     */
+    private function sortedKeys(array $row): array
+    {
+        $keys = \array_map(\strval(...), \array_keys($row));
+        \sort($keys);
+
+        return $keys;
+    }
+
+    /**
+     * @param array<mixed> $values
+     * @return list<mixed>
+     */
+    private function sortedValues(array $values): array
+    {
+        \sort($values);
+
+        return \array_values($values);
+    }
+
+    /**
+     * @return array{databaseId: string, metricsId: string, groupsId: string}
+     */
+    private function setupAggregateShapeFixture(): array
+    {
+        $cacheKey = $this->getCacheKey();
+        if (isset(self::$aggregateShapeFixtures[$cacheKey])) {
+            return self::$aggregateShapeFixtures[$cacheKey];
+        }
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getApiBasePath(), $serverHeaders, [
+            'databaseId' => Id::unique(),
+            'name' => 'Aggregate Shape Database',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $containers = [];
+        foreach (['metrics', 'groups'] as $name) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => $name,
+                'permissions' => [
+                    Permission::read(Role::any()),
+                ],
+                $this->getSecurityParam() => false,
+            ]);
+            $this->assertSame(201, $container['headers']['status-code']);
+            $containers[$name] = $container['body']['$id'];
+        }
+
+        $attributes = [
+            [$containers['metrics'], 'string', ['key' => 'grp', 'size' => 16, 'required' => false]],
+            [$containers['metrics'], 'integer', ['key' => 'n', 'required' => false]],
+            [$containers['metrics'], 'float', ['key' => 'f', 'required' => false]],
+            [$containers['metrics'], 'boolean', ['key' => 'flag', 'required' => false]],
+            [$containers['metrics'], 'string', ['key' => 'tags', 'size' => 16, 'required' => false, 'array' => true]],
+            [$containers['metrics'], 'datetime', ['key' => 'at', 'required' => false]],
+            [$containers['metrics'], 'string', ['key' => 'otherId', 'size' => 36, 'required' => false]],
+            [$containers['groups'], 'string', ['key' => 'grp', 'size' => 16, 'required' => false]],
+            [$containers['groups'], 'integer', ['key' => 'rank', 'required' => false]],
+        ];
+        foreach ($attributes as [$containerId, $type, $payload]) {
+            $attribute = $this->createAttribute($databaseId, $containerId, $type, $payload);
+            $this->assertSame(202, $attribute['headers']['status-code'], \json_encode($attribute['body']) ?: '');
+        }
+        foreach ($attributes as [$containerId, , $payload]) {
+            $this->waitForAttribute($databaseId, $containerId, $payload['key']);
+        }
+
+        $records = [
+            [$containers['groups'], 'g1', ['grp' => 'og1', 'rank' => 3]],
+            [$containers['groups'], 'g2', ['grp' => 'og2', 'rank' => 4]],
+            [$containers['groups'], 'g3', ['grp' => 'og3', 'rank' => 5]],
+            [$containers['metrics'], 'm1', ['grp' => 'a', 'n' => 1, 'f' => 1.5, 'flag' => true, 'tags' => ['p', 'q'], 'at' => '2023-06-01T00:00:00.000+00:00', 'otherId' => 'g1']],
+            [$containers['metrics'], 'm2', ['grp' => 'a', 'n' => 2, 'f' => 2.5, 'flag' => false, 'tags' => ['p'], 'at' => '2023-06-02T00:00:00.000+00:00', 'otherId' => 'g2']],
+            [$containers['metrics'], 'm3', ['grp' => 'b', 'n' => 4, 'f' => 3.5, 'flag' => true, 'tags' => [], 'at' => '2023-06-01T00:00:00.000+00:00', 'otherId' => 'g1']],
+        ];
+        foreach ($records as [$containerId, $recordId, $data]) {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $serverHeaders, [
+                $this->getRecordIdParam() => $recordId,
+                'data' => $data,
+            ]);
+            $this->assertSame(201, $record['headers']['status-code'], \json_encode($record['body']) ?: '');
+        }
+
+        return self::$aggregateShapeFixtures[$cacheKey] = [
+            'databaseId' => $databaseId,
+            'metricsId' => $containers['metrics'],
+            'groupsId' => $containers['groups'],
+        ];
+    }
+
+    public function testListRejectsADottedPathOnAPlainAttribute(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('A schemaless collection has no plain attribute to reject a dotted path on');
+        }
+
+        $data = $this->setupDocuments();
+
+        $reads = [
+            'filter' => [Query::equal('title.x', ['Captain America'])->toString()],
+            'select' => [Query::select(['title.x'])->toString()],
+        ];
+
+        foreach ($reads as $read => $queries) {
+            $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['moviesId']), \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()), [
+                'queries' => $queries,
+            ]);
+
+            $this->assertSame(400, $response['headers']['status-code'], "{$read}: " . \json_encode($response['body']));
+            $this->assertSame(Exception::GENERAL_QUERY_INVALID, $response['body']['type'], $read);
+            $this->assertStringContainsString('nested attribute on: title', $response['body']['message'], $read);
+        }
+
+        $listed = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['moviesId']), \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('title', ['Captain America'])->toString()],
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code'], \json_encode($listed['body']));
+        $this->assertNotEmpty($listed['body'][$this->getRecordResource()], 'The plain attribute itself still filters');
+    }
+
+    private const string UNIQUE_CUSTOMERS = '6ad1e9ed691819ab52ee';
+
+    private const string HYPHENATED_CUSTOMERS = 'vip-customers';
+
+    private const string LONG_CUSTOMERS = 'customers_with_the_longest_id_allowd';
+
+    private const string LONG_KEY = 'name_with_the_longest_key_allowed_xx';
+
+    /**
+     * @var array<string, array{databaseId: string}>
+     */
+    private static array $joinAliasFixtures = [];
+
+    public function testJoinWithoutAliasIsNamedAfterTheTable(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            '{"method":"join","attribute":"customers","values":[{"method":"on","values":["customerId","=","customers.$id"]}]}',
+            Query::select(['$id', 'customers.name'])->toString(),
+            Query::orderAsc('$id')->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertSame(['o1', 'o2', 'o3'], \array_column($rows, '$id'));
+        $this->assertSame(['Alice', 'Alice', 'Bob'], \array_column($rows, 'customers.name'));
+        $this->assertSame(3, $result['body']['total']);
+    }
+
+    public function testColumnFormLeftJoinWithoutAliasIsNamedAfterTheTable(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            '{"method":"leftJoin","attribute":"customers","values":["customerId","=","$id"]}',
+            Query::select(['$id', 'customers.name'])->toString(),
+            Query::orderAsc('$id')->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertSame(['o1', 'o2', 'o3', 'o4'], \array_column($rows, '$id'));
+        $this->assertSame(['Alice', 'Alice', 'Bob', null], \array_column($rows, 'customers.name'));
+    }
+
+    public function testCrossJoinWithoutAliasIsNamedAfterTheTable(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            '{"method":"crossJoin","attribute":"customers"}',
+            Query::select(['$id', 'customers.name'])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $this->assertCount(8, $result['body'][$this->getRecordResource()]);
+        $this->assertSame(8, $result['body']['total']);
+    }
+
+    public function testSelfJoinWithoutAliasIsNamedAfterTheTable(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            '{"method":"join","attribute":"orders","values":[{"method":"on","values":["customerId","=","orders.customerId"]}]}',
+            Query::select(['$id', 'orders.$id'])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $this->assertSame(6, $result['body']['total']);
+    }
+
+    public function testJoinOfAnotherTableAliasedAsTheQueriedTableIsRefused(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            Query::join('customers', 'orders', [Query::on('customerId', '$id')])->toString(),
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertStringContainsString('Join alias "orders" is the ID of the', $result['body']['message']);
+    }
+
+    public function testJoinWithoutAliasToAUniqueTableIdIsNamedAfterTheTable(): void
+    {
+        $this->assertJoinWithoutAliasReadsNames(self::UNIQUE_CUSTOMERS, 'name');
+    }
+
+    public function testJoinWithoutAliasToAHyphenatedTableIdIsNamedAfterTheTable(): void
+    {
+        $this->assertJoinWithoutAliasReadsNames(self::HYPHENATED_CUSTOMERS, 'name');
+    }
+
+    public function testJoinWithoutAliasReadsAColumnWhoseLabelExceedsTheIdentifierLimit(): void
+    {
+        $this->assertJoinWithoutAliasReadsNames(self::LONG_CUSTOMERS, self::LONG_KEY);
+    }
+
+    public function testJoinWithoutAliasToATableIdThatCannotBeAnAliasIsRefused(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            '{"method":"join","attribute":"my.customers","values":[{"method":"on","values":["customerId","=","$id"]}]}',
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertStringContainsString('Table ID "my.customers" cannot be used as the join alias', $result['body']['message']);
+        $this->assertStringContainsString('Pass an alias for the join', $result['body']['message']);
+    }
+
+    public function testJoiningTheSameTableTwiceWithoutAliasIsRefused(): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $join = '{"method":"join","attribute":"customers","values":[{"method":"on","values":["customerId","=","customers.$id"]}]}';
+        $result = $this->listOrders($databaseId, [$join, $join]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertStringContainsString('customers', $result['body']['message']);
+    }
+
+    private function assertJoinWithoutAliasReadsNames(string $tableId, string $key): void
+    {
+        $databaseId = $this->setupJoinAliasFixture();
+
+        $result = $this->listOrders($databaseId, [
+            \json_encode([
+                'method' => 'join',
+                'attribute' => $tableId,
+                'values' => [['method' => 'on', 'values' => ['customerId', '=', $tableId . '.$id']]],
+            ]),
+            Query::select(['$id', $tableId . '.' . $key])->toString(),
+            Query::orderAsc('$id')->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertSame(['o1', 'o2', 'o3'], \array_column($rows, '$id'));
+        $this->assertSame(['Alice', 'Alice', 'Bob'], \array_column($rows, $tableId . '.' . $key));
+    }
+
+    /**
+     * @param  array<string>  $queries
+     * @return array<string, mixed>
+     */
+    private function listOrders(string $databaseId, array $queries): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, 'orders'), \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $queries,
+        ]);
+    }
+
+    private function setupJoinAliasFixture(): string
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $cacheKey = $this->getCacheKey();
+        if (isset(self::$joinAliasFixtures[$cacheKey])) {
+            return self::$joinAliasFixtures[$cacheKey]['databaseId'];
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getApiBasePath(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Join Alias Database',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $customers = [
+            'customers' => 'name',
+            self::UNIQUE_CUSTOMERS => 'name',
+            self::HYPHENATED_CUSTOMERS => 'name',
+            self::LONG_CUSTOMERS => self::LONG_KEY,
+        ];
+
+        foreach ([...\array_keys($customers), 'orders', 'my.customers'] as $containerId) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+                $this->getContainerIdParam() => $containerId,
+                'name' => $containerId,
+                'permissions' => [Permission::read(Role::any())],
+            ]);
+            $this->assertSame(201, $container['headers']['status-code'], $container['body']['message'] ?? '');
+        }
+
+        $attributes = [...$customers, 'orders' => 'customerId', 'my.customers' => 'name'];
+        foreach ($attributes as $containerId => $key) {
+            $attribute = $this->createAttribute($databaseId, $containerId, 'string', [
+                'key' => $key,
+                'size' => 36,
+                'required' => false,
+            ]);
+            $this->assertSame(202, $attribute['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $containerId, $key);
+        }
+
+        $records = [];
+        foreach ($customers as $containerId => $key) {
+            $records[] = [$containerId, 'alice', [$key => 'Alice']];
+            $records[] = [$containerId, 'bob', [$key => 'Bob']];
+        }
+        \array_push(
+            $records,
+            ['orders', 'o1', ['customerId' => 'alice']],
+            ['orders', 'o2', ['customerId' => 'alice']],
+            ['orders', 'o3', ['customerId' => 'bob']],
+            ['orders', 'o4', ['customerId' => 'zed']],
+        );
+        foreach ($records as [$containerId, $recordId, $data]) {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $headers, [
+                $this->getRecordIdParam() => $recordId,
+                'data' => $data,
+            ]);
+            $this->assertSame(201, $record['headers']['status-code'], $record['body']['message'] ?? '');
+        }
+
+        self::$joinAliasFixtures[$cacheKey] = ['databaseId' => $databaseId];
+
+        return $databaseId;
+    }
+
+    private static array $joinComboCache = [];
+
+    private static array $joinHardcoreCache = [];
+
+    protected function setupJoinComboFixture(): array
+    {
+        $cacheKey = $this->getCacheKey();
+        if (!empty(self::$joinComboCache[$cacheKey])) {
+            return self::$joinComboCache[$cacheKey];
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $userId = $this->getUser()['$id'];
+        $suffix = Id::unique();
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $customers = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jcCustomers' . $suffix,
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $customers['headers']['status-code']);
+        $customersId = $customers['body']['$id'];
+
+        $public = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jcPublic' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $public['headers']['status-code']);
+        $publicId = $public['body']['$id'];
+
+        $secret = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jcSecret' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $secret['headers']['status-code']);
+        $secretId = $secret['body']['$id'];
+
+        $this->createAttribute($databaseId, $customersId, 'string', [
+            'key' => 'name',
+            'size' => 64,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $publicId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $publicId, 'integer', [
+            'key' => 'amount',
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretId, 'integer', [
+            'key' => 'amount',
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretId, 'string', [
+            'key' => 'secret',
+            'size' => 128,
+            'required' => false,
+        ]);
+
+        $this->waitForAttribute($databaseId, $customersId, 'name');
+        $this->waitForAttribute($databaseId, $publicId, 'customerId');
+        $this->waitForAttribute($databaseId, $publicId, 'amount');
+        $this->waitForAttribute($databaseId, $secretId, 'customerId');
+        $this->waitForAttribute($databaseId, $secretId, 'amount');
+        $this->waitForAttribute($databaseId, $secretId, 'secret');
+
+        $alice = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $customersId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Alice'],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $alice['headers']['status-code']);
+        $aliceId = $alice['body']['$id'];
+
+        $carol = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $customersId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Carol'],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $carol['headers']['status-code']);
+        $carolId = $carol['body']['$id'];
+
+        $publicRow = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $publicId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $aliceId,
+                'amount' => 313,
+            ],
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+            ],
+        ]);
+        $this->assertSame(201, $publicRow['headers']['status-code']);
+
+        $secretRow = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $secretId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $aliceId,
+                'amount' => 777,
+                'secret' => 'combo-secret-alpha',
+            ],
+            'permissions' => [
+                Permission::read(Role::user('combo-hidden')),
+            ],
+        ]);
+        $this->assertSame(201, $secretRow['headers']['status-code']);
+
+        self::$joinComboCache[$cacheKey] = [
+            'databaseId' => $databaseId,
+            'customersId' => $customersId,
+            'publicId' => $publicId,
+            'secretId' => $secretId,
+            'aliceId' => $aliceId,
+            'carolId' => $carolId,
+        ];
+
+        return self::$joinComboCache[$cacheKey];
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function joinComboLeftAndInnerQueries(array $data, array $extra = []): array
+    {
+        return [
+            Query::leftJoin($data['secretId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['publicId'], 'pub', [Query::on('$id', 'customerId')])->toString(),
+            ...$extra,
+        ];
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     * @return list<int>
+     */
+    protected function joinComboAmounts(array $rows): array
+    {
+        $amounts = [];
+        foreach ($rows as $row) {
+            foreach ($row as $key => $value) {
+                if (($key === 'amount' || \str_ends_with((string) $key, '.amount')) && $value !== null && $value !== '') {
+                    $amounts[] = (int) $value;
+                }
+            }
+        }
+
+        return $amounts;
+    }
+
+    protected function encodedJsonContainsScalar(string $encoded, int $needle): bool
+    {
+        $decoded = \json_decode($encoded, true);
+        if (!\is_array($decoded)) {
+            return false;
+        }
+
+        return $this->jsonContainsScalar($decoded, $needle);
+    }
+
+    protected function jsonContainsScalar(mixed $value, int $needle, string|int|null $key = null): bool
+    {
+        if (\is_int($value) || \is_float($value) || (\is_string($value) && \is_numeric($value))) {
+            if ($this->isIgnoredJoinSecretKey($key)) {
+                return false;
+            }
+
+            return (int) $value === $needle;
+        }
+
+        if (\is_string($value)) {
+            $decoded = \json_decode($value, true);
+            if (\is_array($decoded)) {
+                return $this->jsonContainsScalar($decoded, $needle);
+            }
+
+            return false;
+        }
+
+        if (!\is_array($value)) {
+            return false;
+        }
+
+        foreach ($value as $childKey => $child) {
+            if ($this->jsonContainsScalar($child, $needle, $childKey)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function isIgnoredJoinSecretKey(string|int|null $key): bool
+    {
+        $name = \is_string($key) && \str_contains($key, '.')
+            ? \substr($key, (int) \strrpos($key, '.') + 1)
+            : $key;
+
+        return \in_array($name, [
+            '$id',
+            '$sequence',
+            '$createdAt',
+            '$updatedAt',
+            '$tenant',
+            '$collection',
+            '$distance',
+            '$deletedAt',
+            '$internalId',
+            '$skipPermissionsUpdate',
+        ], true);
+    }
+
+    protected function assertJoinComboClientHidden(string $encoded, array $amounts): void
+    {
+        $this->assertStringNotContainsString('combo-secret-alpha', $encoded);
+        $this->assertStringNotContainsString('user:combo-hidden', $encoded);
+        $this->assertSame(false, \in_array(777, $amounts, true));
+        $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 777));
+    }
+
+    public function testJoinComboListLeftAndInnerOmitsSecret(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinComboFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $this->joinComboLeftAndInnerQueries($data, [
+                Query::select(['name', 'pub.amount', 'sec.amount', 'sec.secret'])->toString(),
+            ]),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $amounts = $this->joinComboAmounts($rows);
+        $encoded = (string) \json_encode($result['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertJoinComboClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+    }
+
+    public function testJoinComboGetLeftAndInnerOmitsSecret(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinComboFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $this->joinComboLeftAndInnerQueries($data, [
+                Query::select(['name', 'pub.amount', 'sec.amount', 'sec.secret'])->toString(),
+            ]),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $result['body']['$id']);
+        $amounts = $this->joinComboAmounts([$result['body']]);
+        $encoded = (string) \json_encode($result['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertJoinComboClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+    }
+
+    public function testJoinComboListFilterOracleOmitsSecret(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinComboFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $this->joinComboLeftAndInnerQueries($data, [
+                Query::select(['name', 'pub.amount', 'sec.amount', 'sec.secret'])->toString(),
+                Query::equal('sec.secret', ['combo-secret-alpha'])->toString(),
+                Query::equal('sec.amount', [777])->toString(),
+            ]),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()] ?? [];
+        $this->assertSame(true, \is_array($rows));
+        $amounts = $this->joinComboAmounts($rows);
+        $encoded = (string) \json_encode($result['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($rows));
+            $this->assertSame(0, (int) ($result['body']['total'] ?? 0));
+            $this->assertJoinComboClientHidden($encoded, $amounts);
+        }
+    }
+
+    public function testJoinComboListSelectPermissionsOmitsRole(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinComboFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $this->joinComboLeftAndInnerQueries($data, [
+                Query::select(['name', 'pub.amount', 'sec.secret', 'sec.$permissions', 'pub.$permissions'])->toString(),
+            ]),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $amounts = $this->joinComboAmounts($rows);
+        $encoded = (string) \json_encode($result['body']);
+        $publicRows = \array_values(\array_filter($rows, static fn (array $row): bool => (int) ($row['pub.amount'] ?? 0) === 313));
+
+        $this->assertNotEmpty($publicRows);
+        foreach ($publicRows as $row) {
+            $this->assertArrayHasKey('pub.$permissions', $row);
+            $this->assertSame([Permission::read(Role::user($this->getUser()['$id']))], $row['pub.$permissions'], 'a joined row exposes exactly the permissions a direct read of it exposes');
+        }
+        $secretPermissions = \array_merge(...\array_map(static fn (array $row): array => (array) ($row['sec.$permissions'] ?? []), $rows));
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertSame([], $secretPermissions, 'the unreadable row is left out of the join, its permissions included');
+            $this->assertJoinComboClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertContains(Permission::read(Role::user('combo-hidden')), $secretPermissions);
+        }
+    }
+
+    protected function setupJoinHardcoreFixture(): array
+    {
+        $cacheKey = $this->getCacheKey() . ':hardcore';
+        if (!empty(self::$joinHardcoreCache[$cacheKey])) {
+            return self::$joinHardcoreCache[$cacheKey];
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $suffix = Id::unique();
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $any = [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+        ];
+        $createOnly = [Permission::create(Role::any())];
+        $readAny = [Permission::read(Role::any())];
+        $hidden = [Permission::read(Role::user('combo-hard-hidden'))];
+        $midHidden = [Permission::read(Role::user('jh-mid-hidden'))];
+
+        $customersId = $this->createJoinHardcoreContainer($databaseId, $serverHeaders, 'jhCustomers' . $suffix, true, $any);
+        $ordersId = $this->createJoinHardcoreContainer($databaseId, $serverHeaders, 'jhOrders' . $suffix, true, $createOnly);
+        $midId = $this->createJoinHardcoreContainer($databaseId, $serverHeaders, 'jhMid' . $suffix, false, $any);
+        $secretsId = $this->createJoinHardcoreContainer($databaseId, $serverHeaders, 'jhSecrets' . $suffix, true, $createOnly);
+        $rightId = $this->createJoinHardcoreContainer($databaseId, $serverHeaders, 'jhRight' . $suffix, true, $any);
+
+        $this->createAttribute($databaseId, $customersId, 'string', [
+            'key' => 'name',
+            'size' => 64,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $customersId, 'string', [
+            'key' => 'code',
+            'size' => 32,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $ordersId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $ordersId, 'string', [
+            'key' => 'partnerCode',
+            'size' => 32,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $ordersId, 'integer', [
+            'key' => 'amount',
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $ordersId, 'string', [
+            'key' => 'label',
+            'size' => 64,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $midId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $midId, 'string', [
+            'key' => 'note',
+            'size' => 64,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $midId, 'integer', [
+            'key' => 'amount',
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretsId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretsId, 'string', [
+            'key' => 'midId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretsId, 'integer', [
+            'key' => 'amount',
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretsId, 'string', [
+            'key' => 'secret',
+            'size' => 128,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $secretsId, 'integer', [
+            'key' => 'payload',
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $rightId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $rightId, 'string', [
+            'key' => 'tag',
+            'size' => 32,
+            'required' => false,
+        ]);
+
+        $this->waitForAttribute($databaseId, $customersId, 'name');
+        $this->waitForAttribute($databaseId, $customersId, 'code');
+        $this->waitForAttribute($databaseId, $ordersId, 'customerId');
+        $this->waitForAttribute($databaseId, $ordersId, 'partnerCode');
+        $this->waitForAttribute($databaseId, $ordersId, 'amount');
+        $this->waitForAttribute($databaseId, $ordersId, 'label');
+        $this->waitForAttribute($databaseId, $midId, 'customerId');
+        $this->waitForAttribute($databaseId, $midId, 'note');
+        $this->waitForAttribute($databaseId, $midId, 'amount');
+        $this->waitForAttribute($databaseId, $secretsId, 'customerId');
+        $this->waitForAttribute($databaseId, $secretsId, 'midId');
+        $this->waitForAttribute($databaseId, $secretsId, 'amount');
+        $this->waitForAttribute($databaseId, $secretsId, 'secret');
+        $this->waitForAttribute($databaseId, $secretsId, 'payload');
+        $this->waitForAttribute($databaseId, $rightId, 'customerId');
+        $this->waitForAttribute($databaseId, $rightId, 'tag');
+
+        $alice = $this->createJoinHardcoreRecord($databaseId, $customersId, $serverHeaders, [
+            'name' => 'Alice',
+            'code' => 'ALICE',
+        ], $readAny);
+        $bob = $this->createJoinHardcoreRecord($databaseId, $customersId, $serverHeaders, [
+            'name' => 'Bob',
+            'code' => 'BOB',
+        ], $readAny);
+        $carol = $this->createJoinHardcoreRecord($databaseId, $customersId, $serverHeaders, [
+            'name' => 'Carol',
+            'code' => 'CAROL',
+        ], $readAny);
+        $dave = $this->createJoinHardcoreRecord($databaseId, $customersId, $serverHeaders, [
+            'name' => 'Dave',
+            'code' => 'DAVE',
+        ], $readAny);
+
+        $aliceId = $alice['$id'];
+        $bobId = $bob['$id'];
+        $carolId = $carol['$id'];
+        $daveId = $dave['$id'];
+
+        $order200 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'customerId' => $aliceId,
+            'partnerCode' => 'CAROL',
+            'amount' => 200,
+            'label' => 'visible-gamma',
+        ], $readAny);
+        $order313 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'customerId' => $aliceId,
+            'partnerCode' => 'BOB',
+            'amount' => 313,
+            'label' => 'visible-alpha',
+        ], $readAny);
+        $order424 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'customerId' => $bobId,
+            'partnerCode' => 'ALICE',
+            'amount' => 424,
+            'label' => 'visible-beta',
+        ], $readAny);
+        $order100 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'customerId' => $daveId,
+            'partnerCode' => 'DAVE',
+            'amount' => 100,
+            'label' => 'visible-delta',
+        ], $readAny);
+        $order700 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'partnerCode' => 'ZZZ',
+            'amount' => 700,
+            'label' => 'visible-orphan',
+        ], $readAny);
+        $order8686 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'customerId' => $aliceId,
+            'partnerCode' => 'ALICE',
+            'amount' => 8686,
+            'label' => 'combo-hard-alpha',
+        ], $hidden);
+        $order5151 = $this->createJoinHardcoreRecord($databaseId, $ordersId, $serverHeaders, [
+            'partnerCode' => 'ZZZ',
+            'amount' => 5151,
+            'label' => 'combo-hard-alpha',
+        ], $hidden);
+
+        $midAlice = $this->createJoinHardcoreRecord($databaseId, $midId, $serverHeaders, [
+            'customerId' => $aliceId,
+            'note' => 'mid-visible',
+            'amount' => 111,
+        ], $midHidden);
+        $this->createJoinHardcoreRecord($databaseId, $midId, $serverHeaders, [
+            'customerId' => $bobId,
+            'note' => 'mid-bob',
+            'amount' => 122,
+        ], $midHidden);
+        $this->createJoinHardcoreRecord($databaseId, $midId, $serverHeaders, [
+            'customerId' => $daveId,
+            'note' => 'mid-dave',
+            'amount' => 133,
+        ], $midHidden);
+
+        $this->createJoinHardcoreRecord($databaseId, $secretsId, $serverHeaders, [
+            'customerId' => $aliceId,
+            'midId' => $midAlice['$id'],
+            'amount' => 8686,
+            'secret' => 'combo-hard-alpha',
+            'payload' => 5151,
+        ], $hidden);
+
+        $this->createJoinHardcoreRecord($databaseId, $rightId, $serverHeaders, [
+            'customerId' => $aliceId,
+            'tag' => 'right-ok',
+        ], $readAny);
+        $this->createJoinHardcoreRecord($databaseId, $rightId, $serverHeaders, [
+            'customerId' => $bobId,
+            'tag' => 'right-bob',
+        ], $readAny);
+        $this->createJoinHardcoreRecord($databaseId, $rightId, $serverHeaders, [
+            'customerId' => $daveId,
+            'tag' => 'right-dave',
+        ], $readAny);
+
+        self::$joinHardcoreCache[$cacheKey] = [
+            'databaseId' => $databaseId,
+            'customersId' => $customersId,
+            'ordersId' => $ordersId,
+            'midId' => $midId,
+            'secretsId' => $secretsId,
+            'rightId' => $rightId,
+            'aliceId' => $aliceId,
+            'bobId' => $bobId,
+            'carolId' => $carolId,
+            'daveId' => $daveId,
+            'customerIds' => [$aliceId, $bobId, $carolId, $daveId],
+            'orderIds' => [
+                $order100['$id'],
+                $order200['$id'],
+                $order313['$id'],
+                $order424['$id'],
+                $order700['$id'],
+                $order8686['$id'],
+                $order5151['$id'],
+            ],
+            'order100Id' => $order100['$id'],
+            'order200Id' => $order200['$id'],
+            'order313Id' => $order313['$id'],
+            'order424Id' => $order424['$id'],
+            'order700Id' => $order700['$id'],
+            'order8686Id' => $order8686['$id'],
+            'order5151Id' => $order5151['$id'],
+            'order313CreatedAt' => $order313['$createdAt'] ?? '',
+        ];
+
+        return self::$joinHardcoreCache[$cacheKey];
+    }
+
+    protected function createJoinHardcoreContainer(
+        string $databaseId,
+        array $serverHeaders,
+        string $name,
+        bool $documentSecurity,
+        array $permissions,
+    ): string {
+        $result = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => $name,
+            $this->getSecurityParam() => $documentSecurity,
+            'permissions' => $permissions,
+        ]);
+        $this->assertSame(201, $result['headers']['status-code']);
+
+        return $result['body']['$id'];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param list<string> $permissions
+     * @return array<string, mixed>
+     */
+    protected function createJoinHardcoreRecord(
+        string $databaseId,
+        string $containerId,
+        array $serverHeaders,
+        array $data,
+        array $permissions,
+    ): array {
+        $result = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => $data,
+            'permissions' => $permissions,
+        ]);
+        $this->assertSame(201, $result['headers']['status-code']);
+
+        return $result['body'];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function joinHardcoreHeaders(): array
+    {
+        return \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return array<string, mixed>
+     */
+    protected function joinHardcoreList(string $databaseId, string $containerId, array $queries): array
+    {
+        return $this->client->call(
+            Client::METHOD_GET,
+            $this->getRecordUrl($databaseId, $containerId),
+            $this->joinHardcoreHeaders(),
+            ['queries' => $queries],
+        );
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return array<string, mixed>
+     */
+    protected function joinHardcoreGet(string $databaseId, string $containerId, string $recordId, array $queries): array
+    {
+        return $this->client->call(
+            Client::METHOD_GET,
+            $this->getRecordUrl($databaseId, $containerId, $recordId),
+            $this->joinHardcoreHeaders(),
+            ['queries' => $queries],
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     * @return list<array<string, mixed>>
+     */
+    protected function joinHardcoreRows(array $result): array
+    {
+        $rows = $result['body'][$this->getRecordResource()] ?? [];
+        $this->assertSame(true, \is_array($rows));
+
+        return $rows;
+    }
+
+    protected function joinHardcoreField(array $row, string $suffix): mixed
+    {
+        if (\array_key_exists($suffix, $row)) {
+            return $row[$suffix];
+        }
+
+        foreach ($row as $key => $value) {
+            if (\is_string($key) && \str_ends_with($key, '.' . $suffix)) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    protected function joinHardcoreCursorId(array $row): string
+    {
+        $id = $row['$id'] ?? '';
+
+        return \is_string($id) ? $id : '';
+    }
+
+    protected function encodedJsonContainsExactString(string $encoded, string $needle): bool
+    {
+        $decoded = \json_decode($encoded, true);
+        if (!\is_array($decoded)) {
+            return false;
+        }
+
+        return $this->jsonContainsExactString($decoded, $needle);
+    }
+
+    protected function jsonContainsExactString(mixed $value, string $needle): bool
+    {
+        if (\is_string($value)) {
+            $decoded = \json_decode($value, true);
+            if (\is_array($decoded)) {
+                return $this->jsonContainsExactString($decoded, $needle);
+            }
+
+            return $value === $needle;
+        }
+
+        if (!\is_array($value)) {
+            return false;
+        }
+
+        foreach ($value as $child) {
+            if ($this->jsonContainsExactString($child, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function assertJoinHardcoreClientHidden(string $encoded, array $amounts = [], array $submitted = []): void
+    {
+        $this->assertStringNotContainsString('combo-hard-alpha', $encoded);
+        $this->assertStringNotContainsString('user:combo-hard-hidden', $encoded);
+        $this->assertSame(false, \in_array(8686, $amounts, true));
+        $this->assertSame(false, \in_array(5151, $amounts, true));
+
+        foreach ([8686, 5151] as $amount) {
+            if (\in_array($amount, $submitted, true)) {
+                continue;
+            }
+
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, $amount), 'the response carries no stored amount ' . $amount);
+            $this->assertSame(false, $this->encodedJsonContainsExactString($encoded, (string) $amount), 'the response carries no stored amount ' . $amount);
+        }
+    }
+
+    public function testJoinHardcoreSameTableTwoAliasesIndependentPredicates(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $listed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['ordersId'], 'alpha', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['ordersId'], 'beta', [Query::on('code', 'partnerCode')])->toString(),
+            Query::select(['name', 'code', 'alpha.amount', 'beta.amount', 'alpha.label', 'beta.label'])->toString(),
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($listed);
+        $amounts = $this->joinComboAmounts($rows);
+        $encoded = (string) \json_encode($listed['body']);
+
+        $alicePairs = [];
+        foreach ($rows as $row) {
+            $this->assertArrayHasKey('alpha.amount', $row);
+            $this->assertArrayHasKey('beta.amount', $row);
+            if (($row['name'] ?? null) === 'Alice') {
+                $alicePairs[] = [(int) $row['alpha.amount'], (int) $row['beta.amount']];
+            }
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            $this->assertNotSame($data['order5151Id'], $row['$id'] ?? null);
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array([313, 424], $alicePairs, true));
+            $this->assertSame(false, \in_array([313, 313], $alicePairs, true));
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+
+        $independent = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['ordersId'], 'alpha', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['ordersId'], 'beta', [Query::on('code', 'partnerCode')])->toString(),
+            Query::equal('alpha.amount', [313])->toString(),
+            Query::equal('beta.amount', [424])->toString(),
+            Query::select(['name', 'alpha.amount', 'beta.amount'])->toString(),
+        ]);
+
+        $this->assertSame(200, $independent['headers']['status-code']);
+        $independentRows = $this->joinHardcoreRows($independent);
+        $independentEncoded = (string) \json_encode($independent['body']);
+        $independentAmounts = $this->joinComboAmounts($independentRows);
+
+        if ($this->getSide() === 'client') {
+            $this->assertGreaterThanOrEqual(1, \count($independentRows));
+            foreach ($independentRows as $row) {
+                $this->assertSame('Alice', $row['name'] ?? null);
+                $this->assertSame($data['aliceId'], $row['$id'] ?? null);
+                $this->assertSame(313, (int) $row['alpha.amount']);
+                $this->assertSame(424, (int) $row['beta.amount']);
+            }
+            $this->assertJoinHardcoreClientHidden($independentEncoded, $independentAmounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $independentAmounts, true));
+        }
+
+        $hiddenOnly = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['ordersId'], 'alpha', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['ordersId'], 'beta', [Query::on('code', 'partnerCode')])->toString(),
+            Query::equal('alpha.amount', [8686])->toString(),
+            Query::select(['name', 'alpha.amount', 'beta.amount'])->toString(),
+        ]);
+
+        $this->assertSame(200, $hiddenOnly['headers']['status-code']);
+        $hiddenRows = $this->joinHardcoreRows($hiddenOnly);
+        $hiddenEncoded = (string) \json_encode($hiddenOnly['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($hiddenRows));
+            $this->assertSame(0, (int) ($hiddenOnly['body']['total'] ?? 0));
+            $this->assertJoinHardcoreClientHidden($hiddenEncoded, $this->joinComboAmounts($hiddenRows));
+        }
+    }
+
+    public function testJoinHardcoreSelfJoinOnIdDoesNotSmashIdentity(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $listed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['customersId'], 'peer', [Query::on('$id', '$id')])->toString(),
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'peer.name', 'peer.$id', 'ord.amount', 'ord.$id'])->toString(),
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($listed);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($listed['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        foreach ($rows as $row) {
+            $id = $row['$id'] ?? null;
+            $this->assertSame(true, \in_array($id, $data['customerIds'], true));
+            $this->assertSame(false, \in_array($id, $data['orderIds'], true));
+            $peerId = $row['peer.$id'] ?? null;
+            if (\is_string($peerId) && $peerId !== '') {
+                $this->assertSame(true, \in_array($peerId, $data['customerIds'], true));
+            }
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+
+        $got = $this->client->call(
+            Client::METHOD_GET,
+            $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']),
+            $this->joinHardcoreHeaders(),
+            [
+                'queries' => [
+                    Query::join($data['customersId'], 'peer', [Query::on('$id', '$id')])->toString(),
+                    Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                    Query::select(['name', 'peer.name', 'peer.$id', 'ord.amount'])->toString(),
+                ],
+            ],
+        );
+
+        $this->assertSame(200, $got['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $got['body']['$id']);
+        $this->assertSame('Alice', $got['body']['name'] ?? null);
+        $this->assertSame(false, \in_array($got['body']['$id'] ?? null, $data['orderIds'], true));
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($got['body']),
+                $this->joinComboAmounts([$got['body']]),
+            );
+        }
+    }
+
+    public function testJoinHardcoreLeftInnerRightMixedDocSec(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $result = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['midId'], 'mid', [Query::on('$id', 'customerId')])->toString(),
+            Query::rightJoin($data['rightId'], 'rt', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount', 'mid.note', 'rt.tag'])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($result);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($result['body']);
+        $amounts = $this->joinComboAmounts($rows);
+        $names = [];
+        $notes = [];
+
+        foreach ($rows as $row) {
+            $name = $row['name'] ?? null;
+            if (\is_string($name) && $name !== '') {
+                $names[] = $name;
+            }
+            $note = $row['mid.note'] ?? $row['note'] ?? null;
+            if (\is_string($note) && $note !== '') {
+                $notes[] = $note;
+            }
+            $this->assertNotSame('Carol', $name);
+            $id = $row['$id'] ?? null;
+            if (\is_string($id) && $id !== '') {
+                $this->assertSame(true, \in_array($id, $data['customerIds'], true));
+                $this->assertSame(false, \in_array($id, $data['orderIds'], true));
+            }
+        }
+
+        $this->assertSame(false, \in_array('Carol', $names, true));
+        $this->assertSame(true, \in_array('mid-visible', $notes, true));
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+    }
+
+    public function testJoinHardcoreChainAOnBOffCOnHidesC(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $result = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['midId'], 'mid', [Query::on('$id', 'customerId')])->toString(),
+            Query::leftJoin($data['secretsId'], 'sec', [Query::on('mid.$id', 'midId')])->toString(),
+            Query::select(['name', 'mid.note', 'mid.amount', 'sec.secret', 'sec.amount', 'sec.payload'])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($result);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($result['body']);
+        $amounts = $this->joinComboAmounts($rows);
+        $notes = [];
+
+        foreach ($rows as $row) {
+            $note = $row['mid.note'] ?? $row['note'] ?? null;
+            if (\is_string($note) && $note !== '') {
+                $notes[] = $note;
+            }
+            if (($row['name'] ?? null) === 'Alice') {
+                $this->assertSame('mid-visible', $note);
+                $midAmount = $row['mid.amount'] ?? $row['amount'] ?? null;
+                $this->assertSame(111, (int) $midAmount);
+            }
+        }
+
+        $this->assertSame(true, \in_array('mid-visible', $notes, true));
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+            foreach ($rows as $row) {
+                $this->assertNotSame('combo-hard-alpha', $row['sec.secret'] ?? $row['secret'] ?? null);
+            }
+        } else {
+            $this->assertSame(true, \in_array(111, $amounts, true));
+        }
+    }
+
+    public function testJoinHardcoreFullOuterJoinSideCursorPageWalk(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+        $orderQueries = [
+            Query::fullOuterJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::orderAsc('ord.amount')->toString(),
+            Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+        ];
+
+        $ordered = $this->joinHardcoreList($data['databaseId'], $data['customersId'], $orderQueries);
+        $this->assertSame(200, $ordered['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($ordered);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($ordered['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertSame(true, \in_array(700, $amounts, true));
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+
+        $cursorRow = null;
+        foreach ($rows as $row) {
+            $amount = $this->joinHardcoreField($row, 'amount');
+            $id = $this->joinHardcoreCursorId($row);
+            if (\is_numeric($amount) && $id !== '') {
+                $cursorRow = $row;
+                break;
+            }
+        }
+
+        $this->assertNotNull($cursorRow);
+        $cursorId = $this->joinHardcoreCursorId($cursorRow);
+        $this->assertNotSame('', $cursorId);
+        $this->assertSame(true, \is_numeric($this->joinHardcoreField($cursorRow, 'amount')));
+        $this->assertSame(false, \in_array($cursorId, [$data['order700Id'], $data['order5151Id'], $data['order8686Id']], true));
+
+        $firstPage = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $firstPage['headers']['status-code']);
+        $firstRows = $this->joinHardcoreRows($firstPage);
+        $this->assertSame(1, \count($firstRows));
+
+        $after = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::cursorAfter(new Document(['$id' => $cursorId]))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $after['headers']['status-code']);
+        $afterRows = $this->joinHardcoreRows($after);
+        $this->assertSame(1, \count($afterRows));
+        $afterId = $afterRows[0]['$id'] ?? '';
+        $this->assertNotSame('', $afterId);
+        $this->assertNotSame($cursorId, $afterId);
+        $afterEncoded = (string) \json_encode($after['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden($afterEncoded, $this->joinComboAmounts($afterRows));
+        }
+
+        $afterAmount = $this->joinHardcoreField($afterRows[0], 'amount');
+        $cursorAmount = $this->joinHardcoreField($cursorRow, 'amount');
+        if (\is_numeric($afterAmount) && \is_numeric($cursorAmount)) {
+            $this->assertSame(true, (int) $afterAmount >= (int) $cursorAmount);
+        }
+
+        $before = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::cursorBefore(new Document(['$id' => $afterId]))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $before['headers']['status-code']);
+        $beforeRows = $this->joinHardcoreRows($before);
+        $this->assertLessThanOrEqual(1, \count($beforeRows));
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($before['body']),
+                $this->joinComboAmounts($beforeRows),
+            );
+        }
+    }
+
+    public function testJoinHardcoreAndOrMixMainAndJoinFilters(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $mixed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::leftJoin($data['secretsId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::and([
+                Query::equal('name', ['Alice']),
+                Query::or([
+                    Query::equal('ord.amount', [313]),
+                    Query::equal('sec.amount', [8686]),
+                ]),
+            ])->toString(),
+            Query::select(['name', 'ord.amount', 'sec.amount', 'sec.secret'])->toString(),
+        ]);
+
+        $this->assertSame(200, $mixed['headers']['status-code']);
+        $mixedRows = $this->joinHardcoreRows($mixed);
+        $mixedEncoded = (string) \json_encode($mixed['body']);
+        $mixedAmounts = $this->joinComboAmounts($mixedRows);
+
+        if ($this->getSide() === 'client') {
+            $this->assertNotEmpty($mixedRows);
+            foreach ($mixedRows as $row) {
+                $this->assertSame('Alice', $row['name'] ?? null);
+                $this->assertSame($data['aliceId'], $row['$id'] ?? null);
+            }
+            $this->assertSame(true, \in_array(313, $mixedAmounts, true));
+            $this->assertJoinHardcoreClientHidden($mixedEncoded, $mixedAmounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $mixedAmounts, true));
+        }
+
+        $hiddenOnly = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::leftJoin($data['secretsId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::and([
+                Query::or([
+                    Query::equal('name', ['Alice']),
+                    Query::equal('ord.amount', [313]),
+                ]),
+                Query::equal('sec.secret', ['combo-hard-alpha']),
+            ])->toString(),
+            Query::select(['name', 'ord.amount', 'sec.amount', 'sec.secret'])->toString(),
+        ]);
+
+        $this->assertSame(200, $hiddenOnly['headers']['status-code']);
+        $hiddenRows = $this->joinHardcoreRows($hiddenOnly);
+        $hiddenEncoded = (string) \json_encode($hiddenOnly['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($hiddenRows));
+            $this->assertSame(0, (int) ($hiddenOnly['body']['total'] ?? 0));
+            $this->assertJoinHardcoreClientHidden($hiddenEncoded, $this->joinComboAmounts($hiddenRows));
+        }
+    }
+
+    public function testJoinHardcoreMixedMainJoinOrderCursor(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+        $orderQueries = [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::orderAsc('name')->toString(),
+            Query::orderDesc('ord.amount')->toString(),
+            Query::select(['name', 'ord.amount'])->toString(),
+        ];
+
+        $ordered = $this->joinHardcoreList($data['databaseId'], $data['customersId'], $orderQueries);
+        $this->assertSame(200, $ordered['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($ordered);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($ordered['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+
+        $first = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $first['headers']['status-code']);
+        $firstRows = $this->joinHardcoreRows($first);
+        $this->assertSame(1, \count($firstRows));
+        $this->assertSame('Alice', $firstRows[0]['name'] ?? null);
+        $cursorId = $this->joinHardcoreCursorId($firstRows[0]);
+        $this->assertNotSame('', $cursorId);
+        $this->assertSame($data['aliceId'], $cursorId);
+
+        $after = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::cursorAfter(new Document(['$id' => $cursorId]))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $after['headers']['status-code']);
+        $afterRows = $this->joinHardcoreRows($after);
+        $this->assertSame(1, \count($afterRows));
+        $afterName = (string) ($afterRows[0]['name'] ?? '');
+        $this->assertSame(true, $afterName >= 'Alice');
+        $afterId = $afterRows[0]['$id'] ?? '';
+        $this->assertNotSame('', $afterId);
+        $this->assertNotSame($cursorId, $afterId);
+        $this->assertSame(false, \in_array($afterId, $data['orderIds'], true));
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($after['body']),
+                $this->joinComboAmounts($afterRows),
+            );
+        }
+
+        $before = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::cursorBefore(new Document(['$id' => $afterId]))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $before['headers']['status-code']);
+        $beforeRows = $this->joinHardcoreRows($before);
+        $this->assertLessThanOrEqual(1, \count($beforeRows));
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($before['body']),
+                $this->joinComboAmounts($beforeRows),
+            );
+        }
+    }
+
+    public function testJoinHardcoreCursorWithRejectedJoinIsAnInvalidQuery(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $first = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::orderAsc('name')->toString(),
+            Query::orderDesc('ord.amount')->toString(),
+            Query::select(['name', 'ord.amount'])->toString(),
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $first['headers']['status-code']);
+        $firstRows = $this->joinHardcoreRows($first);
+        $this->assertSame(1, \count($firstRows));
+        $cursorId = $this->joinHardcoreCursorId($firstRows[0]);
+        $this->assertNotSame('', $cursorId);
+
+        $rejected = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId', '=~')])->toString(),
+            Query::orderDesc('ord.amount')->toString(),
+            Query::cursorAfter(new Document(['$id' => $cursorId]))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+
+        $this->assertSame(400, $rejected['headers']['status-code'], 'a join the query library rejects is a 400 while the list resolves its cursor');
+        $this->assertSame('general_query_invalid', $rejected['body']['type']);
+        $this->assertSame(0, \count($this->joinHardcoreRows($rejected)));
+    }
+
+    public function testJoinHardcoreJoinSideOperatorsAndInternalAttrs(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+        $join = Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString();
+        $select = Query::select(['name', 'ord.amount', 'ord.label', 'ord.$id', 'ord.$createdAt'])->toString();
+
+        $contains = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            $join,
+            Query::contains('ord.label', ['visible'])->toString(),
+            $select,
+        ]);
+        $this->assertSame(200, $contains['headers']['status-code']);
+        $containsRows = $this->joinHardcoreRows($contains);
+        $this->assertNotEmpty($containsRows);
+        $containsEncoded = (string) \json_encode($contains['body']);
+        $containsAmounts = $this->joinComboAmounts($containsRows);
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $containsAmounts, true));
+            $this->assertJoinHardcoreClientHidden($containsEncoded, $containsAmounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $containsAmounts, true));
+        }
+
+        $between = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            $join,
+            Query::between('ord.amount', 100, 500)->toString(),
+            $select,
+        ]);
+        $this->assertSame(200, $between['headers']['status-code']);
+        $betweenRows = $this->joinHardcoreRows($between);
+        $this->assertNotEmpty($betweenRows);
+        $betweenAmounts = $this->joinComboAmounts($betweenRows);
+        foreach ($betweenAmounts as $amount) {
+            $this->assertSame(true, $amount >= 100 && $amount <= 500);
+        }
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden((string) \json_encode($between['body']), $betweenAmounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $betweenAmounts, true));
+        }
+
+        $starts = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            $join,
+            Query::startsWith('ord.label', 'visible')->toString(),
+            $select,
+        ]);
+        $this->assertSame(200, $starts['headers']['status-code']);
+        $startsRows = $this->joinHardcoreRows($starts);
+        $this->assertNotEmpty($startsRows);
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($starts['body']),
+                $this->joinComboAmounts($startsRows),
+            );
+        }
+
+        $byId = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            $join,
+            Query::equal('ord.$id', [$data['order313Id']])->toString(),
+            $select,
+        ]);
+        $this->assertSame(200, $byId['headers']['status-code']);
+        $byIdRows = $this->joinHardcoreRows($byId);
+        $this->assertNotEmpty($byIdRows);
+        foreach ($byIdRows as $row) {
+            $this->assertSame($data['aliceId'], $row['$id'] ?? null);
+            $joinId = $row['ord.$id'] ?? null;
+            if (\is_string($joinId) && $joinId !== '') {
+                $this->assertSame($data['order313Id'], $joinId);
+            }
+        }
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($byId['body']),
+                $this->joinComboAmounts($byIdRows),
+            );
+        }
+
+        $byCreated = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            $join,
+            Query::between('ord.$createdAt', '1970-01-01', '2099-12-31')->toString(),
+            $select,
+        ]);
+        $this->assertSame(200, $byCreated['headers']['status-code']);
+        $createdRows = $this->joinHardcoreRows($byCreated);
+        $this->assertNotEmpty($createdRows);
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($byCreated['body']),
+                $this->joinComboAmounts($createdRows),
+            );
+        }
+
+        $search = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            $join,
+            Query::search('ord.label', 'visible')->toString(),
+            $select,
+        ]);
+        if ($search['headers']['status-code'] === 200) {
+            $searchRows = $this->joinHardcoreRows($search);
+            if ($this->getSide() === 'client') {
+                $this->assertJoinHardcoreClientHidden(
+                    (string) \json_encode($search['body']),
+                    $this->joinComboAmounts($searchRows),
+                );
+            }
+        }
+    }
+
+    public function testJoinHardcoreRightUnmatchedMainIdentityAndSelectSubset(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $result = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::rightJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($result);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($result['body']);
+        $amounts = $this->joinComboAmounts($rows);
+        $orphanSeen = false;
+
+        foreach ($rows as $row) {
+            $id = $row['$id'] ?? null;
+            $name = $row['name'] ?? null;
+            $this->assertSame(false, \in_array($id, $data['orderIds'], true));
+            $this->assertArrayNotHasKey('ord.$id', $row);
+            $this->assertArrayNotHasKey('ord.$permissions', $row);
+
+            if ($name === null || $name === '') {
+                $orphanSeen = true;
+                $this->assertTrue($id === null || $id === '');
+                $this->assertNotSame($data['order700Id'], $id);
+                $amount = $this->joinHardcoreField($row, 'amount');
+                if ($this->getSide() === 'client') {
+                    $this->assertSame(700, (int) $amount);
+                }
+            } else {
+                $this->assertSame(true, \in_array($id, $data['customerIds'], true));
+            }
+        }
+
+        $this->assertSame(true, $orphanSeen);
+        $this->assertSame(false, \str_contains($encoded, $data['order700Id']));
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertSame(true, \in_array(700, $amounts, true));
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+    }
+
+    public function testJoinHardcoreCoerceSecret8686IsRejectedAsInvalidQuery(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $result = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['secretsId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::equal('sec.amount', ['8686'])->toString(),
+            Query::select(['name', 'sec.amount', 'sec.secret', 'sec.payload'])->toString(),
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+
+        $rows = $this->joinHardcoreRows($result);
+        $encoded = (string) \json_encode($result['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        $this->assertSame(0, \count($rows));
+        $this->assertSame(0, (int) ($result['body']['total'] ?? 0));
+        $this->assertJoinHardcoreClientHidden($encoded, $amounts, [8686]);
+    }
+
+    public function testJoinHardcoreSkipAuthMixedDocSecStillHidesSecrets(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+        $joinQueries = [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+        ];
+
+        $control = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::select(['name'])->toString(),
+        ]);
+        $this->assertSame(200, $control['headers']['status-code']);
+        $controlRows = $this->joinHardcoreRows($control);
+        $this->assertNotEmpty($controlRows);
+        $controlNames = [];
+        foreach ($controlRows as $row) {
+            $name = $row['name'] ?? null;
+            if (\is_string($name) && $name !== '') {
+                $controlNames[] = $name;
+            }
+        }
+        $this->assertSame(true, \in_array('Alice', $controlNames, true));
+
+        $listed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], $joinQueries);
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($listed);
+        $this->assertNotEmpty($rows);
+        $this->assertSame(\count($rows), $listed['body']['total']);
+        $encoded = (string) \json_encode($listed['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        foreach ($rows as $row) {
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            $this->assertNotSame($data['order5151Id'], $row['$id'] ?? null);
+        }
+
+        if ($this->getSide() === 'client') {
+            foreach ([200, 313, 424, 100] as $visible) {
+                $this->assertSame(true, \in_array($visible, $amounts, true));
+            }
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($control['body']),
+                $this->joinComboAmounts($controlRows),
+            );
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+
+        $got = $this->joinHardcoreGet($data['databaseId'], $data['customersId'], $data['aliceId'], $joinQueries);
+        $this->assertSame(200, $got['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $got['body']['$id']);
+        $this->assertSame('Alice', $got['body']['name'] ?? null);
+        $this->assertSame(false, \in_array($got['body']['$id'] ?? null, $data['orderIds'], true));
+        $this->assertNotSame($data['order8686Id'], $got['body']['$id']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($got['body']),
+                $this->joinComboAmounts([$got['body']]),
+            );
+        }
+    }
+
+    public function testJoinHardcoreNestedAndOrTwoAliasesIndependent(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+        $joins = [
+            Query::join($data['ordersId'], 'alpha', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['ordersId'], 'beta', [Query::on('code', 'partnerCode')])->toString(),
+        ];
+
+        $listed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$joins,
+            Query::and([
+                Query::equal('alpha.amount', [313]),
+                Query::or([
+                    Query::equal('beta.amount', [424]),
+                    Query::equal('alpha.amount', [8686]),
+                ]),
+            ])->toString(),
+            Query::select(['name', 'alpha.amount', 'beta.amount'])->toString(),
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($listed);
+        $encoded = (string) \json_encode($listed['body']);
+        $amounts = $this->joinComboAmounts($rows);
+        $alicePairs = [];
+
+        foreach ($rows as $row) {
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            $this->assertNotSame($data['order5151Id'], $row['$id'] ?? null);
+            if (($row['name'] ?? null) === 'Alice') {
+                $alicePairs[] = [(int) $row['alpha.amount'], (int) $row['beta.amount']];
+            }
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertNotEmpty($rows);
+            $this->assertSame(true, \in_array([313, 424], $alicePairs, true));
+            foreach ($rows as $row) {
+                $this->assertSame('Alice', $row['name'] ?? null);
+                $this->assertSame($data['aliceId'], $row['$id'] ?? null);
+                $this->assertSame(313, (int) $row['alpha.amount']);
+                $this->assertSame(424, (int) $row['beta.amount']);
+            }
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+        }
+
+        $hiddenOnly = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$joins,
+            Query::or([
+                Query::equal('alpha.amount', [8686]),
+                Query::equal('beta.label', ['combo-hard-alpha']),
+            ])->toString(),
+            Query::select(['name', 'alpha.amount', 'beta.amount', 'beta.label'])->toString(),
+        ]);
+
+        $this->assertSame(200, $hiddenOnly['headers']['status-code']);
+        $hiddenRows = $this->joinHardcoreRows($hiddenOnly);
+        $hiddenEncoded = (string) \json_encode($hiddenOnly['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($hiddenRows));
+            $this->assertSame(0, (int) ($hiddenOnly['body']['total'] ?? 0));
+            $this->assertJoinHardcoreClientHidden($hiddenEncoded, $this->joinComboAmounts($hiddenRows));
+        }
+    }
+
+    public function testJoinHardcoreLeftOnVsInnerWhereVsFojNull(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $left = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['secretsId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'sec.secret', 'sec.amount'])->toString(),
+        ]);
+        $this->assertSame(200, $left['headers']['status-code']);
+        $leftRows = $this->joinHardcoreRows($left);
+        $this->assertNotEmpty($leftRows);
+        $leftEncoded = (string) \json_encode($left['body']);
+        $leftAmounts = $this->joinComboAmounts($leftRows);
+        $aliceSeen = false;
+
+        foreach ($leftRows as $row) {
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            if (($row['name'] ?? null) === 'Alice') {
+                $aliceSeen = true;
+                $this->assertSame($data['aliceId'], $row['$id'] ?? null);
+                $secret = $row['sec.secret'] ?? $row['secret'] ?? null;
+                if ($this->getSide() === 'client') {
+                    $this->assertSame(true, $secret === null || $secret === '');
+                }
+            }
+        }
+
+        $this->assertSame(true, $aliceSeen);
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden($leftEncoded, $leftAmounts);
+        }
+
+        $inner = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['secretsId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::equal('sec.amount', [8686])->toString(),
+            Query::select(['name', 'sec.amount', 'sec.secret'])->toString(),
+        ]);
+        $this->assertSame(200, $inner['headers']['status-code']);
+        $innerRows = $this->joinHardcoreRows($inner);
+        $innerEncoded = (string) \json_encode($inner['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($innerRows));
+            $this->assertSame(0, (int) ($inner['body']['total'] ?? 0));
+            $this->assertJoinHardcoreClientHidden($innerEncoded, $this->joinComboAmounts($innerRows));
+        }
+
+        $foj = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::fullOuterJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+        ]);
+        $this->assertSame(200, $foj['headers']['status-code']);
+        $fojRows = $this->joinHardcoreRows($foj);
+        $this->assertNotEmpty($fojRows);
+        $fojEncoded = (string) \json_encode($foj['body']);
+        $fojAmounts = $this->joinComboAmounts($fojRows);
+
+        foreach ($fojRows as $row) {
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            $this->assertNotSame($data['order5151Id'], $row['$id'] ?? null);
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(700, $fojAmounts, true));
+            $this->assertJoinHardcoreClientHidden($fojEncoded, $fojAmounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $fojAmounts, true) || \in_array(700, $fojAmounts, true));
+        }
+    }
+
+    public function testJoinHardcoreFojPlusSecondAliasCursorRemap(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+        $orderQueries = [
+            Query::fullOuterJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::join($data['rightId'], 'rt', [Query::on('$id', 'customerId')])->toString(),
+            Query::orderAsc('ord.amount')->toString(),
+            Query::select(['name', 'ord.$id', 'ord.amount', 'rt.$id', 'rt.tag'])->toString(),
+        ];
+
+        $ordered = $this->joinHardcoreList($data['databaseId'], $data['customersId'], $orderQueries);
+        $this->assertSame(200, $ordered['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($ordered);
+        $this->assertNotEmpty($rows);
+        $encoded = (string) \json_encode($ordered['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        $sortedAmounts = [];
+        foreach ($rows as $row) {
+            $id = $this->joinHardcoreCursorId($row);
+            $this->assertNotSame($data['order8686Id'], $id);
+            $this->assertNotSame($data['order5151Id'], $id);
+            $amount = $this->joinHardcoreField($row, 'amount');
+            if (\is_numeric($amount)) {
+                if ($sortedAmounts !== []) {
+                    $this->assertSame(true, (int) $amount >= $sortedAmounts[\count($sortedAmounts) - 1]);
+                }
+                $sortedAmounts[] = (int) $amount;
+            }
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true) || \in_array(200, $amounts, true));
+        }
+
+        $cursorIndex = null;
+        $cursorRow = null;
+        foreach ($rows as $index => $row) {
+            $id = $this->joinHardcoreCursorId($row);
+            $amount = $this->joinHardcoreField($row, 'amount');
+            if ($id !== '' && \is_numeric($amount)) {
+                $cursorIndex = $index;
+                $cursorRow = $row;
+                break;
+            }
+        }
+
+        $this->assertNotNull($cursorRow);
+        $cursorId = $this->joinHardcoreCursorId($cursorRow);
+        $this->assertNotSame('', $cursorId);
+        $this->assertSame(true, \is_numeric($this->joinHardcoreField($cursorRow, 'amount')));
+        $this->assertNotSame($data['order8686Id'], $cursorId);
+        $this->assertNotSame($data['order5151Id'], $cursorId);
+
+        $after = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            ...$orderQueries,
+            Query::cursorAfter(new Document(['$id' => $cursorId]))->toString(),
+            Query::limit(1)->toString(),
+        ]);
+        $this->assertSame(200, $after['headers']['status-code']);
+        $afterRows = $this->joinHardcoreRows($after);
+        $this->assertSame(1, \count($afterRows));
+        $afterId = $this->joinHardcoreCursorId($afterRows[0]);
+        if ($afterId !== '') {
+            $this->assertNotSame($cursorId, $afterId);
+        }
+        $this->assertNotSame($data['order8686Id'], $afterId);
+        $this->assertNotSame($data['order5151Id'], $afterId);
+
+        $expectedAmount = null;
+        foreach (\array_slice($rows, $cursorIndex + 1) as $row) {
+            $amount = $this->joinHardcoreField($row, 'amount');
+            if (\is_numeric($amount)) {
+                $expectedAmount = (int) $amount;
+                break;
+            }
+        }
+
+        $afterAmount = $this->joinHardcoreField($afterRows[0], 'amount');
+        if ($expectedAmount !== null && \is_numeric($afterAmount)) {
+            $this->assertSame($expectedAmount, (int) $afterAmount);
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertJoinHardcoreClientHidden(
+                (string) \json_encode($after['body']),
+                $this->joinComboAmounts($afterRows),
+            );
+        }
+    }
+
+    public function testJoinHardcoreGetDocumentSelectDottedJoinInternals(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $got = $this->joinHardcoreGet($data['databaseId'], $data['customersId'], $data['aliceId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount', 'ord.$id', 'ord.$permissions'])->toString(),
+        ]);
+
+        $this->assertSame(200, $got['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $got['body']['$id']);
+        $this->assertSame('Alice', $got['body']['name'] ?? null);
+        $this->assertArrayHasKey('ord.$id', $got['body']);
+        $this->assertArrayHasKey('ord.$permissions', $got['body']);
+
+        $orderId = $got['body']['ord.$id'];
+        $this->assertContains($orderId, [$data['order200Id'], $data['order313Id'], $data['order8686Id']], 'the joined order is one of Alice\'s');
+        $order = $this->joinHardcoreGet($data['databaseId'], $data['ordersId'], $orderId, []);
+        $this->assertSame(200, $order['headers']['status-code'], 'the joined order is one the caller can read directly');
+        $this->assertSame($order['body']['$permissions'], $got['body']['ord.$permissions'], 'a joined row exposes exactly the permissions a direct read of it exposes');
+
+        if ($this->getSide() === 'client') {
+            $this->assertContains($orderId, [$data['order200Id'], $data['order313Id']]);
+            $this->assertJoinHardcoreClientHidden((string) \json_encode($got['body']), $this->joinComboAmounts([$got['body']]));
+        }
+
+        $listed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::join($data['midId'], 'mid', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'mid.$id', 'mid.note', 'mid.$permissions'])->toString(),
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($listed);
+        $this->assertCount(3, $rows, 'the collection has no document security, so every customer\'s row is joined whatever its document permissions');
+        foreach ($rows as $row) {
+            $this->assertSame([Permission::read(Role::user('jh-mid-hidden'))], $row['mid.$permissions'] ?? null);
+            $mid = $this->joinHardcoreGet($data['databaseId'], $data['midId'], $row['mid.$id'], []);
+            $this->assertSame(200, $mid['headers']['status-code']);
+            $this->assertSame($mid['body']['$permissions'], $row['mid.$permissions'], 'the join exposes no more than a direct read of the same row');
+        }
+    }
+
+    public function testJoinHardcoreSelectedJoinSequencesBelongToReadableRows(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $joined = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.$id', 'ord.$sequence'])->toString(),
+        ]);
+        $direct = $this->joinHardcoreList($data['databaseId'], $data['ordersId'], [
+            Query::limit(100)->toString(),
+        ]);
+
+        $this->assertSame(200, $joined['headers']['status-code']);
+        $this->assertSame(200, $direct['headers']['status-code']);
+        $readable = [];
+        foreach ($this->joinHardcoreRows($direct) as $order) {
+            $readable[$order['$id']] = (string) $order['$sequence'];
+        }
+
+        $joinedSequences = [];
+        foreach ($this->joinHardcoreRows($joined) as $row) {
+            $this->assertArrayNotHasKey('ord.$tenant', $row);
+            $orderId = $row['ord.$id'] ?? null;
+            if ($orderId === null || $orderId === '') {
+                continue;
+            }
+            $this->assertArrayHasKey($orderId, $readable, 'every joined order is one the caller can list directly');
+            $this->assertSame($readable[$orderId], (string) $row['ord.$sequence'], 'a joined sequence belongs to the joined row it came with');
+            $joinedSequences[] = (string) $row['ord.$sequence'];
+        }
+
+        $this->assertNotEmpty($joinedSequences);
+
+        if ($this->getSide() === 'client') {
+            $this->assertArrayNotHasKey($data['order8686Id'], $readable, 'the caller cannot list the hidden order, so no joined sequence can be its');
+            $this->assertArrayNotHasKey($data['order5151Id'], $readable);
+        } else {
+            $this->assertArrayHasKey($data['order8686Id'], $readable);
+            $this->assertContains($readable[$data['order8686Id']], $joinedSequences, 'a privileged caller joins the hidden order too');
+        }
+    }
+
+    public function testJoinHardcoreCountSumFojExcludesSecret(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $listed = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::fullOuterJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $this->joinHardcoreRows($listed);
+        $this->assertNotEmpty($rows);
+        $this->assertSame(\count($rows), $listed['body']['total']);
+        $encoded = (string) \json_encode($listed['body']);
+        $amounts = $this->joinComboAmounts($rows);
+
+        foreach ($rows as $row) {
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            $this->assertNotSame($data['order5151Id'], $row['$id'] ?? null);
+        }
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertSame(true, \in_array(700, $amounts, true));
+            $this->assertJoinHardcoreClientHidden($encoded, $amounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $amounts, true));
+            $this->assertSame(true, \in_array(700, $amounts, true));
+        }
+
+        $hidden = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::fullOuterJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::equal('ord.amount', [8686])->toString(),
+            Query::select(['name', 'ord.amount'])->toString(),
+        ]);
+
+        $this->assertSame(200, $hidden['headers']['status-code']);
+        $hiddenRows = $this->joinHardcoreRows($hidden);
+        $hiddenEncoded = (string) \json_encode($hidden['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($hiddenRows));
+            $this->assertSame(0, (int) ($hidden['body']['total'] ?? 0));
+            $this->assertJoinHardcoreClientHidden($hiddenEncoded, $this->joinComboAmounts($hiddenRows));
+        }
+
+        $readableOrders = $this->joinHardcoreRows($this->joinHardcoreList($data['databaseId'], $data['ordersId'], [Query::limit(100)->toString()]));
+        if ($this->getSide() === 'client') {
+            $this->assertNotContains($data['order8686Id'], \array_column($readableOrders, '$id'), 'Order 8686 is readable only by combo-hard-hidden');
+            $this->assertNotContains($data['order5151Id'], \array_column($readableOrders, '$id'), 'Order 5151 is readable only by combo-hard-hidden');
+        }
+
+        $pairs = Join::FullOuter->pairs(
+            \array_map(
+                static fn (array $customer): Customer => new Customer($customer['$id'], $customer['name'], false),
+                $this->joinHardcoreRows($this->joinHardcoreList($data['databaseId'], $data['customersId'], [Query::limit(100)->toString()])),
+            ),
+            \array_map(
+                static fn (array $order): Order => new Order($order['$id'], $order['customerId'] ?? null, $order['amount'], $order['label'], 0, false),
+                $readableOrders,
+            ),
+        );
+        $expected = Summary::of($pairs);
+
+        $aggregated = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::fullOuterJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::count('*', 'rowCount')->toString(),
+            Query::count('ord.$id', 'orderCount')->toString(),
+            Query::sum('ord.amount', 'amountSum')->toString(),
+        ]);
+
+        $this->assertSame(200, $aggregated['headers']['status-code']);
+        $this->assertCount(1, $this->joinHardcoreRows($aggregated));
+        $aggregate = $this->joinHardcoreRows($aggregated)[0];
+        $this->assertSame($expected->rows, $this->aggregateInteger($aggregate, 'rowCount'));
+        $this->assertSame($expected->orders, $this->aggregateInteger($aggregate, 'orderCount'));
+        $this->assertSame($expected->sum, $this->aggregateInteger($aggregate, 'amountSum'));
+    }
+
+    public function testJoinHardcoreIsNotNullNotEqualSecretDoesNotLeak(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinHardcoreFixture();
+
+        $notNull = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['secretsId'], 'sec', [Query::on('$id', 'customerId')])->toString(),
+            Query::isNotNull('sec.secret')->toString(),
+            Query::select(['name', 'sec.secret', 'sec.amount', 'sec.payload'])->toString(),
+        ]);
+        $this->assertSame(200, $notNull['headers']['status-code']);
+        $notNullRows = $this->joinHardcoreRows($notNull);
+        $notNullEncoded = (string) \json_encode($notNull['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(0, \count($notNullRows));
+            $this->assertSame(0, (int) ($notNull['body']['total'] ?? 0));
+            $this->assertJoinHardcoreClientHidden($notNullEncoded, $this->joinComboAmounts($notNullRows));
+        }
+
+        $notEqual = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::notEqual('ord.amount', 8686)->toString(),
+            Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+        ]);
+        $this->assertSame(200, $notEqual['headers']['status-code']);
+        $notEqualRows = $this->joinHardcoreRows($notEqual);
+        $this->assertNotEmpty($notEqualRows);
+        $notEqualEncoded = (string) \json_encode($notEqual['body']);
+        $notEqualAmounts = $this->joinComboAmounts($notEqualRows);
+
+        foreach ($notEqualRows as $row) {
+            $this->assertNotSame($data['order8686Id'], $row['$id'] ?? null);
+            $this->assertNotSame($data['order5151Id'], $row['$id'] ?? null);
+        }
+
+        if ($this->getSide() === 'client') {
+            foreach ([200, 313, 424, 100] as $visible) {
+                $this->assertSame(true, \in_array($visible, $notEqualAmounts, true));
+            }
+            $this->assertJoinHardcoreClientHidden($notEqualEncoded, $notEqualAmounts);
+        } else {
+            $this->assertSame(true, \in_array(313, $notEqualAmounts, true));
+        }
+
+        $notContainsQuery = null;
+        if (\method_exists(Query::class, 'notContainsString')) {
+            $notContainsQuery = Query::notContainsString('ord.label', 'combo-hard-alpha')->toString();
+        } elseif (\method_exists(Query::class, 'notContains')) {
+            $notContainsQuery = Query::notContains('ord.label', ['combo-hard-alpha'])->toString();
+        }
+
+        if ($notContainsQuery !== null) {
+            $notContains = $this->joinHardcoreList($data['databaseId'], $data['customersId'], [
+                Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                $notContainsQuery,
+                Query::select(['name', 'ord.amount', 'ord.label'])->toString(),
+            ]);
+            $this->assertSame(200, $notContains['headers']['status-code']);
+            $notContainsRows = $this->joinHardcoreRows($notContains);
+            $notContainsEncoded = (string) \json_encode($notContains['body']);
+            $notContainsAmounts = $this->joinComboAmounts($notContainsRows);
+
+            if ($this->getSide() === 'client') {
+                $this->assertJoinHardcoreClientHidden($notContainsEncoded, $notContainsAmounts);
+            }
+        }
+    }
+
+    public function testJoinOperatorNotEqual(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId', '!=')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(6, $rows);
+        $this->assertSame(6, $result['body']['total']);
+        $this->assertJoinedValuesStayAliased($rows, ['customerId', 'amount', 'status']);
+    }
+
+    public function testJoinOperatorGreaterThan(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $ordersId = $data['ordersId'];
+        $paymentsId = $data['paymentsId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ordersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($paymentsId, 'pay', [Query::on('amount', 'amount', '>')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(1, $rows);
+        $this->assertSame(1, $result['body']['total']);
+        $this->assertJoinedValuesStayAliased($rows, ['orderId']);
+    }
+
+    public function testJoinOperatorLessThan(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $ordersId = $data['ordersId'];
+        $paymentsId = $data['paymentsId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ordersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($paymentsId, 'pay', [Query::on('amount', 'amount', '<')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(5, $rows);
+        $this->assertSame(5, $result['body']['total']);
+        $this->assertJoinedValuesStayAliased($rows, ['orderId']);
+    }
+
+    public function testJoinOperatorGreaterThanEqual(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $ordersId = $data['ordersId'];
+        $paymentsId = $data['paymentsId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ordersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($paymentsId, 'pay', [Query::on('amount', 'amount', '>=')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(3, $rows);
+        $this->assertSame(3, $result['body']['total']);
+        $this->assertJoinedValuesStayAliased($rows, ['orderId']);
+    }
+
+    public function testJoinOperatorLessThanEqual(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $ordersId = $data['ordersId'];
+        $paymentsId = $data['paymentsId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ordersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($paymentsId, 'pay', [Query::on('amount', 'amount', '<=')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(7, $rows);
+        $this->assertSame(7, $result['body']['total']);
+        $this->assertJoinedValuesStayAliased($rows, ['orderId']);
+    }
+
+    public function testJoinInvalidOperatorRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId', 'LIKE')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testJoinUserAliasPreserved(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(3, $rows);
+        $this->assertSame(3, $result['body']['total']);
+        foreach ($rows as $row) {
+            $this->assertArrayHasKey('name', $row);
+            $this->assertArrayHasKey('ord.amount', $row);
+            $this->assertArrayNotHasKey('amount', $row);
+        }
+    }
+
+    public function testChainedJoinsCustomersOrdersPayments(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+        $paymentsId = $data['paymentsId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::join($paymentsId, 'pay', [Query::on('ord.$id', 'orderId')])->toString(),
+                Query::select(['name', 'ord.amount', 'pay.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(2, $rows);
+        $this->assertSame(2, $result['body']['total']);
+    }
+
+    private static array $joinPermissionsCache = [];
+
+    private static array $joinCursorCache = [];
+
+    protected function setupJoinPermissionsFixture(): array
+    {
+        $cacheKey = $this->getCacheKey();
+        if (!empty(self::$joinPermissionsCache[$cacheKey])) {
+            return self::$joinPermissionsCache[$cacheKey];
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $userId = $this->getUser()['$id'];
+        $suffix = Id::unique();
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $customers = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpCustomers' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $customers['headers']['status-code']);
+        $customersId = $customers['body']['$id'];
+
+        $orders = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpOrders' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $orders['headers']['status-code']);
+        $ordersId = $orders['body']['$id'];
+
+        $userOrders = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpUserOrders' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $userOrders['headers']['status-code']);
+        $userOrdersId = $userOrders['body']['$id'];
+
+        $profiles = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpProfiles' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $profiles['headers']['status-code']);
+        $profilesId = $profiles['body']['$id'];
+
+        $private = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpPrivate' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [],
+        ]);
+        $this->assertSame(201, $private['headers']['status-code']);
+        $privateId = $private['body']['$id'];
+
+        $this->createAttribute($databaseId, $customersId, 'string', [
+            'key' => 'name',
+            'size' => 64,
+            'required' => true,
+        ]);
+        foreach ([$ordersId, $userOrdersId] as $orderContainerId) {
+            $this->createAttribute($databaseId, $orderContainerId, 'string', [
+                'key' => 'customerId',
+                'size' => 36,
+                'required' => false,
+            ]);
+            $this->createAttribute($databaseId, $orderContainerId, 'integer', [
+                'key' => 'amount',
+                'required' => false,
+            ]);
+        }
+        $this->createAttribute($databaseId, $profilesId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $profilesId, 'string', [
+            'key' => 'tier',
+            'size' => 32,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $privateId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $privateId, 'string', [
+            'key' => 'secret',
+            'size' => 128,
+            'required' => false,
+        ]);
+
+        $this->waitForAttribute($databaseId, $customersId, 'name');
+        foreach ([$ordersId, $userOrdersId] as $orderContainerId) {
+            $this->waitForAttribute($databaseId, $orderContainerId, 'customerId');
+            $this->waitForAttribute($databaseId, $orderContainerId, 'amount');
+        }
+        $this->waitForAttribute($databaseId, $profilesId, 'customerId');
+        $this->waitForAttribute($databaseId, $profilesId, 'tier');
+        $this->waitForAttribute($databaseId, $privateId, 'customerId');
+        $this->waitForAttribute($databaseId, $privateId, 'secret');
+
+        $alice = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $customersId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Alice'],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $alice['headers']['status-code']);
+        $aliceId = $alice['body']['$id'];
+
+        $carol = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $customersId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Carol'],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $carol['headers']['status-code']);
+        $carolId = $carol['body']['$id'];
+
+        $dora = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $customersId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Dora'],
+            'permissions' => [],
+        ]);
+        $this->assertSame(201, $dora['headers']['status-code']);
+        $doraId = $dora['body']['$id'];
+
+        foreach ([$ordersId, $userOrdersId] as $orderContainerId) {
+            foreach ([
+                [['customerId' => $aliceId, 'amount' => 100], Permission::read(Role::user($userId))],
+                [['customerId' => $aliceId, 'amount' => 9999], Permission::read(Role::user('other-join-perm-user'))],
+                [['amount' => 8888], Permission::read(Role::user('other-join-perm-user'))],
+            ] as [$order, $permission]) {
+                $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $orderContainerId), $serverHeaders, [
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => $order,
+                    'permissions' => [$permission],
+                ]);
+                $this->assertSame(201, $created['headers']['status-code']);
+            }
+        }
+
+        $profile = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $profilesId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $aliceId,
+                'tier' => 'gold',
+            ],
+            'permissions' => [],
+        ]);
+        $this->assertSame(201, $profile['headers']['status-code']);
+
+        $privateRow = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $privateId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $aliceId,
+                'secret' => 'classified-join-data',
+            ],
+        ]);
+        $this->assertSame(201, $privateRow['headers']['status-code']);
+
+        $ownedRow = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $privateId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $aliceId,
+                'secret' => 'owned-join-data',
+            ],
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+            ],
+        ]);
+        $this->assertSame(201, $ownedRow['headers']['status-code']);
+
+        $selfJoin = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpSelfJoin' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $selfJoin['headers']['status-code']);
+        $selfJoinId = $selfJoin['body']['$id'];
+
+        $dsOffSource = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpDsOffSource' . $suffix,
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $dsOffSource['headers']['status-code']);
+        $dsOffSourceId = $dsOffSource['body']['$id'];
+
+        $dsOffJoined = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpDsOffJoined' . $suffix,
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $dsOffJoined['headers']['status-code']);
+        $dsOffJoinedId = $dsOffJoined['body']['$id'];
+
+        $dsOffDenied = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpDsOffDenied' . $suffix,
+            $this->getSecurityParam() => false,
+            'permissions' => [],
+        ]);
+        $this->assertSame(201, $dsOffDenied['headers']['status-code']);
+        $dsOffDeniedId = $dsOffDenied['body']['$id'];
+
+        $this->createAttribute($databaseId, $selfJoinId, 'string', [
+            'key' => 'payload',
+            'size' => 128,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $selfJoinId, 'string', [
+            'key' => 'code',
+            'size' => 128,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $selfJoinId, 'string', [
+            'key' => 'tag',
+            'size' => 32,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $dsOffSourceId, 'string', [
+            'key' => 'name',
+            'size' => 64,
+            'required' => true,
+        ]);
+        $this->createAttribute($databaseId, $dsOffJoinedId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $dsOffJoinedId, 'string', [
+            'key' => 'secret',
+            'size' => 128,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $dsOffDeniedId, 'string', [
+            'key' => 'customerId',
+            'size' => 36,
+            'required' => false,
+        ]);
+        $this->createAttribute($databaseId, $dsOffDeniedId, 'string', [
+            'key' => 'secret',
+            'size' => 128,
+            'required' => false,
+        ]);
+
+        $this->waitForAttribute($databaseId, $selfJoinId, 'payload');
+        $this->waitForAttribute($databaseId, $selfJoinId, 'code');
+        $this->waitForAttribute($databaseId, $selfJoinId, 'tag');
+        $this->waitForAttribute($databaseId, $dsOffSourceId, 'name');
+        $this->waitForAttribute($databaseId, $dsOffJoinedId, 'customerId');
+        $this->waitForAttribute($databaseId, $dsOffJoinedId, 'secret');
+        $this->waitForAttribute($databaseId, $dsOffDeniedId, 'customerId');
+        $this->waitForAttribute($databaseId, $dsOffDeniedId, 'secret');
+
+        $openSelf = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $selfJoinId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'payload' => 'open-payload',
+                'code' => 'open-code',
+                'tag' => 'shared',
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $openSelf['headers']['status-code']);
+
+        $secretSelf = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $selfJoinId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'payload' => 'classified-join-data',
+                'code' => 'classified-join-data',
+                'tag' => 'shared',
+            ],
+            'permissions' => [
+                Permission::read(Role::user('other-join-perm-user')),
+            ],
+        ]);
+        $this->assertSame(201, $secretSelf['headers']['status-code']);
+
+        $dsOffRow = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $dsOffSourceId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Alice'],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $dsOffRow['headers']['status-code']);
+        $dsOffRowId = $dsOffRow['body']['$id'];
+
+        $dsOffVisible = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $dsOffJoinedId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $dsOffRowId,
+                'secret' => 'classified-join-data',
+            ],
+            'permissions' => [
+                Permission::read(Role::user('other-join-perm-user')),
+            ],
+        ]);
+        $this->assertSame(201, $dsOffVisible['headers']['status-code']);
+
+        $dsOffHidden = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $dsOffDeniedId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'customerId' => $dsOffRowId,
+                'secret' => 'classified-join-data',
+            ],
+            'permissions' => [
+                Permission::read(Role::user('other-join-perm-user')),
+            ],
+        ]);
+        $this->assertSame(201, $dsOffHidden['headers']['status-code']);
+
+        self::$joinPermissionsCache[$cacheKey] = [
+            'databaseId' => $databaseId,
+            'customersId' => $customersId,
+            'ordersId' => $ordersId,
+            'userOrdersId' => $userOrdersId,
+            'profilesId' => $profilesId,
+            'privateId' => $privateId,
+            'aliceId' => $aliceId,
+            'carolId' => $carolId,
+            'doraId' => $doraId,
+            'selfJoinId' => $selfJoinId,
+            'dsOffSourceId' => $dsOffSourceId,
+            'dsOffJoinedId' => $dsOffJoinedId,
+            'dsOffDeniedId' => $dsOffDeniedId,
+            'dsOffRowId' => $dsOffRowId,
+        ];
+
+        return self::$joinPermissionsCache[$cacheKey];
+    }
+
+    /**
+     * Customers that each have one order the client user can read and one it cannot. The unreadable order is
+     * created first, so a lookup that ignored permissions would find it first, and its amount would move the
+     * customer's place in a list ordered by amount.
+     */
+    protected function setupJoinCursorFixture(): array
+    {
+        $cacheKey = $this->getCacheKey();
+        if (!empty(self::$joinCursorCache[$cacheKey])) {
+            return self::$joinCursorCache[$cacheKey];
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $userId = $this->getUser()['$id'];
+        $suffix = Id::unique();
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $customers = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpCursorCustomers' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertSame(201, $customers['headers']['status-code']);
+        $customersId = $customers['body']['$id'];
+
+        $orders = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'jpCursorOrders' . $suffix,
+            $this->getSecurityParam() => true,
+            'permissions' => [Permission::create(Role::any())],
+        ]);
+        $this->assertSame(201, $orders['headers']['status-code']);
+        $ordersId = $orders['body']['$id'];
+
+        $this->createAttribute($databaseId, $customersId, 'string', ['key' => 'name', 'size' => 64, 'required' => true]);
+        $this->createAttribute($databaseId, $ordersId, 'string', ['key' => 'customerId', 'size' => 36, 'required' => true]);
+        $this->createAttribute($databaseId, $ordersId, 'integer', ['key' => 'amount', 'required' => true]);
+        $this->waitForAttribute($databaseId, $customersId, 'name');
+        $this->waitForAttribute($databaseId, $ordersId, 'customerId');
+        $this->waitForAttribute($databaseId, $ordersId, 'amount');
+
+        $customerIds = [];
+        foreach (['First' => [10, 35], 'Second' => [20, 5], 'Third' => [30, 1], 'Fourth' => [40, 99]] as $name => [$readable, $unreadable]) {
+            $customer = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $customersId), $serverHeaders, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['name' => $name],
+                'permissions' => [Permission::read(Role::any())],
+            ]);
+            $this->assertSame(201, $customer['headers']['status-code']);
+            $customerIds[] = $customer['body']['$id'];
+
+            foreach ([[$unreadable, 'other-join-cursor-user'], [$readable, $userId]] as [$amount, $reader]) {
+                $order = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $ordersId), $serverHeaders, [
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['customerId' => $customer['body']['$id'], 'amount' => $amount],
+                    'permissions' => [Permission::read(Role::user($reader))],
+                ]);
+                $this->assertSame(201, $order['headers']['status-code']);
+            }
+        }
+
+        self::$joinCursorCache[$cacheKey] = [
+            'databaseId' => $databaseId,
+            'customersId' => $customersId,
+            'ordersId' => $ordersId,
+            'customerIds' => $customerIds,
+        ];
+
+        return self::$joinCursorCache[$cacheKey];
+    }
+
+    /**
+     * @param list<string> $queries
+     * @param array<string, string>|null $headers
+     * @return array<string, mixed>
+     */
+    protected function joinPermissionList(string $databaseId, string $containerId, array $queries, ?array $headers = null): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId), $headers ?? array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $queries,
+        ]);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return list<mixed> Each row's joined value, without the rows the join left without one.
+     */
+    protected function joinPermissionValues(array $rows, string $alias, string $attribute): array
+    {
+        $values = [];
+        foreach ($rows as $row) {
+            $value = $row[$alias . '.' . $attribute] ?? $row[$attribute] ?? null;
+            if ($value !== null && $value !== '') {
+                $values[] = $value;
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * @param list<mixed> $values
+     * @return list<mixed>
+     */
+    protected function joinPermissionSorted(array $values): array
+    {
+        \sort($values);
+
+        return \array_values($values);
+    }
+
+    public function testJoinKeepsMainRowsReadableThroughTheCollection(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $plain = $this->joinPermissionList($data['databaseId'], $data['customersId'], [
+            Query::select(['name'])->toString(),
+        ]);
+        $joined = $this->joinPermissionList($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['profilesId'], 'prof', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'prof.tier'])->toString(),
+        ]);
+
+        $this->assertSame(200, $plain['headers']['status-code']);
+        $this->assertSame(200, $joined['headers']['status-code']);
+        $plainRows = $plain['body'][$this->getRecordResource()];
+        $joinedRows = $joined['body'][$this->getRecordResource()];
+        $plainIds = \array_column($plainRows, '$id');
+
+        $this->assertContains($data['doraId'], $plainIds, 'a row without document permissions is readable through the collection grant');
+        $this->assertSame($this->joinPermissionSorted($plainIds), $this->joinPermissionSorted(\array_column($joinedRows, '$id')), 'a left join adds columns, it must not change which customers are listed');
+        $this->assertSame($plain['body']['total'], $joined['body']['total']);
+        $this->assertSame(\count($plainRows), $joined['body']['total']);
+        $this->assertSame(['gold'], $this->joinPermissionValues($joinedRows, 'prof', 'tier'), 'the joined profile has no document permissions either and is readable through its collection grant');
+    }
+
+    public function testListJoinPerUserTableReturnsOnlyRowsTheCallerCanRead(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->joinPermissionList($data['databaseId'], $data['customersId'], [
+            Query::join($data['privateId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'rev.secret'])->toString(),
+        ]);
+        $direct = $this->joinPermissionList($data['databaseId'], $data['privateId'], [
+            Query::equal('customerId', [$data['aliceId']])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code'], 'a document-security collection without collection-level read is listable, so it is joinable');
+        $this->assertSame(200, $direct['headers']['status-code']);
+        $secrets = $this->joinPermissionValues($result['body'][$this->getRecordResource()], 'rev', 'secret');
+        $directSecrets = \array_column($direct['body'][$this->getRecordResource()], 'secret');
+
+        $this->assertSame($this->joinPermissionSorted($directSecrets), $this->joinPermissionSorted($secrets), 'the join returns exactly the rows listing the collection returns');
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(['owned-join-data'], $secrets);
+            $this->assertStringNotContainsString('classified-join-data', (string) json_encode($result['body']));
+        } else {
+            $this->assertSame(['classified-join-data', 'owned-join-data'], $this->joinPermissionSorted($secrets));
+        }
+    }
+
+    public function testGetJoinPerUserTableReturnsOnlyTheRowTheCallerCanRead(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['privateId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.secret'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $result['body']['$id']);
+        $secret = $result['body']['rev.secret'] ?? $result['body']['secret'] ?? null;
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame('owned-join-data', $secret);
+            $this->assertStringNotContainsString('classified-join-data', (string) json_encode($result['body']));
+        } else {
+            $this->assertContains($secret, ['classified-join-data', 'owned-join-data']);
+        }
+    }
+
+    public function testGetLeftJoinUnmatchedOk(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], 'carol'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame('carol', $result['body']['$id']);
+        $this->assertSame('Carol', $result['body']['name']);
+        $amount = $result['body']['ord.amount'] ?? $result['body']['amount'] ?? null;
+        $this->assertTrue($amount === null || $amount === '', 'unmatched order amount must be nullish, not 0');
+    }
+
+    public function testGetInnerJoinUnmatchedNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], 'carol'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(404, $result['headers']['status-code']);
+    }
+
+    public function testListFullOuterJoinOmitsUnauthorizedAmounts(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::fullOuterJoin($data['userOrdersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $amounts = [];
+        foreach ($rows as $row) {
+            $amount = $row['rev.amount'] ?? $row['amount'] ?? null;
+            if ($amount !== null && $amount !== '') {
+                $amounts[] = (int) $amount;
+            }
+        }
+
+        $encoded = (string) json_encode($result['body']);
+        if ($this->getSide() === 'client') {
+            $this->assertContains(100, $amounts);
+            $this->assertNotContains(9999, $amounts);
+            $this->assertNotContains(8888, $amounts);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+        } else {
+            $this->assertContains(100, $amounts);
+            $this->assertContains(9999, $amounts);
+        }
+    }
+
+    public function testSelectJoinColumnOmitsSecretValues(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::leftJoin($data['userOrdersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $amounts = [];
+        foreach ($rows as $row) {
+            $amount = $row['rev.amount'] ?? $row['amount'] ?? null;
+            if ($amount !== null && $amount !== '') {
+                $amounts[] = (int) $amount;
+            }
+        }
+
+        $encoded = (string) json_encode($result['body']);
+        if ($this->getSide() === 'client') {
+            $this->assertContains(100, $amounts);
+            $this->assertNotContains(9999, $amounts);
+            $this->assertNotContains(8888, $amounts);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+        } else {
+            $this->assertContains(100, $amounts);
+            $this->assertContains(9999, $amounts);
+        }
+    }
+
+    public function testGetSelectJoinColumnOmitsSecretValues(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::leftJoin($data['userOrdersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $result['body']['$id']);
+        $amount = $result['body']['rev.amount'] ?? $result['body']['amount'] ?? null;
+        $encoded = (string) json_encode($result['body']);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(100, (int) $amount);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+        } else {
+            $this->assertContains((int) $amount, [100, 9999]);
+        }
+    }
+
+    public function testListJoinApiKeyBypassesTablePermissions(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'queries' => [
+                Query::join($data['privateId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.secret'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertNotEmpty($rows);
+        $secrets = [];
+        foreach ($rows as $row) {
+            $secret = $row['rev.secret'] ?? $row['secret'] ?? null;
+            if ($secret !== null && $secret !== '') {
+                $secrets[] = $secret;
+            }
+        }
+        $this->assertContains('classified-join-data', $secrets);
+    }
+
+    public function testListRightJoinOmitsUnauthorizedAmounts(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::rightJoin($data['userOrdersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $amounts = [];
+        foreach ($rows as $row) {
+            $amount = $row['rev.amount'] ?? $row['amount'] ?? null;
+            if ($amount !== null && $amount !== '') {
+                $amounts[] = (int) $amount;
+            }
+        }
+
+        $encoded = (string) json_encode($result['body'] ?? []);
+        if ($this->getSide() === 'client') {
+            $this->assertContains(100, $amounts);
+            $this->assertNotContains(9999, $amounts);
+            $this->assertNotContains(8888, $amounts);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+            $this->assertStringNotContainsString('classified-join-data', $encoded);
+        } else {
+            $this->assertContains(100, $amounts);
+            $this->assertContains(9999, $amounts);
+        }
+    }
+
+    public function testGetRightJoinOmitsUnauthorizedAmounts(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::rightJoin($data['userOrdersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $result['body']['$id']);
+        $amount = $result['body']['rev.amount'] ?? $result['body']['amount'] ?? null;
+        $encoded = (string) json_encode($result['body'] ?? []);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(100, (int) $amount);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+            $this->assertStringNotContainsString('classified-join-data', $encoded);
+        } else {
+            $this->assertContains((int) $amount, [100, 9999]);
+        }
+    }
+
+    public function testListCrossJoinDoesNotLeakSecretRows(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::crossJoin($data['userOrdersId'], 'rev')->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $amounts = [];
+        foreach ($rows as $row) {
+            $amount = $row['rev.amount'] ?? $row['amount'] ?? null;
+            if ($amount !== null && $amount !== '') {
+                $amounts[] = (int) $amount;
+            }
+        }
+
+        $encoded = (string) json_encode($result['body'] ?? []);
+        if ($this->getSide() === 'client') {
+            $this->assertNotEmpty($amounts);
+            foreach ($amounts as $amount) {
+                $this->assertSame(100, $amount);
+            }
+            $this->assertNotContains(9999, $amounts);
+            $this->assertNotContains(8888, $amounts);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+            $this->assertStringNotContainsString('classified-join-data', $encoded);
+        } else {
+            $this->assertContains(100, $amounts);
+            $this->assertContains(9999, $amounts);
+        }
+    }
+
+    public function testDocumentSecurityOffHonorsCollectionRead(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['dsOffSourceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::leftJoin($data['dsOffJoinedId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.secret'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertNotEmpty($rows);
+        $secrets = [];
+        foreach ($rows as $row) {
+            $secret = $row['rev.secret'] ?? $row['secret'] ?? null;
+            if ($secret !== null && $secret !== '') {
+                $secrets[] = $secret;
+            }
+        }
+        $encoded = (string) json_encode($result['body'] ?? []);
+        $this->assertContains('classified-join-data', $secrets);
+        $this->assertStringContainsString('classified-join-data', $encoded);
+    }
+
+    public function testDocumentSecurityOffCollectionDeny(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $queries = fn (string $joinedId): array => [
+            'queries' => [
+                Query::join($joinedId, 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.secret'])->toString(),
+            ],
+        ];
+
+        $readable = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['dsOffSourceId']), $headers, $queries($data['dsOffJoinedId']));
+        $this->assertSame(200, $readable['headers']['status-code'], 'the same join to a collection the caller can list must succeed');
+        $this->assertContains('classified-join-data', $this->joinPermissionValues($readable['body'][$this->getRecordResource()], 'rev', 'secret'));
+
+        $listed = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['dsOffSourceId']), $headers, $queries($data['dsOffDeniedId']));
+        $got = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['dsOffSourceId'], $data['dsOffRowId']), $headers, $queries($data['dsOffDeniedId']));
+
+        if ($this->getSide() === 'client') {
+            foreach ([$listed, $got] as $result) {
+                $this->assertSame(404, $result['headers']['status-code']);
+                $this->assertSame($this->joinNotFoundType(), $result['body']['type'], 'a collection without collection-level read and without document security is refused as if it did not exist');
+                $this->assertStringContainsString($data['dsOffDeniedId'], $result['body']['message']);
+                $this->assertStringNotContainsString('classified-join-data', (string) json_encode($result['body']));
+            }
+        } else {
+            $this->assertSame(200, $listed['headers']['status-code']);
+            $this->assertContains('classified-join-data', $this->joinPermissionValues($listed['body'][$this->getRecordResource()], 'rev', 'secret'));
+            $this->assertSame(200, $got['headers']['status-code']);
+        }
+    }
+
+    public function testSelfJoinDoesNotLeakOtherRow(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['selfJoinId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['selfJoinId'], 'peer', [Query::on('tag', 'tag')])->toString(),
+                Query::select(['payload', 'code', 'peer.payload', 'peer.code'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertNotEmpty($rows);
+        $pairs = \array_map(static fn (array $row): array => [$row['payload'] ?? null, $row['peer.payload'] ?? null], $rows);
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame([['open-payload', 'open-payload']], $pairs, 'the only pair the caller can read is the open row with itself');
+            $this->assertStringNotContainsString('classified-join-data', (string) json_encode($result['body'] ?? []));
+        } else {
+            $this->assertContains(['open-payload', 'classified-join-data'], $pairs, 'the self join pairs different rows');
+            $this->assertContains(['classified-join-data', 'open-payload'], $pairs);
+            $this->assertCount(4, $pairs, 'two rows sharing a tag pair with each other and with themselves');
+        }
+    }
+
+    public function testGetFullOuterJoinOmitsUnauthorizedAmounts(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::fullOuterJoin($data['userOrdersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'rev.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame($data['aliceId'], $result['body']['$id']);
+        $amount = $result['body']['rev.amount'] ?? $result['body']['amount'] ?? null;
+        $encoded = (string) json_encode($result['body'] ?? []);
+
+        if ($this->getSide() === 'client') {
+            $this->assertTrue(
+                $amount === null || $amount === '' || (int) $amount === 100,
+                'unmatched or unauthorized FOJ amount must be nullish or the authorized 100'
+            );
+            $this->assertNotSame(9999, is_numeric($amount) ? (int) $amount : $amount);
+            $this->assertNotSame(8888, is_numeric($amount) ? (int) $amount : $amount);
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 9999));
+            $this->assertSame(false, $this->encodedJsonContainsScalar($encoded, 8888));
+            $this->assertStringNotContainsString('classified-join-data', $encoded);
+        } else {
+            $this->assertTrue($amount === null || $amount === '' || in_array((int) $amount, [100, 9999], true));
+        }
+    }
+
+    public function testListInnerJoinShowsEveryOrderListingOrdersShows(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+
+        $joined = $this->joinPermissionList($data['databaseId'], $data['customersId'], [
+            Query::join($data['ordersId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'rev.amount'])->toString(),
+        ]);
+        $direct = $this->joinPermissionList($data['databaseId'], $data['ordersId'], [
+            Query::equal('customerId', [$data['aliceId']])->toString(),
+        ]);
+
+        $this->assertSame(200, $joined['headers']['status-code']);
+        $this->assertSame(200, $direct['headers']['status-code']);
+        $rows = $joined['body'][$this->getRecordResource()];
+        $amounts = \array_map('intval', $this->joinPermissionValues($rows, 'rev', 'amount'));
+        $directAmounts = \array_map('intval', \array_column($direct['body'][$this->getRecordResource()], 'amount'));
+
+        $this->assertSame([100, 9999], $this->joinPermissionSorted($directAmounts), 'the collection grants read, so listing it shows every order whatever its document permissions');
+        $this->assertSame($this->joinPermissionSorted($directAmounts), $this->joinPermissionSorted($amounts), 'the join shows exactly the orders listing the collection shows');
+        $this->assertSame(\count($rows), $joined['body']['total']);
+    }
+
+    public function testApiKeyWithDocumentScopesJoinsAnyTableOfTheProject(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+        $queries = [
+            Query::join($data['privateId'], 'rev', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'rev.secret'])->toString(),
+        ];
+        $headers = fn (string $key): array => [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $key,
+        ];
+
+        $reader = $this->getNewKey(['databases.read', 'tables.read', 'collections.read', 'documents.read', 'rows.read']);
+        $joined = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries, $headers($reader));
+
+        $this->assertSame(200, $joined['headers']['status-code'], 'an API key is privileged across its project, so it joins a table no user may read');
+        $this->assertSame(
+            ['classified-join-data', 'owned-join-data'],
+            $this->joinPermissionSorted($this->joinPermissionValues($joined['body'][$this->getRecordResource()], 'rev', 'secret')),
+        );
+
+        $unscoped = $this->getNewKey(['databases.read', 'tables.read', 'collections.read']);
+        $refused = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries, $headers($unscoped));
+
+        $this->assertSame(401, $refused['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_UNAUTHORIZED_SCOPE, $refused['body']['type'], 'without the read scope the endpoint refuses the key before it reads the query');
+        $this->assertStringNotContainsString('classified-join-data', (string) json_encode($refused['body']));
+    }
+
+    public function testJoinedListPagesPastJoinedRowsTheCallerCannotRead(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinCursorFixture();
+        $base = [
+            Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::orderAsc('ord.amount')->toString(),
+            Query::select(['name', 'ord.amount'])->toString(),
+        ];
+        $row = fn (array $document): array => [$document['$id'], (int) $document['ord.amount']];
+
+        $unpaged = $this->joinPermissionList($data['databaseId'], $data['customersId'], [...$base, Query::limit(100)->toString()]);
+        $this->assertSame(200, $unpaged['headers']['status-code']);
+        $expected = \array_map($row, $unpaged['body'][$this->getRecordResource()]);
+
+        if ($this->getSide() !== 'client') {
+            $this->assertSame([1, 5, 10, 20, 30, 35, 40, 99], \array_column($expected, 1), 'a privileged caller reads every order');
+
+            return;
+        }
+
+        $this->assertSame([10, 20, 30, 40], \array_column($expected, 1), 'the caller reads one order per customer');
+        $this->assertSame($data['customerIds'], \array_column($expected, 0));
+
+        $forward = [];
+        $cursor = null;
+        for ($page = 0; $page <= \count($expected); $page++) {
+            $queries = [...$base, Query::limit(1)->toString()];
+            if ($cursor !== null) {
+                $queries[] = Query::cursorAfter(new Document(['$id' => $cursor]))->toString();
+            }
+            $result = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries);
+            $this->assertSame(200, $result['headers']['status-code']);
+            $rows = $result['body'][$this->getRecordResource()];
+            if ($rows === []) {
+                break;
+            }
+            $forward[] = $row($rows[0]);
+            $cursor = $rows[0]['$id'];
+        }
+        $this->assertSame($expected, $forward, 'paging forward returns every readable row once, in order');
+
+        $backward = [];
+        $cursor = $expected[\count($expected) - 1][0];
+        for ($page = 0; $page < \count($expected); $page++) {
+            $result = $this->joinPermissionList($data['databaseId'], $data['customersId'], [
+                ...$base,
+                Query::limit(1)->toString(),
+                Query::cursorBefore(new Document(['$id' => $cursor]))->toString(),
+            ]);
+            $this->assertSame(200, $result['headers']['status-code']);
+            $rows = $result['body'][$this->getRecordResource()];
+            if ($rows === []) {
+                break;
+            }
+            \array_unshift($backward, $row($rows[0]));
+            $cursor = $rows[0]['$id'];
+        }
+        $this->assertSame(\array_slice($expected, 0, -1), $backward, 'paging back from the last row returns every earlier row once, in order');
+    }
+
+    public function testJoinOfADisabledCollectionIsNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->createCustomerWithOrder();
+        $queries = [
+            Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.item'])->toString(),
+        ];
+
+        $enabled = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries);
+        $this->assertSame(200, $enabled['headers']['status-code'], 'the join succeeds while the joined collection is enabled');
+        $this->assertSame(['Lamp'], $this->joinPermissionValues($enabled['body'][$this->getRecordResource()], 'ord', 'item'));
+
+        $disabled = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($data['databaseId'], $data['ordersId']), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'name' => 'jpDisabledOrders',
+            'enabled' => false,
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertSame(200, $disabled['headers']['status-code']);
+        $this->assertFalse($disabled['body']['enabled']);
+
+        $listed = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries);
+        $got = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['customerId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $queries,
+        ]);
+
+        if ($this->getSide() === 'client') {
+            $type = $this->getDatabaseType() === 'tablesdb' ? Exception::TABLE_NOT_FOUND : Exception::COLLECTION_NOT_FOUND;
+            foreach ([$listed, $got] as $result) {
+                $this->assertSame(404, $result['headers']['status-code']);
+                $this->assertSame($type, $result['body']['type'], 'a disabled collection cannot be listed directly, so it cannot be joined either');
+                $this->assertStringContainsString($data['ordersId'], $result['body']['message'], 'the refusal names the joined collection, not the listed one');
+            }
+        } else {
+            $this->assertSame(200, $listed['headers']['status-code'], 'API keys and privileged users still read a disabled collection');
+            $this->assertSame(['Lamp'], $this->joinPermissionValues($listed['body'][$this->getRecordResource()], 'ord', 'item'));
+            $this->assertSame(200, $got['headers']['status-code']);
+            $this->assertSame('Lamp', $got['body']['ord.item'] ?? $got['body']['item'] ?? null);
+        }
+    }
+
+    public function testJoinOfAnUnknownCollectionIsNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+        $unknownId = Id::unique();
+        $queries = [
+            Query::join($unknownId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.amount'])->toString(),
+        ];
+
+        $listed = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries);
+        $got = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], $data['aliceId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $queries,
+        ]);
+
+        $type = $this->getDatabaseType() === 'tablesdb' ? Exception::TABLE_NOT_FOUND : Exception::COLLECTION_NOT_FOUND;
+        foreach ([$listed, $got] as $result) {
+            $this->assertSame(404, $result['headers']['status-code'], 'no caller, privileged or not, can join a collection that does not exist');
+            $this->assertSame($type, $result['body']['type']);
+            $this->assertStringContainsString($unknownId, $result['body']['message'], 'the refusal names the joined collection, not the listed one');
+        }
+    }
+
+    public function testJoinByInternalTableNameIsNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+        $readable = $this->internalTableName($data['databaseId'], $data['ordersId']);
+        $unreadable = $this->internalTableName($data['databaseId'], $data['dsOffDeniedId']);
+        $unknown = $this->missingInternalTableName($readable);
+        $join = fn (string $joined): array => [
+            Query::join($joined, 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.$id'])->toString(),
+        ];
+
+        foreach ($this->joinCallers() as $caller => $headers) {
+            $byPublicId = $this->joinPermissionList($data['databaseId'], $data['customersId'], $join($data['ordersId']), $headers);
+            $this->assertSame(200, $byPublicId['headers']['status-code'], "{$caller}: a join by the public ID of a readable collection succeeds");
+
+            foreach ([$readable, $unreadable, $unknown] as $joined) {
+                foreach ($this->joinReads($data['databaseId'], $data['customersId'], $data['aliceId'], $join($joined), $headers) as $read => $result) {
+                    $this->assertSame(404, $result['headers']['status-code'], "{$caller} {$read} of {$joined}: a table name is not a public ID");
+                    $this->assertSame($this->joinNotFoundType(), $result['body']['type'], "{$caller} {$read} of {$joined}");
+                    $this->assertSame($this->joinNotFoundMessage($joined), $result['body']['message'], "{$caller} {$read} of {$joined}: the refusal is the same whether or not the table exists");
+                    $this->assertStringNotContainsString('classified-join-data', (string) \json_encode($result['body']));
+                }
+            }
+        }
+    }
+
+    public function testColumnQualifiedByInternalTableNameIsInvalid(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+        $private = $this->internalTableName($data['databaseId'], $data['privateId']);
+        $join = Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString();
+        $attempts = [
+            'select' => [Query::select(['name', "{$private}.secret"])->toString()],
+            'filter' => [Query::equal("{$private}.secret", ['classified-join-data'])->toString()],
+            'nested filter' => [Query::or([Query::equal("{$private}.secret", ['classified-join-data']), Query::equal('name', ['Alice'])])->toString()],
+            'order' => [Query::orderAsc("{$private}.secret")->toString()],
+            'on' => [Query::join($data['ordersId'], 'ord', [Query::on("{$private}.customerId", 'customerId')])->toString()],
+            'joined select' => [$join, Query::select(['name', 'ord.amount', "{$private}.secret"])->toString()],
+        ];
+
+        foreach ($this->joinCallers() as $caller => $headers) {
+            foreach ($attempts as $attempt => $queries) {
+                $result = $this->joinPermissionList($data['databaseId'], $data['customersId'], $queries, $headers);
+
+                if ($this->getSupportForAttributes()) {
+                    $this->assertSame(400, $result['headers']['status-code'], "{$caller} {$attempt}: a column is qualified by a join alias, never by a table name");
+                }
+                $bodyWithoutEchoedRequest = \array_diff_key($result['body'], ['trace' => true]);
+                $this->assertStringNotContainsString('classified-join-data', (string) \json_encode($bodyWithoutEchoedRequest), "{$caller} {$attempt}");
+            }
+        }
+    }
+
+    public function testJoinByInternalTableNameInATransactionReadIsNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->createCustomerWithOrder();
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $internal = $this->internalTableName($data['databaseId'], $data['ordersId']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+
+        foreach ([$data['ordersId'] => 200, $internal => 404] as $joined => $status) {
+            $listed = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), $headers, [
+                'queries' => [
+                    Query::join($joined, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                    Query::select(['name', 'ord.item'])->toString(),
+                ],
+                'transactionId' => $transaction['body']['$id'],
+            ]);
+
+            $this->assertSame($status, $listed['headers']['status-code'], "a transaction read joins {$joined} by public ID only");
+        }
+    }
+
+    public function testJoinOfAnUnreadableCollectionIsIndistinguishableFromAMissingOne(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupJoinPermissionsFixture();
+        $missingId = Id::unique();
+        $join = fn (string $joined): array => [
+            Query::join($joined, 'rev', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'rev.secret'])->toString(),
+        ];
+        $placeholder = fn (array $result, string $joined): array => [
+            $result['headers']['status-code'],
+            $result['body']['type'] ?? null,
+            \str_replace($joined, '{id}', (string) ($result['body']['message'] ?? '')),
+        ];
+
+        foreach ($this->joinCallers() as $caller => $headers) {
+            $unreadable = $this->joinReads($data['databaseId'], $data['dsOffSourceId'], $data['dsOffRowId'], $join($data['dsOffDeniedId']), $headers);
+            $missing = $this->joinReads($data['databaseId'], $data['dsOffSourceId'], $data['dsOffRowId'], $join($missingId), $headers);
+
+            foreach ($missing as $read => $result) {
+                $this->assertSame(404, $result['headers']['status-code'], "{$caller} {$read}: no caller can join a collection that does not exist");
+                $this->assertSame($this->joinNotFoundType(), $result['body']['type']);
+
+                if ($caller === 'key') {
+                    $this->assertSame(200, $unreadable[$read]['headers']['status-code'], "{$caller} {$read}: an API key joins every collection of its project");
+
+                    continue;
+                }
+
+                $this->assertSame(
+                    $placeholder($result, $missingId),
+                    $placeholder($unreadable[$read], $data['dsOffDeniedId']),
+                    "{$caller} {$read}: joining a collection the caller cannot read must not reveal that it exists",
+                );
+                $this->assertStringNotContainsString('classified-join-data', (string) \json_encode($unreadable[$read]['body']));
+            }
+        }
+    }
+
+    public function testJoinInATransactionReadResolvesTheJoinedCollection(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->createCustomerWithOrder();
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+
+        $listed = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), $headers, [
+            'queries' => [
+                Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.item'])->toString(),
+            ],
+            'transactionId' => $transaction['body']['$id'],
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code'], 'a transaction read resolves the joined collection by the ID the caller gave');
+        $rows = $listed['body'][$this->getRecordResource()];
+        $this->assertSame([$data['customerId']], \array_column($rows, '$id'));
+        $this->assertSame(['Lamp'], $this->joinPermissionValues($rows, 'ord', 'item'));
+        $this->assertSame(1, $listed['body']['total']);
+    }
+
+    public function testJoinedListIsNotCached(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->createCustomerWithOrder();
+        $list = fn (): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.item'])->toString(),
+            ],
+            'ttl' => 60,
+        ]);
+
+        foreach ([$list(), $list()] as $warm) {
+            $this->assertSame(200, $warm['headers']['status-code']);
+            $this->assertArrayNotHasKey('x-appwrite-cache', $warm['headers'], 'a joined list never takes the cache branch');
+            $this->assertSame(['Lamp'], $this->joinPermissionValues($warm['body'][$this->getRecordResource()], 'ord', 'item'));
+        }
+
+        $disabled = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($data['databaseId'], $data['ordersId']), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'name' => 'jpDisabledOrders',
+            'enabled' => false,
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertSame(200, $disabled['headers']['status-code']);
+        $this->assertFalse($disabled['body']['enabled']);
+
+        $listed = $list();
+
+        if ($this->getSide() === 'client') {
+            $this->assertSame(404, $listed['headers']['status-code'], 'a joined list is not served from the cache, so disabling the joined collection takes effect at once');
+            $this->assertSame($this->getDatabaseType() === 'tablesdb' ? Exception::TABLE_NOT_FOUND : Exception::COLLECTION_NOT_FOUND, $listed['body']['type']);
+            $this->assertStringContainsString($data['ordersId'], $listed['body']['message'], 'the refusal names the joined collection, not the listed one');
+        } else {
+            $this->assertSame(200, $listed['headers']['status-code'], 'API keys and privileged users still read a disabled collection');
+            $this->assertSame(['Lamp'], $this->joinPermissionValues($listed['body'][$this->getRecordResource()], 'ord', 'item'));
+        }
+    }
+
+    /**
+     * @return array<string, array<string, string>> Request headers of a guest, a signed-in user and an API key
+     */
+    private function joinCallers(): array
+    {
+        $guest = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+
+        return [
+            'guest' => $guest,
+            'user' => [
+                ...$guest,
+                'origin' => 'http://localhost',
+                'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $this->getUser()['session'],
+            ],
+            'key' => [
+                ...$guest,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ],
+        ];
+    }
+
+    /**
+     * Read through every endpoint that takes queries: list, the POST query list, and get.
+     *
+     * @param list<string> $queries
+     * @param array<string, string> $headers
+     * @return array<string, array<string, mixed>>
+     */
+    private function joinReads(string $databaseId, string $containerId, string $recordId, array $queries, array $headers): array
+    {
+        $url = $this->getRecordUrl($databaseId, $containerId);
+
+        return [
+            'list' => $this->client->call(Client::METHOD_GET, $url, $headers, ['queries' => $queries]),
+            'query' => $this->client->call(Client::METHOD_POST, $url . '/query', $headers, ['queries' => $queries]),
+            'get' => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId, $recordId), $headers, ['queries' => $queries]),
+        ];
+    }
+
+    private function joinNotFoundType(): string
+    {
+        return $this->getDatabaseType() === 'tablesdb' ? Exception::TABLE_NOT_FOUND : Exception::COLLECTION_NOT_FOUND;
+    }
+
+    private function joinNotFoundMessage(string $joined): string
+    {
+        return ($this->getDatabaseType() === 'tablesdb' ? 'Table' : 'Collection') . " with the requested ID '{$joined}' could not be found.";
+    }
+
+    /**
+     * @return array{databaseId: string, customersId: string, ordersId: string, customerId: string}
+     */
+    private function createCustomerWithOrder(): array
+    {
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $serverHeaders, [
+            'databaseId' => Id::unique(),
+            'name' => 'jpDisabledJoin',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $containerIds = [];
+        foreach (['customers' => 'jpDisabledCustomers', 'orders' => 'jpDisabledOrders'] as $key => $name) {
+            $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => $name,
+                $this->getSecurityParam() => true,
+                'permissions' => [
+                    Permission::read(Role::any()),
+                    Permission::create(Role::any()),
+                ],
+            ]);
+            $this->assertSame(201, $container['headers']['status-code']);
+            $containerIds[$key] = $container['body']['$id'];
+        }
+
+        $this->createAttribute($databaseId, $containerIds['customers'], 'string', ['key' => 'name', 'size' => 64, 'required' => true]);
+        $this->createAttribute($databaseId, $containerIds['orders'], 'string', ['key' => 'customerId', 'size' => 36, 'required' => true]);
+        $this->createAttribute($databaseId, $containerIds['orders'], 'string', ['key' => 'item', 'size' => 64, 'required' => true]);
+        $this->waitForAttribute($databaseId, $containerIds['customers'], 'name');
+        $this->waitForAttribute($databaseId, $containerIds['orders'], 'customerId');
+        $this->waitForAttribute($databaseId, $containerIds['orders'], 'item');
+
+        $customer = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerIds['customers']), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'Alice'],
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertSame(201, $customer['headers']['status-code']);
+
+        $order = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerIds['orders']), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['customerId' => $customer['body']['$id'], 'item' => 'Lamp'],
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertSame(201, $order['headers']['status-code']);
+
+        return [
+            'databaseId' => $databaseId,
+            'customersId' => $containerIds['customers'],
+            'ordersId' => $containerIds['orders'],
+            'customerId' => $customer['body']['$id'],
+        ];
+    }
+
+    public function testLeftJoinUnmatchedCustomerHasNullOrder(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(4, $rows);
+        $this->assertSame(4, $result['body']['total']);
+
+        $carol = null;
+        foreach ($rows as $row) {
+            if (($row['name'] ?? null) === 'Carol') {
+                $carol = $row;
+                break;
+            }
+        }
+        $this->assertNotNull($carol);
+        $this->assertArrayHasKey('ord.amount', $carol);
+        $this->assertNull($carol['ord.amount'], 'An unmatched left-joined amount must be null, not 0');
+        $this->assertArrayNotHasKey('amount', $carol);
+    }
+
+    public function testSelectJoinWildcardReturnsJoinedRowAsDirectRead(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+        $joinedKeys = ['ord.$id', 'ord.$sequence', 'ord.$createdAt', 'ord.$updatedAt', 'ord.$permissions', 'ord.customerId', 'ord.amount', 'ord.status'];
+
+        $direct = $this->queryRecords($data['databaseId'], $data['ordersId'], [Query::limit(100)->toString()]);
+        $this->assertSame(200, $direct['headers']['status-code']);
+        $orders = [];
+        foreach ($direct['body'][$this->getRecordResource()] as $order) {
+            $orders[$order['$id']] = $order;
+        }
+
+        $result = $this->queryRecords($data['databaseId'], $data['customersId'], [
+            Query::leftJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+            Query::select(['name', 'ord.*'])->toString(),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(4, $rows);
+
+        $matched = 0;
+        foreach ($rows as $row) {
+            $returnedJoinedKeys = \array_values(\array_filter(\array_keys($row), static fn (string $key): bool => \str_starts_with($key, 'ord.')));
+            $this->assertSame($this->sortedStrings($joinedKeys), $this->sortedStrings($returnedJoinedKeys), 'alias.* returns the joined row as a direct read does, without its tenant');
+            $this->assertArrayNotHasKey('amount', $row);
+
+            if ($row['name'] === 'Carol') {
+                foreach ($joinedKeys as $key) {
+                    $this->assertNull($row[$key], "An unmatched left-joined {$key} must be null");
+                }
+                continue;
+            }
+
+            $matched++;
+            $order = $orders[$row['ord.$id']];
+            $this->assertSame($order['$permissions'], $row['ord.$permissions']);
+            $this->assertSame($order['$createdAt'], $row['ord.$createdAt']);
+            $this->assertSame($order['$updatedAt'], $row['ord.$updatedAt']);
+            $this->assertSame((string) $order['$sequence'], (string) $row['ord.$sequence']);
+            $this->assertSame($order['amount'], $row['ord.amount']);
+            $this->assertSame($order['customerId'], $row['ord.customerId']);
+        }
+        $this->assertSame(3, $matched);
+    }
+
+    public function testRightJoinUnmatchedOrderHasNullCustomer(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::rightJoin($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(4, $rows);
+        $this->assertSame(4, $result['body']['total']);
+
+        $orphans = [];
+        foreach ($rows as $row) {
+            $name = $row['name'] ?? null;
+            if ($name === null || $name === '') {
+                $orphans[] = $row;
+            }
+        }
+        $this->assertCount(1, $orphans);
+        $this->assertSame(25, $orphans[0]['ord.amount']);
+        $this->assertArrayNotHasKey('amount', $orphans[0]);
+    }
+
+    public function testSelectJoinedColumnByAlias(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(3, $rows);
+        $this->assertSame(3, $result['body']['total']);
+
+        foreach ($rows as $row) {
+            $this->assertArrayHasKey('name', $row);
+            $this->assertNotEmpty($row['name']);
+            $this->assertArrayHasKey('ord.amount', $row);
+            $this->assertArrayNotHasKey('amount', $row);
+            $this->assertContains($row['ord.amount'], [100, 50, 200]);
+        }
+    }
+
+    public function testSelectUnqualifiedJoinedColumnRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testGetRowSelectJoinedColumnByAlias(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId'], 'alice'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($data['ordersId'], 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame('alice', $result['body']['$id']);
+        $this->assertArrayHasKey('ord.amount', $result['body']);
+        $this->assertArrayNotHasKey('amount', $result['body']);
+        $this->assertContains($result['body']['ord.amount'], [100, 50]);
+    }
+
+    public function testJoinWithoutSelectReturnsMainAttributesAndAliasedJoinedAttributes(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+        $join = Query::join($fixture->ordersId, 'ord', [Query::on('$id', 'customerId')])->toString();
+        $joinedKeys = ['ord.$id', 'ord.customerId', 'ord.amount', 'ord.label', 'ord.flags', 'ord.scores'];
+        $readableOrderIds = \array_map(static fn (Order $order): string => $order->id, $seed->orders);
+
+        $direct = $this->queryRecords($fixture->databaseId, $fixture->customersId, [Query::limit(100)->toString()]);
+        $this->assertSame(200, $direct['headers']['status-code']);
+        $mainKeys = [];
+        foreach ($direct['body'][$this->getRecordResource()] as $customer) {
+            $mainKeys[$customer['$id']] = \array_keys($customer);
+        }
+
+        $listed = $this->queryRecords($fixture->databaseId, $fixture->customersId, [$join, Query::limit(100)->toString()]);
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $rows = $listed['body'][$this->getRecordResource()];
+        $this->assertCount(\count(Join::Inner->pairs($seed->customers, $seed->orders)), $rows);
+
+        foreach ($rows as $row) {
+            $this->assertArrayHasKey($row['$id'], $mainKeys);
+            $this->assertSame($this->sortedStrings([...$mainKeys[$row['$id']], ...$joinedKeys]), $this->sortedStrings(\array_keys($row)));
+            $this->assertSame($row['$id'], $row['ord.customerId']);
+            $this->assertContains($row['ord.$id'], $readableOrderIds);
+            $this->assertJoinedOrderValues($seed->order($row['ord.$id']), $row);
+        }
+
+        $got = $this->fetchRecord($fixture->databaseId, $fixture->customersId, 'alice', [$join]);
+        $this->assertSame(200, $got['headers']['status-code']);
+        $this->assertSame($this->sortedStrings([...$mainKeys['alice'], ...$joinedKeys]), $this->sortedStrings(\array_keys($got['body'])));
+        $this->assertSame('alice', $got['body']['ord.customerId']);
+        $this->assertContains($got['body']['ord.$id'], $readableOrderIds);
+        $this->assertJoinedOrderValues($seed->order($got['body']['ord.$id']), $got['body']);
+    }
+
+    public function testBareAggregateAttributeDeclaredByTwoJoinsRejected(): void
+    {
+        if (!$this->getSupportForJoins() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support join or aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+        $orders = Query::join($fixture->ordersId, 'ord', [Query::on('$id', 'customerId')])->toString();
+        $payments = Query::join($fixture->paymentsId, 'pay', [Query::on('ord.$id', 'orderId')])->toString();
+
+        $qualified = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            $orders,
+            $payments,
+            Query::count('*', 'rowCount')->toString(),
+            Query::sum('ord.amount', 'orderTotal')->toString(),
+            Query::sum('pay.amount', 'paymentTotal')->toString(),
+        ]);
+
+        $this->assertSame(200, $qualified['headers']['status-code']);
+        $row = $qualified['body'][$this->getRecordResource()][0];
+        $this->assertSame(\count($seed->joinedPayments()), $this->aggregateInteger($row, 'rowCount'));
+        $this->assertSame($seed->joinedOrderTotal(), $this->aggregateInteger($row, 'orderTotal'));
+        $this->assertSame($seed->joinedPaymentTotal(), $this->aggregateInteger($row, 'paymentTotal'));
+
+        $ambiguous = [
+            [Query::sum('amount', 'total')->toString()],
+            [Query::count('*', 'rowCount')->toString(), Query::groupBy(['amount'])->toString()],
+        ];
+
+        foreach ($ambiguous as $queries) {
+            $rejected = $this->queryRecords($fixture->databaseId, $fixture->customersId, [$orders, $payments, ...$queries]);
+            $this->assertSame(400, $rejected['headers']['status-code'], 'Both joined collections declare amount');
+            $this->assertSame('general_query_invalid', $rejected['body']['type']);
+        }
+    }
+
+    public function testBareAggregateAttributeResolvesToTheOnlyJoinDeclaringIt(): void
+    {
+        if (!$this->getSupportForJoins() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support join or aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+        $expected = Summary::of(Join::Inner->pairs($seed->customers, $seed->orders))->sum;
+        $orders = Query::join($fixture->ordersId, 'ord', [Query::on('$id', 'customerId')])->toString();
+
+        foreach (['amount', 'ord.amount'] as $attribute) {
+            $summed = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+                $orders,
+                Query::sum($attribute, 'total')->toString(),
+            ]);
+
+            $this->assertSame(200, $summed['headers']['status-code'], "sum('{$attribute}')");
+            $this->assertSame($expected, $this->aggregateInteger($summed['body'][$this->getRecordResource()][0], 'total'), "sum('{$attribute}')");
+        }
+
+        $undeclared = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            $orders,
+            Query::sum('undeclared', 'total')->toString(),
+        ]);
+
+        $this->assertSame(400, $undeclared['headers']['status-code'], 'No collection in the query declares the attribute');
+        $this->assertSame('general_query_invalid', $undeclared['body']['type']);
+    }
+
+    /**
+     * @var array<string, Fixture>
+     */
+    private static array $restrictedOrdersFixtures = [];
+
+    public function testRightJoinMatchedRows(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::rightJoin($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(4, $rows);
+        $this->assertSame(4, $result['body']['total']);
+    }
+
+    public function testCrossJoinCartesianCount(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::crossJoin($ordersId, 'ord')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(12, $rows);
+        $this->assertSame(12, $result['body']['total']);
+        $this->assertJoinedValuesStayAliased($rows, ['customerId', 'amount', 'status']);
+    }
+
+    public function testFullOuterJoinMatchedAndUnmatched(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::fullOuterJoin($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $rows = $result['body'][$this->getRecordResource()];
+        $this->assertCount(5, $rows);
+        $this->assertSame(5, $result['body']['total']);
+    }
+
+    public function testNaturalJoinRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::naturalJoin($ordersId, 'ord')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testGetRowInnerJoinMatched(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'alice'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame('alice', $result['body']['$id']);
+        $this->assertSame('Alice', $result['body']['name']);
+    }
+
+    public function testGetRowLeftJoinUnmatched(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'carol'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::leftJoin($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+                Query::select(['name', 'ord.amount'])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame('carol', $result['body']['$id']);
+        $this->assertSame('Carol', $result['body']['name']);
+        $this->assertArrayHasKey('ord.amount', $result['body']);
+        $this->assertNull($result['body']['ord.amount'], 'An unmatched left-joined amount must be null, not 0');
+        $this->assertArrayNotHasKey('amount', $result['body']);
+    }
+
+    public function testGetRowInnerJoinUnmatchedNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'carol'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(404, $result['headers']['status-code']);
+    }
+
+    public function testGetRowRightJoinUnmatchedNotFound(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'carol'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::rightJoin($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(404, $result['headers']['status-code']);
+    }
+
+    public function testGetRowOneToManyReturnsFirst(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'alice'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::join($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame('alice', $result['body']['$id']);
+        $this->assertArrayHasKey('ord.amount', $result['body']);
+        $this->assertContains($result['body']['ord.amount'], [100, 50]);
+        $this->assertJoinedValuesStayAliased([$result['body']], ['customerId', 'amount', 'status']);
+    }
+
+    public function testGetRowFullOuterJoinExistingIdLikeLeft(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+        $ordersId = $data['ordersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'carol'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::fullOuterJoin($ordersId, 'ord', [Query::on('$id', 'customerId')])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame('carol', $result['body']['$id']);
+        $this->assertArrayHasKey('ord.amount', $result['body']);
+        $this->assertNull($result['body']['ord.amount'], 'An unmatched full-outer-joined amount must be null, not 0');
+    }
+
+    public function testGetRowRejectsCount(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+        $customersId = $data['customersId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $customersId, 'alice'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::count()->toString(),
+            ],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testInnerJoinRowsTotalAndAggregatesMatchReadableRows(): void
+    {
+        $this->assertJoinMatchesReadableRows(Join::Inner);
+    }
+
+    public function testLeftJoinRowsTotalAndAggregatesMatchReadableRows(): void
+    {
+        $this->assertJoinMatchesReadableRows(Join::Left);
+    }
+
+    public function testRightJoinRowsTotalAndAggregatesMatchReadableRows(): void
+    {
+        $this->assertJoinMatchesReadableRows(Join::Right);
+    }
+
+    public function testCrossJoinRowsTotalAndAggregatesMatchReadableRows(): void
+    {
+        $this->assertJoinMatchesReadableRows(Join::Cross);
+    }
+
+    public function testFullOuterJoinRowsTotalAndAggregatesMatchReadableRows(): void
+    {
+        $this->assertJoinMatchesReadableRows(Join::FullOuter);
+    }
+
+    public function testJoinLimitAcceptsEightJoinsAndRejectsNine(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $readable = \count($this->seedVisibleToCaller()->customers);
+
+        $eight = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            ...$this->selfJoins($fixture->customersId, 8),
+            Query::select(['name'])->toString(),
+            Query::limit(100)->toString(),
+        ]);
+
+        $this->assertSame(200, $eight['headers']['status-code'], 'Eight joins are within the limit');
+        $this->assertCount($readable, $eight['body'][$this->getRecordResource()]);
+        $this->assertSame($readable, $eight['body']['total']);
+
+        $nine = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            ...$this->selfJoins($fixture->customersId, 9),
+            Query::select(['name'])->toString(),
+        ]);
+
+        $this->assertSame(400, $nine['headers']['status-code'], 'A ninth join exceeds the limit');
+        $this->assertSame('general_query_invalid', $nine['body']['type']);
+    }
+
+    public function testBulkUpdateWithJoinQueryRejected(): void
+    {
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $notesId = $this->createBulkNotes($databaseId);
+        $peersId = $this->createSeedContainer($databaseId, 'bulkPeers' . Id::unique(), false, [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+        ]);
+
+        foreach ([$peersId, Database::METADATA] as $joined) {
+            $updated = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $notesId), $this->apiKeyHeaders(), [
+                'data' => ['note' => 'rewritten'],
+                'queries' => [Query::leftJoin($joined, 'peer', [Query::on('$id', '$id')])->toString()],
+            ]);
+
+            $this->assertSame(400, $updated['headers']['status-code'], "A bulk update joining '{$joined}' must be rejected");
+            $this->assertSame('general_query_invalid', $updated['body']['type']);
+        }
+
+        $this->assertBulkNotesUntouched($databaseId, $notesId);
+    }
+
+    public function testBulkDeleteWithJoinQueryRejected(): void
+    {
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $notesId = $this->createBulkNotes($databaseId);
+        $peersId = $this->createSeedContainer($databaseId, 'bulkPeers' . Id::unique(), false, [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+        ]);
+
+        foreach ([$peersId, Database::METADATA] as $joined) {
+            $deleted = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $notesId), $this->apiKeyHeaders(), [
+                'queries' => [Query::leftJoin($joined, 'peer', [Query::on('$id', '$id')])->toString()],
+            ]);
+
+            $this->assertSame(400, $deleted['headers']['status-code'], "A bulk delete joining '{$joined}' must be rejected");
+            $this->assertSame('general_query_invalid', $deleted['body']['type']);
+        }
+
+        $this->assertBulkNotesUntouched($databaseId, $notesId);
+    }
+
+    public function testJoinQueriesRejectedWhereAdapterLacksJoins(): void
+    {
+        if ($this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter supports join queries');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $probesId = $this->createProbeContainer($databaseId);
+        $peersId = $this->createSeedContainer($databaseId, 'probePeers' . Id::unique(), false, [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+        ]);
+        $join = Query::leftJoin($peersId, 'peer', [Query::on('$id', '$id')])->toString();
+
+        $plain = $this->queryRecords($databaseId, $probesId, []);
+        $this->assertSame(200, $plain['headers']['status-code']);
+        $this->assertSame(['probe'], \array_column($plain['body'][$this->getRecordResource()], '$id'));
+
+        $listed = $this->queryRecords($databaseId, $probesId, [$join]);
+        $this->assertSame(400, $listed['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $listed['body']['type']);
+
+        $got = $this->fetchRecord($databaseId, $probesId, 'probe', [$join]);
+        $this->assertSame(400, $got['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $got['body']['type']);
+    }
+
+    protected function setupRestrictedOrdersFixture(): Fixture
+    {
+        $cacheKey = $this->getCacheKey();
+        if (isset(self::$restrictedOrdersFixtures[$cacheKey])) {
+            return self::$restrictedOrdersFixtures[$cacheKey];
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $suffix = Id::unique();
+        $documentLevel = [Permission::create(Role::any())];
+
+        $fixture = new Fixture(
+            databaseId: $databaseId,
+            customersId: $this->createSeedContainer($databaseId, 'roCustomers' . $suffix, true, $documentLevel),
+            ordersId: $this->createSeedContainer($databaseId, 'roOrders' . $suffix, true, $documentLevel),
+            paymentsId: $this->createSeedContainer($databaseId, 'roPayments' . $suffix, false, [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ]),
+        );
+
+        $attributes = [
+            [$fixture->customersId, 'string', ['key' => 'name', 'size' => 64, 'required' => true]],
+            [$fixture->ordersId, 'string', ['key' => 'customerId', 'size' => 36, 'required' => false]],
+            [$fixture->ordersId, 'integer', ['key' => 'amount', 'required' => true]],
+            [$fixture->ordersId, 'string', ['key' => 'label', 'size' => 32, 'required' => true]],
+            [$fixture->ordersId, 'integer', ['key' => 'flags', 'required' => true]],
+            [$fixture->ordersId, 'integer', ['key' => 'scores', 'required' => false, 'array' => true]],
+            [$fixture->paymentsId, 'string', ['key' => 'orderId', 'size' => 36, 'required' => true]],
+            [$fixture->paymentsId, 'integer', ['key' => 'amount', 'required' => true]],
+        ];
+
+        foreach ($attributes as [$containerId, $type, $payload]) {
+            $created = $this->createAttribute($databaseId, $containerId, $type, $payload);
+            $this->assertSame(202, $created['headers']['status-code']);
+        }
+
+        foreach ($attributes as [$containerId, , $payload]) {
+            $this->waitForAttribute($databaseId, $containerId, $payload['key']);
+        }
+
+        $seed = Seed::create();
+
+        foreach ($seed->customers as $customer) {
+            $this->createSeedRecord($databaseId, $fixture->customersId, $customer->id, [
+                'name' => $customer->name,
+            ], $this->seedPermissions($customer->hidden));
+        }
+
+        foreach ($seed->orders as $order) {
+            $this->createSeedRecord($databaseId, $fixture->ordersId, $order->id, [
+                'customerId' => $order->customerId,
+                'amount' => $order->amount,
+                'label' => $order->label,
+                'flags' => $order->flags,
+                'scores' => [$order->flags, $order->amount],
+            ], $this->seedPermissions($order->hidden));
+        }
+
+        foreach ($seed->payments as $payment) {
+            $this->createSeedRecord($databaseId, $fixture->paymentsId, $payment->id, [
+                'orderId' => $payment->orderId,
+                'amount' => $payment->amount,
+            ], $this->seedPermissions(false));
+        }
+
+        return self::$restrictedOrdersFixtures[$cacheKey] = $fixture;
+    }
+
+    protected function seedVisibleToCaller(): Seed
+    {
+        return Seed::create()->visibleTo($this->getSide() === 'client');
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return array<string, mixed>
+     */
+    protected function queryRecords(string $databaseId, string $containerId, array $queries): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId), $this->callerHeaders(), [
+            'queries' => $queries,
+        ]);
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return array<string, mixed>
+     */
+    protected function fetchRecord(string $databaseId, string $containerId, string $recordId, array $queries): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId, $recordId), $this->callerHeaders(), [
+            'queries' => $queries,
+        ]);
+    }
+
+    private function assertJoinMatchesReadableRows(Join $join): void
+    {
+        if (!$this->getSupportForJoins() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support join or aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+        $this->assertDirectReadsMatchSeed($fixture, $seed);
+
+        $pairs = $join->pairs($seed->customers, $seed->orders);
+        $joinQuery = $join->query($fixture->ordersId, 'ord')->toString();
+
+        $listed = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            $joinQuery,
+            Query::select(['name', 'ord.amount'])->toString(),
+            Query::limit(100)->toString(),
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $this->assertPairRows($pairs, $listed['body'][$this->getRecordResource()], "Rows of the {$join->name} join");
+        $this->assertSame(\count($pairs), $listed['body']['total'], "Total of the {$join->name} join");
+
+        $aggregated = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            $joinQuery,
+            Query::count('*', 'rowCount')->toString(),
+            Query::count('ord.$id', 'orderCount')->toString(),
+            Query::sum('ord.amount', 'amountSum')->toString(),
+            Query::min('ord.amount', 'amountMinimum')->toString(),
+            Query::max('ord.amount', 'amountMaximum')->toString(),
+            Query::avg('ord.amount', 'amountAverage')->toString(),
+        ]);
+
+        $this->assertSame(200, $aggregated['headers']['status-code']);
+        $this->assertCount(1, $aggregated['body'][$this->getRecordResource()]);
+        $this->assertSummaryRow(Summary::of($pairs), $aggregated['body'][$this->getRecordResource()][0], "Aggregates of the {$join->name} join");
+
+        $grouped = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            $joinQuery,
+            Query::groupBy(['ord.label'])->toString(),
+            Query::count('*', 'rowCount')->toString(),
+            Query::count('ord.$id', 'orderCount')->toString(),
+            Query::sum('ord.amount', 'amountSum')->toString(),
+        ]);
+
+        $this->assertSame(200, $grouped['headers']['status-code']);
+        $this->assertGroupRows($pairs, $grouped['body'][$this->getRecordResource()], "Groups of the {$join->name} join");
+
+        $filtered = $this->queryRecords($fixture->databaseId, $fixture->customersId, [
+            $joinQuery,
+            Query::groupBy(['ord.label'])->toString(),
+            Query::sum('ord.amount', 'amountSum')->toString(),
+            Query::having([Query::greaterThan('amountSum', Seed::GROUP_THRESHOLD)])->toString(),
+        ]);
+
+        $this->assertSame(200, $filtered['headers']['status-code']);
+        $this->assertGroupLabels(Summary::labelsAbove($pairs, Seed::GROUP_THRESHOLD), $filtered['body'][$this->getRecordResource()], "Groups of the {$join->name} join above the having threshold");
+    }
+
+    private function assertDirectReadsMatchSeed(Fixture $fixture, Seed $seed): void
+    {
+        $customers = $this->queryRecords($fixture->databaseId, $fixture->customersId, [Query::limit(100)->toString()]);
+        $this->assertSame(200, $customers['headers']['status-code']);
+        $this->assertSame(
+            $this->sortedStrings(\array_map(static fn (Customer $customer): string => $customer->id, $seed->customers)),
+            $this->sortedStrings(\array_column($customers['body'][$this->getRecordResource()], '$id')),
+            'Customers a direct read returns',
+        );
+
+        $orders = $this->queryRecords($fixture->databaseId, $fixture->ordersId, [Query::limit(100)->toString()]);
+        $this->assertSame(200, $orders['headers']['status-code']);
+        $this->assertSame(
+            $this->sortedStrings(\array_map(static fn (Order $order): string => $order->id, $seed->orders)),
+            $this->sortedStrings(\array_column($orders['body'][$this->getRecordResource()], '$id')),
+            'Orders a direct read returns',
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function selfJoins(string $collectionId, int $count): array
+    {
+        return \array_map(
+            static fn (int $index): string => Query::join($collectionId, 'peer' . $index, [Query::on('$id', '$id')])->toString(),
+            \range(1, $count),
+        );
+    }
+
+    private function createBulkNotes(string $databaseId): string
+    {
+        $notesId = $this->createSeedContainer($databaseId, 'bulkNotes' . Id::unique(), false, [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+            Permission::update(Role::any()),
+            Permission::delete(Role::any()),
+        ]);
+
+        if ($this->getSupportForAttributes()) {
+            $created = $this->createAttribute($databaseId, $notesId, 'string', ['key' => 'note', 'size' => 32, 'required' => true]);
+            $this->assertSame(202, $created['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $notesId, 'note');
+        }
+
+        foreach (['n1', 'n2'] as $noteId) {
+            $this->createSeedRecord($databaseId, $notesId, $noteId, ['note' => 'original'], [Permission::read(Role::any())]);
+        }
+
+        return $notesId;
+    }
+
+    private function assertBulkNotesUntouched(string $databaseId, string $notesId): void
+    {
+        $listed = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $notesId), $this->apiKeyHeaders(), [
+            'queries' => [Query::limit(100)->toString()],
+        ]);
+
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $notes = \array_column($listed['body'][$this->getRecordResource()], 'note', '$id');
+        \ksort($notes);
+        $this->assertSame(['n1' => 'original', 'n2' => 'original'], $notes);
+    }
+
+    protected function createProbeContainer(string $databaseId): string
+    {
+        $probesId = $this->createSeedContainer($databaseId, 'probes' . Id::unique(), false, [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+        ]);
+        $this->createAttribute($databaseId, $probesId, 'string', ['key' => 'name', 'size' => 32, 'required' => false]);
+        $this->waitForAttribute($databaseId, $probesId, 'name');
+        $this->createSeedRecord($databaseId, $probesId, 'probe', ['name' => 'probe'], [Permission::read(Role::any())]);
+
+        return $probesId;
+    }
+
+    /**
+     * @param list<string> $permissions
+     */
+    private function createSeedContainer(string $databaseId, string $name, bool $documentSecurity, array $permissions): string
+    {
+        $created = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->apiKeyHeaders(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => $name,
+            $this->getSecurityParam() => $documentSecurity,
+            'permissions' => $permissions,
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+
+        return $created['body']['$id'];
+    }
+
+    /**
+     * @param array<string, mixed>|\stdClass $data
+     * @param list<string> $permissions
+     */
+    private function createSeedRecord(string $databaseId, string $containerId, string $recordId, array|\stdClass $data, array $permissions): void
+    {
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $this->apiKeyHeaders(), [
+            $this->getRecordIdParam() => $recordId,
+            'data' => $data,
+            'permissions' => $permissions,
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function seedPermissions(bool $hidden): array
+    {
+        return $hidden
+            ? [Permission::read(Role::user(Seed::HIDDEN_USER))]
+            : [Permission::read(Role::any())];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function callerHeaders(): array
+    {
+        return \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function apiKeyHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    public function testStddevOrderAmount(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::stddev('amount', 'spread')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertArrayHasKey('spread', $row);
+        $this->assertIsFloat($row['spread']);
+        $this->assertEqualsWithDelta(67.0238, $row['spread'], 0.01);
+    }
+
+    public function testStddevPopOrderAmount(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::stddevPop('amount', 'spreadPop')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertIsFloat($row['spreadPop']);
+        $this->assertEqualsWithDelta(67.0238, $row['spreadPop'], 0.01);
+    }
+
+    public function testStddevSampOrderAmount(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::stddevSamp('amount', 'spreadSamp')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertIsFloat($row['spreadSamp']);
+        $this->assertEqualsWithDelta(77.3985, $row['spreadSamp'], 0.01);
+    }
+
+    public function testVarianceOrderAmount(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::variance('amount', 'varAmount')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertIsFloat($row['varAmount']);
+        $this->assertEqualsWithDelta(4492.1875, $row['varAmount'], 0.1);
+    }
+
+    public function testVarPopOrderAmount(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::varPop('amount', 'varPopAmount')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertIsFloat($row['varPopAmount']);
+        $this->assertEqualsWithDelta(4492.1875, $row['varPopAmount'], 0.1);
+    }
+
+    public function testVarSampOrderAmount(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::varSamp('amount', 'varSampAmount')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertIsFloat($row['varSampAmount']);
+        $this->assertEqualsWithDelta(5989.583, $row['varSampAmount'], 0.1);
+    }
+
+    public function testBitAndCustomerFlags(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::bitAnd('flags', 'allFlags')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertSame(1, $row['allFlags']);
+    }
+
+    public function testBitOrCustomerFlags(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::bitOr('flags', 'anyFlags')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $row = $result['body'][$this->getRecordResource()][0];
+        $this->assertSame(7, $row['anyFlags']);
+    }
+
+    public function testBitXorCustomerFlags(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($data['databaseId'], $data['customersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::bitXor('flags', 'xorFlags')->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertSame(1, $result['body'][$this->getRecordResource()][0]['xorFlags']);
+    }
+
+    public function testBitwiseAggregatesAreSigned64BitIntegers(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'bitwiseSign');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'integer', ['key' => 'n', 'required' => true]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['n' => 10]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['n' => -5]);
+
+        $result = $this->listRejectedValues($databaseId, $collectionId, [
+            Query::bitAnd('n', 'allBits')->toString(),
+            Query::bitOr('n', 'anyBits')->toString(),
+            Query::bitXor('n', 'oddBits')->toString(),
+        ]);
+
+        if (!$this->getSupportForAggregations()) {
+            $this->assertQueryRejected($result, 'Bitwise aggregates where aggregations are unsupported');
+
+            return;
+        }
+
+        $this->assertSame(200, $result['headers']['status-code'], \json_encode($result['body']) ?: '');
+        $this->assertSame(
+            ['allBits' => 10, 'anyBits' => -5, 'oddBits' => -15],
+            \array_intersect_key($result['body'][$this->getRecordResource()][0], \array_flip(['allBits', 'anyBits', 'oddBits'])),
+        );
+    }
+
+    public function testStatisticalAggregatesComputeOverReadableRowsOnly(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+
+        $result = $this->queryRecords($fixture->databaseId, $fixture->ordersId, \array_map(
+            static fn (Statistic $statistic): string => $statistic->query()->toString(),
+            Statistic::cases(),
+        ));
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertCount(1, $result['body'][$this->getRecordResource()]);
+        $row = $result['body'][$this->getRecordResource()][0];
+
+        foreach (Statistic::cases() as $statistic) {
+            $this->assertStatistic($statistic->expected($seed), $statistic, $row);
+        }
+    }
+
+    public function testAggregatesOverAnEmptySetReturnZeroCountsAndNulls(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+
+        $result = $this->queryRecords($fixture->databaseId, $fixture->ordersId, [
+            Query::equal('label', ['nonexistent'])->toString(),
+            ...\array_map(static fn (Statistic $statistic): string => $statistic->query()->toString(), Statistic::cases()),
+        ]);
+
+        $this->assertSame(200, $result['headers']['status-code']);
+        $this->assertCount(1, $result['body'][$this->getRecordResource()]);
+        $row = $result['body'][$this->getRecordResource()][0];
+
+        foreach (Statistic::cases() as $statistic) {
+            $this->assertStatistic($statistic->overEmptySet(), $statistic, $row);
+        }
+    }
+
+    public function testNumericAggregatesRejectStringAndArrayAttributes(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+
+        foreach (['label', 'scores'] as $attribute) {
+            foreach (Statistic::cases() as $statistic) {
+                if (!$statistic->requiresNumber()) {
+                    continue;
+                }
+
+                $rejected = $this->queryRecords($fixture->databaseId, $fixture->ordersId, [$statistic->on($attribute)->toString()]);
+                $this->assertSame(400, $rejected['headers']['status-code'], "{$statistic->method()->value}('{$attribute}')");
+                $this->assertSame('general_query_invalid', $rejected['body']['type']);
+            }
+        }
+
+        $labels = $this->seedVisibleToCaller()->labels();
+        $accepted = $this->queryRecords($fixture->databaseId, $fixture->ordersId, [
+            Query::count('label', 'labelTotal')->toString(),
+            Query::min('label', 'firstLabel')->toString(),
+            Query::max('label', 'lastLabel')->toString(),
+        ]);
+
+        $this->assertSame(200, $accepted['headers']['status-code']);
+        $row = $accepted['body'][$this->getRecordResource()][0];
+        $this->assertSame(\count($labels), $this->aggregateInteger($row, 'labelTotal'));
+        $this->assertSame(\min($labels), $row['firstLabel'] ?? null);
+        $this->assertSame(\max($labels), $row['lastLabel'] ?? null);
+    }
+
+    public function testAggregateQueriesRejectedWhereAdapterLacksAggregations(): void
+    {
+        if ($this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter supports aggregation queries');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $probesId = $this->createProbeContainer($databaseId);
+
+        $plain = $this->queryRecords($databaseId, $probesId, []);
+        $this->assertSame(200, $plain['headers']['status-code']);
+        $this->assertSame(['probe'], \array_column($plain['body'][$this->getRecordResource()], '$id'));
+
+        $aggregations = [
+            [Query::count('*', 'rowCount')->toString()],
+            [Query::count('*', 'rowCount')->toString(), Query::groupBy(['$id'])->toString()],
+        ];
+
+        foreach ($aggregations as $queries) {
+            $rejected = $this->queryRecords($databaseId, $probesId, $queries);
+            $this->assertSame(400, $rejected['headers']['status-code']);
+            $this->assertSame('general_query_invalid', $rejected['body']['type']);
+        }
+    }
+
+    public function testGroupByIntervalRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => ['{"method":"groupByInterval","attribute":"birthDay","values":["1h"]}'],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testGetRejectsAnUnparsableQuery(): void
+    {
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId'], $data['documentIds'][0]), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => ['{"method":"missing"}'],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testGroupByTimeBucketRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => ['{"method":"groupByTimeBucket","attribute":"birthDay","values":["1h"]}'],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testUnionRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::union([Query::equal('status', ['paid'])])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testUnionAllRejected(): void
+    {
+        if (!$this->getSupportForJoins()) {
+            $this->markTestSkipped('Adapter does not support join queries');
+        }
+
+        $data = $this->setupAnalyticsFixture();
+        $databaseId = $data['databaseId'];
+
+        $result = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['ordersId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::unionAll([Query::equal('status', ['paid'])])->toString(),
+            ],
+        ]);
+
+        $this->assertSame(400, $result['headers']['status-code']);
+        $this->assertSame('general_query_invalid', $result['body']['type']);
+    }
+
+    public function testMalformedGeometryIsRejected(): void
+    {
+        if (!$this->getSupportForSpatials()) {
+            $this->markTestSkipped('Spatial attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'malformedGeometry');
+
+        $created = $this->createAttribute($databaseId, $collectionId, 'point', [
+            'key' => 'location',
+            'required' => true,
+        ]);
+        $this->assertSame(202, $created['headers']['status-code'], $created['body']['message'] ?? '');
+        $this->waitForAttribute($databaseId, $collectionId, 'location');
+
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['location' => [10.0, 10.0]]);
+
+        $geometries = [
+            'point missing its y' => '{"method":"intersects","attribute":"location","values":[[[1]]]}',
+            'polygon point missing its y' => '{"method":"intersects","attribute":"location","values":[[[[0,0],[1],[1,1],[0,0]]]]}',
+            'non-numeric coordinates' => '{"method":"intersects","attribute":"location","values":[["east","north"]]}',
+            'distance from a point missing its y' => '{"method":"distanceLessThan","attribute":"location","values":[[[1],10,false]]}',
+            'distance with a non-boolean meters flag' => '{"method":"distanceLessThan","attribute":"location","values":[[[1,1],10,[true]]]}',
+        ];
+
+        foreach ($geometries as $name => $query) {
+            $response = $this->listRejectedValues($databaseId, $collectionId, [$query]);
+
+            $this->assertSame(400, $response['headers']['status-code'], "{$name}: " . ($response['body']['message'] ?? ''));
+            $this->assertSame(Exception::GENERAL_QUERY_INVALID, $response['body']['type'], $name);
+        }
+
+        $matched = $this->listRejectedValues($databaseId, $collectionId, [
+            Query::intersects('location', [[[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0], [0.0, 0.0]]])->toString(),
+        ]);
+        $this->assertSame(200, $matched['headers']['status-code'], $matched['body']['message'] ?? '');
+        $this->assertSame(1, $matched['body']['total']);
+    }
+
+    public function testAggregateOverflowIsRejected(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'aggregateOverflow');
+
+        $created = $this->createAttribute($databaseId, $collectionId, 'float', [
+            'key' => 'score',
+            'required' => true,
+        ]);
+        $this->assertSame(202, $created['headers']['status-code'], $created['body']['message'] ?? '');
+        $this->waitForAttribute($databaseId, $collectionId, 'score');
+
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['score' => 1e308]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['score' => 1e308]);
+
+        $sum = $this->listRejectedValues($databaseId, $collectionId, [Query::sum('score', 'total')->toString()]);
+        $this->assertSame(400, $sum['headers']['status-code'], 'A sum past the range of a double: ' . ($sum['body']['message'] ?? ''));
+        $this->assertSame(Exception::DATABASE_QUERY_OUT_OF_RANGE, $sum['body']['type']);
+
+        $spread = $this->listRejectedValues($databaseId, $collectionId, [Query::stddev('score', 'spread')->toString()]);
+        $this->assertContains($spread['headers']['status-code'], [200, 400], 'A deviation of two equal values is 0, or out of range where the engine squares them: ' . ($spread['body']['message'] ?? ''));
+        if ($spread['headers']['status-code'] === 400) {
+            $this->assertSame(Exception::DATABASE_QUERY_OUT_OF_RANGE, $spread['body']['type']);
+        } else {
+            $this->assertEqualsWithDelta(0.0, $spread['body'][$this->getRecordResource()][0]['spread'], 0.0001);
+        }
+    }
+
+    public function testIntegerSumPastInt64IsRejected(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'integerSumOverflow');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'string', ['key' => 'series', 'size' => 16, 'required' => true]);
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'bigint', ['key' => 'amount', 'required' => true]);
+
+        foreach ([['above', PHP_INT_MAX], ['above', PHP_INT_MAX], ['top', PHP_INT_MAX - 1], ['top', 1]] as [$series, $amount]) {
+            $this->createRejectedValuesRecord($databaseId, $collectionId, ['series' => $series, 'amount' => $amount]);
+        }
+
+        $above = $this->listRejectedValues($databaseId, $collectionId, [Query::equal('series', ['above'])->toString(), Query::sum('amount', 'total')->toString()]);
+        $top = $this->listRejectedValues($databaseId, $collectionId, [Query::equal('series', ['top'])->toString(), Query::sum('amount', 'total')->toString()]);
+
+        if (!$this->getSupportForAggregations()) {
+            $this->assertQueryRejected($above, 'A sum where aggregations are unsupported');
+            $this->assertQueryRejected($top, 'A sum where aggregations are unsupported');
+
+            return;
+        }
+
+        $this->assertSame(400, $above['headers']['status-code'], 'A sum of two INT64_MAX: ' . \json_encode($above['body']));
+        $this->assertSame(Exception::DATABASE_QUERY_OUT_OF_RANGE, $above['body']['type']);
+
+        $this->assertSame(200, $top['headers']['status-code'], 'A sum of INT64_MAX - 1 and 1: ' . \json_encode($top['body']));
+        $this->assertSame(PHP_INT_MAX, $top['body'][$this->getRecordResource()][0]['total']);
+    }
+
+    public function testPermissionsMinAndMaxAreRejected(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'permissionsMinMax');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'string', ['key' => 'label', 'size' => 16, 'required' => true]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['label' => 'a']);
+
+        foreach ([Query::max('$permissions', 'result'), Query::min('$permissions', 'result')] as $query) {
+            $method = $query->getMethod()->value;
+            $response = $this->listRejectedValues($databaseId, $collectionId, [$query->toString()]);
+
+            $this->assertQueryRejected($response, "{$method}(\$permissions)");
+            if ($this->getSupportForAggregations()) {
+                $this->assertStringContainsString("Aggregate {$method} requires an attribute whose values are ordered", $response['body']['message']);
+            }
+        }
+    }
+
+    public function testOutOfRangeSpatialFilterIsRejected(): void
+    {
+        if (!$this->getSupportForSpatials()) {
+            $this->markTestSkipped('Spatial attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'outOfRangeSpatialFilter');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'point', ['key' => 'pt', 'required' => true]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['pt' => [10.0, 10.0]]);
+
+        $filters = [
+            'intersects a point at longitude 200 and latitude 100' => '{"method":"intersects","attribute":"pt","values":[[200,100]]}',
+            'intersects a point at latitude -91' => '{"method":"intersects","attribute":"pt","values":[[0,-91]]}',
+            'intersects a polygon reaching longitude 181' => '{"method":"intersects","attribute":"pt","values":[[[[0,0],[181,0],[181,10],[0,10],[0,0]]]]}',
+            'distance from a point at latitude 100' => '{"method":"distanceLessThan","attribute":"pt","values":[[[0,100],10,false]]}',
+        ];
+
+        foreach ($filters as $name => $filter) {
+            $this->assertQueryRejected($this->listRejectedValues($databaseId, $collectionId, [$filter]), $name);
+        }
+
+        $inRange = $this->listRejectedValues($databaseId, $collectionId, ['{"method":"intersects","attribute":"pt","values":[[10,10]]}']);
+        $this->assertSame(200, $inRange['headers']['status-code'], \json_encode($inRange['body']) ?: '');
+        $this->assertSame(1, $inRange['body']['total']);
+    }
+
+    public function testMalformedWktIsRejectedOnWrite(): void
+    {
+        if (!$this->getSupportForSpatials()) {
+            $this->markTestSkipped('Spatial attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'malformedWkt');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'point', ['key' => 'pt', 'required' => false]);
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getRejectedValuesKeyHeaders(), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['pt' => 'POINT(1 2'],
+        ]);
+        $this->assertSame(400, $created['headers']['status-code'], 'Create with POINT(1 2: ' . \json_encode($created['body']));
+        $this->assertSame($this->getStructureExceptionType(), $created['body']['type']);
+
+        $recordId = $this->createRejectedValuesRecord($databaseId, $collectionId, ['pt' => [1.0, 2.0]]);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, $recordId), $this->getRejectedValuesKeyHeaders(), [
+            'data' => ['pt' => 'POINT(1 2'],
+        ]);
+        $this->assertSame(400, $updated['headers']['status-code'], 'Update with POINT(1 2: ' . \json_encode($updated['body']));
+        $this->assertSame($this->getStructureExceptionType(), $updated['body']['type']);
+
+        $stored = $this->listRejectedValues($databaseId, $collectionId, []);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame(1, $stored['body']['total']);
+        $this->assertEquals([1, 2], $stored['body'][$this->getRecordResource()][0]['pt']);
+    }
+
+    public function testInvalidRegexIsRejected(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'invalidRegex');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'string', ['key' => 's', 'size' => 32, 'required' => true]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['s' => 'abc']);
+
+        $invalid = $this->listRejectedValues($databaseId, $collectionId, [Query::regex('s', '((')->toString()]);
+        $this->assertQueryRejected($invalid, 'regex((()');
+        $this->assertStringContainsString('Invalid regular expression', $invalid['body']['message']);
+
+        $valid = $this->listRejectedValues($databaseId, $collectionId, [Query::regex('s', '^ab')->toString()]);
+        $this->assertSame(200, $valid['headers']['status-code'], \json_encode($valid['body']) ?: '');
+        $this->assertSame(1, $valid['body']['total']);
+    }
+
+    public function testFilterValuesThatAreNotAListAreRejected(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'filterValuesObject');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'string', ['key' => 's', 'size' => 32, 'required' => true]);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['s' => 'abc']);
+
+        foreach (['equal', 'notEqual', 'contains'] as $method) {
+            $response = $this->listRejectedValues($databaseId, $collectionId, ['{"method":"' . $method . '","attribute":"s","values":{"a":1}}']);
+
+            $this->assertQueryRejected($response, "{$method} with object values");
+            $this->assertStringContainsString(\ucfirst($method) . ' query values must be a list', $response['body']['message']);
+        }
+    }
+
+    public function testCursorAlongAnUncomparableOrderIsRejected(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $spatial = $this->getSupportForSpatials();
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'uncomparableCursor');
+        $this->addRejectedValuesAttribute($databaseId, $collectionId, 'string', ['key' => 'sa', 'size' => 16, 'required' => false, 'array' => true]);
+        if ($spatial) {
+            $this->addRejectedValuesAttribute($databaseId, $collectionId, 'point', ['key' => 'pt', 'required' => false]);
+        }
+
+        $recordIds = [];
+        foreach ([[['a', 'b'], [1.0, 1.0]], [['c'], [2.0, 2.0]]] as [$strings, $point]) {
+            $recordIds[] = $this->createRejectedValuesRecord($databaseId, $collectionId, $spatial ? ['sa' => $strings, 'pt' => $point] : ['sa' => $strings]);
+        }
+
+        foreach ($spatial ? ['sa', 'pt'] : ['sa'] as $attribute) {
+            $ordered = $this->listRejectedValues($databaseId, $collectionId, [Query::orderAsc($attribute)->toString()]);
+            $this->assertSame(200, $ordered['headers']['status-code'], "orderAsc({$attribute}): " . \json_encode($ordered['body']));
+            $this->assertSame(2, $ordered['body']['total']);
+
+            $paged = $this->listRejectedValues($databaseId, $collectionId, [
+                Query::orderAsc($attribute)->toString(),
+                Query::cursorAfter(new Document(['$id' => $recordIds[0]]))->toString(),
+            ]);
+            $this->assertQueryRejected($paged, "orderAsc({$attribute}) with cursorAfter");
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $response
+     */
+    private function assertQueryRejected(array $response, string $name): void
+    {
+        $this->assertSame(400, $response['headers']['status-code'], "{$name}: " . \json_encode($response['body']));
+        $this->assertSame(Exception::GENERAL_QUERY_INVALID, $response['body']['type'], $name);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function addRejectedValuesAttribute(string $databaseId, string $collectionId, string $type, array $payload): void
+    {
+        $created = $this->createAttribute($databaseId, $collectionId, $type, $payload);
+        $this->assertSame(202, $created['headers']['status-code'], $created['body']['message'] ?? '');
+        $this->waitForAttribute($databaseId, $collectionId, $payload['key']);
+    }
+
+    private function createRejectedValuesCollection(string $databaseId, string $name): string
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->getRejectedValuesKeyHeaders(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => $name,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code'], $collection['body']['message'] ?? '');
+
+        return $collection['body']['$id'];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function createRejectedValuesRecord(string $databaseId, string $collectionId, array $data): string
+    {
+        $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getRejectedValuesKeyHeaders(), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => $data,
+        ]);
+        $this->assertSame(201, $record['headers']['status-code'], $record['body']['message'] ?? '');
+
+        return $record['body']['$id'];
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return array<string, mixed>
+     */
+    private function listRejectedValues(string $databaseId, string $collectionId, array $queries): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => $queries,
+        ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getRejectedValuesKeyHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    public function testBulkUpdateIntoAUniqueIndexIsAConflict(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $collectionId = $this->createRejectedValuesCollection($databaseId, 'bulkUnique');
+
+        $created = $this->createAttribute($databaseId, $collectionId, 'string', [
+            'key' => 'handle',
+            'size' => 64,
+            'required' => true,
+        ]);
+        $this->assertSame(202, $created['headers']['status-code'], $created['body']['message'] ?? '');
+        $this->waitForAttribute($databaseId, $collectionId, 'handle');
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $collectionId), $this->getRejectedValuesKeyHeaders(), [
+            'key' => 'uniqueHandle',
+            'type' => 'unique',
+            $this->getIndexAttributesParam() => ['handle'],
+        ]);
+        $this->assertSame(202, $index['headers']['status-code'], $index['body']['message'] ?? '');
+        $this->waitForIndex($databaseId, $collectionId, 'uniqueHandle');
+
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['handle' => 'first']);
+        $this->createRejectedValuesRecord($databaseId, $collectionId, ['handle' => 'second']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId), $this->getRejectedValuesKeyHeaders(), [
+            'data' => ['handle' => 'same'],
+            'queries' => [Query::equal('handle', ['first', 'second'])->toString()],
+        ]);
+
+        $this->assertSame(409, $response['headers']['status-code'], $response['body']['message'] ?? '');
+        $this->assertSame(
+            $this->getRecordResource() === 'rows' ? Exception::ROW_UNIQUE_CONSTRAINT_VIOLATION : Exception::DOCUMENT_UNIQUE_CONSTRAINT_VIOLATION,
+            $response['body']['type'],
+        );
+
+        $unchanged = $this->listRejectedValues($databaseId, $collectionId, [Query::equal('handle', ['first', 'second'])->toString()]);
+        $this->assertSame(200, $unchanged['headers']['status-code']);
+        $this->assertSame(2, $unchanged['body']['total'], 'A rejected bulk update must not change any record');
+    }
+
+    private const int TOTALS_PAGE_SIZE = 2;
+
+    public function testTotalCountsGroups(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $groups = \count(\array_unique($this->seedVisibleToCaller()->labels()));
+        $queries = [
+            Query::groupBy(['label'])->toString(),
+            Query::count('*', 'rowCount')->toString(),
+        ];
+
+        $this->assertTotalMatchesRows($fixture->databaseId, $fixture->ordersId, $queries, $groups, 'Groups by label');
+
+        $paged = [...$queries, Query::limit(1)->toString(), Query::offset(1)->toString()];
+
+        $cached = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($fixture->databaseId, $fixture->ordersId), $this->callerHeaders(), [
+            'queries' => $paged,
+            'ttl' => 60,
+        ]);
+        $this->assertSame(200, $cached['headers']['status-code']);
+        $this->assertSame($groups, $cached['body']['total'], 'Total of a cached grouped list');
+
+        $posted = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($fixture->databaseId, $fixture->ordersId) . '/query', $this->callerHeaders(), [
+            'queries' => $paged,
+        ]);
+        $this->assertSame(200, $posted['headers']['status-code']);
+        $this->assertSame($groups, $posted['body']['total'], 'Total of a grouped query');
+    }
+
+    public function testTotalCountsDistinctRows(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+
+        $this->assertTotalMatchesRows($fixture->databaseId, $fixture->ordersId, [
+            Query::select(['label'])->toString(),
+            Query::distinct()->toString(),
+        ], \count(\array_unique($this->seedVisibleToCaller()->labels())), 'Distinct labels');
+    }
+
+    public function testTotalOfAnUngroupedAggregateIsOne(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+
+        $this->assertTotalMatchesRows($fixture->databaseId, $fixture->ordersId, [
+            Query::count('*', 'rowCount')->toString(),
+            Query::sum('amount', 'amountSum')->toString(),
+        ], 1, 'Ungrouped aggregate');
+    }
+
+    public function testTotalCountsLeftJoinGroups(): void
+    {
+        if (!$this->getSupportForJoins() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support join or aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+
+        $this->assertTotalMatchesRows($fixture->databaseId, $fixture->customersId, [
+            Join::Left->query($fixture->ordersId, 'ord')->toString(),
+            Query::groupBy(['ord.label'])->toString(),
+            Query::count('*', 'rowCount')->toString(),
+        ], \count(Summary::byLabel(Join::Left->pairs($seed->customers, $seed->orders))), 'Groups of the left join by label');
+    }
+
+    public function testTotalCountsFanOutJoinRows(): void
+    {
+        if (!$this->getSupportForJoins() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support join or aggregation queries');
+        }
+
+        $fixture = $this->setupRestrictedOrdersFixture();
+        $seed = $this->seedVisibleToCaller();
+        $pairs = Join::Inner->pairs($seed->customers, $seed->orders);
+        $join = Join::Inner->query($fixture->ordersId, 'ord')->toString();
+
+        $this->assertGreaterThan(\count(\array_unique(\array_map(static fn (Pair $pair): string => $pair->customer->id, $pairs))), \count($pairs), 'The join fans a customer out to several orders');
+
+        $rows = $this->assertTotalMatchesRows($fixture->databaseId, $fixture->customersId, [
+            $join,
+            Query::select(['name', 'ord.amount'])->toString(),
+        ], \count($pairs), 'Rows of the fan-out join');
+        $this->assertPairRows($pairs, $rows, 'Rows of the fan-out join');
+
+        $names = \array_unique(\array_map(static fn (Pair $pair): string => $pair->customer->name, $pairs));
+        $distinct = $this->assertTotalMatchesRows($fixture->databaseId, $fixture->customersId, [
+            $join,
+            Query::select(['name'])->toString(),
+            Query::distinct()->toString(),
+        ], \count($names), 'Distinct customers of the fan-out join');
+        $this->assertSame($this->sortedStrings($names), $this->sortedStrings(\array_column($distinct, 'name')));
+    }
+
+    public function testTotalOfAnUnlimitedReadCountsPastTheDefaultPage(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $labelsId = $this->createSeedContainer($databaseId, 'totalLabels' . Id::unique(), false, [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+        ]);
+
+        if ($this->getSupportForAttributes()) {
+            $created = $this->createAttribute($databaseId, $labelsId, 'string', ['key' => 'label', 'size' => 32, 'required' => true]);
+            $this->assertSame(202, $created['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $labelsId, 'label');
+        }
+
+        $labels = APP_LIMIT_LIST_DEFAULT + 3;
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $labelsId), $this->apiKeyHeaders(), [
+            $this->getRecordResource() => \array_map(
+                static fn (int $index): array => ['$id' => "label{$index}", 'label' => "label{$index}"],
+                \range(1, $labels),
+            ),
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+
+        $reads = [
+            'Groups by label' => [Query::groupBy(['label'])->toString(), Query::count('*', 'rowCount')->toString()],
+            'Distinct labels' => [Query::select(['label'])->toString(), Query::distinct()->toString()],
+        ];
+
+        foreach ($reads as $message => $queries) {
+            $unlimited = $this->queryRecords($databaseId, $labelsId, $queries);
+            $this->assertSame(200, $unlimited['headers']['status-code'], $message);
+            $this->assertCount(APP_LIMIT_LIST_DEFAULT, $unlimited['body'][$this->getRecordResource()], "{$message}: an unlimited read returns the default page");
+            $this->assertSame($labels, $unlimited['body']['total'], "{$message}: total of a full default page");
+        }
+    }
+
+    /**
+     * @param list<string> $queries
+     * @return list<array<string, mixed>> The rows of the whole read
+     */
+    private function assertTotalMatchesRows(string $databaseId, string $containerId, array $queries, int $expected, string $message): array
+    {
+        $whole = $this->queryRecords($databaseId, $containerId, [...$queries, Query::limit(100)->toString()]);
+        $this->assertSame(200, $whole['headers']['status-code'], $message);
+        $rows = $whole['body'][$this->getRecordResource()];
+        $this->assertCount($expected, $rows, "{$message}: rows");
+        $this->assertSame($expected, $whole['body']['total'], "{$message}: total of the whole read");
+
+        $unlimited = $this->queryRecords($databaseId, $containerId, $queries);
+        $this->assertSame(200, $unlimited['headers']['status-code'], $message);
+        $this->assertCount(\min($expected, APP_LIMIT_LIST_DEFAULT), $unlimited['body'][$this->getRecordResource()], "{$message}: rows of the unlimited read");
+        $this->assertSame($expected, $unlimited['body']['total'], "{$message}: total of the unlimited read");
+
+        $paged = 0;
+        for ($offset = 0; $offset < $expected + self::TOTALS_PAGE_SIZE; $offset += self::TOTALS_PAGE_SIZE) {
+            $page = $this->queryRecords($databaseId, $containerId, [
+                ...$queries,
+                Query::limit(self::TOTALS_PAGE_SIZE)->toString(),
+                Query::offset($offset)->toString(),
+            ]);
+            $this->assertSame(200, $page['headers']['status-code'], $message);
+            $this->assertSame($expected, $page['body']['total'], "{$message}: total of the page at offset {$offset}");
+            $paged += \count($page['body'][$this->getRecordResource()]);
+        }
+        $this->assertSame($expected, $paged, "{$message}: rows across pages");
+
+        return $rows;
+    }
+
+    public function testIncrementOfAMissingRecordNamesTheRecord(): void
+    {
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('incrementMissingRecord');
+
+        foreach (['increment', 'decrement'] as $direction) {
+            $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, 'missing') . '/count/' . $direction, $this->getErrorMessagesHeaders(), [
+                'value' => 1,
+            ]);
+
+            $this->assertSame(404, $response['headers']['status-code'], $direction);
+            $this->assertSame($this->isTablesAPI() ? Exception::ROW_NOT_FOUND : Exception::DOCUMENT_NOT_FOUND, $response['body']['type'], $direction);
+            $this->assertSame($this->getRecordNoun() . " with the requested ID 'missing' could not be found.", $response['body']['message'], $direction);
+        }
+    }
+
+    public function testIncrementOfARowTheCallerCannotReadLooksLikeAMissingRow(): void
+    {
+        if ($this->getSide() !== 'client') {
+            $this->markTestSkipped('Needs a caller bound by row permissions');
+        }
+
+        $headers = $this->getErrorMessagesHeaders();
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('incrementUnreadable', [Permission::create(Role::any())], true);
+        $hiddenId = $this->createErrorMessagesRecord($databaseId, $collectionId, ['count' => 1], []);
+        $callerHeaders = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $fields = $this->getSupportForAttributes() ? ['nope', 'count'] : ['count'];
+        foreach ($fields as $field) {
+            foreach (['increment', 'decrement'] as $direction) {
+                $responses = [];
+                foreach (['missing' => Id::unique(), 'unreadable' => $hiddenId] as $case => $recordId) {
+                    $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, $recordId) . '/' . $field . '/' . $direction, $callerHeaders, [
+                        'value' => 1,
+                    ]);
+                    $responses[$case] = [
+                        $response['headers']['status-code'],
+                        $response['body']['type'] ?? null,
+                        \str_replace($recordId, '{id}', $response['body']['message'] ?? ''),
+                    ];
+                }
+
+                $this->assertSame([404, $this->isTablesAPI() ? Exception::ROW_NOT_FOUND : Exception::DOCUMENT_NOT_FOUND, $this->getRecordNoun() . " with the requested ID '{id}' could not be found."], $responses['missing'], "{$direction} {$field}");
+                $this->assertSame($responses['missing'], $responses['unreadable'], "{$direction} {$field}: a row the caller cannot read answers as a missing row");
+            }
+        }
+
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $hiddenId), $headers);
+        $this->assertSame(1, $stored['body']['count'], 'the hidden row is left unchanged');
+    }
+
+    public function testIncrementOfAMissingFieldNamesTheField(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('incrementMissingField');
+        $recordId = $this->createErrorMessagesRecord($databaseId, $collectionId, ['count' => 1]);
+
+        foreach (['increment', 'decrement'] as $direction) {
+            $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, $recordId) . '/nope/' . $direction, $this->getErrorMessagesHeaders(), [
+                'value' => 1,
+            ]);
+
+            $this->assertSame(404, $response['headers']['status-code'], $direction);
+            $this->assertSame($this->isTablesAPI() ? Exception::COLUMN_NOT_FOUND : Exception::ATTRIBUTE_NOT_FOUND, $response['body']['type'], $direction);
+            $this->assertSame(($this->isTablesAPI() ? 'Column' : 'Attribute') . " with the requested key 'nope' could not be found.", $response['body']['message'], $direction);
+        }
+    }
+
+    public function testIncrementPastItsBoundNamesTheField(): void
+    {
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('incrementPastBound');
+        $url = $this->getRecordUrl($databaseId, $collectionId, $this->createErrorMessagesRecord($databaseId, $collectionId, ['count' => 5]));
+        $field = $this->isTablesAPI() ? 'Column' : 'Attribute';
+
+        $increased = $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $this->getErrorMessagesHeaders(), [
+            'value' => 1,
+            'max' => 5,
+        ]);
+        $this->assertSame(400, $increased['headers']['status-code']);
+        $this->assertSame($field . ' "count" has reached the maximum value of 5', $increased['body']['message']);
+
+        $decreased = $this->client->call(Client::METHOD_PATCH, $url . '/count/decrement', $this->getErrorMessagesHeaders(), [
+            'value' => 6,
+            'min' => 0,
+        ]);
+        $this->assertSame(400, $decreased['headers']['status-code']);
+        $this->assertSame($field . ' "count" has reached the minimum value of 0', $decreased['body']['message']);
+    }
+
+    public function testCommittedIncrementOfANonNumericFieldNamesTheField(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('committedIncrementNonNumeric');
+        $headers = $this->getErrorMessagesHeaders();
+
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId) . '/string', $headers, [
+            'key' => 'label',
+            'size' => 32,
+            'required' => false,
+        ]);
+        $this->assertSame(202, $attribute['headers']['status-code'], $attribute['body']['message'] ?? '');
+        $this->waitForAttribute($databaseId, $collectionId, 'label');
+        $recordId = $this->createErrorMessagesRecord($databaseId, $collectionId, ['count' => 1, 'label' => 'one']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [[
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $collectionId,
+                'action' => 'increment',
+                $this->getRecordIdParam() => $recordId,
+                'data' => [($this->isTablesAPI() ? 'column' : 'attribute') => 'label', 'value' => 1],
+            ]],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code'], \json_encode($staged['body']) ?: '');
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertSame(400, $commit['headers']['status-code'], \json_encode($commit['body']) ?: '');
+        $this->assertSame(($this->isTablesAPI() ? 'Column' : 'Attribute') . ' "label" is not a number', $commit['body']['message']);
+    }
+
+    public function testIndexLengthPastTheFieldSizeNamesBothSizes(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('indexLengthPastSize');
+        $headers = $this->getErrorMessagesHeaders();
+
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId) . '/string', $headers, [
+            'key' => 'title',
+            'size' => 64,
+            'required' => false,
+        ]);
+        $this->assertSame(202, $attribute['headers']['status-code'], $attribute['body']['message'] ?? '');
+        $this->waitForAttribute($databaseId, $collectionId, 'title');
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $collectionId), $headers, [
+            'key' => 'byTitle',
+            'type' => 'key',
+            $this->getIndexAttributesParam() => ['title'],
+            'lengths' => [65],
+        ]);
+
+        $this->assertSame(400, $index['headers']['status-code'], \json_encode($index['body']) ?: '');
+        $this->assertStringEndsWith('Index length 65 is larger than the size for title: 64', $index['body']['message']);
+    }
+
+    public function testBulkCreateOfAnExistingIdNamesTheId(): void
+    {
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('bulkCreateExisting');
+        $existingId = $this->createErrorMessagesRecord($databaseId, $collectionId, ['count' => 1]);
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getErrorMessagesHeaders(), [
+            $this->getRecordResource() => [
+                ['$id' => Id::unique(), 'count' => 2],
+                ['$id' => $existingId, 'count' => 3],
+            ],
+        ]);
+
+        $this->assertSame(409, $response['headers']['status-code'], \json_encode($response['body']) ?: '');
+        $this->assertSame($this->isTablesAPI() ? Exception::ROW_ALREADY_EXISTS : Exception::DOCUMENT_ALREADY_EXISTS, $response['body']['type']);
+        $this->assertStringStartsWith($this->getRecordNoun() . " with the requested ID '{$existingId}' already exists.", $response['body']['message']);
+    }
+
+    public function testBulkCreatePastTheQueryValuesLimitNamesTheExistingId(): void
+    {
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection('bulkCreateLargeExisting');
+        $existingId = $this->createErrorMessagesRecord($databaseId, $collectionId, ['count' => 1]);
+
+        $records = [];
+        for ($i = 0; $i < APP_DATABASE_QUERY_MAX_VALUES; $i++) {
+            $records[] = ['$id' => Id::unique(), 'count' => $i];
+        }
+        $records[] = ['$id' => $existingId, 'count' => 0];
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getErrorMessagesHeaders(), [
+            $this->getRecordResource() => $records,
+        ]);
+
+        $this->assertSame(409, $response['headers']['status-code'], \json_encode($response['body']) ?: '');
+        $this->assertSame($this->isTablesAPI() ? Exception::ROW_ALREADY_EXISTS : Exception::DOCUMENT_ALREADY_EXISTS, $response['body']['type']);
+        $this->assertStringStartsWith($this->getRecordNoun() . " with the requested ID '{$existingId}' already exists.", $response['body']['message']);
+    }
+
+    public function testBulkCreateOfARepeatedIdNamesTheId(): void
+    {
+        $this->assertBulkWriteOfARepeatedIdNamesTheId(Client::METHOD_POST, 'bulkCreateRepeated');
+    }
+
+    public function testBulkUpsertOfARepeatedIdNamesTheId(): void
+    {
+        $this->assertBulkWriteOfARepeatedIdNamesTheId(Client::METHOD_PUT, 'bulkUpsertRepeated');
+    }
+
+    private function assertBulkWriteOfARepeatedIdNamesTheId(string $method, string $name): void
+    {
+        [$databaseId, $collectionId] = $this->createErrorMessagesCollection($name);
+        $repeatedId = Id::unique();
+
+        $response = $this->client->call($method, $this->getRecordUrl($databaseId, $collectionId), $this->getErrorMessagesHeaders(), [
+            $this->getRecordResource() => [
+                ['$id' => $repeatedId, 'count' => 1],
+                ['$id' => $repeatedId, 'count' => 2],
+            ],
+        ]);
+
+        $this->assertSame(409, $response['headers']['status-code'], \json_encode($response['body']) ?: '');
+        $this->assertSame($this->isTablesAPI() ? Exception::ROW_ALREADY_EXISTS : Exception::DOCUMENT_ALREADY_EXISTS, $response['body']['type']);
+        $this->assertStringStartsWith($this->getRecordNoun() . " with the requested ID '{$repeatedId}' already exists.", $response['body']['message']);
+    }
+
+    /**
+     * @param list<string>|null $permissions
+     * @return array{string, string}
+     */
+    private function createErrorMessagesCollection(string $name, ?array $permissions = null, bool $documentSecurity = false): array
+    {
+        $headers = $this->getErrorMessagesHeaders();
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => $name,
+        ]);
+        $this->assertSame(201, $database['headers']['status-code'], $database['body']['message'] ?? '');
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($database['body']['$id']), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => $name,
+            'permissions' => $permissions ?? [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+            ],
+            $this->getSecurityParam() => $documentSecurity,
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code'], $collection['body']['message'] ?? '');
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($database['body']['$id'], $collection['body']['$id']) . '/integer', $headers, [
+                'key' => 'count',
+                'required' => true,
+            ]);
+            $this->assertSame(202, $attribute['headers']['status-code'], $attribute['body']['message'] ?? '');
+            $this->waitForAttribute($database['body']['$id'], $collection['body']['$id'], 'count');
+        }
+
+        return [$database['body']['$id'], $collection['body']['$id']];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @param list<string>|null $permissions
+     */
+    private function createErrorMessagesRecord(string $databaseId, string $collectionId, array $data, ?array $permissions = null): string
+    {
+        $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getErrorMessagesHeaders(), \array_filter([
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => $data,
+            'permissions' => $permissions,
+        ], static fn (mixed $value): bool => $value !== null));
+        $this->assertSame(201, $record['headers']['status-code'], $record['body']['message'] ?? '');
+
+        return $record['body']['$id'];
+    }
+
+    private function isTablesAPI(): bool
+    {
+        return $this->getRecordResource() === 'rows';
+    }
+
+    private function getRecordNoun(): string
+    {
+        return $this->isTablesAPI() ? 'Row' : 'Document';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getErrorMessagesHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    public function testCreateUniqueIndexOnRelationship(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $ordersId = $this->relationshipIndexCreateContainer($databaseId, 'Orders');
+        $linesId = $this->relationshipIndexCreateContainer($databaseId, 'Lines');
+
+        $this->relationshipIndexCreateString($databaseId, $ordersId, 'name', true);
+        $this->relationshipIndexCreateString($databaseId, $linesId, 'sku', true);
+        $this->relationshipIndexCreateRelationship($databaseId, $linesId, $ordersId, RelationshipType::ManyToOne, 'order');
+
+        $this->waitForAttribute($databaseId, $ordersId, 'name');
+        $this->waitForAttribute($databaseId, $linesId, 'sku');
+        $this->waitForAttribute($databaseId, $linesId, 'order');
+
+        $orderA = $this->relationshipIndexCreateRecord($databaseId, $ordersId, ['name' => 'A']);
+        $orderB = $this->relationshipIndexCreateRecord($databaseId, $ordersId, ['name' => 'B']);
+        $this->assertSame(201, $orderA['headers']['status-code'], 'order A is created');
+        $this->assertSame(201, $orderB['headers']['status-code'], 'order B is created');
+
+        $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_sku', IndexType::Unique, ['order', 'sku']);
+        $this->assertSame(202, $index['headers']['status-code'], 'a unique index may cover a many-to-one relationship, which stores its column on the child: ' . ($index['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $linesId, 'order_sku');
+
+        $first = $this->relationshipIndexCreateRecord($databaseId, $linesId, ['order' => $orderA['body']['$id'], 'sku' => 'apple']);
+        $this->assertSame(201, $first['headers']['status-code'], 'the first line for order A and apple is created: ' . ($first['body']['message'] ?? ''));
+
+        $duplicate = $this->relationshipIndexCreateRecord($databaseId, $linesId, ['order' => $orderA['body']['$id'], 'sku' => 'apple']);
+        $this->assertSame(409, $duplicate['headers']['status-code'], 'a second line for order A and apple breaks the unique index');
+        $this->assertSame($this->getUniqueConstraintException(), $duplicate['body']['type'], 'the duplicate line reports a unique constraint violation');
+
+        $otherOrder = $this->relationshipIndexCreateRecord($databaseId, $linesId, ['order' => $orderB['body']['$id'], 'sku' => 'apple']);
+        $this->assertSame(201, $otherOrder['headers']['status-code'], 'apple on order B is a different pair: ' . ($otherOrder['body']['message'] ?? ''));
+
+        $otherSku = $this->relationshipIndexCreateRecord($databaseId, $linesId, ['order' => $orderA['body']['$id'], 'sku' => 'pear']);
+        $this->assertSame(201, $otherSku['headers']['status-code'], 'pear on order A is a different pair: ' . ($otherSku['body']['message'] ?? ''));
+    }
+
+    public function testCreateIndexOnRelationshipWithoutColumn(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $authorsId = $this->relationshipIndexCreateContainer($databaseId, 'Authors');
+        $booksId = $this->relationshipIndexCreateContainer($databaseId, 'Books');
+        $tagsId = $this->relationshipIndexCreateContainer($databaseId, 'Tags');
+        $shelvesId = $this->relationshipIndexCreateContainer($databaseId, 'Shelves');
+        $peopleId = $this->relationshipIndexCreateContainer($databaseId, 'People');
+        $passportsId = $this->relationshipIndexCreateContainer($databaseId, 'Passports');
+
+        $this->relationshipIndexCreateString($databaseId, $booksId, 'title', false);
+        $this->relationshipIndexCreateRelationship($databaseId, $authorsId, $booksId, RelationshipType::OneToMany, 'books');
+        $this->relationshipIndexCreateRelationship($databaseId, $booksId, $tagsId, RelationshipType::ManyToMany, 'tags');
+        $this->relationshipIndexCreateRelationship($databaseId, $booksId, $shelvesId, RelationshipType::ManyToOne, 'shelf', 'books');
+        $this->relationshipIndexCreateRelationship($databaseId, $peopleId, $passportsId, RelationshipType::OneToOne, 'passport', 'person');
+
+        $this->waitForAttribute($databaseId, $authorsId, 'books');
+        $this->waitForAttribute($databaseId, $booksId, 'title');
+        $this->waitForAttribute($databaseId, $booksId, 'tags');
+        $this->waitForAttribute($databaseId, $booksId, 'shelf');
+        $this->waitForAttribute($databaseId, $shelvesId, 'books');
+        $this->waitForAttribute($databaseId, $peopleId, 'passport');
+        $this->waitForAttribute($databaseId, $passportsId, 'person');
+
+        $oneToManyParent = $this->relationshipIndexCreateIndex($databaseId, $authorsId, 'parent_index', IndexType::Key, ['books']);
+        $this->assertSame(400, $oneToManyParent['headers']['status-code'], 'the parent of a one-to-many relationship stores no column to index');
+        $this->assertSame($this->relationshipIndexInvalidException(), $oneToManyParent['body']['type'], 'indexing the parent of a one-to-many relationship reports an invalid index');
+        $this->assertStringContainsString('books', $oneToManyParent['body']['message'], 'the rejection names the one-to-many relationship');
+
+        $manyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'junction_index', IndexType::Key, ['tags']);
+        $this->assertSame(400, $manyToMany['headers']['status-code'], 'a many-to-many relationship stores its links in a junction, not a column');
+        $this->assertSame($this->relationshipIndexInvalidException(), $manyToMany['body']['type'], 'indexing a many-to-many relationship reports an invalid index');
+        $this->assertStringContainsString('tags', $manyToMany['body']['message'], 'the rejection names the many-to-many relationship');
+
+        $trailingManyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'composite_index', IndexType::Key, ['title', 'tags']);
+        $this->assertSame(400, $trailingManyToMany['headers']['status-code'], 'a many-to-many relationship is rejected in any position of a multi-key index');
+        $this->assertSame($this->relationshipIndexInvalidException(), $trailingManyToMany['body']['type'], 'a many-to-many relationship after another key reports an invalid index');
+        $this->assertStringContainsString('tags', $trailingManyToMany['body']['message'], 'the rejection names the trailing many-to-many relationship');
+
+        $manyToOneChild = $this->relationshipIndexCreateIndex($databaseId, $shelvesId, 'child_index', IndexType::Key, ['books']);
+        $this->assertSame(400, $manyToOneChild['headers']['status-code'], 'the child of a two-way many-to-one relationship stores no column to index');
+        $this->assertSame($this->relationshipIndexInvalidException(), $manyToOneChild['body']['type'], 'indexing the child of a two-way many-to-one relationship reports an invalid index');
+        $this->assertStringContainsString('books', $manyToOneChild['body']['message'], 'the rejection names the many-to-one relationship');
+
+        $oneToOneChild = $this->relationshipIndexCreateIndex($databaseId, $passportsId, 'person_key', IndexType::Key, ['person'], [OrderDirection::Desc]);
+        $this->assertSame(202, $oneToOneChild['headers']['status-code'], 'the child of a two-way one-to-one relationship stores a column to index: ' . ($oneToOneChild['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $passportsId, 'person_key');
+    }
+
+    public function testDeleteRelationshipRemovesItsIndexes(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $authorsId = $this->relationshipIndexCreateContainer($databaseId, 'Authors');
+        $booksId = $this->relationshipIndexCreateContainer($databaseId, 'Books');
+        $publishersId = $this->relationshipIndexCreateContainer($databaseId, 'Publishers');
+
+        $this->relationshipIndexCreateString($databaseId, $booksId, 'title', false);
+        $this->relationshipIndexCreateRelationship($databaseId, $authorsId, $booksId, RelationshipType::OneToMany, 'books', 'author');
+        $this->relationshipIndexCreateRelationship($databaseId, $booksId, $publishersId, RelationshipType::ManyToOne, 'publisher');
+
+        $this->waitForAttribute($databaseId, $authorsId, 'books');
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+        $this->waitForAttribute($databaseId, $booksId, 'publisher');
+        $this->waitForAttribute($databaseId, $booksId, 'title');
+
+        $authorIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'author_key', IndexType::Key, ['author'], [OrderDirection::Desc]);
+        $this->assertSame(202, $authorIndex['headers']['status-code'], 'the child of a two-way one-to-many relationship stores a column to index: ' . ($authorIndex['body']['message'] ?? ''));
+        $publisherIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'publisher_key', IndexType::Unique, ['publisher'], [OrderDirection::Desc]);
+        $this->assertSame(202, $publisherIndex['headers']['status-code'], 'the child of a many-to-one relationship stores a column to index: ' . ($publisherIndex['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $booksId, 'author_key');
+        $this->waitForIndex($databaseId, $booksId, 'publisher_key');
+
+        $books = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $authorsId, '', 'books'), $this->getServerHeaders());
+        $this->assertSame(204, $books['headers']['status-code'], 'the one-to-many relationship is deleted from its parent side');
+        $this->relationshipIndexWaitForPrune($databaseId, $booksId, 'author', 'author_key');
+
+        $publisher = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $booksId, '', 'publisher'), $this->getServerHeaders());
+        $this->assertSame(204, $publisher['headers']['status-code'], 'the many-to-one relationship is deleted');
+        $this->relationshipIndexWaitForPrune($databaseId, $booksId, 'publisher', 'publisher_key');
+
+        $titleIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'publisher_key', IndexType::Unique, ['title']);
+        $this->assertSame(202, $titleIndex['headers']['status-code'], 'the key of a pruned index is free to reuse: ' . ($titleIndex['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $booksId, 'publisher_key');
+
+        foreach (['Dune', 'Emma'] as $title) {
+            $book = $this->relationshipIndexCreateRecord($databaseId, $booksId, ['title' => $title]);
+            $this->assertSame(201, $book['headers']['status-code'], "the book {$title} is created: " . ($book['body']['message'] ?? ''));
+        }
+
+        $duplicate = $this->relationshipIndexCreateRecord($databaseId, $booksId, ['title' => 'Dune']);
+        $this->assertSame(409, $duplicate['headers']['status-code'], 'the reused unique index rejects a second Dune');
+        $this->assertSame($this->getUniqueConstraintException(), $duplicate['body']['type'], 'the second Dune reports a unique constraint violation');
+    }
+
+    public function testDeleteRelationshipDropsUniqueAndDuplicateIndexes(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $ordersId = $this->relationshipIndexCreateContainer($databaseId, 'Orders');
+        $linesId = $this->relationshipIndexCreateContainer($databaseId, 'Lines');
+
+        $this->relationshipIndexCreateString($databaseId, $linesId, 'sku', false);
+        $this->relationshipIndexCreateRelationship($databaseId, $linesId, $ordersId, RelationshipType::ManyToOne, 'order');
+
+        $this->waitForAttribute($databaseId, $linesId, 'sku');
+        $this->waitForAttribute($databaseId, $linesId, 'order');
+
+        foreach ([
+            ['order_sku_unique', IndexType::Unique, ['order', 'sku'], []],
+            ['order_sku_key', IndexType::Key, ['order', 'sku'], [OrderDirection::Desc, OrderDirection::Asc]],
+            ['sku_key', IndexType::Key, ['sku'], []],
+        ] as [$key, $type, $attributes, $orders]) {
+            $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, $key, $type, $attributes, $orders);
+            $this->assertSame(202, $index['headers']['status-code'], "the {$type->value} index {$key} is created: " . ($index['body']['message'] ?? ''));
+            $this->waitForIndex($databaseId, $linesId, $key);
+        }
+
+        $order = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $linesId, '', 'order'), $this->getServerHeaders());
+        $this->assertSame(204, $order['headers']['status-code'], 'the many-to-one relationship is deleted');
+        $this->relationshipIndexWaitForPrune($databaseId, $linesId, 'order', 'order_sku_unique');
+
+        $attributesParam = $this->getIndexAttributesParam();
+        $this->assertEventually(function () use ($databaseId, $linesId, $attributesParam): void {
+            $indexes = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $linesId), $this->getServerHeaders());
+            $this->assertSame(200, $indexes['headers']['status-code'], "the indexes of {$linesId} are listed");
+
+            $definitions = \array_map(
+                static fn (array $index): array => [$index['type'], $index[$attributesParam]],
+                $indexes['body']['indexes'],
+            );
+            $this->assertSame([[IndexType::Key->value, ['sku']]], $definitions, 'the unique index is dropped rather than shrunk, and the shrunk key index leaves exactly one key index on sku');
+        }, 120000, 500);
+
+        foreach (['first', 'second'] as $line) {
+            $record = $this->relationshipIndexCreateRecord($databaseId, $linesId, ['sku' => 'apple']);
+            $this->assertSame(201, $record['headers']['status-code'], "the {$line} apple line is created because no unique index on sku is left: " . ($record['body']['message'] ?? ''));
+        }
+    }
+
+    public function testDeleteRelatedCollectionRemovesRelationshipIndexes(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $ordersId = $this->relationshipIndexCreateContainer($databaseId, 'Orders');
+        $linesId = $this->relationshipIndexCreateContainer($databaseId, 'Lines');
+
+        $this->relationshipIndexCreateString($databaseId, $linesId, 'sku', false);
+        $this->relationshipIndexCreateRelationship($databaseId, $linesId, $ordersId, RelationshipType::ManyToOne, 'order');
+
+        $this->waitForAttribute($databaseId, $linesId, 'sku');
+        $this->waitForAttribute($databaseId, $linesId, 'order');
+
+        $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_key', IndexType::Key, ['order'], [OrderDirection::Desc]);
+        $this->assertSame(202, $index['headers']['status-code'], 'the parent of a many-to-one relationship stores a column to index: ' . ($index['body']['message'] ?? ''));
+        $composite = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_sku', IndexType::Key, ['order', 'sku']);
+        $this->assertSame(202, $composite['headers']['status-code'], 'a relationship may lead a composite index: ' . ($composite['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $linesId, 'order_key');
+        $this->waitForIndex($databaseId, $linesId, 'order_sku');
+
+        $orders = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $ordersId), $this->getServerHeaders());
+        $this->assertSame(204, $orders['headers']['status-code'], 'the related ' . $this->relationshipIndexContainerNoun() . ' is deleted');
+
+        $this->relationshipIndexWaitForPrune($databaseId, $linesId, 'order', 'order_key');
+
+        $this->assertEventually(function () use ($databaseId, $linesId): void {
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $linesId, 'order_sku'), $this->getServerHeaders());
+            $this->assertSame(200, $index['headers']['status-code'], 'the composite index outlives the relationship it covered');
+            $this->assertSame(['sku'], $index['body'][$this->getIndexAttributesParam()], 'the composite index keeps only the attributes that still exist');
+        }, 120000, 500);
+    }
+
+    public function testDeleteSelfReferencingRelationshipRemovesItsIndex(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $peopleId = $this->relationshipIndexCreateContainer($databaseId, 'People');
+
+        $this->relationshipIndexCreateRelationship($databaseId, $peopleId, $peopleId, RelationshipType::OneToOne, 'partner', 'partnerOf');
+
+        $this->waitForAttribute($databaseId, $peopleId, 'partner');
+        $this->waitForAttribute($databaseId, $peopleId, 'partnerOf');
+
+        $index = $this->relationshipIndexCreateIndex($databaseId, $peopleId, 'partner_index', IndexType::Key, ['partner', 'partnerOf']);
+        $this->assertSame(202, $index['headers']['status-code'], 'both sides of a self-referencing two-way one-to-one relationship store a column to index: ' . ($index['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $peopleId, 'partner_index');
+
+        $partner = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $peopleId, '', 'partner'), $this->getServerHeaders());
+        $this->assertSame(204, $partner['headers']['status-code'], 'the self-referencing relationship is deleted from its parent side');
+        $this->relationshipIndexWaitForPrune($databaseId, $peopleId, 'partner', 'partner_index');
+
+        $partnerOf = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $peopleId, '', 'partnerOf'), $this->getServerHeaders());
+        $this->assertSame(404, $partnerOf['headers']['status-code'], 'the two-way side partnerOf is removed with its parent');
+    }
+
+    private function relationshipIndexWaitForPrune(string $databaseId, string $containerId, string $key, string $indexKey): void
+    {
+        $this->assertEventually(function () use ($databaseId, $containerId, $key, $indexKey): void {
+            $indexes = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId), $this->getServerHeaders());
+            $this->assertSame(200, $indexes['headers']['status-code'], "the indexes of {$containerId} are listed");
+            $this->assertNotContains($indexKey, \array_column($indexes['body']['indexes'], 'key'), "the index {$indexKey} on the removed relationship {$key} is pruned");
+
+            $relationship = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $containerId, '', $key), $this->getServerHeaders());
+            $this->assertSame(404, $relationship['headers']['status-code'], "the relationship {$key} is removed from {$containerId}");
+        }, 120000, 500);
+    }
+
+    private function relationshipIndexSkipUnlessSupported(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        if ($this->getSide() !== 'server') {
+            $this->markTestSkipped('Schema changes need an API key');
+        }
+    }
+
+    private function relationshipIndexInvalidException(): string
+    {
+        return $this->getSchemaResource() === 'columns'
+            ? Exception::COLUMN_INDEX_INVALID
+            : Exception::INDEX_INVALID;
+    }
+
+    private function relationshipIndexContainerNoun(): string
+    {
+        return $this->getSchemaResource() === 'columns' ? 'table' : 'collection';
+    }
+
+    private function relationshipIndexCreateContainer(string $databaseId, string $name): string
+    {
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->getServerHeaders(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => $name,
+        ]);
+        $this->assertSame(201, $container['headers']['status-code'], "{$name} is created: " . ($container['body']['message'] ?? ''));
+
+        return $container['body']['$id'];
+    }
+
+    private function relationshipIndexCreateString(string $databaseId, string $containerId, string $key, bool $required): void
+    {
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, ColumnType::String->value), $this->getServerHeaders(), [
+            'key' => $key,
+            'size' => 64,
+            'required' => $required,
+        ]);
+        $this->assertSame(202, $attribute['headers']['status-code'], "{$key} is created: " . ($attribute['body']['message'] ?? ''));
+    }
+
+    private function relationshipIndexCreateRelationship(string $databaseId, string $containerId, string $relatedId, RelationshipType $type, string $key, ?string $twoWayKey = null): void
+    {
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, ColumnType::Relationship->value), $this->getServerHeaders(), \array_filter([
+            $this->getRelatedIdParam() => $relatedId,
+            'type' => $type->value,
+            'key' => $key,
+            'twoWay' => $twoWayKey !== null,
+            'twoWayKey' => $twoWayKey,
+        ], static fn (mixed $value): bool => $value !== null));
+        $this->assertSame(202, $relationship['headers']['status-code'], "the {$type->value} relationship {$key} is created: " . ($relationship['body']['message'] ?? ''));
+    }
+
+    /**
+     * @param list<string> $attributes
+     * @param list<OrderDirection> $orders
+     * @return array<string, mixed>
+     */
+    private function relationshipIndexCreateIndex(string $databaseId, string $containerId, string $key, IndexType $type, array $attributes, array $orders = []): array
+    {
+        return $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $this->getServerHeaders(), [
+            'key' => $key,
+            'type' => $type->value,
+            $this->getIndexAttributesParam() => $attributes,
+            'orders' => \array_map(static fn (OrderDirection $order): string => $order->value, $orders),
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function relationshipIndexCreateRecord(string $databaseId, string $containerId, array $data): array
+    {
+        return $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $this->getServerHeaders(), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => $data,
+        ]);
+    }
+
+    protected static string $sharedDatabaseId = '';
+
+    protected static string $sharedCollectionId = '';
+
+    protected static bool $sharedSetupDone = false;
+
+    /**
+     * Get or create a shared database for tests that don't need isolation
+     */
+    protected function getSharedDatabase(): string
+    {
+        if (!empty(self::$sharedDatabaseId)) {
+            return self::$sharedDatabaseId;
+        }
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'SharedTransactionTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        self::$sharedDatabaseId = $database['body']['$id'];
+        return self::$sharedDatabaseId;
+    }
+
+    /**
+     * Get or create a shared collection with a 'name' attribute for tests
+     */
+    protected function getSharedCollection(): string
+    {
+        if (!empty(self::$sharedCollectionId)) {
+            return self::$sharedCollectionId;
+        }
+
+        $databaseId = $this->getSharedDatabase();
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'SharedTestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        self::$sharedCollectionId = $collection['body']['$id'];
+
+        // Create a standard 'name' attribute only if attributes are supported
+        if ($this->getSupportForAttributes()) {
+            $nameAttr = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, self::$sharedCollectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->assertEquals(202, $nameAttr['headers']['status-code']);
+
+            $this->waitForAllAttributes($databaseId, self::$sharedCollectionId);
+        }
+
+        return self::$sharedCollectionId;
+    }
+
+    /**
+     * Reset shared state after all tests
+     */
+    public static function tearDownAfterClass(): void
+    {
+        self::$sharedDatabaseId = '';
+        self::$sharedCollectionId = '';
+        self::$sharedSetupDone = false;
+        self::$permissionsDatabase = '';
+        parent::tearDownAfterClass();
+    }
+
+    protected function assertStagedWriteResponseSystemAttributes(array $body, bool $empty = false): void
+    {
+        $this->assertArrayHasKey('$sequence', $body, 'Staged write response should include $sequence for SDK model hydration.');
+        $this->assertArrayHasKey('$createdAt', $body, 'Staged write response should include $createdAt for SDK model hydration.');
+        $this->assertArrayHasKey('$updatedAt', $body, 'Staged write response should include $updatedAt for SDK model hydration.');
+        $this->assertIsString($body['$sequence']);
+        $this->assertIsString($body['$createdAt']);
+        $this->assertIsString($body['$updatedAt']);
+
+        if ($empty) {
+            $this->assertSame('', $body['$sequence']);
+            $this->assertSame('', $body['$createdAt']);
+            $this->assertSame('', $body['$updatedAt']);
+        }
+    }
+
+    /**
+     * Test creating a transaction
+     */
+    public function testCreate(): void
+    {
+        // Create database first
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'TransactionTestDatabase'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Test creating a transaction with default TTL
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertArrayHasKey('$id', $response['body']);
+        $this->assertArrayHasKey('status', $response['body']);
+        $this->assertArrayHasKey('operations', $response['body']);
+        $this->assertArrayHasKey('expiresAt', $response['body']);
+        $this->assertEquals('pending', $response['body']['status']);
+        $this->assertEquals(0, $response['body']['operations']);
+
+        $transactionId1 = $response['body']['$id'];
+
+        // Test creating a transaction with custom TTL
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'ttl' => 900
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals('pending', $response['body']['status']);
+
+        $expiresAt = new \DateTime($response['body']['expiresAt']);
+        $now = new \DateTime();
+        $diff = $expiresAt->getTimestamp() - $now->getTimestamp();
+        $this->assertGreaterThan(800, $diff);
+        $this->assertLessThan(1000, $diff);
+
+        $transactionId2 = $response['body']['$id'];
+
+        // Test invalid TTL values
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'ttl' => 30 // Below minimum
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'ttl' => 4000 // Above maximum
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    public function testListTransactionsWithCursor(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ] + $this->getHeaders();
+        $path = $this->getTransactionUrl();
+        $ids = [];
+        for ($i = 0; $i < 2; $i++) {
+            $created = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $ids[] = $created['body']['$id'];
+        }
+
+        $page = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [
+                Query::equal('$id', $ids)->toString(),
+                Query::cursorAfter(new Document(['$id' => $ids[0]]))->toString(),
+            ],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+        $this->assertSame([$ids[1]], \array_column($page['body']['transactions'], '$id'));
+
+        $missing = $this->client->call(Client::METHOD_GET, $path, $headers, [
+            'queries' => [Query::cursorBefore(new Document(['$id' => Id::unique()]))->toString()],
+        ]);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_CURSOR_NOT_FOUND, $missing['body']['type']);
+    }
+
+    public function testListTransactionsTotal(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl(), $headers, [
+            'total' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(1, $response['body']['total']);
+        $this->assertNotEmpty($response['body']['transactions']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl(), $headers, [
+            'total' => false,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertNotEmpty($response['body']['transactions']);
+    }
+
+    /**
+     * Test adding operations to a transaction
+     */
+    public function testCreateOperations(): void
+    {
+        // Create database first
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'TransactionOperationsTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Create a collection for testing
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TransactionOperationsTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        // Add attributes
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+
+            // Wait for attribute to be created
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Add valid operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'name' => 'Test Document 1'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc2',
+                    'data' => [
+                        'name' => 'Test Document 2'
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['operations']);
+
+        $stored = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), [
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($stored['body']['$updatedAt'], $response['body']['$updatedAt']);
+
+        // Test adding more operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'name' => 'Updated Document 1'
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(3, $response['body']['operations']);
+
+        // Test invalid database ID
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => 'invalid_database',
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code'], 'Invalid database should return 404. Got: ' . json_encode($response['body']));
+
+        // Test invalid collection ID
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => 'invalid_collection',
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+    }
+
+    /**
+     * Test committing a transaction
+     */
+    public function testCommit(): void
+    {
+        // Create database first
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'TransactionCommitTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create collection
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TransactionCommitTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        // Add attributes
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'name' => 'Test Document 1'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc2',
+                    'data' => [
+                        'name' => 'Test Document 2'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'name' => 'Updated Document 1'
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(3, $response['body']['operations']);
+
+        // Commit the transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('committed', $response['body']['status']);
+
+        // Verify documents were created
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $documents['headers']['status-code']);
+        $this->assertEquals(2, $documents['body']['total']);
+
+        // Verify the update was applied
+        $doc1Found = false;
+        foreach ($documents['body'][$this->getRecordResource()] as $doc) {
+            if ($doc['$id'] === 'doc1') {
+                $this->assertEquals('Updated Document 1', $doc['name']);
+                $doc1Found = true;
+            }
+        }
+        $this->assertTrue($doc1Found, 'Document doc1 should exist with updated name');
+
+        // Test committing already committed transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    /**
+     * Work after COMMIT (cache purges, queueing the cleanup of its logs) never turns a committed transaction into a
+     * failed one: the commit answers committed, its writes stay, and the transaction keeps reading as committed
+     * while the cleanup runs.
+     */
+    public function testACommittedTransactionStaysCommitted(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $keyHeaders, [
+            'databaseId' => Id::unique(),
+            'name' => 'CommittedTransactionDB',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CommittedTransaction',
+            'permissions' => [Permission::read(Role::any()), Permission::create(Role::any())],
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), $keyHeaders, [
+                'key' => 'name',
+                'size' => 64,
+                'required' => false,
+            ]);
+            $this->assertSame(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $keyHeaders);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $keyHeaders, [
+            'operations' => [[
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $collectionId,
+                'action' => 'create',
+                $this->getRecordIdParam() => 'committed',
+                'data' => ['name' => 'Committed'],
+            ]],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $keyHeaders, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code']);
+        $this->assertSame('committed', $commit['body']['status']);
+
+        $record = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'committed'), $keyHeaders);
+        $this->assertSame(200, $record['headers']['status-code']);
+
+        $deadline = \microtime(true) + 5;
+        do {
+            $read = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $keyHeaders);
+            $this->assertSame(200, $read['headers']['status-code']);
+            $this->assertSame('committed', $read['body']['status'], 'A committed transaction must never read as failed');
+            \usleep(500_000);
+        } while (\microtime(true) < $deadline);
+    }
+
+    /**
+     * `unique()` is stored as a generated ID, the one the create answered, not as that text.
+     */
+    public function testCreatesOfUniqueStoreTheirGeneratedId(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $answered = [];
+        foreach (['Unique route 1', 'Unique route 2'] as $name) {
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                $this->getRecordIdParam() => 'unique()',
+                'data' => ['name' => $name],
+                'transactionId' => $transactionId,
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+            $answered[$name] = $created['body']['$id'];
+        }
+
+        $operation = ['databaseId' => $databaseId, $this->getContainerIdParam() => $collectionId];
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                [...$operation, 'action' => 'create', $this->getRecordIdParam() => 'unique()', 'data' => ['name' => 'Unique operation 1']],
+                [...$operation, 'action' => 'create', $this->getRecordIdParam() => 'unique()', 'data' => ['name' => 'Unique operation 2']],
+                [...$operation, 'action' => 'bulkCreate', 'data' => [
+                    ['$id' => 'unique()', 'name' => 'Unique bulk 1'],
+                    ['$id' => 'unique()', 'name' => 'Unique bulk 2'],
+                ]],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code']);
+
+        foreach ($answered as $name => $id) {
+            $record = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $id), $headers);
+            $this->assertSame(200, $record['headers']['status-code']);
+            $this->assertSame($name, $record['body']['name']);
+        }
+
+        $list = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            'queries' => [Query::equal('name', [...\array_keys($answered), 'Unique operation 1', 'Unique operation 2', 'Unique bulk 1', 'Unique bulk 2'])->toString()],
+        ]);
+        $this->assertSame(200, $list['headers']['status-code']);
+        $ids = \array_column($list['body'][$this->getRecordResource()], '$id', 'name');
+        $this->assertCount(6, $ids);
+        $this->assertNotContains('unique()', $ids);
+    }
+
+    /**
+     * A document stored under the text `unique()` is not what a later operation on `unique()` means.
+     */
+    public function testOperationsOnUniqueLeaveAStoredOneAlone(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $operation = ['databaseId' => $databaseId, $this->getContainerIdParam() => $collectionId];
+        $unique = [...$operation, $this->getRecordIdParam() => 'unique()'];
+        $begin = function () use ($headers): string {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            return $transaction['body']['$id'];
+        };
+        $stage = fn (string $transactionId, array ...$operations): array => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => $operations,
+        ]);
+        $commit = function (string $transactionId) use ($headers): void {
+            $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+            $this->assertSame(200, $commit['headers']['status-code']);
+        };
+        $stored = function () use ($databaseId, $collectionId, $headers): array {
+            $list = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                'queries' => [Query::equal('$id', ['unique()'])->toString()],
+            ]);
+            $this->assertSame(200, $list['headers']['status-code']);
+            return \array_column($list['body'][$this->getRecordResource()], 'name');
+        };
+
+        $transactionId = $begin();
+        $this->assertSame(201, $stage($transactionId, [...$unique, 'action' => 'upsert', 'data' => ['name' => 'Stored']])['headers']['status-code']);
+        $commit($transactionId);
+        $this->assertSame(['Stored'], $stored());
+
+        $create = [...$unique, 'action' => 'create', 'data' => ['name' => 'Beside the stored one']];
+        $counter = $this->getRecordIdParam() === 'rowId' ? 'column' : 'attribute';
+        foreach ([
+            [...$unique, 'action' => 'update', 'data' => ['name' => 'Changed']],
+            [...$unique, 'action' => 'delete'],
+            [...$unique, 'action' => 'increment', 'data' => [$counter => 'name', 'value' => 1]],
+            [...$unique, 'action' => 'decrement', 'data' => [$counter => 'name', 'value' => 1]],
+        ] as $later) {
+            $transactionId = $begin();
+            foreach ([[$create, $later], [$create], [$later]] as $index => $operations) {
+                $staged = $stage($transactionId, ...$operations);
+                $this->assertSame($index === 1 ? 201 : 400, $staged['headers']['status-code'], $later['action']);
+                if ($index !== 1) {
+                    $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $staged['body']['type']);
+                }
+            }
+            $commit($transactionId);
+            $this->assertSame(['Stored'], $stored(), $later['action']);
+        }
+
+        // Selected by a query, it can still be removed.
+        $transactionId = $begin();
+        $removed = $stage($transactionId, [...$operation, 'action' => 'bulkDelete', 'data' => ['queries' => [Query::equal('$id', ['unique()'])->toString()]]]);
+        $this->assertSame(201, $removed['headers']['status-code']);
+        $commit($transactionId);
+        $this->assertSame([], $stored());
+    }
+
+    public function testCommitInvalidRelationship(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported');
+        }
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'TransactionRelationshipTestDB',
+        ]);
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $collections = [];
+        foreach (['parents', 'children'] as $name) {
+            $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+                $this->getContainerIdParam() => Id::unique(),
+                'name' => $name,
+                'permissions' => [
+                    Permission::create(Role::any()),
+                    Permission::read(Role::any()),
+                ],
+            ]);
+            $this->assertEquals(201, $collection['headers']['status-code']);
+            $collections[$name] = $collection['body']['$id'];
+        }
+
+        $relationship = $this->client->call(
+            Client::METHOD_POST,
+            $this->getSchemaUrl($databaseId, $collections['parents']) . '/relationship',
+            $headers,
+            [
+                $this->getRelatedIdParam() => $collections['children'],
+                'type' => 'oneToOne',
+                'twoWay' => false,
+                'key' => 'child',
+            ]
+        );
+        $this->assertEquals(202, $relationship['headers']['status-code']);
+        $this->waitForAllAttributes($databaseId, $collections['parents']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $operation = $this->client->call(
+            Client::METHOD_POST,
+            $this->getTransactionUrl($transactionId) . '/operations',
+            $headers,
+            [
+                'operations' => [[
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collections['parents'],
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['child' => 123],
+                ]],
+            ]
+        );
+        $this->assertEquals(201, $operation['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, [
+            'commit' => true,
+        ]);
+        $this->assertEquals(400, $commit['headers']['status-code']);
+        $this->assertEquals(Exception::RELATIONSHIP_VALUE_INVALID, $commit['body']['type']);
+
+        $failed = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $headers);
+        $this->assertEquals(200, $failed['headers']['status-code']);
+        $this->assertEquals('failed', $failed['body']['status']);
+    }
+
+    /**
+     * Test rolling back a transaction
+     */
+    public function testRollback(): void
+    {
+        // Create database first
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'TransactionRollbackTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Create a collection for rollback test
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TransactionRollbackTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Add attribute
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'value',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Add operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'rollback_doc',
+                    'data' => [
+                        'value' => 'Should not exist'
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Rollback the transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'rollback' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('rolled_back', $response['body']['status']);
+
+        // Verify no documents were created
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $documents['headers']['status-code']);
+        $this->assertEquals(0, $documents['body']['total']);
+    }
+
+    /**
+     * Test transaction expiration
+     */
+    public function testTransactionExpiration(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ExpirationTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attribute
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'data',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Create transaction with minimum TTL (60 seconds)
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'ttl' => 60
+        ]);
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operation
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['data' => 'Should expire']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Verify transaction was created with correct expiration
+        $txnDetails = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(200, $txnDetails['headers']['status-code']);
+        $this->assertEquals('pending', $txnDetails['body']['status']);
+
+        // Verify expiration time is approximately 60 seconds from now
+        $expiresAt = new \DateTime($txnDetails['body']['expiresAt']);
+        $now = new \DateTime();
+        $diff = $expiresAt->getTimestamp() - $now->getTimestamp();
+        $this->assertGreaterThan(55, $diff);
+        $this->assertLessThan(65, $diff);
+    }
+
+    /**
+     * Test maximum operations per transaction
+     */
+    public function testTransactionSizeLimit(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'SizeLimitTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [Permission::create(Role::any())],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attribute
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'value',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Try to add operations exceeding the limit (assuming limit is 100)
+        // We'll add 50 operations twice to test incremental limit
+        $operations = [];
+        for ($i = 0; $i < 50; $i++) {
+            $operations[] = [
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $collectionId,
+                'action' => 'create',
+                $this->getRecordIdParam() => 'doc_' . $i,
+                'data' => ['value' => 'Test ' . $i]
+            ];
+        }
+
+        // First batch should succeed
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => $operations
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(50, $response['body']['operations']);
+
+        // Second batch of 50 more operations
+        $operations = [];
+        for ($i = 50; $i < 100; $i++) {
+            $operations[] = [
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $collectionId,
+                $this->getRecordIdParam() => 'doc_' . $i,
+                'action' => 'create',
+                'data' => ['value' => 'Test ' . $i]
+            ];
+        }
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => $operations
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(100, $response['body']['operations']);
+
+        // Try to add one more operation - should fail
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc_overflow',
+                    'data' => ['value' => 'This should fail']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    /**
+     * Test concurrent transactions with conflicting operations
+     */
+    public function testConcurrentTransactionConflicts(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ConflictTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attribute
+        if ($this->getSupportForAttributes()) {
+            $counterAttr = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => true,
+                'min' => 0,
+                'max' => 1000000,
+            ]);
+            $this->assertEquals(202, $counterAttr['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create initial document
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'shared_doc',
+            'data' => ['counter' => 100]
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create two transactions
+        $txn1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $txn2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId1 = $txn1['body']['$id'];
+        $transactionId2 = $txn2['body']['$id'];
+
+        // Both transactions try to update the same document
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId1) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'shared_doc',
+                    'data' => ['counter' => 200]
+                ]
+            ]
+        ]);
+
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId2) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'shared_doc',
+                    'data' => ['counter' => 300]
+                ]
+            ]
+        ]);
+
+        // Commit first transaction
+        $response1 = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response1['headers']['status-code']);
+
+        // Commit second transaction - should fail with conflict
+        $response2 = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId2), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        // MongoDB adapter doesn't map write conflicts to ConflictException, so it returns 500 instead of 409
+        $this->assertContains($response2['headers']['status-code'], [409, 500], 'Expected 409 (conflict) or 500 (MongoDB adapter limitation)');
+
+        // Verify the document has the value from first transaction
+        $doc = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "shared_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $doc['body']['counter']);
+    }
+
+    /**
+     * Test deleting a document that's being updated in a transaction
+     */
+    public function testDeleteDocumentDuringTransaction(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'DeleteConflictDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attribute
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'data',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create document
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'target_doc',
+            'data' => ['data' => 'Original']
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add update operation to transaction
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'target_doc',
+                    'data' => ['data' => 'Updated in transaction']
+                ]
+            ]
+        ]);
+
+        // Delete the document outside of transaction
+        $response = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $collectionId, "target_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        // Try to commit transaction - should fail because document no longer exists
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']); // Conflict
+    }
+
+    /**
+     * Test bulk operations in transactions
+     */
+    public function testBulkOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkOpsDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create some initial documents
+        for ($i = 1; $i <= 5; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'existing_' . $i,
+                'data' => [
+                    'name' => 'Existing ' . $i,
+                    'category' => 'old'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add bulk operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                // Bulk create
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkCreate',
+                    'data' => [
+                        ['$id' => 'bulk_1', 'name' => 'Bulk 1', 'category' => 'new'],
+                        ['$id' => 'bulk_2', 'name' => 'Bulk 2', 'category' => 'new'],
+                        ['$id' => 'bulk_3', 'name' => 'Bulk 3', 'category' => 'new'],
+                    ]
+                ],
+                // Bulk update
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkUpdate',
+                    'data' => [
+                        'queries' => [Query::equal('category', ['old'])->toString()],
+                        'data' => ['category' => 'updated']
+                    ]
+                ],
+                // Bulk delete
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkDelete',
+                    'data' => [
+                        'queries' => [Query::equal('name', ['Existing 5'])->toString()]
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify results
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        // Should have 7 documents (5 existing - 1 deleted + 3 new)
+        $this->assertEquals(7, $documents['body']['total']);
+
+        // Check categories were updated
+        $oldCategoryCount = 0;
+        $updatedCategoryCount = 0;
+        $newCategoryCount = 0;
+
+        foreach ($documents['body'][$this->getRecordResource()] as $doc) {
+            switch ($doc['category']) {
+                case 'old':
+                    $oldCategoryCount++;
+                    break;
+                case 'updated':
+                    $updatedCategoryCount++;
+                    break;
+                case 'new':
+                    $newCategoryCount++;
+                    break;
+            }
+        }
+
+        $this->assertSame(0, $oldCategoryCount);
+        $this->assertSame(4, $updatedCategoryCount); // 4 existing docs updated
+        $this->assertSame(3, $newCategoryCount); // 3 new docs
+    }
+
+    /**
+     * Test transaction with mixed success and failure operations
+     */
+    public function testPartialFailureRollback(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'PartialFailureDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes with constraints
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'email',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create unique index on email
+        $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'unique_email',
+            'type' => 'unique',
+            $this->getIndexAttributesParam() => ['email'],
+        ]);
+
+        $this->waitForIndex($databaseId, $collectionId, 'unique_email');
+
+        // Create an existing document
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['email' => 'existing@example.com']
+        ]);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operations - mix of valid and invalid
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['email' => 'valid1@example.com'] // Valid
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['email' => 'valid2@example.com'] // Valid
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['email' => 'existing@example.com'] // Will fail - duplicate
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['email' => 'valid3@example.com'] // Would be valid but should rollback
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Try to commit - should fail and rollback all operations
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(409, $response['headers']['status-code']); // Conflict due to duplicate
+
+        // Verify NO new documents were created (atomicity)
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(1, $documents['body']['total']); // Only the original document
+        $this->assertEquals('existing@example.com', $documents['body'][$this->getRecordResource()][0]['email']);
+    }
+
+    /**
+     * Test double commit/rollback attempts
+     */
+    public function testDoubleCommitRollback(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'DoubleCommitDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [Permission::create(Role::any())],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Create attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'data',
+                'size' => 256,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Test double commit
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operation
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['data' => 'Test']
+                ]
+            ]
+        ]);
+
+        // First commit
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Second commit attempt - should fail
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']); // Bad request - already committed
+
+        // Test double rollback
+        $transaction2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId2 = $transaction2['body']['$id'];
+
+        // First rollback
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId2), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'rollback' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Second rollback attempt - should fail
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId2), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'rollback' => true
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']); // Bad request - already rolled back
+    }
+
+    public function testConcurrentCommit(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'ConcurrentCommitDB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ConcurrentCommitCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer', null), $headers, [
+                'key' => 'counter',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            $this->getRecordIdParam() => 'counter_doc',
+            'data' => ['counter' => 0],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $transactionId = $transaction['body']['$id'];
+
+        $operations = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'increment',
+                    $this->getRecordIdParam() => 'counter_doc',
+                    'data' => [
+                        $this->getSchemaParam() => 'counter',
+                        'value' => 1,
+                    ],
+                ],
+            ],
+        ]);
+        $this->assertEquals(201, $operations['headers']['status-code']);
+
+        $responses = $this->client->callConcurrently(array_fill(0, 4, [
+            Client::METHOD_PATCH,
+            $this->getTransactionUrl($transactionId),
+            $headers,
+            ['commit' => true],
+        ]));
+
+        $committed = array_values(array_filter($responses, fn (array $response): bool => $response['headers']['status-code'] === 200));
+        $rejected = array_filter($responses, fn (array $response): bool => $response['headers']['status-code'] === 400);
+        $statuses = json_encode(array_map(fn (array $response): int => $response['headers']['status-code'], $responses));
+
+        $this->assertCount(1, $committed, 'Exactly one concurrent commit may apply the transaction: ' . $statuses);
+        $this->assertCount(3, $rejected, 'Every other concurrent commit must be rejected: ' . $statuses);
+        $this->assertEquals('committed', $committed[0]['body']['status']);
+        foreach ($rejected as $response) {
+            $this->assertEquals(Exception::TRANSACTION_NOT_READY, $response['body']['type']);
+        }
+
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'counter_doc'), $headers);
+        $this->assertEquals(1, $document['body']['counter']);
+    }
+
+    public function testConcurrentCommitAndRollback(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'ConcurrentRollbackDB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ConcurrentRollbackCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer', null), $headers, [
+                'key' => 'counter',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            $this->getRecordIdParam() => 'counter_doc',
+            'data' => ['counter' => 0],
+        ]);
+        $this->assertEquals(201, $document['headers']['status-code']);
+
+        // The window between a rollback reading pending and a commit claiming the transaction is short, so race it several times
+        $commits = 0;
+        for ($round = 0; $round < 10; $round++) {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $transactionId = $transaction['body']['$id'];
+
+            $operations = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+                'operations' => [
+                    [
+                        'databaseId' => $databaseId,
+                        $this->getContainerIdParam() => $collectionId,
+                        'action' => 'increment',
+                        $this->getRecordIdParam() => 'counter_doc',
+                        'data' => [
+                            $this->getSchemaParam() => 'counter',
+                            'value' => 1,
+                        ],
+                    ],
+                ],
+            ]);
+            $this->assertEquals(201, $operations['headers']['status-code']);
+
+            [$commit, $rollback] = $this->client->callConcurrently([
+                [Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]],
+                [Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['rollback' => true]],
+            ]);
+
+            $statuses = "commit {$commit['headers']['status-code']}, rollback {$rollback['headers']['status-code']}";
+            $committed = $commit['headers']['status-code'] === 200;
+            [$winner, $loser] = $committed ? [$commit, $rollback] : [$rollback, $commit];
+
+            $this->assertEquals(200, $winner['headers']['status-code'], 'Commit or rollback must succeed: ' . $statuses);
+            $this->assertEquals(400, $loser['headers']['status-code'], 'Commit and rollback must not both succeed: ' . $statuses);
+            $this->assertEquals(Exception::TRANSACTION_NOT_READY, $loser['body']['type']);
+            $this->assertEquals($committed ? 'committed' : 'rolled_back', $winner['body']['status']);
+
+            if ($committed) {
+                $commits++;
+            }
+        }
+
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'counter_doc'), $headers);
+        $this->assertEquals($commits, $document['body']['counter']);
+    }
+
+    /**
+     * Test operations on non-existent documents
+     */
+    public function testOperationsOnNonExistentDocuments(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'NonExistentDocDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Create attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'data',
+                'size' => 256,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Try to update non-existent document - should fail at staging time with early validation
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'non_existent_doc',
+                    'data' => ['data' => 'Should fail']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']); // Document not found at staging time
+
+        // Test delete non-existent document - should also fail at staging time with early validation
+        $transaction2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId2 = $transaction2['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId2) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'delete',
+                    $this->getRecordIdParam() => 'non_existent_doc',
+                    'data' => []
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']); // Document not found at staging time
+    }
+
+    /**
+     * Test createDocument with transactionId via normal route
+     */
+    public function testCreateDocumentInTransaction(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'WriteRoutesTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        $attributes = [
+            ['key' => 'name', 'type' => 'string', 'size' => 256, 'required' => true],
+            ['key' => 'counter', 'type' => 'integer', 'required' => false, 'min' => 0, 'max' => 10000],
+            ['key' => 'category', 'type' => 'string', 'size' => 256, 'required' => false],
+            ['key' => 'data', 'type' => 'string', 'size' => 256, 'required' => false],
+        ];
+
+        if ($this->getSupportForAttributes()) {
+            foreach ($attributes as $attr) {
+                $type = $attr['type'];
+                unset($attr['type']);
+
+                $response = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, $type, null), array_merge([
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                    'x-appwrite-key' => $this->getProject()['apiKey']
+                ]), $attr);
+
+                $this->assertEquals(202, $response['headers']['status-code']);
+            }
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Create document via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'doc_from_route',
+            'data' => [
+                'name' => 'Created via normal route',
+                'counter' => 100,
+                'category' => 'test'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertStagedWriteResponseSystemAttributes($response['body'], empty: true);
+
+        // Document should not exist outside transaction yet
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_from_route"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Document should now exist
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_from_route"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Created via normal route', $response['body']['name']);
+
+        /**
+         * Test for FAILURE
+         */
+        $unknown = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'doc_unknown_txn',
+            'data' => [
+                'name' => 'Unknown transaction',
+                'counter' => 1,
+                'category' => 'test'
+            ],
+            'transactionId' => Id::unique()
+        ]);
+
+        $this->assertEquals(404, $unknown['headers']['status-code']);
+        $this->assertEquals(Exception::TRANSACTION_NOT_FOUND, $unknown['body']['type']);
+    }
+
+    public function testCommitEventPayloadCarriesSurfaceIds(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+
+        $otherCollection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CommitEventPayloadCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $otherCollection['headers']['status-code']);
+        $otherCollectionId = $otherCollection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $nameAttr = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $otherCollectionId, 'string', null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->assertEquals(202, $nameAttr['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $otherCollectionId);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        $recordId = Id::unique();
+        $otherRecordId = Id::unique();
+
+        foreach ([
+            [$recordId, $collectionId],
+            [$otherRecordId, $otherCollectionId],
+        ] as [$id, $containerId]) {
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => $id,
+                'data' => ['name' => 'Event payload'],
+                'transactionId' => $transaction['body']['$id'],
+            ]);
+
+            $this->assertEquals(201, $created['headers']['status-code']);
+        }
+
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transaction['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $committed['headers']['status-code']);
+
+        // The commit handler builds this payload by hand rather than going through
+        // processDocument(), so it has to add the same keys: the synthetic $databaseId,
+        // and only the container id belonging to the surface that was called.
+        foreach ([
+            [$recordId, $collectionId],
+            [$otherRecordId, $otherCollectionId],
+        ] as [$id, $containerId]) {
+            $delivery = $this->getLastRequestForProject(
+                $this->getProject()['$id'],
+                probe: function (array $request) use ($id) {
+                    $this->assertStringContainsString($id, $request['headers']['X-Appwrite-Webhook-Events'] ?? '');
+                }
+            );
+
+            $this->assertNotEmpty($delivery);
+            $this->assertEquals($databaseId, $delivery['data']['$databaseId']);
+            $this->assertEquals($containerId, $delivery['data'][$this->getContainerIdResponseKey()]);
+            $this->assertArrayNotHasKey($this->getOppositeContainerIdResponseKey(), $delivery['data']);
+            $this->assertArrayNotHasKey('$collection', $delivery['data']);
+        }
+    }
+
+    public function testCommitDeleteEventPayloadUsesStoredRecord(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $recordId = Id::unique();
+
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => $recordId,
+            'data' => ['name' => 'Stored name'],
+            'permissions' => [Permission::read(Role::users())],
+        ]);
+
+        $this->assertEquals(201, $created['headers']['status-code']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'delete',
+                    $this->getRecordIdParam() => $recordId,
+                    'data' => [
+                        'name' => 'Staged name',
+                        '$permissions' => [Permission::read(Role::any())],
+                    ],
+                ],
+            ],
+        ]);
+
+        $this->assertEquals(400, $staged['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'delete',
+                    $this->getRecordIdParam() => $recordId,
+                    'data' => [],
+                ],
+            ],
+        ]);
+
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $committed['headers']['status-code']);
+
+        $delivery = $this->getLastRequestForProject(
+            $this->getProject()['$id'],
+            probe: function (array $request) use ($recordId) {
+                $this->assertStringContainsString($recordId . '.delete', $request['headers']['X-Appwrite-Webhook-Events'] ?? '');
+            }
+        );
+
+        $this->assertEquals($recordId, $delivery['data']['$id']);
+        $this->assertEquals('Stored name', $delivery['data']['name']);
+        $this->assertEquals([Permission::read(Role::users())], $delivery['data']['$permissions']);
+    }
+
+    /**
+     * Test updateDocument with transactionId via normal route
+     */
+    public function testUpdateDocumentInTransaction(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'UpdateRouteTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => false,
+                'min' => 0,
+                'max' => 10000,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create document outside transaction
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'doc_to_update',
+            'data' => [
+                'name' => 'Original name',
+                'counter' => 50,
+                'category' => 'original'
+            ]
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Update document via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "doc_to_update"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'name' => 'Updated via normal route',
+                'counter' => 150,
+                'category' => 'updated'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Document should still have original values outside transaction
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_to_update"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('Original name', $response['body']['name']);
+        $this->assertEquals(50, $response['body']['counter']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Document should now have updated values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_to_update"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('Updated via normal route', $response['body']['name']);
+        $this->assertEquals(150, $response['body']['counter']);
+    }
+
+    /**
+     * Rows a commit wrote are purged from the cache after COMMIT. Each write purges inside a savepoint,
+     * so a read between that purge and COMMIT caches the pre-commit row. Readers poll for the whole commit,
+     * and filler creates keep it open long enough for them to land in that window.
+     */
+    public function testGetAfterCommitWithConcurrentReads(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        for ($round = 0; $round < 3; $round++) {
+            $documentId = Id::unique();
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+                $this->getRecordIdParam() => $documentId,
+                'data' => ['name' => 'open'],
+            ]);
+            $this->assertEquals(201, $created['headers']['status-code']);
+
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertEquals(201, $transaction['headers']['status-code']);
+            $transactionId = $transaction['body']['$id'];
+
+            $operations = [[
+                'action' => 'update',
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $collectionId,
+                $this->getRecordIdParam() => $documentId,
+                'data' => ['name' => 'done'],
+            ]];
+            for ($i = 0; $i < 90; $i++) {
+                $operations[] = [
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'filler'],
+                ];
+            }
+            $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+                'operations' => $operations,
+            ]);
+            $this->assertEquals(201, $staged['headers']['status-code']);
+
+            $curlHeaders = \array_map(fn ($key, $value) => "{$key}: {$value}", \array_keys($headers), $headers);
+            $request = function (string $method, string $path, ?array $body = null) use ($curlHeaders) {
+                $handle = \curl_init($this->client->getEndpoint() . $path);
+                \curl_setopt_array($handle, [
+                    CURLOPT_CUSTOMREQUEST => $method,
+                    CURLOPT_HTTPHEADER => $curlHeaders,
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_TIMEOUT => 120,
+                ]);
+                if ($body !== null) {
+                    \curl_setopt($handle, CURLOPT_POSTFIELDS, \json_encode($body));
+                }
+                return $handle;
+            };
+
+            $multi = \curl_multi_init();
+            $commit = $request(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), ['commit' => true]);
+            \curl_multi_add_handle($multi, $commit);
+            $readers = [];
+            $committed = null;
+            while ($committed === null) {
+                while (\count($readers) < 8) {
+                    $reader = $request(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId));
+                    \curl_multi_add_handle($multi, $reader);
+                    $readers[\spl_object_id($reader)] = $reader;
+                }
+                \curl_multi_exec($multi, $running);
+                \curl_multi_select($multi, 0.01);
+                while ($info = \curl_multi_info_read($multi)) {
+                    \curl_multi_remove_handle($multi, $info['handle']);
+                    if ($info['handle'] === $commit) {
+                        $committed = \json_decode(\curl_multi_getcontent($commit), true);
+                    } else {
+                        unset($readers[\spl_object_id($info['handle'])]);
+                    }
+                }
+            }
+            foreach ($readers as $reader) {
+                \curl_multi_remove_handle($multi, $reader);
+            }
+            \curl_multi_close($multi);
+
+            $this->assertEquals('committed', $committed['status'] ?? null);
+
+            $after = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $after['headers']['status-code']);
+            $this->assertEquals('done', $after['body']['name']);
+        }
+    }
+
+    /**
+     * Test upsertDocument with transactionId via normal route
+     */
+    public function testUpsertDocumentInTransaction(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'UpsertRouteTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => false,
+                'min' => 0,
+                'max' => 10000,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Upsert document (create) via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, "doc_upsert"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'doc_upsert',
+            'data' => [
+                'name' => 'Created by upsert',
+                'counter' => 25
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Document should not exist outside transaction yet
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_upsert"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Upsert same document (update) in same transaction
+        $response = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, "doc_upsert"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'doc_upsert',
+            'data' => [
+                'name' => 'Updated by upsert',
+                'counter' => 75
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']); // Upsert in transaction returns 201
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Document should now exist with updated values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_upsert"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Updated by upsert', $response['body']['name']);
+        $this->assertEquals(75, $response['body']['counter']);
+    }
+
+    public function testUpsertStoresANewDocumentWhoseValuesAreAllEmpty(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Empty values',
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), $headers, [
+                'key' => 'note',
+                'size' => 32,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $upserted = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'empty'), $headers, [
+            'data' => ['note' => null],
+        ]);
+        $this->assertEquals(200, $upserted['headers']['status-code']);
+        $this->assertEquals('empty', $upserted['body']['$id']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, 'staged'), $headers, [
+            'data' => ['note' => null],
+            'transactionId' => $transactionId,
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $committed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, [
+            'commit' => true,
+        ]);
+        $this->assertEquals(200, $committed['headers']['status-code']);
+
+        foreach (['empty', 'staged'] as $documentId) {
+            $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $stored['headers']['status-code'], $documentId);
+            $this->assertEquals($documentId, $stored['body']['$id']);
+            $this->assertNull($stored['body']['note'] ?? null);
+        }
+    }
+
+    /**
+     * Test deleteDocument with transactionId via normal route
+     */
+    public function testDeleteDocumentInTransaction(): void
+    {
+        // Use shared database and collection to avoid overwhelming the worker
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $docId = Id::unique();
+
+        // Create document outside transaction
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => $docId,
+            'data' => ['name' => 'Will be deleted']
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Delete document via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $collectionId, $docId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        // Document should still exist outside transaction
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $docId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Document should no longer exist
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_to_delete"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+    }
+
+    /**
+     * Test bulkCreate with transactionId via normal route
+     */
+    public function testBulkCreate(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkCreateTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Bulk create via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordResource() => [
+                [
+                    '$id' => 'bulk_create_1',
+                    'name' => 'Bulk created 1',
+                    'category' => 'bulk_created'
+                ],
+                [
+                    '$id' => 'bulk_create_2',
+                    'name' => 'Bulk created 2',
+                    'category' => 'bulk_created'
+                ],
+                [
+                    '$id' => 'bulk_create_3',
+                    'name' => 'Bulk created 3',
+                    'category' => 'bulk_created'
+                ]
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']); // Bulk operations return 200
+
+        // Documents should not exist outside transaction yet
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('category', ['bulk_created'])->toString()]
+        ]);
+
+        $this->assertEquals(0, $response['body']['total']);
+
+        // Individual document check
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "bulk_create_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Documents should now exist
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('category', ['bulk_created'])->toString()]
+        ]);
+
+        $this->assertEquals(3, $response['body']['total']);
+
+        // Verify individual documents
+        for ($i = 1; $i <= 3; $i++) {
+            $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "bulk_create_{$i}"), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals("Bulk created {$i}", $response['body']['name']);
+            $this->assertEquals('bulk_created', $response['body']['category']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $unknown = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordResource() => [
+                [
+                    '$id' => 'bulk_unknown_txn',
+                    'name' => 'Unknown transaction',
+                    'category' => 'bulk_unknown'
+                ]
+            ],
+            'transactionId' => Id::unique()
+        ]);
+
+        $this->assertEquals(404, $unknown['headers']['status-code']);
+        $this->assertEquals(Exception::TRANSACTION_NOT_FOUND, $unknown['body']['type']);
+    }
+
+    /**
+     * Test bulkUpdate with transactionId via normal route
+     */
+    public function testBulkUpdate(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpdateTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create documents for bulk testing
+        for ($i = 1; $i <= 3; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'bulk_update_' . $i,
+                'data' => [
+                    'name' => 'Bulk doc ' . $i,
+                    'category' => 'bulk_test'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Bulk update via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'queries' => [Query::equal('category', ['bulk_test'])->toString()],
+            'data' => ['category' => 'bulk_updated'],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Documents should still have original category outside transaction
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('category', ['bulk_test'])->toString()]
+        ]);
+
+        $this->assertEquals(3, $response['body']['total']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Documents should now have updated category
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('category', ['bulk_updated'])->toString()]
+        ]);
+
+        $this->assertEquals(3, $response['body']['total']);
+    }
+
+    /**
+     * Test bulkUpsert with transactionId via normal route
+     */
+    public function testBulkUpsert(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpsertTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => false,
+                'min' => 0,
+                'max' => 10000,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create one document outside transaction
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'bulk_upsert_existing',
+            'data' => [
+                'name' => 'Existing doc',
+                'counter' => 10
+            ]
+        ]);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Bulk upsert via normal route with transactionId (updates existing, creates new)
+        $response = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordResource() => [
+                [
+                    '$id' => 'bulk_upsert_existing',
+                    'name' => 'Updated existing',
+                    'counter' => 20
+                ],
+                [
+                    '$id' => 'bulk_upsert_new',
+                    'name' => 'New doc',
+                    'counter' => 30
+                ]
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Original document should be unchanged, new document shouldn't exist outside transaction
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "bulk_upsert_existing"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('Existing doc', $response['body']['name']);
+        $this->assertEquals(10, $response['body']['counter']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "bulk_upsert_new"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Check both documents exist with updated values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "bulk_upsert_existing"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('Updated existing', $response['body']['name']);
+        $this->assertEquals(20, $response['body']['counter']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "bulk_upsert_new"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('New doc', $response['body']['name']);
+        $this->assertEquals(30, $response['body']['counter']);
+    }
+
+    /**
+     * Test bulkDelete with transactionId via normal route
+     */
+    public function testBulkDelete(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkDeleteTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create documents for bulk testing
+        for ($i = 1; $i <= 3; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'bulk_delete_' . $i,
+                'data' => [
+                    'name' => 'Delete doc ' . $i,
+                    'category' => 'bulk_delete_test'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Bulk delete via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'queries' => [Query::equal('category', ['bulk_delete_test'])->toString()],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']); // Bulk delete with transaction returns 200
+
+        // Documents should still exist outside transaction
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('category', ['bulk_delete_test'])->toString()]
+        ]);
+
+        $this->assertEquals(3, $response['body']['total']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Documents should now be deleted
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [Query::equal('category', ['bulk_delete_test'])->toString()]
+        ]);
+
+        $this->assertEquals(0, $response['body']['total']);
+    }
+
+    /**
+     * Reject bulkUpdate/bulkDelete with decoded query arrays.
+     */
+    public function testCreateBulkOperationsWithArrayQueries(): void
+    {
+        // Test for FAILURE
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkArrayQueriesTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        foreach (['keep_1', 'keep_2', 'drop_1', 'drop_2'] as $id) {
+            $category = \str_starts_with($id, 'keep') ? 'keep' : 'drop';
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => $id,
+                'data' => [
+                    'name' => $id,
+                    'category' => $category,
+                ]
+            ]);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkUpdate',
+                    'data' => [
+                        'queries' => [Query::equal('category', ['keep'])->toArray()],
+                        'data' => ['name' => 'updated'],
+                    ],
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkDelete',
+                    'data' => [
+                        'queries' => [Query::equal('category', ['drop'])->toArray()],
+                    ],
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+    }
+
+    /**
+     * Test multiple single route operations in one transaction
+     */
+    public function testMixedSingleOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'MultipleSingleRoutesDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 256,
+                'required' => false,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'priority',
+                'required' => false,
+                'min' => 1,
+                'max' => 10,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create an existing document outside transaction for testing
+        $existingDoc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'existing_doc',
+            'data' => [
+                'name' => 'Existing Document',
+                'status' => 'active',
+                'priority' => 5
+            ]
+        ]);
+
+        $this->assertEquals(201, $existingDoc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // 1. Create new document via normal route with transactionId
+        $response1 = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'new_doc_1',
+            'data' => [
+                'name' => 'New Document 1',
+                'status' => 'pending',
+                'priority' => 1
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response1['headers']['status-code']);
+
+        // 2. Create another document via normal route with transactionId
+        $response2 = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'new_doc_2',
+            'data' => [
+                'name' => 'New Document 2',
+                'status' => 'pending',
+                'priority' => 2
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response2['headers']['status-code']);
+
+        // 3. Update existing document via normal route with transactionId
+        $response3 = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "existing_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'status' => 'updated',
+                'priority' => 10
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response3['headers']['status-code']);
+
+        // 4. Update the first new document (created in same transaction)
+        $response4 = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "new_doc_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'status' => 'active',
+                'priority' => 8
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response4['headers']['status-code']);
+
+        // 5. Delete the second new document (created in same transaction)
+        $response5 = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $collectionId, "new_doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(204, $response5['headers']['status-code']);
+
+        // 6. Upsert a new document via normal route with transactionId
+        $response6 = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, "upserted_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'upserted_doc',
+            'data' => [
+                'name' => 'Upserted Document',
+                'status' => 'new',
+                'priority' => 3
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response6['headers']['status-code']);
+
+        // Check transaction has correct number of operations
+        $txnDetails = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(200, $txnDetails['headers']['status-code']);
+        $this->assertEquals(6, $txnDetails['body']['operations']); // 6 operations total
+
+        // Verify nothing exists outside transaction yet
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "new_doc_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "upserted_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Existing doc should still have original values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "existing_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('active', $response['body']['status']);
+        $this->assertEquals(5, $response['body']['priority']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('committed', $response['body']['status']);
+
+        // Verify final state after commit
+        // new_doc_1 should exist with updated values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "new_doc_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('New Document 1', $response['body']['name']);
+        $this->assertEquals('active', $response['body']['status']);
+        $this->assertEquals(8, $response['body']['priority']);
+
+        // new_doc_2 should not exist (was deleted in transaction)
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "new_doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // existing_doc should have updated values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "existing_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('updated', $response['body']['status']);
+        $this->assertEquals(10, $response['body']['priority']);
+
+        // upserted_doc should exist
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "upserted_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Upserted Document', $response['body']['name']);
+        $this->assertEquals('new', $response['body']['status']);
+        $this->assertEquals(3, $response['body']['priority']);
+
+        // Verify total document count
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(3, $documents['body']['total']); // existing_doc, new_doc_1, upserted_doc
+    }
+
+    /**
+     * Test mixed operations with transactions
+     */
+    public function testMixedOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'MixedOpsTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Create attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operation via Operations\Add endpoint
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'mixed_doc1',
+                    'data' => ['name' => 'Via Operations Add']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['operations']);
+
+        // Add operation via normal route with transactionId
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'mixed_doc2',
+            'data' => ['name' => 'Via normal route'],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Check transaction now has 2 operations
+        $txnDetails = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(2, $txnDetails['body']['operations']);
+
+        // Both documents shouldn't exist yet
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "mixed_doc1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "mixed_doc2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Both documents should now exist
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "mixed_doc1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Via Operations Add', $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "mixed_doc2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Via normal route', $response['body']['name']);
+    }
+
+    /**
+     * Test bulk update with queries that should match documents created in the same transaction
+     */
+    public function testBulkUpdateWithTransactionAwareQueries(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkTxnAwareDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'age',
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create some existing documents
+        for ($i = 1; $i <= 3; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'existing_' . $i,
+                'data' => [
+                    'name' => 'Existing ' . $i,
+                    'age' => 20 + $i,
+                    'status' => 'inactive'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Step 1: Create new documents with age > 25 in transaction
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'txn_doc_1',
+            'data' => [
+                'name' => 'Transaction Doc 1',
+                'age' => 30,
+                'status' => 'inactive'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'txn_doc_2',
+            'data' => [
+                'name' => 'Transaction Doc 2',
+                'age' => 35,
+                'status' => 'inactive'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Step 2: Bulk update all documents with age > 25 to have status 'active'
+        // This should match both existing_3 (age=23 doesn't match, age=24 doesn't match, but existing documents have age 21,22,23)
+        // Wait, let me fix the ages - existing docs have ages 21, 22, 23, so only txn docs should match
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'status' => 'active'
+            ],
+            'queries' => [Query::greaterThan('age', 25)->toString()],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify that documents created in the transaction were updated by the bulk update
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "txn_doc_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('active', $response['body']['status'], 'Document created in transaction should be updated by bulk update query');
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "txn_doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('active', $response['body']['status'], 'Document created in transaction should be updated by bulk update query');
+
+        // Verify existing documents were not affected
+        for ($i = 1; $i <= 3; $i++) {
+            $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "existing_{$i}"), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals('inactive', $response['body']['status'], "Existing document {$i} should remain inactive (age <= 25)");
+        }
+    }
+
+    /**
+     * Test bulk update with queries that should match documents updated in the same transaction
+     */
+    public function testBulkUpdateMatchingUpdatedDocuments(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpdateTxnDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'priority',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create existing documents
+        for ($i = 1; $i <= 4; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'doc_' . $i,
+                'data' => [
+                    'name' => 'Document ' . $i,
+                    'category' => 'normal',
+                    'priority' => 'low'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Step 1: Update some documents to have category 'special' in transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "doc_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'category' => 'special'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'category' => 'special'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Step 2: Bulk update all documents with category 'special' to have priority 'high'
+        // This should match the documents we just updated in the transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'priority' => 'high'
+            ],
+            'queries' => [Query::equal('category', ['special'])->toString()],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify that the updated documents were matched by bulk update
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('special', $response['body']['category']);
+        $this->assertEquals('high', $response['body']['priority'], 'Document updated in transaction should be matched by bulk update query');
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('special', $response['body']['category']);
+        $this->assertEquals('high', $response['body']['priority'], 'Document updated in transaction should be matched by bulk update query');
+
+        // Verify other documents were not affected
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_3"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('normal', $response['body']['category']);
+        $this->assertEquals('low', $response['body']['priority']);
+    }
+
+    /**
+     * Test bulk delete with queries that should match documents created in the same transaction
+     */
+    public function testBulkDeleteMatchingCreatedDocuments(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkDeleteTxnDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'type',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create existing documents
+        for ($i = 1; $i <= 3; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'existing_' . $i,
+                'data' => [
+                    'name' => 'Existing ' . $i,
+                    'type' => 'permanent'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Step 1: Create temporary documents in transaction
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'temp_1',
+            'data' => [
+                'name' => 'Temporary 1',
+                'type' => 'temporary'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'temp_2',
+            'data' => [
+                'name' => 'Temporary 2',
+                'type' => 'temporary'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Step 2: Bulk delete all documents with type 'temporary'
+        // This should delete the documents we just created in the transaction
+        $response = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'queries' => [Query::equal('type', ['temporary'])->toString()],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify temporary documents were deleted (should not exist)
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "temp_1"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code'], 'Temporary document created and deleted in transaction should not exist');
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "temp_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code'], 'Temporary document created and deleted in transaction should not exist');
+
+        // Verify existing documents were not affected
+        for ($i = 1; $i <= 3; $i++) {
+            $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "existing_{$i}"), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            $this->assertEquals(200, $response['headers']['status-code'], "Permanent document {$i} should still exist");
+            $this->assertEquals('permanent', $response['body']['type']);
+        }
+    }
+
+    /**
+     * Test bulk delete with queries that should match documents updated in the same transaction
+     */
+    public function testBulkDeleteMatchingUpdatedDocuments(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkDeleteUpdateTxnDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Create attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 256,
+                'required' => true,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create existing documents
+        for ($i = 1; $i <= 5; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'doc_' . $i,
+                'data' => [
+                    'name' => 'Document ' . $i,
+                    'status' => 'active'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Step 1: Mark some documents for deletion by updating their status
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'status' => 'marked_for_deletion'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, "doc_4"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'status' => 'marked_for_deletion'
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Step 2: Bulk delete all documents with status 'marked_for_deletion'
+        // This should delete the documents we just updated in the transaction
+        $response = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'queries' => [Query::equal('status', ['marked_for_deletion'])->toString()],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify marked documents were deleted
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_2"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code'], 'Document marked for deletion should have been deleted');
+
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_4"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code'], 'Document marked for deletion should have been deleted');
+
+        // Verify other documents still exist
+        foreach ([1, 3, 5] as $i) {
+            $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "doc_{$i}"), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            $this->assertEquals(200, $response['headers']['status-code'], "Document {$i} should still exist");
+            $this->assertEquals('active', $response['body']['status']);
+        }
+    }
+
+    /**
+     * Test increment and decrement operations in transaction
+     */
+    public function testIncrementDecrementOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'IncrementDecrementTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CounterCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Add integer attributes
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'score',
+                'required' => false,
+                'default' => 100,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create initial document
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'counter_doc',
+            'data' => [
+                'counter' => 10,
+                'score' => 50
+            ]
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add increment and decrement operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'increment',
+                    $this->getRecordIdParam() => 'counter_doc',
+                    'data' => [
+                        $this->getSchemaParam() => 'counter',
+                        'value' => 5,
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'decrement',
+                    $this->getRecordIdParam() => 'counter_doc',
+                    'data' => [
+                        $this->getSchemaParam() => 'score',
+                        'value' => 20,
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'increment',
+                    $this->getRecordIdParam() => 'counter_doc',
+                    'data' => [
+                        $this->getSchemaParam() => 'counter',
+                        'value' => 3,
+                        'max' => 20
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'decrement',
+                    $this->getRecordIdParam() => 'counter_doc',
+                    'data' => [
+                        $this->getSchemaParam() => 'score',
+                        'value' => 30,
+                        'min' => 0
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify final values
+        $doc = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "counter_doc"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $doc['headers']['status-code']);
+        // counter: 10 + 5 + 3 = 18 (capped at 20 max)
+        $this->assertEquals(18, $doc['body']['counter']);
+        // score: 50 - 20 - 100 = -70, but min is 0
+        $this->assertEquals(0, $doc['body']['score']);
+    }
+
+    /**
+     * Test individual increment/decrement endpoints with transactions for Legacy Collections API
+     * This test ensures that:
+     * 1. Transaction logs store the correct attribute key ('attribute' for Collections API)
+     * 2. Mock responses return the correct ID keys ('$collectionId' not '$tableId')
+     */
+    public function testIncrementDecrementEndpointsWithTransaction(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'IncrDecrEndpointTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'AccountsCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Add balance attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'balance',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create initial documents
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'joe',
+            'data' => ['balance' => 100]
+        ]);
+
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'jane',
+            'data' => ['balance' => 50]
+        ]);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Test: Decrement using individual endpoint - should store 'attribute' not 'column' in transaction log
+        $decrementResponse = $this->client->call(
+            Client::METHOD_PATCH,
+            $this->getRecordUrl($databaseId, $collectionId, 'joe') . '/balance/decrement',
+            array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()),
+            [
+                'transactionId' => $transactionId,
+                'value' => 50,
+                'min' => 0,
+            ]
+        );
+
+        // Test: Response should return the correct container ID key for this API
+        $this->assertEquals(200, $decrementResponse['headers']['status-code']);
+        $this->assertArrayHasKey($this->getContainerIdResponseKey(), $decrementResponse['body'], 'Response should contain ' . $this->getContainerIdResponseKey());
+        $this->assertArrayNotHasKey($this->getOppositeContainerIdResponseKey(), $decrementResponse['body'], 'Response should not contain ' . $this->getOppositeContainerIdResponseKey());
+        $this->assertEquals($collectionId, $decrementResponse['body'][$this->getContainerIdResponseKey()]);
+        $this->assertEquals($databaseId, $decrementResponse['body']['$databaseId']);
+
+        // Test increment endpoint
+        $incrementResponse = $this->client->call(
+            Client::METHOD_PATCH,
+            $this->getRecordUrl($databaseId, $collectionId, 'jane') . '/balance/increment',
+            array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()),
+            [
+                'transactionId' => $transactionId,
+                'value' => 50,
+            ]
+        );
+
+        $this->assertEquals(200, $incrementResponse['headers']['status-code']);
+        $this->assertArrayHasKey($this->getContainerIdResponseKey(), $incrementResponse['body'], 'Response should contain ' . $this->getContainerIdResponseKey());
+        $this->assertArrayNotHasKey($this->getOppositeContainerIdResponseKey(), $incrementResponse['body'], 'Response should not contain ' . $this->getOppositeContainerIdResponseKey());
+        $this->assertEquals($collectionId, $incrementResponse['body'][$this->getContainerIdResponseKey()]);
+        $this->assertEquals($databaseId, $incrementResponse['body']['$databaseId']);
+
+        // Commit transaction - this will fail if transaction log has wrong schema param
+        $commitResponse = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $commitResponse['headers']['status-code'], 'Transaction commit should succeed');
+
+        // Verify final values
+        $joe = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "joe"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $jane = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "jane"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $joe['headers']['status-code']);
+        $this->assertEquals(50, $joe['body']['balance'], 'Joe should have 100 - 50 = 50');
+
+        $this->assertEquals(200, $jane['headers']['status-code']);
+        $this->assertEquals(100, $jane['body']['balance'], 'Jane should have 50 + 50 = 100');
+    }
+
+    public function testStagedFractionalChangeRoundsHalfAwayFromZeroAtCommitAndAFractionalMaxIsFloored(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $keyHeaders, [
+            'databaseId' => Id::unique(),
+            'name' => 'StagedFractionalBoundDB',
+        ]);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'StagedFractionalBoundCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer', null), $keyHeaders, [
+                'key' => 'counter',
+                'required' => false,
+                'default' => 0,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), $headers, [
+            $this->getRecordIdParam() => 'meter',
+            'data' => ['counter' => 8],
+        ]);
+        $this->assertSame(201, $document['headers']['status-code']);
+        $url = $this->getRecordUrl($databaseId, $collectionId, 'meter');
+
+        if ($this->getSupportForAttributes()) {
+            $missing = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $missing['headers']['status-code']);
+            $missingId = $missing['body']['$id'];
+            $staged = $this->client->call(Client::METHOD_PATCH, $url . '/absent/decrement', $headers, [
+                'transactionId' => $missingId,
+                'value' => 1,
+            ]);
+            $this->assertSame(200, $staged['headers']['status-code']);
+            $failed = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($missingId), $headers, ['commit' => true]);
+            $this->assertSame(404, $failed['headers']['status-code']);
+            $this->assertSame($this->getSchemaParam() . '_not_found', $failed['body']['type']);
+            $this->assertSame(8, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['counter']);
+
+            $fractionalTransaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+            $this->assertSame(201, $fractionalTransaction['headers']['status-code']);
+            $fractionalTransactionId = $fractionalTransaction['body']['$id'];
+
+            $fractional = $this->client->call(Client::METHOD_PATCH, $url . '/counter/increment', $headers, [
+                'transactionId' => $fractionalTransactionId,
+                'value' => 1.5,
+            ]);
+            $this->assertSame(200, $fractional['headers']['status-code'], 'a fractional change value on an integer is staged as given');
+            $this->assertSame(1.5, $fractional['body']['counter']);
+
+            $fractionalOperation = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($fractionalTransactionId) . '/operations', $headers, [
+                'operations' => [
+                    [
+                        'databaseId' => $databaseId,
+                        $this->getContainerIdParam() => $collectionId,
+                        'action' => 'decrement',
+                        $this->getRecordIdParam() => 'meter',
+                        'data' => [
+                            $this->getSchemaParam() => 'counter',
+                            'value' => 2.5,
+                        ],
+                    ],
+                    [
+                        'databaseId' => $databaseId,
+                        $this->getContainerIdParam() => $collectionId,
+                        'action' => 'increment',
+                        $this->getRecordIdParam() => 'meter',
+                        'data' => [
+                            $this->getSchemaParam() => 'counter',
+                            'value' => 0.4,
+                        ],
+                    ],
+                ],
+            ]);
+            $this->assertSame(201, $fractionalOperation['headers']['status-code'], 'a fractional change value on an integer is staged as an operation');
+
+            $fractionalCommit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($fractionalTransactionId), $headers, [
+                'commit' => true,
+            ]);
+            $this->assertSame(200, $fractionalCommit['headers']['status-code'], $fractionalCommit['body']['message'] ?? '');
+            $rounded = $this->client->call(Client::METHOD_GET, $url, $headers);
+            $this->assertSame(7, $rounded['body']['counter'], 'the commit adds 2 for 1.5, subtracts 3 for 2.5 and changes nothing for 0.4');
+
+            $reset = $this->client->call(Client::METHOD_PATCH, $url, $keyHeaders, [
+                'data' => ['counter' => 8],
+            ]);
+            $this->assertSame(200, $reset['headers']['status-code']);
+        }
+
+        $zeroTransaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $zeroTransaction['headers']['status-code']);
+        $zero = $this->client->call(Client::METHOD_PATCH, $url . '/counter/increment', $headers, [
+            'transactionId' => $zeroTransaction['body']['$id'],
+            'value' => 0,
+        ]);
+        $this->assertSame(200, $zero['headers']['status-code']);
+        $zeroCommit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($zeroTransaction['body']['$id']), $headers, [
+            'commit' => true,
+        ]);
+        $this->assertSame(400, $zeroCommit['headers']['status-code'], 'a staged change of zero is refused at commit as the counter route refuses it');
+        $this->assertSame('general_argument_invalid', $zeroCommit['body']['type']);
+        $this->assertSame('Value must be numeric and greater than 0', $zeroCommit['body']['message']);
+        $this->assertSame(8, $this->client->call(Client::METHOD_GET, $url, $headers)['body']['counter']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_PATCH, $url . '/counter/increment', $headers, [
+            'transactionId' => $transactionId,
+            'value' => 2,
+            'max' => 10.5,
+        ]);
+        $this->assertSame(200, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, [
+            'commit' => true,
+        ]);
+        $committed = $this->client->call(Client::METHOD_GET, $url, $headers);
+        $this->assertSame(200, $commit['headers']['status-code'], 'a staged fractional max on an integer admits the integers up to its whole part');
+        $this->assertSame(10, $committed['body']['counter']);
+
+        $pastMax = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $pastMax['headers']['status-code']);
+
+        $stagedPastMax = $this->client->call(Client::METHOD_PATCH, $url . '/counter/increment', $headers, [
+            'transactionId' => $pastMax['body']['$id'],
+            'value' => 1,
+            'max' => 10.5,
+        ]);
+        $this->assertSame(200, $stagedPastMax['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($pastMax['body']['$id']), $headers, [
+            'commit' => true,
+        ]);
+        $this->assertSame(400, $refused['headers']['status-code'], 'a staged increment past the whole part of the max is refused at commit');
+        $this->assertSame($this->getSchemaParam() . '_limit_exceeded', $refused['body']['type']);
+
+        $unchanged = $this->client->call(Client::METHOD_GET, $url, $headers);
+        $this->assertSame(10, $unchanged['body']['counter']);
+    }
+
+    /**
+     * Test bulk update operations in transaction
+     */
+    public function testBulkUpdateOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpdateTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'BulkUpdateCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Add attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 50,
+                'required' => false,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'category',
+                'size' => 50,
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create initial documents
+        for ($i = 1; $i <= 5; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()), [
+                $this->getRecordIdParam() => "doc_{$i}",
+                'data' => [
+                    'status' => 'pending',
+                    'category' => $i % 2 === 0 ? 'even' : 'odd'
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add bulk update operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkUpdate',
+                    'data' => [
+                        'queries' => [
+                            Query::equal('category', ['even'])->toString()
+                        ],
+                        'data' => [
+                            'status' => 'approved'
+                        ]
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkUpdate',
+                    'data' => [
+                        'queries' => [
+                            Query::equal('category', ['odd'])->toString()
+                        ],
+                        'data' => [
+                            'status' => 'rejected'
+                        ]
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify updates
+        $docs = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        foreach ($docs['body'][$this->getRecordResource()] as $doc) {
+            if ($doc['category'] === 'even') {
+                $this->assertEquals('approved', $doc['status']);
+            } else {
+                $this->assertEquals('rejected', $doc['status']);
+            }
+        }
+    }
+
+    /**
+     * Test bulk upsert operations in transaction
+     */
+    public function testBulkUpsertOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpsertTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'BulkUpsertCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Add attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 100,
+                'required' => false,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'value',
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create some initial documents
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'existing_1',
+            'data' => [
+                'name' => 'Existing Document 1',
+                'value' => 10
+            ]
+        ]);
+
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'existing_2',
+            'data' => [
+                'name' => 'Existing Document 2',
+                'value' => 20
+            ]
+        ]);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add bulk upsert operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkUpsert',
+                    'data' => [
+                        [
+                            '$id' => 'existing_1',
+                            'name' => 'Updated Document 1',
+                            'value' => 100
+                        ],
+                        [
+                            '$id' => 'new_1',
+                            'name' => 'New Document 1',
+                            'value' => 30
+                        ],
+                        [
+                            '$id' => 'new_2',
+                            'name' => 'New Document 2',
+                            'value' => 40
+                        ]
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify results
+        $docs = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(4, $docs['body']['total']);
+
+        $docMap = [];
+        foreach ($docs['body'][$this->getRecordResource()] as $doc) {
+            $docMap[$doc['$id']] = $doc;
+        }
+
+        // Verify updated document
+        $this->assertEquals('Updated Document 1', $docMap['existing_1']['name']);
+        $this->assertEquals(100, $docMap['existing_1']['value']);
+
+        // Verify unchanged document
+        $this->assertEquals('Existing Document 2', $docMap['existing_2']['name']);
+        $this->assertEquals(20, $docMap['existing_2']['value']);
+
+        // Verify new documents
+        $this->assertEquals('New Document 1', $docMap['new_1']['name']);
+        $this->assertEquals(30, $docMap['new_1']['value']);
+        $this->assertEquals('New Document 2', $docMap['new_2']['name']);
+        $this->assertEquals(40, $docMap['new_2']['value']);
+    }
+
+    /**
+     * Test bulk delete operations in transaction
+     */
+    public function testBulkDeleteOperations(): void
+    {
+        // Create database and collection
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkDeleteTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'BulkDeleteCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Add attributes
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "string", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'type',
+                'size' => 50,
+                'required' => false,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, "integer", null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'priority',
+                'required' => false,
+            ]);
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+
+        // Create initial documents
+        for ($i = 1; $i <= 10; $i++) {
+            $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()), [
+                $this->getRecordIdParam() => "doc_{$i}",
+                'data' => [
+                    'type' => $i <= 5 ? 'temp' : 'permanent',
+                    'priority' => $i
+                ]
+            ]);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add bulk delete operations
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkDelete',
+                    'data' => [
+                        'queries' => [
+                            Query::equal('type', ['temp'])->toString()
+                        ]
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'bulkDelete',
+                    'data' => [
+                        'queries' => [
+                            Query::greaterThan('priority', 8)->toString()
+                        ]
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify deletions
+        $docs = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, null), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        // Should have deleted docs 1-5 (temp) and docs 9-10 (priority > 8)
+        // Remaining should be docs 6-8
+        $this->assertEquals(3, $docs['body']['total']);
+
+        $remainingIds = array_map(fn ($doc) => $doc['$id'], $docs['body'][$this->getRecordResource()]);
+        sort($remainingIds);
+        $this->assertEquals(['doc_6', 'doc_7', 'doc_8'], $remainingIds);
+    }
+
+    /**
+     * Test validation for invalid operation inputs
+     */
+    public function testCreateOperationsValidation(): void
+    {
+        // Create database and collection for testing
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ValidationTestDatabase'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ValidationTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        // Add required attribute
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+
+            // Wait for attribute to be ready
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Test 1: Invalid action type
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'invalidAction',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 2: Missing required action field
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 3: Missing required databaseId field
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'create',
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 4: Missing required containerId field
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 5: Missing recordId for create operation
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 5: Missing data for create operation
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique()
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 6: BulkCreate with non-array data
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'bulkCreate',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'data' => 'not an array'
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 7: BulkUpdate with missing queries
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'bulkUpdate',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'data' => [
+                        'data' => ['name' => 'Updated']
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 8: BulkUpdate with invalid query format
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'bulkUpdate',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'data' => [
+                        'queries' => 'not an array',
+                        'data' => ['name' => 'Updated']
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 9: BulkDelete with missing queries
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'bulkDelete',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'data' => []
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 10: Increment with missing attribute
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'increment',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['value' => 1]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 11: Decrement with invalid value type
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'decrement',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        $this->getSchemaParam() => 'counter',
+                        'value' => 'not a number'
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 12: Empty operations array
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => []
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 13: Operations not an array
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => 'not an array'
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    /**
+     * Test validation for committing/rolling back transactions
+     */
+    public function testCommitRollbackValidation(): void
+    {
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Test 1: Missing both commit and rollback
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), []);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 2: Both commit and rollback set to true
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true,
+            'rollback' => true
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+
+        // Test 3: Invalid transaction ID
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl("invalid_id"), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Commit the transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Test 4: Attempt to commit already committed transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    /**
+     * Test validation for non-existent resources
+     */
+    public function testNonExistentResources(): void
+    {
+        // Create database and transaction
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ResourceTestDatabase'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Test 1: Non-existent database
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'create',
+                    'databaseId' => 'nonExistentDatabase',
+                    $this->getContainerIdParam() => 'someCollection',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+
+        // Test 2: Non-existent collection
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => 'nonExistentCollection',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => ['name' => 'Test']
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+    }
+
+    /**
+     * Test increment followed by update in same transaction
+     * TablesDB-specific test
+     */
+    public function testIncrementThenUpdate(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        // Create database and table
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'IncrementUpdateTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CounterTable',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        // Add columns
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'integer'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 50,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+        // Create initial row
+        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'test_row',
+            'data' => [
+                'counter' => 10,
+                'status' => 'initial'
+            ]
+        ]);
+
+        $this->assertEquals(201, $row['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operations: increment then update
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'increment',
+                    $this->getRecordIdParam() => 'test_row',
+                    'data' => [
+                        'column' => 'counter',
+                        'value' => 5,
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'test_row',
+                    'data' => [
+                        'status' => 'updated'
+                    ]
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify final values
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'test_row'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals(15, $row['body']['counter'], 'Counter should be incremented: 10 + 5 = 15');
+        $this->assertEquals('updated', $row['body']['status'], 'Status should be updated');
+    }
+
+    /**
+     * Test cross-API compatibility for increment/decrement
+     * TablesDB-specific test
+     */
+    public function testCrossAPIIncrementDecrement(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        // Create database and table
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'CrossAPITestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CrossAPITable',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Add balance column
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'integer'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'balance',
+                'required' => false,
+                'default' => 0,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+
+        // Create initial row
+        $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'test',
+            'data' => ['balance' => 100]
+        ]);
+
+        // Create transaction using TablesDB API
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Stage operations using TablesDB API
+        $this->client->call(
+            Client::METHOD_PATCH,
+            $this->getRecordUrl($databaseId, $tableId, 'test') . '/balance/decrement',
+            array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()),
+            [
+                'transactionId' => $transactionId,
+                'value' => 30,
+            ]
+        );
+
+        // Commit using Collections API
+        $commitResponse = $this->client->call(
+            Client::METHOD_PATCH,
+            "/databases/transactions/{$transactionId}",
+            array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()),
+            [
+                'commit' => true
+            ]
+        );
+
+        $this->assertEquals(200, $commitResponse['headers']['status-code'], 'Cross-API commit should succeed');
+
+        // Verify final value
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'test'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals(70, $row['body']['balance'], 'Balance should be 100 - 30 = 70');
+    }
+
+    /**
+     * Test bulk update with dependent documents
+     * TablesDB-specific test
+     */
+    public function testBulkUpdateWithDependentDocuments(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        // Create database and table
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpdateDependentDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestTable',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        // Add columns
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 50,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Create a document, then bulk update it
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'status' => 'pending'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'bulkUpdate',
+                    'data' => [
+                        'queries' => [],
+                        'data' => [
+                            'status' => 'approved'
+                        ]
+                    ]
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code'], 'Bulk update should succeed on dependent documents');
+
+        // Verify the document was updated
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'doc1'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals('approved', $row['body']['status']);
+    }
+
+    /**
+     * Test bulk delete with dependent documents
+     * TablesDB-specific test
+     */
+    public function testBulkDeleteWithDependentDocuments(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkDeleteDependentDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestTable',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 50,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Create then bulk delete
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'name' => 'Test'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'bulkDelete',
+                    'data' => [
+                        'queries' => [],
+                    ]
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code'], 'Bulk delete should succeed on dependent documents');
+
+        // Verify document was deleted
+        $rows = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(0, $rows['body']['total']);
+    }
+
+    /**
+     * Test bulk upsert with dependent documents
+     * TablesDB-specific test
+     */
+    public function testBulkUpsertWithDependentDocuments(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpsertDependentDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestTable',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'status',
+                'size' => 50,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Create then bulk upsert same document
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'status' => 'pending'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    'action' => 'bulkUpsert',
+                    'data' => [
+                        [
+                            '$id' => 'doc1',
+                            'status' => 'approved'
+                        ]
+                    ]
+                ],
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code'], 'Bulk upsert should succeed on dependent documents');
+
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'doc1'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals('approved', $row['body']['status']);
+    }
+
+    /**
+     * Test bulk update matches documents created in same transaction
+     * TablesDB-specific test
+     */
+    public function testBulkUpdateMatchesCreatedDocsInSameTransaction(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'BulkUpdateStateDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestTable',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'status',
+            'size' => 256,
+            'required' => true,
+        ]);
+
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'flag',
+                'size' => 256,
+                'required' => false,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Create 3 documents with status='pending' in transaction
+        $docIds = [];
+        for ($i = 1; $i <= 3; $i++) {
+            $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                $this->getRecordIdParam() => 'test_' . $i,
+                'data' => [
+                    'status' => 'pending'
+                ],
+                'transactionId' => $transactionId
+            ]);
+
+            $this->assertEquals(201, $response['headers']['status-code']);
+            $docIds[] = $response['body']['$id'];
+        }
+
+        // Bulk update all documents with status='pending' to add flag='processed'
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'flag' => 'processed'
+            ],
+            'queries' => [Query::equal('status', ['pending'])->toString()],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify all 3 documents have the flag set
+        foreach ($docIds as $docId) {
+            $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, $docId), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals('pending', $response['body']['status']);
+            $this->assertEquals('processed', $response['body']['flag'], 'Bulk update should have matched document created in same transaction');
+        }
+    }
+
+    /**
+     * Test upsert with auto-generated ID followed by update
+     * TablesDB-specific test
+     */
+    public function testUpsertAutoIdThenUpdate(): void
+    {
+        if ($this->getDatabaseType() !== 'tablesdb') {
+            $this->markTestSkipped('Test only applicable to TablesDB');
+        }
+
+        // Create database and table
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'UpsertAutoIDTestDB'
+        ]);
+
+        $databaseId = $database['body']['$id'];
+
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'TestCollection',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $tableId = $table['body']['$id'];
+
+        // Create columns
+        if ($this->getSupportForAttributes()) {
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'name',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'integer'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => false,
+                'min' => 0,
+                'max' => 10000,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // First create a document in the transaction
+        $response = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'name' => 'Initial document',
+                'counter' => 5
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $docId = $response['body']['$id'];
+
+        // Now upsert the same document
+        $response = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $tableId, $docId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'name' => 'Upserted in transaction',
+                'counter' => 10
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Now try to update the same document again in the same transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId, $docId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'data' => [
+                'name' => 'Updated after upsert',
+                'counter' => 20
+            ],
+            'transactionId' => $transactionId
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Verify the document has the final updated values
+        $response = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, $docId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Updated after upsert', $response['body']['name']);
+        $this->assertEquals(20, $response['body']['counter']);
+    }
+
+    /**
+     * Test array operators in transactions using updateRow with transactionId
+     * TablesDB-specific test
+     */
+    public function testArrayOperatorsWithUpdateRow(): void
+    {
+        if (!$this->getSupportForOperators()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ArrayOperatorsTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create table with array column
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Items',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $table['headers']['status-code']);
+        $tableId = $table['body']['$id'];
+
+        // Create array column
+        if ($this->getSupportForAttributes()) {
+            $column = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'items',
+                'size' => 255,
+                'required' => false,
+                'array' => true,
+            ]);
+
+            $this->assertEquals(202, $column['headers']['status-code']);
+            $this->waitForAllAttributes($databaseId, $tableId);
+        }
+
+        // Create initial row with some items
+        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'test-row',
+            'data' => [
+                'items' => ['item1', 'item2', 'item3', 'item4']
+            ]
+        ]);
+
+        $this->assertEquals(201, $row['headers']['status-code']);
+        $this->assertEquals(['item1', 'item2', 'item3', 'item4'], $row['body']['items']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Test arrayRemove operator
+        $updateResponse = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId, 'test-row'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'transactionId' => $transactionId,
+            'data' => [
+                'items' => Operator::arrayRemove('item2')->toString()
+            ]
+        ]);
+
+        $this->assertEquals(200, $updateResponse['headers']['status-code']);
+
+        // Test arrayInsert operator
+        $updateResponse = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId, 'test-row'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'transactionId' => $transactionId,
+            'data' => [
+                'items' => Operator::arrayInsert(2, 'newItem')->toString()
+            ]
+        ]);
+
+        $this->assertEquals(200, $updateResponse['headers']['status-code']);
+
+        // Commit transaction
+        $commitResponse = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $commitResponse['headers']['status-code']);
+
+        // Verify the operations were applied correctly
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'test-row'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals(['item1', 'item3', 'newItem', 'item4'], $row['body']['items']);
+    }
+
+    /**
+     * Test array operators in transactions using createOperations
+     * TablesDB-specific test
+     */
+    public function testArrayOperatorsWithCreateOperations(): void
+    {
+        if (!$this->getSupportForOperators()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ArrayOperatorsBulkTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create table with array column
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Tags',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $table['headers']['status-code']);
+        $tableId = $table['body']['$id'];
+
+        // Create array column
+        $column = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'tags',
+            'size' => 255,
+            'required' => false,
+            'array' => true,
+        ]);
+
+        $this->assertEquals(202, $column['headers']['status-code']);
+        $this->waitForAllAttributes($databaseId, $tableId);
+
+        // Create initial row
+        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'doc1',
+            'data' => [
+                'tags' => ['php', 'javascript', 'python', 'ruby']
+            ]
+        ]);
+
+        $this->assertEquals(201, $row['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Create operations using bulk createOperations endpoint with array operators
+        $operations = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [
+                [
+                    'action' => 'update',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'tags' => Operator::arrayRemove('javascript')->toString()
+                    ]
+                ],
+                [
+                    'action' => 'update',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $tableId,
+                    $this->getRecordIdParam() => 'doc1',
+                    'data' => [
+                        'tags' => Operator::arrayAppend(['go', 'rust'])->toString()
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $operations['headers']['status-code']);
+        $this->assertEquals(2, $operations['body']['operations']);
+
+        // Commit transaction
+        $commitResponse = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $commitResponse['headers']['status-code']);
+
+        // Verify the operations were applied correctly
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'doc1'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals(['php', 'python', 'ruby', 'go', 'rust'], $row['body']['tags']);
+    }
+
+    /**
+     * Test multiple array operators in a single transaction
+     * TablesDB-specific test
+     */
+    public function testMultipleArrayOperators(): void
+    {
+        if (!$this->getSupportForOperators()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'MultipleOperatorsTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create table
+        $table = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Arrays',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $table['headers']['status-code']);
+        $tableId = $table['body']['$id'];
+
+        // Create multiple array columns
+        $columns = [
+            ['columnId' => 'list1', 'name' => 'List1'],
+            ['columnId' => 'list2', 'name' => 'List2'],
+            ['columnId' => 'list3', 'name' => 'List3'],
+        ];
+
+        foreach ($columns as $col) {
+            $column = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $tableId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => $col['columnId'],
+                'size' => 255,
+                'required' => false,
+                'array' => true,
+            ]);
+            $this->assertEquals(202, $column['headers']['status-code']);
+        }
+
+        $this->waitForAllAttributes($databaseId, $tableId);
+
+        // Create initial row
+        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $tableId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'multi-ops',
+            'data' => [
+                'list1' => ['a', 'b', 'c'],
+                'list2' => ['x', 'y', 'z'],
+                'list3' => ['1', '2', '3', '4', '5']
+            ]
+        ]);
+
+        $this->assertEquals(201, $row['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Test arrayPrepend
+        $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId, 'multi-ops'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'transactionId' => $transactionId,
+            'data' => [
+                'list1' => Operator::arrayPrepend(['z'])->toString()
+            ]
+        ]);
+
+        // Test arrayAppend
+        $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId, 'multi-ops'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'transactionId' => $transactionId,
+            'data' => [
+                'list2' => Operator::arrayAppend(['w'])->toString()
+            ]
+        ]);
+
+        // Test arrayRemove
+        $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $tableId, 'multi-ops'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'transactionId' => $transactionId,
+            'data' => [
+                'list3' => Operator::arrayRemove('3')->toString()
+            ]
+        ]);
+
+        // Commit transaction
+        $commitResponse = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $commitResponse['headers']['status-code']);
+
+        // Verify all operations were applied correctly
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $tableId, 'multi-ops'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $row['headers']['status-code']);
+        $this->assertEquals(['z', 'a', 'b', 'c'], $row['body']['list1'], 'arrayPrepend should add element at the beginning');
+        $this->assertEquals(['x', 'y', 'z', 'w'], $row['body']['list2'], 'arrayAppend should add element at the end');
+        $this->assertEquals(['1', '2', '4', '5'], $row['body']['list3'], 'arrayRemove should remove the element');
+    }
+
+    public function testDistinctReadInATransactionCarriesOnlyTheSelectedAttributes(): void
+    {
+        if (!$this->getSupportForAttributes() || !$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support distinct reads');
+        }
+
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $recordIds = [];
+        foreach (['distinct-a', 'distinct-a', 'distinct-b'] as $name) {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $serverHeaders, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['name' => $name],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code'], \json_encode($record['body']) ?: '');
+            $recordIds[] = $record['body']['$id'];
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(201, $transaction['headers']['status-code']);
+
+        $transactionId = $transaction['body']['$id'];
+
+        $this->assertDistinctNamesInTransaction($databaseId, $collectionId, $transactionId, $recordIds, ['distinct-a', 'distinct-b']);
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $serverHeaders, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['name' => 'distinct-c'],
+            'transactionId' => $transactionId,
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code'], \json_encode($staged['body']) ?: '');
+        $recordIds[] = $staged['body']['$id'];
+
+        $this->assertDistinctNamesInTransaction($databaseId, $collectionId, $transactionId, $recordIds, ['distinct-a', 'distinct-b', 'distinct-c']);
+    }
+
+    /**
+     * @param list<string> $recordIds
+     * @param list<string> $expected
+     */
+    private function assertDistinctNamesInTransaction(string $databaseId, string $collectionId, string $transactionId, array $recordIds, array $expected): void
+    {
+        $rows = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::equal('$id', $recordIds)->toString(),
+                Query::distinct()->toString(),
+                Query::select(['name'])->toString(),
+            ],
+            'transactionId' => $transactionId,
+        ]);
+
+        $this->assertSame(200, $rows['headers']['status-code'], \json_encode($rows['body']) ?: '');
+        $records = $rows['body'][$this->getRecordResource()];
+        $this->assertCount(\count($expected), $records, \json_encode($records) ?: '');
+        foreach ($records as $record) {
+            $this->assertSame(['name'], \array_keys($record), \json_encode($record) ?: '');
+        }
+        $names = \array_column($records, 'name');
+        \sort($names);
+        $this->assertSame($expected, $names);
+    }
+
+    public function testListInATransactionFiltersStagedWrites(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
+
+        $bob = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::equal('name', ['Bob'])]);
+        $this->assertSame([$ids['bob']], \array_column($bob['body'][$this->getRecordResource()], '$id'), 'a staged create that misses the filter is left out');
+        $this->assertSame(1, $bob['body']['total']);
+
+        $ada = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::equal('name', ['Ada'])]);
+        $this->assertSame([], $ada['body'][$this->getRecordResource()], 'a row whose staged update no longer matches is left out');
+        $this->assertSame(0, $ada['body']['total']);
+
+        $zed = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::equal('name', ['Zed'])]);
+        $this->assertSame([$ids['ada']], \array_column($zed['body'][$this->getRecordResource()], '$id'), 'a row matches on its staged value');
+        $this->assertSame(1, $zed['body']['total']);
+    }
+
+    public function testListInATransactionOrdersAndPagesStagedWrites(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
+
+        $descending = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderDesc('name'), Query::limit(2)]);
+        $this->assertSame([$ids['ada'], $ids['cy']], \array_column($descending['body'][$this->getRecordResource()], '$id'), 'orderDesc and limit apply to the merged rows');
+        $this->assertSame(4, $descending['body']['total'], 'total counts every visible row, not the page');
+
+        $offset = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::offset(1), Query::limit(2)]);
+        $this->assertSame([$ids['bob'], $ids['cy']], \array_column($offset['body'][$this->getRecordResource()], '$id'));
+    }
+
+    public function testListInATransactionPagesStagedWritesByCursor(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
+
+        $afterStored = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $ids['bob']]))]);
+        $this->assertSame(200, $afterStored['headers']['status-code'], \json_encode($afterStored['body']) ?: '');
+        $this->assertSame([$ids['cy'], $ids['ada']], \array_column($afterStored['body'][$this->getRecordResource()], '$id'), 'a cursor on a stored row skips the staged rows before it');
+
+        $afterStaged = $this->listStagedReads($databaseId, $collectionId, $transactionId, [Query::orderAsc('name'), Query::cursorAfter(new Document(['$id' => $ids['abe']]))]);
+        $this->assertSame(200, $afterStaged['headers']['status-code'], \json_encode($afterStaged['body']) ?: '');
+        $this->assertSame([$ids['bob'], $ids['cy'], $ids['ada']], \array_column($afterStaged['body'][$this->getRecordResource()], '$id'), 'a cursor may be a staged row');
+    }
+
+    public function testWriteWithTransactionIdInTheQueryStringIsRefused(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
+        $headers = $this->getStagedReadsHeaders();
+        $query = '?transactionId=' . $transactionId;
+        $bob = $this->getRecordUrl($databaseId, $collectionId, $ids['bob']);
+
+        $writes = [
+            'update' => $this->client->call(Client::METHOD_PATCH, $bob . $query, $headers, ['data' => ['name' => 'Bo']]),
+            'delete' => $this->client->call(Client::METHOD_DELETE, $bob . $query, $headers),
+            'create' => $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId) . $query, $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['name' => 'Eve'],
+            ]),
+        ];
+        foreach ($writes as $name => $write) {
+            $this->assertSame(400, $write['headers']['status-code'], $name . ': ' . (\json_encode($write['body']) ?: ''));
+            $this->assertSame('general_argument_invalid', $write['body']['type'], $name);
+        }
+
+        $stored = $this->client->call(Client::METHOD_GET, $bob, $headers);
+        $this->assertSame(200, $stored['headers']['status-code'], 'the refused delete was not applied');
+        $this->assertSame('Bob', $stored['body']['name'], 'the refused update was not applied');
+
+        $staged = $this->client->call(Client::METHOD_PATCH, $bob, $headers, ['data' => ['name' => 'Bo'], 'transactionId' => $transactionId]);
+        $this->assertSame(200, $staged['headers']['status-code'], 'the body form still stages');
+        $stored = $this->client->call(Client::METHOD_GET, $bob, $headers);
+        $this->assertSame('Bob', $stored['body']['name'], 'a staged update is not applied before commit');
+
+        $both = $this->client->call(Client::METHOD_PATCH, $bob . $query, $headers, ['data' => ['name' => 'Bob'], 'transactionId' => $transactionId]);
+        $this->assertSame(200, $both['headers']['status-code'], 'a body transactionId is read even when the query string repeats it');
+    }
+
+    /**
+     * Stored rows Ada and Bob; staged in the transaction: Cy and Abe created, Ada renamed to Zed.
+     *
+     * @return array{string, string, string, array<string, string>}
+     */
+    private function stageReadsFixture(): array
+    {
+        $headers = $this->getStagedReadsHeaders();
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'StagedReads',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code'], $database['body']['message'] ?? '');
+        $databaseId = $database['body']['$id'];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'StagedReads',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code'], $collection['body']['message'] ?? '');
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string', null), $headers, [
+                'key' => 'name',
+                'size' => 64,
+                'required' => true,
+            ]);
+            $this->assertSame(202, $attribute['headers']['status-code'], $attribute['body']['message'] ?? '');
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        $ids = [];
+        foreach (['ada' => 'Ada', 'bob' => 'Bob'] as $key => $name) {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['name' => $name],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code'], $record['body']['message'] ?? '');
+            $ids[$key] = $record['body']['$id'];
+        }
+        $ids['cy'] = Id::unique();
+        $ids['abe'] = Id::unique();
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $operation = fn (string $action, string $recordId, string $name): array => [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $collectionId,
+            'action' => $action,
+            $this->getRecordIdParam() => $recordId,
+            'data' => ['name' => $name],
+        ];
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                $operation('create', $ids['cy'], 'Cy'),
+                $operation('create', $ids['abe'], 'Abe'),
+                $operation('update', $ids['ada'], 'Zed'),
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code'], \json_encode($staged['body']) ?: '');
+
+        return [$databaseId, $collectionId, $transactionId, $ids];
+    }
+
+    /**
+     * @param list<Query> $queries
+     * @return array<string, mixed>
+     */
+    private function listStagedReads(string $databaseId, string $collectionId, string $transactionId, array $queries): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), $this->getStagedReadsHeaders(), [
+            'queries' => \array_map(static fn (Query $query): string => $query->toString(), $queries),
+            'transactionId' => $transactionId,
+        ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getStagedReadsHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    public function testDeleteOfARecordAnEarlierOperationInTheSameBatchWrites(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = $this->getStagedDependantsKeyHeaders();
+
+        $records = [
+            'bulkCreate' => Id::unique(),
+            'bulkUpsert' => Id::unique(),
+            'upsert' => Id::unique(),
+            'create' => Id::unique(),
+        ];
+
+        $operations = [];
+        foreach ($records as $action => $recordId) {
+            $operations[] = $this->writeOperation($databaseId, $collectionId, $action, $recordId);
+            $operations[] = [
+                'databaseId' => $databaseId,
+                $this->getContainerIdParam() => $collectionId,
+                'action' => 'delete',
+                $this->getRecordIdParam() => $recordId,
+            ];
+        }
+
+        $transactionId = $this->createStagedDependantsTransaction();
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => $operations,
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code'], \json_encode($staged['body']) ?: '');
+        $this->assertSame(\count($operations), $staged['body']['operations']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code'], \json_encode($commit['body']) ?: '');
+
+        foreach ($records as $action => $recordId) {
+            $record = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $recordId), $headers);
+            $this->assertSame(404, $record['headers']['status-code'], "A record the batch writes with {$action} and then deletes must not exist after commit");
+        }
+    }
+
+    public function testOperationOnARecordAnEarlierOperationInTheSameBatchDeletesIsNotFound(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $recordId = Id::unique();
+
+        $transactionId = $this->createStagedDependantsTransaction();
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $this->getStagedDependantsKeyHeaders(), [
+            'operations' => [
+                $this->writeOperation($databaseId, $collectionId, 'create', $recordId),
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'delete',
+                    $this->getRecordIdParam() => $recordId,
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => $recordId,
+                    'data' => ['name' => 'after delete'],
+                ],
+            ],
+        ]);
+
+        $tables = $this->getRecordResource() === 'rows';
+        $this->assertSame(404, $staged['headers']['status-code'], \json_encode($staged['body']) ?: '');
+        $this->assertSame($tables ? Exception::ROW_NOT_FOUND : Exception::DOCUMENT_NOT_FOUND, $staged['body']['type']);
+        $this->assertSame(($tables ? 'Row' : 'Document') . " with the requested ID '{$recordId}' could not be found.", $staged['body']['message']);
+    }
+
+    public function testCreateAndUpsertOperationsCommitUnderTheirRecordId(): void
+    {
+        $databaseId = $this->getSharedDatabase();
+        $collectionId = $this->getSharedCollection();
+        $headers = $this->getStagedDependantsKeyHeaders();
+
+        $existingId = Id::unique();
+        $existing = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => $existingId,
+            'data' => ['name' => 'before'],
+        ]);
+        $this->assertSame(201, $existing['headers']['status-code'], \json_encode($existing['body']) ?: '');
+
+        $newId = Id::unique();
+        $targetId = Id::unique();
+        $strayId = Id::unique();
+        $createdId = Id::unique();
+        $createdStrayId = Id::unique();
+        $transactionId = $this->createStagedDependantsTransaction();
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+            'operations' => [
+                $this->writeOperation($databaseId, $collectionId, 'upsert', $newId),
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'upsert',
+                    $this->getRecordIdParam() => $existingId,
+                    'data' => ['name' => 'after'],
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'upsert',
+                    $this->getRecordIdParam() => $targetId,
+                    'data' => ['$id' => $strayId, 'name' => 'target'],
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => $createdId,
+                    'data' => ['$id' => $createdStrayId, 'name' => 'created'],
+                ],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code'], \json_encode($staged['body']) ?: '');
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $headers, ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code'], \json_encode($commit['body']) ?: '');
+
+        $created = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $newId), $headers);
+        $this->assertSame(200, $created['headers']['status-code'], 'An upsert of a new record commits under the record ID it was staged with');
+        $this->assertSame('upsert', $created['body']['name']);
+
+        $updated = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $existingId), $headers);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('after', $updated['body']['name'], 'An upsert of an existing record updates that record');
+
+        $target = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $targetId), $headers);
+        $this->assertSame(200, $target['headers']['status-code'], 'The record ID of the operation wins over an $id in its data');
+        $this->assertSame('target', $target['body']['name']);
+
+        $stray = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $strayId), $headers);
+        $this->assertSame(404, $stray['headers']['status-code']);
+
+        $created = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $createdId), $headers);
+        $this->assertSame(200, $created['headers']['status-code'], 'A create commits under the record ID of the operation, not an $id in its data');
+        $this->assertSame('created', $created['body']['name']);
+
+        $createdStray = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $createdStrayId), $headers);
+        $this->assertSame(404, $createdStray['headers']['status-code']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function writeOperation(string $databaseId, string $collectionId, string $action, string $recordId): array
+    {
+        $operation = [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $collectionId,
+            'action' => $action,
+        ];
+
+        if (\in_array($action, ['bulkCreate', 'bulkUpsert'], true)) {
+            $operation['data'] = [['$id' => $recordId, 'name' => $action]];
+
+            return $operation;
+        }
+
+        $operation[$this->getRecordIdParam()] = $recordId;
+        $operation['data'] = ['name' => $action];
+
+        return $operation;
+    }
+
+    private function createStagedDependantsTransaction(): string
+    {
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $this->getStagedDependantsKeyHeaders());
+        $this->assertSame(201, $transaction['headers']['status-code'], \json_encode($transaction['body']) ?: '');
+
+        return $transaction['body']['$id'];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getStagedDependantsKeyHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    /**
+     * Test atomicity - all operations succeed or all fail
+     */
+    public function testAtomicity(): void
+    {
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'AtomicityTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create collection with unique constraint
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'AtomicityTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Add unique attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'email',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Add unique index
+        $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'unique_email',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['email']
+        ]);
+
+        $this->waitForIndex($databaseId, $collectionId, 'unique_email');
+
+        // Create first document outside transaction
+        $doc1 = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'email' => 'existing@example.com'
+            ]
+        ]);
+
+        $this->assertEquals(201, $doc1['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(201, $transaction['headers']['status-code'], 'Transaction creation should succeed. Response: ' . json_encode($transaction));
+        $this->assertArrayHasKey('$id', $transaction['body'], 'Transaction response should have $id. Response body: ' . json_encode($transaction['body']));
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operations - second one will fail due to unique constraint
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'email' => 'newuser@example.com' // This should succeed
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'email' => 'existing@example.com' // This will fail - duplicate
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'email' => 'anotheruser@example.com' // This should not be created due to atomicity
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code'], 'Add operations failed. Response: ' . json_encode($response['body']));
+
+        // Attempt to commit - should fail due to unique constraint violation
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        if ($response['headers']['status-code'] === 200) {
+            // If transaction succeeded, all documents should be created
+            $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            // Should have 4 documents total (1 original + 3 from transaction)
+            // But since we have a unique constraint violation, this might fail
+            $this->assertGreaterThanOrEqual(1, $documents['body']['total']);
+        } else {
+            $this->assertEquals(409, $response['headers']['status-code']); // Conflict error
+
+            // Verify NO new documents were created (atomicity)
+            $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+
+            $this->assertEquals(1, $documents['body']['total']); // Only the original document
+            $this->assertEquals('existing@example.com', $documents['body'][$this->getRecordResource()][0]['email']);
+        }
+    }
+
+    /**
+     * Test consistency - schema validation and constraints
+     */
+    public function testConsistency(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('This adapter does not support attributes; schema constraint consistency cannot be tested.');
+        }
+
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'ConsistencyTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create collection with required fields and constraints
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'ConsistencyTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        // Add required string attribute
+        $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'required_field',
+            'size' => 256,
+            'required' => true,
+        ]);
+
+        // Add integer attribute with min/max constraints
+        $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'key' => 'age',
+            'required' => true,
+            'min' => 18,
+            'max' => 100
+        ]);
+
+        $this->waitForAllAttributes($databaseId, $collectionId);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $transactionId = $transaction['body']['$id'];
+
+        // Add operations with both valid and invalid data
+        $response = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'required_field' => 'Valid User',
+                        'age' => 25 // Valid age
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'required_field' => 'Too Young User',
+                        'age' => 10 // Below minimum - will fail constraint
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'required_field' => 'Another Valid User',
+                        'age' => 30 // Valid but should not be created due to transaction failure
+                    ]
+                ]
+            ]
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Attempt to commit - should fail due to constraint violation
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code'], 'Transaction commit should fail with 400 due to constraint violation. Response: ' . json_encode($response['body']));
+
+        // Verify no documents were created
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(0, $documents['body']['total']);
+    }
+
+    /**
+     * Test isolation - concurrent transactions on same data
+     */
+    public function testIsolation(): void
+    {
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'IsolationTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create collection
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'IsolationTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Add counter attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'counter',
+                'required' => true,
+                'min' => 0,
+                'max' => 1000000
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Create initial document with counter
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            $this->getRecordIdParam() => 'shared_counter',
+            'data' => [
+                'counter' => 0
+            ]
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create first transaction
+        $transaction1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(201, $transaction1['headers']['status-code'], 'Transaction 1 creation should succeed');
+        $this->assertArrayHasKey('$id', $transaction1['body'], 'Transaction 1 response should have $id');
+        $transactionId1 = $transaction1['body']['$id'];
+
+        // Create second transaction
+        $transaction2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(201, $transaction2['headers']['status-code'], 'Transaction 2 creation should succeed');
+        $this->assertArrayHasKey('$id', $transaction2['body'], 'Transaction 2 response should have $id');
+        $transactionId2 = $transaction2['body']['$id'];
+
+        // Transaction 1: Increment counter by 10
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId1) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => 'shared_counter',
+                    'action' => 'increment',
+                    'data' => [
+                        $this->getSchemaParam() => 'counter',
+                        'value' => 10
+                    ]
+                ]
+            ]
+        ]);
+
+        // Transaction 2: Increment counter by 5
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId2) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    $this->getRecordIdParam() => 'shared_counter',
+                    'action' => 'increment',
+                    'data' => [
+                        $this->getSchemaParam() => 'counter',
+                        'value' => 5
+                    ]
+                ]
+            ]
+        ]);
+
+        // Commit first transaction
+        $response1 = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response1['headers']['status-code']);
+
+        // Commit second transaction
+        $response2 = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId2), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response2['headers']['status-code']);
+
+        // Check final value - both increments should be applied
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'shared_counter'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        // Both increments should be applied: 0 + 10 + 5 = 15
+        $this->assertEquals(15, $document['body']['counter']);
+    }
+
+    /**
+     * Test durability - committed data persists
+     */
+    public function testDurability(): void
+    {
+        // Create database
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'DurabilityTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        // Create collection
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'DurabilityTest',
+            $this->getSecurityParam() => false,
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            // Add attribute
+            $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'data',
+                'size' => 256,
+                'required' => true,
+            ]);
+
+            $this->waitForAllAttributes($databaseId, $collectionId);
+        }
+
+        // Create and commit transaction with multiple operations
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+
+        $this->assertEquals(201, $transaction['headers']['status-code'], 'Transaction creation should succeed');
+        $this->assertArrayHasKey('$id', $transaction['body'], 'Transaction response should have $id');
+        $transactionId = $transaction['body']['$id'];
+
+        // Add multiple operations
+        $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . "/operations", array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'operations' => [
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'durable_doc_1',
+                    'data' => [
+                        'data' => 'Important data 1'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'create',
+                    $this->getRecordIdParam() => 'durable_doc_2',
+                    'data' => [
+                        'data' => 'Important data 2'
+                    ]
+                ],
+                [
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $collectionId,
+                    'action' => 'update',
+                    $this->getRecordIdParam() => 'durable_doc_1',
+                    'data' => [
+                        'data' => 'Updated important data 1'
+                    ]
+                ]
+            ]
+        ]);
+
+        // Commit transaction
+        $response = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'commit' => true
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code'], 'Commit should succeed. Response: ' . json_encode($response['body']));
+        $this->assertEquals('committed', $response['body']['status']);
+
+        // List all documents to see what was created
+        $allDocs = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertGreaterThan(0, $allDocs['body']['total'], 'Should have created documents. Found: ' . json_encode($allDocs['body']));
+
+        // Verify documents exist and have correct data
+        $document1 = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'durable_doc_1'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $document1['headers']['status-code']);
+        $this->assertEquals('Updated important data 1', $document1['body']['data']);
+
+        $document2 = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'durable_doc_2'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(200, $document2['headers']['status-code']);
+        $this->assertEquals('Important data 2', $document2['body']['data']);
+
+        // Further update outside transaction to ensure persistence
+        $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $collectionId, 'durable_doc_1'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'data' => [
+                'data' => 'Modified outside transaction'
+            ]
+        ]);
+
+        $this->assertEquals(200, $update['headers']['status-code']);
+
+        // Verify the update persisted
+        $document1 = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, 'durable_doc_1'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals('Modified outside transaction', $document1['body']['data']);
+
+        // List all documents to verify total count
+        $documents = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(2, $documents['body']['total']);
+    }
+
+    protected static string $permissionsDatabase = '';
+
+    /**
+     * Initialize the permissions database if not already done
+     */
+    protected function ensurePermissionsDatabase(): void
+    {
+        if (!empty(self::$permissionsDatabase)) {
+            return;
+        }
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getApiBasePath(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'databaseId' => Id::unique(),
+            'name' => 'PermissionsTestDB'
+        ]);
+
+        $this->assertEquals(201, $database['headers']['status-code']);
+        self::$permissionsDatabase = $database['body']['$id'];
+    }
+
+    /**
+     * Get the permissions database ID, creating it if needed
+     */
+    protected function getPermissionsDatabase(): string
+    {
+        $this->ensurePermissionsDatabase();
+        return self::$permissionsDatabase;
+    }
+
+    /**
+     * Test collection-level create permission check on staging
+     */
+    public function testCollectionCreatePermissionDenied(): void
+    {
+        // Create a collection with no create permission for current user
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest1',
+            'name' => 'Permission Test 1',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Try to stage a create operation without permission, should fail
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc1',
+                'data' => ['title' => 'Test Document'],
+            ]]
+        ]);
+
+        // This should fail with 401 Unauthorized
+        $this->assertEquals(401, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Test collection-level update permission check on staging
+     */
+    public function testCollectionUpdatePermissionDenied(): void
+    {
+        // Create a collection with create but no update permission
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest2',
+            'name' => 'Permission Test 2',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create a document first with API key
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collection['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'testDoc2',
+            'data' => ['title' => 'Original Title'],
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Try to stage an update operation without permission, should fail
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'update',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc2',
+                'data' => ['title' => 'Updated Title'],
+            ]]
+        ]);
+
+        // This should fail with 401 Unauthorized
+        $this->assertEquals(401, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Regression: a commit whose write fails authorization at commit time must leave
+     * the transaction in the terminal `failed` state, never stuck in `committing`.
+     * A staged update is authorized when staged, then the row permission is revoked
+     * before commit, so the commit's write is rejected with 401.
+     */
+    public function testCommitAuthorizationFailureResetsStatus(): void
+    {
+        $userId = $this->getUser()['$id'];
+
+        // Document security on, and no collection-level update permission, so update
+        // is only ever granted at the row level.
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Commit Authorization Failure',
+            'permissions' => [
+                Permission::read(Role::users()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collectionId);
+        }
+
+        // API key creates a row the user is allowed to update at the row level.
+        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['title' => 'Original Title'],
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+                Permission::update(Role::user($userId)),
+            ],
+        ]);
+        $this->assertEquals(201, $row['headers']['status-code']);
+        $rowId = $row['body']['$id'];
+
+        // User opens a transaction and stages an update they are currently allowed to make.
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'update',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                $this->getRecordIdParam() => $rowId,
+                'data' => ['title' => 'Updated Title'],
+            ]]
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        // Revoke the user's update permission before they commit.
+        $revoke = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $rowId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+            ],
+        ]);
+        $this->assertEquals(200, $revoke['headers']['status-code']);
+
+        // Commit now fails the authorization check at write time.
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), ['commit' => true]);
+        $this->assertEquals(401, $commit['headers']['status-code']);
+
+        // The transaction must be terminal `failed`, never left stuck in `committing`.
+        $status = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertEquals(200, $status['headers']['status-code']);
+        $this->assertEquals('failed', $status['body']['status']);
+
+        // The staged write must have rolled back; the row is unchanged.
+        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $rowId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]));
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals('Original Title', $read['body']['title']);
+    }
+
+    /**
+     * Test collection-level delete permission check on staging
+     */
+    public function testCollectionDeletePermissionDenied(): void
+    {
+        // Create a collection with create, read but no delete permission
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest3',
+            'name' => 'Permission Test 3',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collection['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'testDoc3',
+            'data' => ['title' => 'To Be Deleted'],
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Try to stage a delete operation without permission, should fail
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'delete',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc3',
+                'data' => [],
+            ]]
+        ]);
+
+        // This should fail with 401 Unauthorized
+        $this->assertEquals(401, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Test document-level update permission grants access when rowSecurity is enabled
+     * Collection has no update permission, but document does, should succeed
+     */
+    public function testDocumentLevelUpdatePermissionGranted(): void
+    {
+        // Create collection with rowSecurity enabled but no update permission at collection level
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest4',
+            'name' => 'Permission Test 4',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create a document with update permission at document level
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collection['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'testDoc4',
+            'data' => ['title' => 'Protected Document'],
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Stage an update, should succeed because document has update permission
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'update',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc4',
+                'data' => ['title' => 'Trying to Update'],
+            ]]
+        ]);
+
+        // This should succeed with 201 because document has update permission
+        $this->assertEquals(201, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Test document-level delete permission grants access when rowSecurity is enabled
+     * Collection has no delete permission, but document does, should succeed
+     */
+    public function testDocumentLevelDeletePermissionGranted(): void
+    {
+        // Create collection with rowSecurity enabled but no delete permission at collection level
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest5',
+            'name' => 'Permission Test 5',
+            'permissions' => [
+                Permission::create(Role::any()),
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create a document with delete permission at document level
+        $doc = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collection['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getRecordIdParam() => 'testDoc5',
+            'data' => ['title' => 'Can Delete Me'],
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Stage a delete should succeed because document has delete permission
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'delete',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc5',
+                'data' => [],
+            ]]
+        ]);
+
+        // This should succeed with 201 because document has DELETE permission
+        $this->assertEquals(201, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Test that users cannot set permissions for roles they don't have
+     */
+    public function testCannotSetUnauthorizedRolePermissions(): void
+    {
+        // Create a collection
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest6',
+            'name' => 'Permission Test 6',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        // Add attribute
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Try to stage a create with team permissions, current user is not in team
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc6',
+                'data' => [
+                    'title' => 'Admin Only Doc',
+                    '$permissions' => [
+                        Permission::read(Role::any()),
+                        Permission::update(Role::team('adminTeam')),
+                    ],
+                ],
+            ]]
+        ]);
+
+        // This should fail with 401 Unauthorized, cannot set permissions for roles you don't have
+        $this->assertEquals(401, $staged['headers']['status-code']);
+        $this->assertArrayHasKey('message', $staged['body']);
+        $this->assertStringContainsString('Permissions must be one of', $staged['body']['message']);
+    }
+
+    /**
+     * Regression for the transaction-staging permission-aggregate bypass: a write()
+     * permission must be expanded and role-checked exactly like create/read/update/delete.
+     * Before the fix, write("role you don't hold") matched none of the four checked types
+     * and was staged (and persisted at commit) unvalidated. The direct document endpoints
+     * always aggregated first, so this gap was unique to the staging endpoint.
+     */
+    public function testCannotStageUnauthorizedAggregatePermissions(): void
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permAggregate',
+            'name' => 'Permission Aggregate',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        $stage = function (array $permissions) use ($collection): array {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()));
+            $this->assertEquals(201, $transaction['headers']['status-code']);
+
+            return $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders()), [
+                'operations' => [[
+                    'action' => 'create',
+                    'databaseId' => $this->getPermissionsDatabase(),
+                    $this->getContainerIdParam() => $collection['body']['$id'],
+                    $this->getRecordIdParam() => \uniqid('agg'),
+                    'data' => [
+                        'title' => 'Aggregate',
+                        '$permissions' => $permissions,
+                    ],
+                ]]
+            ]);
+        };
+
+        // Test for SUCCESS: a write() aggregate for a role the caller holds is accepted.
+        $allowed = $stage([Permission::write(Role::user($this->getUser()['$id']))]);
+        $this->assertEquals(201, $allowed['headers']['status-code']);
+
+        // Test for FAILURE: a write() aggregate for a role the caller does not hold is
+        // refused — this is the bypass the direct endpoints never had.
+        $denied = $stage([Permission::write(Role::team('adminTeam'))]);
+        $this->assertEquals(401, $denied['headers']['status-code']);
+        $this->assertStringContainsString('Permissions must be one of', $denied['body']['message']);
+    }
+
+    /**
+     * A privileged caller (API key) may stage aggregate permissions, but staging must still
+     * expand write() into update+delete so the committed document carries the same expanded
+     * permissions the direct document endpoints persist. The commit handler writes staged
+     * data verbatim, so the expansion has to happen at staging time for every caller.
+     */
+    public function testStagingExpandsAggregatePermissionsForPrivilegedCallers(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => 'permAggKey',
+            'name' => 'Permission Aggregate Key',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), $keyHeaders, [
+                'key' => 'title',
+                'size' => 255,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collectionId);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $keyHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $recordId = 'aggKey' . uniqid();
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $keyHeaders, [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                $this->getRecordIdParam() => $recordId,
+                'data' => [
+                    'title' => 'Aggregate key',
+                    '$permissions' => [Permission::write(Role::user('probeUser'))],
+                ],
+            ]]
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $keyHeaders, ['commit' => true]);
+        $this->assertEquals(200, $commit['headers']['status-code']);
+
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $recordId), $keyHeaders);
+        $this->assertEquals(200, $document['headers']['status-code']);
+
+        // write() must have been expanded to update + delete; the raw aggregate must not persist.
+        $this->assertContains(Permission::update(Role::user('probeUser')), $document['body']['$permissions']);
+        $this->assertContains(Permission::delete(Role::user('probeUser')), $document['body']['$permissions']);
+        $this->assertNotContains(Permission::write(Role::user('probeUser')), $document['body']['$permissions']);
+    }
+
+    /**
+     * Bulk staged creates (API key/admin only) must expand aggregate permissions per document
+     * too: the commit handler passes staged documents straight to createDocuments, so a staged
+     * write() must already be expanded or the committed row keeps the raw aggregate.
+     */
+    public function testStagingExpandsAggregatePermissionsForBulkCreate(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => 'permAggBulk',
+            'name' => 'Permission Aggregate Bulk',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), $keyHeaders, [
+                'key' => 'title',
+                'size' => 255,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collectionId);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $keyHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $recordId = 'aggBulk' . uniqid();
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $keyHeaders, [
+            'operations' => [[
+                'action' => 'bulkCreate',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                'data' => [[
+                    '$id' => $recordId,
+                    'title' => 'Aggregate bulk',
+                    '$permissions' => [Permission::write(Role::user('probeBulk'))],
+                ]],
+            ]]
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $keyHeaders, ['commit' => true]);
+        $this->assertEquals(200, $commit['headers']['status-code']);
+
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $recordId), $keyHeaders);
+        $this->assertEquals(200, $document['headers']['status-code']);
+        $this->assertContains(Permission::update(Role::user('probeBulk')), $document['body']['$permissions']);
+        $this->assertContains(Permission::delete(Role::user('probeBulk')), $document['body']['$permissions']);
+        $this->assertNotContains(Permission::write(Role::user('probeBulk')), $document['body']['$permissions']);
+    }
+
+    /**
+     * Bulk upsert must expand aggregate permissions per document, like bulk create.
+     */
+    public function testStagingExpandsAggregatePermissionsForBulkUpsert(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collectionId = $this->setupAggregateCollection($keyHeaders, 'permAggUpsert');
+        $recordId = 'aggUpsert' . uniqid();
+
+        $transactionId = $this->createKeyTransaction($keyHeaders);
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $keyHeaders, [
+            'operations' => [[
+                'action' => 'bulkUpsert',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                'data' => [[
+                    '$id' => $recordId,
+                    'title' => 'Aggregate upsert',
+                    '$permissions' => [Permission::write(Role::user('probeUpsert'))],
+                ]],
+            ]]
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $this->commitKeyTransaction($keyHeaders, $transactionId);
+
+        $permissions = $this->readRecordPermissions($keyHeaders, $collectionId, $recordId);
+        $this->assertContains(Permission::update(Role::user('probeUpsert')), $permissions);
+        $this->assertContains(Permission::delete(Role::user('probeUpsert')), $permissions);
+        $this->assertNotContains(Permission::write(Role::user('probeUpsert')), $permissions);
+    }
+
+    /**
+     * Bulk update must expand the aggregate permissions carried in its data block.
+     */
+    public function testStagingExpandsAggregatePermissionsForBulkUpdate(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collectionId = $this->setupAggregateCollection($keyHeaders, 'permAggUpdate');
+        $recordId = 'aggUpdate' . uniqid();
+
+        // Seed a row the bulk update will match.
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), $keyHeaders, [
+            $this->getRecordIdParam() => $recordId,
+            'data' => ['title' => 'seed'],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+
+        $transactionId = $this->createKeyTransaction($keyHeaders);
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $keyHeaders, [
+            'operations' => [[
+                'action' => 'bulkUpdate',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                'data' => [
+                    'queries' => [Query::equal('$id', [$recordId])->toString()],
+                    'data' => [
+                        '$permissions' => [Permission::write(Role::user('probeUpdate'))],
+                    ],
+                ],
+            ]]
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $this->commitKeyTransaction($keyHeaders, $transactionId);
+
+        $permissions = $this->readRecordPermissions($keyHeaders, $collectionId, $recordId);
+        $this->assertContains(Permission::update(Role::user('probeUpdate')), $permissions);
+        $this->assertContains(Permission::delete(Role::user('probeUpdate')), $permissions);
+        $this->assertNotContains(Permission::write(Role::user('probeUpdate')), $permissions);
+    }
+
+    /**
+     * A scalar $permissions value must be rejected as a bad request (400), not raise a type
+     * error (500): the operation validator checks that data is an array but not the shape of
+     * its $permissions member.
+     */
+    public function testStagingRejectsScalarPermissions(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collectionId = $this->setupAggregateCollection($keyHeaders, 'permAggScalar');
+
+        $transactionId = $this->createKeyTransaction($keyHeaders);
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $keyHeaders, [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                $this->getRecordIdParam() => 'scalar' . uniqid(),
+                'data' => [
+                    'title' => 'Scalar permissions',
+                    '$permissions' => 'read("any")',
+                ],
+            ]]
+        ]);
+
+        $this->assertEquals(400, $staged['headers']['status-code']);
+    }
+
+    /**
+     * @param array<string, string> $keyHeaders
+     */
+    private function setupAggregateCollection(array $keyHeaders, string $collectionId): string
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => $collectionId,
+            'name' => $collectionId,
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $id = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $id, 'string'), $keyHeaders, [
+                'key' => 'title',
+                'size' => 255,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $id);
+        }
+
+        return $id;
+    }
+
+    /**
+     * @param array<string, string> $keyHeaders
+     */
+    private function createKeyTransaction(array $keyHeaders): string
+    {
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $keyHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        return $transaction['body']['$id'];
+    }
+
+    /**
+     * @param array<string, string> $keyHeaders
+     */
+    private function commitKeyTransaction(array $keyHeaders, string $transactionId): void
+    {
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $keyHeaders, ['commit' => true]);
+        $this->assertEquals(200, $commit['headers']['status-code']);
+    }
+
+    /**
+     * @param array<string, string> $keyHeaders
+     * @return array<string>
+     */
+    private function readRecordPermissions(array $keyHeaders, string $collectionId, string $recordId): array
+    {
+        $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $recordId), $keyHeaders);
+        $this->assertEquals(200, $document['headers']['status-code']);
+
+        return $document['body']['$permissions'];
+    }
+
+    /**
+     * Test that staging cannot grant roles the user lacks on a related document
+     */
+    public function testCannotSetUnauthorizedRelatedPermissions(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ];
+        $containerPermissions = [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+            Permission::update(Role::any()),
+        ];
+
+        $parent = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Related Permissions Parent',
+            'permissions' => $containerPermissions,
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $parent['headers']['status-code']);
+        $parentId = $parent['body']['$id'];
+
+        $child = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Related Permissions Child',
+            'permissions' => $containerPermissions,
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $child['headers']['status-code']);
+        $childId = $child['body']['$id'];
+
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $childId, 'string'), $keyHeaders, [
+            'key' => 'title',
+            'size' => 255,
+            'required' => false,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->waitForAttribute($this->getPermissionsDatabase(), $childId, 'title');
+
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $parentId, 'relationship'), $keyHeaders, [
+            $this->getRelatedIdParam() => $childId,
+            'type' => 'oneToOne',
+            'key' => 'child',
+        ]);
+        $this->assertEquals(202, $relationship['headers']['status-code']);
+        $this->waitForAttribute($this->getPermissionsDatabase(), $parentId, 'child');
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        $stage = fn (array $permissions) => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $parentId,
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => [
+                    'child' => [
+                        '$id' => Id::unique(),
+                        '$permissions' => $permissions,
+                        'title' => 'Child',
+                    ],
+                ],
+            ]]
+        ]);
+
+        /**
+         * Test for SUCCESS
+         */
+        $staged = $stage([Permission::read(Role::user($this->getUser()['$id']))]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $staged = $stage([Permission::update(Role::team('adminTeam'))]);
+        $this->assertEquals(401, $staged['headers']['status-code']);
+        $this->assertStringContainsString('Permissions must be one of', $staged['body']['message']);
+    }
+
+    /**
+     * Test that a related document deleted in the transaction cannot be recreated with its previous permissions
+     */
+    public function testCannotRecreateRelatedWithUnauthorizedPermissions(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ];
+        $userHeaders = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $parent = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Recreated Related Parent',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $parent['headers']['status-code']);
+        $parentId = $parent['body']['$id'];
+
+        $child = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Recreated Related Child',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $child['headers']['status-code']);
+        $childId = $child['body']['$id'];
+
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $childId, 'string'), $keyHeaders, [
+            'key' => 'title',
+            'size' => 255,
+            'required' => false,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->waitForAttribute($this->getPermissionsDatabase(), $childId, 'title');
+
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $parentId, 'relationship'), $keyHeaders, [
+            $this->getRelatedIdParam() => $childId,
+            'type' => 'oneToOne',
+            'key' => 'child',
+        ]);
+        $this->assertEquals(202, $relationship['headers']['status-code']);
+        $this->waitForAttribute($this->getPermissionsDatabase(), $parentId, 'child');
+
+        $foreign = [Permission::update(Role::team('adminTeam'))];
+        $recordId = Id::unique();
+        $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $childId), $keyHeaders, [
+            $this->getRecordIdParam() => $recordId,
+            'data' => ['title' => 'Original'],
+            'permissions' => $foreign,
+        ]);
+        $this->assertEquals(201, $record['headers']['status-code']);
+
+        $delete = [
+            'action' => 'delete',
+            'databaseId' => $this->getPermissionsDatabase(),
+            $this->getContainerIdParam() => $childId,
+            $this->getRecordIdParam() => $recordId,
+        ];
+        $recreate = [
+            'action' => 'create',
+            'databaseId' => $this->getPermissionsDatabase(),
+            $this->getContainerIdParam() => $parentId,
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => [
+                'child' => [
+                    '$id' => $recordId,
+                    '$permissions' => $foreign,
+                    'title' => 'Injected',
+                ],
+            ],
+        ];
+
+        /**
+         * Test for FAILURE
+         */
+        // Delete staged in an earlier request is visible while staging.
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $userHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', $userHeaders, [
+            'operations' => [$delete],
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', $userHeaders, [
+            'operations' => [$recreate],
+        ]);
+        $this->assertEquals(401, $staged['headers']['status-code']);
+        $this->assertStringContainsString('Permissions must be one of', $staged['body']['message']);
+
+        // Delete staged earlier in the same request is visible while staging.
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $userHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $userHeaders, [
+            'operations' => [$delete, $recreate],
+        ]);
+        $this->assertEquals(401, $staged['headers']['status-code']);
+        $this->assertStringContainsString('Permissions must be one of', $staged['body']['message']);
+
+        $status = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $userHeaders);
+        $this->assertEquals(200, $status['headers']['status-code']);
+        $this->assertEquals(0, $status['body']['operations'], 'a refused request stages none of its operations');
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $childId, $recordId), $keyHeaders);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals('Original', $read['body']['title']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $userHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $recreate['data']['child']['$permissions'] = [Permission::read(Role::user($this->getUser()['$id']))];
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $userHeaders, [
+            'operations' => [$delete, $recreate],
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $userHeaders, ['commit' => true]);
+        $this->assertEquals(200, $commit['headers']['status-code']);
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $childId, $recordId), $keyHeaders);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals('Injected', $read['body']['title']);
+        $this->assertEquals([Permission::read(Role::user($this->getUser()['$id']))], $read['body']['$permissions']);
+    }
+
+    /**
+     * Test that update, upsert and record-route staging cannot grant roles the user lacks on a related document
+     */
+    public function testCannotStageUnauthorizedRelatedPermissionsOnUpdate(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ];
+        $userHeaders = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $containerPermissions = [
+            Permission::read(Role::any()),
+            Permission::create(Role::any()),
+            Permission::update(Role::any()),
+        ];
+
+        $parent = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Related Update Parent',
+            'permissions' => $containerPermissions,
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $parent['headers']['status-code']);
+        $parentId = $parent['body']['$id'];
+
+        $child = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Related Update Child',
+            'permissions' => $containerPermissions,
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $child['headers']['status-code']);
+        $childId = $child['body']['$id'];
+
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $childId, 'string'), $keyHeaders, [
+            'key' => 'title',
+            'size' => 255,
+            'required' => false,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->waitForAttribute($this->getPermissionsDatabase(), $childId, 'title');
+
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $parentId, 'relationship'), $keyHeaders, [
+            $this->getRelatedIdParam() => $childId,
+            'type' => 'oneToOne',
+            'key' => 'child',
+        ]);
+        $this->assertEquals(202, $relationship['headers']['status-code']);
+        $this->waitForAttribute($this->getPermissionsDatabase(), $parentId, 'child');
+
+        $recordId = Id::unique();
+        $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId), $keyHeaders, [
+            $this->getRecordIdParam() => $recordId,
+            'data' => [
+                'child' => [
+                    '$id' => Id::unique(),
+                    'title' => 'Original',
+                ],
+            ],
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $record['headers']['status-code']);
+
+        $own = [Permission::read(Role::user($this->getUser()['$id']))];
+        $foreign = [Permission::update(Role::team('adminTeam'))];
+        $data = fn (array $permissions) => [
+            'child' => [
+                '$id' => Id::unique(),
+                '$permissions' => $permissions,
+                'title' => 'Child',
+            ],
+        ];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $userHeaders);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $stage = fn (string $action, array $permissions) => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $userHeaders, [
+            'operations' => [[
+                'action' => $action,
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $parentId,
+                $this->getRecordIdParam() => $recordId,
+                'data' => $data($permissions),
+            ]]
+        ]);
+
+        /**
+         * Test for SUCCESS
+         */
+        $staged = $stage('update', $own);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach (['update', 'upsert'] as $action) {
+            $staged = $stage($action, $foreign);
+            $this->assertEquals(401, $staged['headers']['status-code'], "Staged {$action} should not grant foreign roles on a related document");
+            $this->assertStringContainsString('Permissions must be one of', $staged['body']['message']);
+        }
+
+        $routes = [
+            'create' => [Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => $data($foreign),
+            ]],
+            'update' => [Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId, $recordId), [
+                'data' => $data($foreign),
+            ]],
+            'upsert' => [Client::METHOD_PUT, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId, $recordId), [
+                'data' => $data($foreign),
+            ]],
+        ];
+
+        foreach ($routes as $action => [$method, $url, $params]) {
+            $response = $this->client->call($method, $url, $userHeaders, \array_merge($params, [
+                'transactionId' => $transactionId,
+            ]));
+            $this->assertEquals(401, $response['headers']['status-code'], "Record route {$action} should not stage foreign roles on a related document");
+            $this->assertStringContainsString('Permissions must be one of', $response['body']['message']);
+        }
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $userHeaders);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals(1, $read['body']['operations']);
+    }
+
+    /**
+     * Test successful staging when user has the required permissions
+     */
+    public function testSuccessfulStagingWithProperPermissions(): void
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest7',
+            'name' => 'Permission Test 7',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => true,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Stage a create with permissions for current user's roles, should succeed
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'testDoc7',
+                'data' => [
+                    'title' => 'Valid Document',
+                    '$permissions' => [
+                        Permission::read(Role::any()),
+                        Permission::update(Role::user($this->getUser()['$id'])),
+                    ],
+                ],
+            ]]
+        ]);
+
+        // This should succeed
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $this->assertEquals(1, $staged['body']['operations']);
+    }
+
+    public function testRecordRouteStagesOnlyPermittedCreate(): void
+    {
+        $denied = $this->createStagingContainer([Permission::read(Role::any())]);
+        $allowed = $this->createStagingContainer([Permission::read(Role::any()), Permission::create(Role::users())]);
+        $transactionId = $this->createStagingTransaction();
+
+        $stage = fn (string $containerId) => $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $containerId), $this->getStagingUserHeaders(), [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['title' => 'Staged'],
+            'transactionId' => $transactionId,
+        ]);
+
+        /**
+         * Test for FAILURE
+         */
+        $staged = $stage($denied);
+        $this->assertSame(401, $staged['headers']['status-code']);
+        $this->assertSame('user_unauthorized', $staged['body']['type']);
+        $this->assertSame(0, $this->getStagedOperations($transactionId));
+
+        /**
+         * Test for SUCCESS
+         */
+        $staged = $stage($allowed);
+        $this->assertSame(201, $staged['headers']['status-code']);
+        $this->assertSame(1, $this->getStagedOperations($transactionId));
+    }
+
+    public function testRecordRouteStagesOnlyPermittedUpdate(): void
+    {
+        $denied = $this->createStagingContainer([Permission::read(Role::any())]);
+        $allowed = $this->createStagingContainer([Permission::read(Role::any()), Permission::update(Role::users())]);
+        $transactionId = $this->createStagingTransaction();
+
+        $stage = function (string $containerId) use ($transactionId): array {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $containerId), $this->getStagingKeyHeaders(), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['title' => 'Original'],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+
+            return $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $containerId, $record['body']['$id']), $this->getStagingUserHeaders(), [
+                'data' => ['title' => 'Staged'],
+                'transactionId' => $transactionId,
+            ]);
+        };
+
+        /**
+         * Test for FAILURE
+         */
+        $staged = $stage($denied);
+        $this->assertSame(401, $staged['headers']['status-code']);
+        $this->assertSame('user_unauthorized', $staged['body']['type']);
+        $this->assertSame(0, $this->getStagedOperations($transactionId));
+
+        /**
+         * Test for SUCCESS
+         */
+        $staged = $stage($allowed);
+        $this->assertSame(200, $staged['headers']['status-code']);
+        $this->assertSame(1, $this->getStagedOperations($transactionId));
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function stagedRelationshipPermissions(): array
+    {
+        return [
+            'many-to-one links need read' => ['manyToOne', false],
+            'many-to-many links need update' => ['manyToMany', true],
+        ];
+    }
+
+    #[DataProvider('stagedRelationshipPermissions')]
+    public function testStagingALinkByIdChecksRelatedRecordPermissions(string $type, bool $requiresUpdate): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $parentId = $this->createStagingContainer([Permission::read(Role::any()), Permission::create(Role::users()), Permission::update(Role::users())]);
+        $deniedId = $this->createStagingContainer($requiresUpdate ? [Permission::read(Role::any())] : []);
+        $allowedId = $this->createStagingContainer($requiresUpdate
+            ? [Permission::read(Role::any()), Permission::update(Role::users())]
+            : [Permission::read(Role::any())]);
+
+        foreach (['denied' => $deniedId, 'allowed' => $allowedId] as $key => $relatedId) {
+            $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $parentId, 'relationship'), $this->getStagingKeyHeaders(), [
+                $this->getRelatedIdParam() => $relatedId,
+                'type' => $type,
+                'twoWay' => true,
+                'twoWayKey' => 'parents',
+                'key' => $key,
+            ]);
+            $this->assertSame(202, $relationship['headers']['status-code']);
+            $this->waitForAttribute($this->getPermissionsDatabase(), $parentId, $key);
+        }
+
+        $createLinked = function (string $containerId): string {
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $containerId), $this->getStagingKeyHeaders(), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['title' => 'Linked'],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+
+            return $record['body']['$id'];
+        };
+        $deniedRecordId = $createLinked($deniedId);
+        $allowedRecordId = $createLinked($allowedId);
+        $link = fn (string $recordId): string|array => $type === 'manyToOne' ? $recordId : [$recordId];
+
+        $transactionId = $this->createStagingTransaction();
+        $stageOperation = fn (string $parentRecordId, string $key, string|array $related) => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $this->getStagingUserHeaders(), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $parentId,
+                $this->getRecordIdParam() => $parentRecordId,
+                'data' => ['title' => 'Parent', $key => $related],
+            ]],
+        ]);
+        $stageRecord = fn (string $parentRecordId, string $key, string|array $related) => $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId), $this->getStagingUserHeaders(), [
+            $this->getRecordIdParam() => $parentRecordId,
+            'data' => ['title' => 'Parent', $key => $related],
+            'transactionId' => $transactionId,
+        ]);
+
+        if ($requiresUpdate) {
+            $readable = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $deniedId, $deniedRecordId), $this->getStagingUserHeaders());
+            $this->assertSame(200, $readable['headers']['status-code'], 'The caller cannot read the denied record, so a refusal would not be about update');
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        foreach (['operations' => $stageOperation, 'record' => $stageRecord] as $route => $stage) {
+            $staged = $stage(Id::unique(), 'denied', $link($deniedRecordId));
+            $this->assertSame(401, $staged['headers']['status-code'], "The {$route} route staged a link without the required related-record permission");
+            $this->assertSame('user_unauthorized', $staged['body']['type']);
+        }
+        $this->assertSame(0, $this->getStagedOperations($transactionId));
+
+        /**
+         * Test for SUCCESS
+         */
+        $parentRecordIds = [Id::unique(), Id::unique()];
+        $staged = $stageOperation($parentRecordIds[0], 'allowed', $link($allowedRecordId));
+        $this->assertSame(201, $staged['headers']['status-code']);
+        $staged = $stageRecord($parentRecordIds[1], 'allowed', $link($allowedRecordId));
+        $this->assertSame(201, $staged['headers']['status-code']);
+        $this->assertSame(2, $this->getStagedOperations($transactionId));
+
+        if (!$requiresUpdate) {
+            foreach (['operations' => $stageOperation, 'record' => $stageRecord] as $route => $stage) {
+                $staged = $stage(Id::unique(), 'allowed', ['$id' => $allowedRecordId, 'title' => 'Changed']);
+                $this->assertSame(401, $staged['headers']['status-code'], "The {$route} route staged an update to a read-only related record");
+                $this->assertSame('user_unauthorized', $staged['body']['type']);
+            }
+            $this->assertSame(2, $this->getStagedOperations($transactionId));
+        }
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $this->getStagingUserHeaders(), ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code']);
+
+        foreach ($parentRecordIds as $parentRecordId) {
+            $parent = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId, $parentRecordId), $this->getStagingKeyHeaders(), [
+                'queries' => [Query::select(['*', 'allowed.*'])->toString()],
+            ]);
+            $this->assertSame(200, $parent['headers']['status-code']);
+            if ($type !== 'manyToOne') {
+                $this->assertCount(1, $parent['body']['allowed']);
+            }
+            $related = $type === 'manyToOne' ? $parent['body']['allowed'] : $parent['body']['allowed'][0];
+            $this->assertSame($allowedRecordId, $related['$id']);
+            $this->assertSame('Linked', $related['title']);
+        }
+    }
+
+    public function testStagingAManyToOneLinkNeedsOnlyReadOnTheLinkedRecord(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $parentId = $this->createStagingContainer([Permission::read(Role::any()), Permission::create(Role::users())]);
+        $readOnlyId = $this->createStagingContainer([Permission::read(Role::any())]);
+        $unreadableId = $this->createStagingContainer([]);
+
+        $recordIds = [];
+        foreach (['readOnly' => $readOnlyId, 'unreadable' => $unreadableId] as $key => $relatedId) {
+            $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $parentId, 'relationship'), $this->getStagingKeyHeaders(), [
+                $this->getRelatedIdParam() => $relatedId,
+                'type' => 'manyToOne',
+                'key' => $key,
+            ]);
+            $this->assertSame(202, $relationship['headers']['status-code']);
+            $this->waitForAttribute($this->getPermissionsDatabase(), $parentId, $key);
+
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $relatedId), $this->getStagingKeyHeaders(), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['title' => 'Linked'],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+            $recordIds[$key] = $record['body']['$id'];
+        }
+
+        $transactionId = $this->createStagingTransaction();
+        $stageOperation = fn (string $parentRecordId, string $key, string $recordId) => $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $this->getStagingUserHeaders(), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $parentId,
+                $this->getRecordIdParam() => $parentRecordId,
+                'data' => ['title' => 'Parent', $key => $recordId],
+            ]],
+        ]);
+        $stageRecord = fn (string $parentRecordId, string $key, string $recordId) => $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId), $this->getStagingUserHeaders(), [
+            $this->getRecordIdParam() => $parentRecordId,
+            'data' => ['title' => 'Parent', $key => $recordId],
+            'transactionId' => $transactionId,
+        ]);
+        $routes = ['operations' => $stageOperation, 'record' => $stageRecord];
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ($routes as $route => $stage) {
+            $staged = $stage(Id::unique(), 'unreadable', $recordIds['unreadable']);
+            $this->assertSame(401, $staged['headers']['status-code'], "The {$route} route staged a many-to-one link to a record the caller cannot read");
+            $this->assertSame('user_unauthorized', $staged['body']['type']);
+        }
+        $this->assertSame(0, $this->getStagedOperations($transactionId), 'A refused link was staged');
+
+        /**
+         * Test for SUCCESS
+         */
+        $parentRecordIds = [];
+        foreach ($routes as $route => $stage) {
+            $parentRecordIds[$route] = Id::unique();
+            $staged = $stage($parentRecordIds[$route], 'readOnly', $recordIds['readOnly']);
+            $this->assertSame(201, $staged['headers']['status-code'], "The {$route} route refused a many-to-one link to a readable record");
+        }
+        $this->assertSame(2, $this->getStagedOperations($transactionId), 'Each route should have staged exactly one operation');
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $this->getStagingUserHeaders(), ['commit' => true]);
+        $this->assertSame(200, $commit['headers']['status-code'], 'The transaction holding the read-only links did not commit');
+
+        foreach ($parentRecordIds as $route => $parentRecordId) {
+            $parent = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $parentId, $parentRecordId), $this->getStagingKeyHeaders(), [
+                'queries' => [Query::select(['*', 'readOnly.*'])->toString()],
+            ]);
+            $this->assertSame(200, $parent['headers']['status-code'], "The {$route} route's parent was not committed");
+            $this->assertSame($recordIds['readOnly'], $parent['body']['readOnly']['$id'], "The {$route} route's parent lost its link");
+        }
+    }
+
+    /**
+     * @param array<string> $permissions
+     */
+    private function createStagingContainer(array $permissions): string
+    {
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $this->getStagingKeyHeaders(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Staging Pre-check',
+            'permissions' => $permissions,
+            $this->getSecurityParam() => false,
+        ]);
+        $this->assertSame(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $containerId, 'string'), $this->getStagingKeyHeaders(), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => false,
+            ]);
+            $this->assertSame(202, $attribute['headers']['status-code']);
+            $this->waitForAttribute($this->getPermissionsDatabase(), $containerId, 'title');
+        }
+
+        return $containerId;
+    }
+
+    private function createStagingTransaction(): string
+    {
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $this->getStagingUserHeaders());
+        $this->assertSame(201, $transaction['headers']['status-code']);
+
+        return $transaction['body']['$id'];
+    }
+
+    private function getStagedOperations(string $transactionId): int
+    {
+        $transaction = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $this->getStagingUserHeaders());
+        $this->assertSame(200, $transaction['headers']['status-code']);
+
+        return $transaction['body']['operations'];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getStagingKeyHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getStagingUserHeaders(): array
+    {
+        return array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+    }
+
+    /**
+     * Test that non-existent documents cannot be updated in transactions
+     */
+    public function testCannotUpdateNonExistentDocument(): void
+    {
+        // Create a collection
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest8',
+            'name' => 'Permission Test 8',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Try to update a document that doesn't exist - should fail
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'update',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'nonExistentDoc',
+                'data' => ['title' => 'Trying to Update'],
+            ]]
+        ]);
+
+        // This should fail with 404 Not Found
+        $this->assertEquals(404, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Test that non-existent documents cannot be deleted in transactions
+     */
+    public function testCannotDeleteNonExistentDocument(): void
+    {
+        // Create a collection
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest9',
+            'name' => 'Permission Test 9',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Try to delete a document that doesn't exist, should fail
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'delete',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'nonExistentDoc',
+                'data' => [],
+            ]]
+        ]);
+
+        // This should fail with 404 Not Found
+        $this->assertEquals(404, $staged['headers']['status-code']);
+    }
+
+    /**
+     * Test that a document created in one batch can be updated in a subsequent batch within the same transaction
+     * This validates the transactionState->getDocument() fix for cross-batch dependencies
+     */
+    public function testCanUpdateDocumentCreatedInPreviousBatch(): void
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest10',
+            'name' => 'Permission Test 10',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+
+        // Batch 1: Create a document
+        $batch1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'crossBatchDoc',
+                'data' => [
+                    'title' => 'Initial Title',
+                ],
+            ]]
+        ]);
+
+        $this->assertEquals(201, $batch1['headers']['status-code']);
+        $this->assertEquals(1, $batch1['body']['operations']);
+
+        // Batch 2: Update the document created in batch 1
+        $batch2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'update',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'crossBatchDoc',
+                'data' => [
+                    'title' => 'Updated Title',
+                ],
+            ]]
+        ]);
+
+        // This should succeed with 201 because transactionState finds the staged document from batch 1
+        $this->assertEquals(201, $batch2['headers']['status-code']);
+        $this->assertEquals(2, $batch2['body']['operations']);
+
+        // Batch 3: Delete the same document
+        $batch3 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transaction['body']['$id']) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'operations' => [[
+                'action' => 'delete',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'crossBatchDoc',
+                'data' => [],
+            ]]
+        ]);
+
+        // This should also succeed with 201
+        $this->assertEquals(201, $batch3['headers']['status-code']);
+        $this->assertEquals(3, $batch3['body']['operations']);
+
+        // Rollback to clean up
+        $rollback = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transaction['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'rollback' => true,
+        ]);
+
+        $this->assertEquals(200, $rollback['headers']['status-code']);
+    }
+
+    /**
+     * Test that one user cannot read another user's transaction
+     */
+    public function testUserCannotReadAnotherUsersTransaction(): void
+    {
+        // Create user 1 (fresh) and their transaction
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction1['headers']['status-code']);
+        $transactionId1 = $transaction1['body']['$id'];
+
+        // Create user 2 (fresh)
+        $user2 = $this->getUser(true); // Fresh user
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        // User 2 tries to read User 1's transaction - should fail
+        $readAttempt = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers));
+
+        // This should fail with 404 Not Found (transaction doesn't exist for this user)
+        $this->assertEquals(404, $readAttempt['headers']['status-code']);
+
+        // Verify User 1 can still read their own transaction
+        $readOwn = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(200, $readOwn['headers']['status-code']);
+        $this->assertEquals($transactionId1, $readOwn['body']['$id']);
+    }
+
+    /**
+     * Test that one user cannot list another user's transactions
+     */
+    public function testUserCannotListAnotherUsersTransactions(): void
+    {
+        // Create user 1 (fresh) with transactions
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction1['headers']['status-code']);
+
+        $transaction2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction2['headers']['status-code']);
+
+        // Create user 2 (fresh) with their own transaction
+        $user2 = $this->getUser(true); // Fresh user
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        $transaction3 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers));
+
+        $this->assertEquals(201, $transaction3['headers']['status-code']);
+
+        // User 2 lists transactions - should only see their own
+        $listUser2 = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers));
+
+        $this->assertEquals(200, $listUser2['headers']['status-code']);
+        $this->assertEquals(1, $listUser2['body']['total']);
+        $this->assertEquals($transaction3['body']['$id'], $listUser2['body']['transactions'][0]['$id']);
+
+        // User 1 lists transactions - should only see their own (2 transactions)
+        $listUser1 = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(200, $listUser1['headers']['status-code']);
+        $this->assertEquals(2, $listUser1['body']['total']);
+
+        // Verify neither of user1's transactions appear in user2's list
+        $user2TransactionIds = array_column($listUser2['body']['transactions'], '$id');
+        $this->assertNotContains($transaction1['body']['$id'], $user2TransactionIds);
+        $this->assertNotContains($transaction2['body']['$id'], $user2TransactionIds);
+    }
+
+    /**
+     * Test that one user cannot update another user's transaction
+     */
+    public function testUserCannotUpdateAnotherUsersTransaction(): void
+    {
+        // Create user 1 (fresh) and their transaction
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction1['headers']['status-code']);
+        $transactionId1 = $transaction1['body']['$id'];
+
+        // Create user 2 (fresh)
+        $user2 = $this->getUser(true); // Fresh user
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        // User 2 tries to commit User 1's transaction - should fail
+        $commitAttempt = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers), [
+            'commit' => true,
+        ]);
+
+        // This should fail with 404 Not Found
+        $this->assertEquals(404, $commitAttempt['headers']['status-code']);
+
+        // User 2 tries to rollback User 1's transaction - should also fail
+        $rollbackAttempt = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers), [
+            'rollback' => true,
+        ]);
+
+        // This should also fail with 404 Not Found
+        $this->assertEquals(404, $rollbackAttempt['headers']['status-code']);
+
+        // Verify User 1 can still commit their own transaction
+        $commitOwn = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers), [
+            'commit' => true,
+        ]);
+
+        $this->assertEquals(200, $commitOwn['headers']['status-code']);
+    }
+
+    /**
+     * Test that one user cannot delete another user's transaction
+     */
+    public function testUserCannotDeleteAnotherUsersTransaction(): void
+    {
+        // Create user 1 (fresh) and their transaction
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction1['headers']['status-code']);
+        $transactionId1 = $transaction1['body']['$id'];
+
+        // Create user 2 (fresh)
+        $user2 = $this->getUser(true); // Fresh user
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        // User 2 tries to delete User 1's transaction - should fail
+        $deleteAttempt = $this->client->call(Client::METHOD_DELETE, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers));
+
+        // This should fail with 404 Not Found
+        $this->assertEquals(404, $deleteAttempt['headers']['status-code']);
+
+        // Verify User 1 can still access their transaction
+        $readOwn = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(200, $readOwn['headers']['status-code']);
+
+        // User 1 can delete their own transaction
+        $deleteOwn = $this->client->call(Client::METHOD_DELETE, $this->getTransactionUrl($transactionId1), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(204, $deleteOwn['headers']['status-code']);
+    }
+
+    /**
+     * Test that one user cannot add operations to another user's transaction
+     */
+    public function testUserCannotAddOperationsToAnotherUsersTransaction(): void
+    {
+        // Create a collection for testing
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => 'permTest11',
+            'name' => 'Permission Test 11',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collection['body']['$id'], 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collection['body']['$id']);
+        }
+
+        // Create user 1 (fresh) and their transaction
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction1 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction1['headers']['status-code']);
+        $transactionId1 = $transaction1['body']['$id'];
+
+        // Create user 2 (fresh)
+        $user2 = $this->getUser(true); // Fresh user
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        // User 2 tries to add operations to User 1's transaction - should fail
+        $operationAttempt = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId1) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'maliciousDoc',
+                'data' => ['title' => 'Malicious Document'],
+            ]]
+        ]);
+
+        // This should fail with 404 Not Found
+        $this->assertEquals(404, $operationAttempt['headers']['status-code']);
+
+        // Verify User 1 can still add operations to their own transaction
+        $operationOwn = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId1) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collection['body']['$id'],
+                $this->getRecordIdParam() => 'legitimateDoc',
+                'data' => ['title' => 'Legitimate Document'],
+            ]]
+        ]);
+
+        $this->assertEquals(201, $operationOwn['headers']['status-code']);
+        $this->assertEquals(1, $operationOwn['body']['operations']);
+    }
+
+    /**
+     * Test that a leaked transaction ID does not expose another user's staged documents
+     */
+    public function testUserCannotReadAnotherUsersStagedDocuments(): void
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ]), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Staged Read Test',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey']
+            ]), [
+                'key' => 'title',
+                'size' => 255,
+                'required' => true,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collectionId);
+        }
+
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $documentId = Id::unique();
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers), [
+            'operations' => [[
+                'action' => 'create',
+                'databaseId' => $this->getPermissionsDatabase(),
+                $this->getContainerIdParam() => $collectionId,
+                $this->getRecordIdParam() => $documentId,
+                'data' => ['title' => 'Staged secret'],
+            ]]
+        ]);
+
+        $this->assertEquals(201, $staged['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $ownRead = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $documentId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user1Headers), [
+            'transactionId' => $transactionId,
+        ]);
+
+        $this->assertEquals(200, $ownRead['headers']['status-code']);
+        $this->assertEquals('Staged secret', $ownRead['body']['title']);
+        $this->assertSame($this->getPermissionsDatabase(), $ownRead['body']['$databaseId'], 'Main stamped a staged record with its database');
+        $this->assertSame($collectionId, $ownRead['body']['$' . $this->getContainerIdParam()], 'Main stamped a staged record with its container');
+
+        /**
+         * Test for FAILURE
+         */
+        $user2 = $this->getUser(true);
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        $foreignRead = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $documentId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers), [
+            'transactionId' => $transactionId,
+        ]);
+
+        $this->assertEquals(404, $foreignRead['headers']['status-code']);
+
+        $foreignList = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $user2Headers), [
+            'transactionId' => $transactionId,
+        ]);
+
+        $this->assertEquals(200, $foreignList['headers']['status-code']);
+        $this->assertEquals(0, $foreignList['body']['total']);
+        $this->assertNotContains($documentId, \array_column($foreignList['body'][$this->getRecordResource()], '$id'));
+    }
+
+    /**
+     * Test that a leaked transaction ID cannot be used to stage writes through the record routes
+     */
+    public function testUserCannotStageRecordsInAnotherUsersTransaction(): void
+    {
+        $keyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $keyHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Foreign Staging Test',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), $keyHeaders, [
+                'key' => 'title',
+                'size' => 255,
+                'required' => false,
+            ]);
+
+            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->waitForAllAttributes($this->getPermissionsDatabase(), $collectionId);
+        }
+
+        $documentId = Id::unique();
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), $keyHeaders, [
+            $this->getRecordIdParam() => $documentId,
+            'data' => ['title' => 'Original'],
+        ]);
+
+        $this->assertEquals(201, $document['headers']['status-code']);
+
+        $user1 = $this->getUser(true);
+        $user1Headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user1['session'],
+        ];
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $user1Headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        $user2 = $this->getUser(true);
+        $user2Headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user2['session'],
+        ];
+
+        /**
+         * Test for FAILURE
+         */
+        $requests = [
+            'create' => [Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['title' => 'Injected'],
+            ]],
+            'update' => [Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $documentId), [
+                'data' => ['title' => 'Injected'],
+            ]],
+            'upsert' => [Client::METHOD_PUT, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, Id::unique()), [
+                'data' => ['title' => 'Injected'],
+            ]],
+            'delete' => [Client::METHOD_DELETE, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $documentId), []],
+        ];
+
+        foreach ($requests as $action => [$method, $url, $params]) {
+            $response = $this->client->call($method, $url, $user2Headers, \array_merge($params, [
+                'transactionId' => $transactionId,
+            ]));
+
+            $this->assertEquals(404, $response['headers']['status-code'], "Staging {$action} into another user's transaction should fail");
+        }
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $user1Headers);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals(0, $read['body']['operations']);
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $documentId), $keyHeaders);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals('Original', $read['body']['title']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $own = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $user2Headers);
+        $this->assertEquals(201, $own['headers']['status-code']);
+
+        $staged = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $documentId), $user2Headers, [
+            'data' => ['title' => 'Staged'],
+            'transactionId' => $own['body']['$id'],
+        ]);
+        $this->assertEquals(200, $staged['headers']['status-code']);
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($own['body']['$id']), $user2Headers);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals(1, $read['body']['operations']);
+    }
+
+    /**
+     * Test that bulk operations cannot be staged by a user session
+     */
+    public function testUserCannotStageBulkOperations(): void
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Bulk Staging Test',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+            $this->getSecurityParam() => false,
+        ]);
+
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $operations = [
+            'bulkCreate' => [
+                ['$id' => Id::unique(), 'title' => 'Bulk'],
+            ],
+            'bulkUpdate' => [
+                'queries' => [],
+                'data' => ['title' => 'Bulk'],
+            ],
+            'bulkUpsert' => [
+                ['$id' => Id::unique(), 'title' => 'Bulk'],
+            ],
+            'bulkDelete' => [
+                'queries' => [],
+            ],
+        ];
+
+        foreach ($operations as $action => $data) {
+            $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $headers, [
+                'operations' => [[
+                    'action' => $action,
+                    'databaseId' => $this->getPermissionsDatabase(),
+                    $this->getContainerIdParam() => $collectionId,
+                    'data' => $data,
+                ]],
+            ]);
+
+            $this->assertEquals(401, $staged['headers']['status-code'], "Staging {$action} as a user should fail");
+            $this->assertSame('general_unauthorized_scope', $staged['body']['type'], "Staging {$action} as a user is refused like the bulk route itself");
+        }
+
+        $read = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $headers);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals(0, $read['body']['operations']);
+    }
+
+    /**
+     * Test that an authenticated user can successfully list their own transactions
+     */
+    public function testAuthenticatedUserCanListTheirOwnTransactions(): void
+    {
+        // Create an authenticated user
+        $user = $this->getUser();
+        $userHeaders = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user['session'],
+        ];
+
+        // Create multiple transactions for this user
+        $transactionIds = [];
+        for ($i = 0; $i < 3; $i++) {
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $userHeaders));
+
+            $this->assertEquals(201, $transaction['headers']['status-code']);
+            $this->assertNotEmpty($transaction['body']['$id']);
+            $transactionIds[] = $transaction['body']['$id'];
+        }
+
+        // List transactions
+        $list = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(3, $list['body']['total']);
+        $this->assertIsArray($list['body']['transactions']);
+        $this->assertGreaterThanOrEqual(3, count($list['body']['transactions']));
+
+        // Verify all created transactions are in the list
+        $listedIds = array_column($list['body']['transactions'], '$id');
+        foreach ($transactionIds as $transactionId) {
+            $this->assertContains($transactionId, $listedIds);
+        }
+
+        // Verify transaction structure
+        foreach ($list['body']['transactions'] as $transaction) {
+            $this->assertArrayHasKey('$id', $transaction);
+            $this->assertArrayHasKey('$createdAt', $transaction);
+            $this->assertArrayHasKey('$updatedAt', $transaction);
+            $this->assertArrayHasKey('status', $transaction);
+            $this->assertArrayHasKey('operations', $transaction);
+        }
+    }
+
+    /**
+     * Test that an authenticated user can successfully delete their own transaction
+     */
+    public function testAuthenticatedUserCanDeleteTheirOwnTransaction(): void
+    {
+        // Create an authenticated user
+        $user = $this->getUser();
+        $userHeaders = [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user['session'],
+        ];
+
+        // Create a transaction
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $transactionId = $transaction['body']['$id'];
+
+        // Verify transaction exists by reading it
+        $read = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals($transactionId, $read['body']['$id']);
+
+        // Delete the transaction
+        $delete = $this->client->call(Client::METHOD_DELETE, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        // Verify transaction is deleted by trying to read it again
+        $readAfterDelete = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(404, $readAfterDelete['headers']['status-code']);
+
+        // Create another transaction and verify it can also be deleted
+        $transaction2 = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(201, $transaction2['headers']['status-code']);
+        $transactionId2 = $transaction2['body']['$id'];
+
+        $delete2 = $this->client->call(Client::METHOD_DELETE, $this->getTransactionUrl($transactionId2), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $userHeaders));
+
+        $this->assertEquals(204, $delete2['headers']['status-code']);
     }
 }

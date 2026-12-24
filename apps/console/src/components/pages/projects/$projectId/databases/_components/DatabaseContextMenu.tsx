@@ -53,6 +53,11 @@ import {
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
 import { useT } from '@/lib/i18n/translate'
+import { CreateMonitorMenuItem } from '../../monitors/_components/MonitorShortcuts'
+import {
+  isMysqlEngine,
+  isPostgresEngine,
+} from '@/lib/databases/native-database-engines'
 
 type DatabaseContextMenuDatabase = {
   $id: string
@@ -123,7 +128,7 @@ export function DatabaseContextMenu({
 
   const navigateToTab = (
     path:
-      | '/projects/$projectId/databases/$dbKind/$databaseId/'
+      | '/projects/$projectId/databases/$dbKind/$databaseId'
       | '/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
       | '/projects/$projectId/databases/$dbKind/$databaseId/monitor'
       | '/projects/$projectId/databases/$dbKind/$databaseId/settings/security'
@@ -145,7 +150,7 @@ export function DatabaseContextMenu({
           <ContextMenuItem
             onSelect={() =>
               navigateToTab(
-                '/projects/$projectId/databases/$dbKind/$databaseId/',
+                '/projects/$projectId/databases/$dbKind/$databaseId',
               )
             }
           >
@@ -223,6 +228,27 @@ export function DatabaseContextMenu({
               <ContextMenuIcon icon={Settings} />
               {t('Settings')}
             </ContextMenuItem>
+          )}
+          {/* A native database's monitor watches its instance; others, their operations. */}
+          {isPostgresEngine(database.databaseType) ||
+          isMysqlEngine(database.databaseType) ? (
+            <CreateMonitorMenuItem
+              fields={{
+                name: `${t('CPU')} · ${database.name || database.$id}`,
+                metric: 'dedicatedDatabases.cpu',
+                resourceType: 'dedicatedDatabase',
+                resourceId: database.$id,
+              }}
+            />
+          ) : (
+            <CreateMonitorMenuItem
+              fields={{
+                name: `${t('Database reads')} · ${database.name || database.$id}`,
+                metric: 'databases.operations.reads',
+                resourceType: 'database',
+                resourceId: database.$id,
+              }}
+            />
           )}
           <ContextMenuSeparator />
           <ContextMenuSub>

@@ -57,7 +57,7 @@ trait FunctionsBase
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getProject()['apiKey'],
-        ], $params);
+        ], ['logging' => true, ...$params]);
 
         $this->assertEquals(201, $function['headers']['status-code'], 'Setup function failed with status code: ' . $function['headers']['status-code'] . ' and response: ' . json_encode($function['body'], JSON_PRETTY_PRINT));
 
@@ -171,7 +171,7 @@ trait FunctionsBase
         $function = $this->client->call(Client::METHOD_POST, '/functions', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), $params);
+        ], $this->getHeaders()), ['logging' => true, ...$params]);
 
         return $function;
     }
@@ -363,6 +363,24 @@ trait FunctionsBase
         ], $this->getHeaders()), $params);
 
         return $execution;
+    }
+
+    protected function assertSyncExecutionStatus(string $functionId): void
+    {
+        // The API creates an execution even when the function returns an error.
+        foreach ([499 => 'completed', 500 => 'failed'] as $code => $status) {
+            $execution = $this->createExecution($functionId, [
+                'async' => false,
+                'path' => '/custom-response?code=' . $code . '&body=reply' . $code,
+            ]);
+
+            $this->assertSame(201, $execution['headers']['status-code']);
+            $this->assertSame($status, $execution['body']['status']);
+            $this->assertSame($code, $execution['body']['responseStatusCode']);
+            $this->assertSame('reply' . $code, $execution['body']['responseBody']);
+            $headers = \array_column($execution['body']['responseHeaders'], 'value', 'name');
+            $this->assertSame($execution['body']['$id'], $headers['x-appwrite-execution-id']);
+        }
     }
 
     /**

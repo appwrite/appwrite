@@ -18,8 +18,6 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Storage\Config\CacheControl;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
@@ -34,8 +32,10 @@ use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict as ConflictException;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Authorization\Input;
@@ -143,6 +143,9 @@ Http::init()
         // Step 4: Get scopes for the role
         $scopes = $roles[$role]['scopes'];
 
+        // An API key replaces the user below, so note first whether the request is signed in as one
+        $isSignedIn = ! $user->isEmpty();
+
         // Step 5: API Key Authentication
         if ($request->getHeaderLine('x-appwrite-key') !== '' && $apiKey === null) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
@@ -152,6 +155,19 @@ Http::init()
             // Check if key is expired
             if ($apiKey->isExpired()) {
                 throw new Exception(Exception::PROJECT_KEY_EXPIRED);
+            }
+
+            // Organization and account keys act through the Console API only, so refuse them before the key is touched or audited.
+            // Organization scopes name organization resources, and some share a name with a project scope (monitors.*, keys.*):
+            // on any other project they would reach that project's own routes in every project of the organization.
+            if ($apiKey->getType() === API_KEY_ORGANIZATION && $project->getId() !== 'console') {
+                throw new Exception(Exception::USER_UNAUTHORIZED, 'Organization API keys can only be used with the console project.');
+            }
+
+            // Account keys would inject the console user's roles (user:{id}, users, team:{orgId}) into that project's data plane,
+            // where caller-chosen console user and organization IDs can collide with the project's own users and teams.
+            if ($apiKey->getType() === API_KEY_ACCOUNT && $project->getId() !== 'console') {
+                throw new Exception(Exception::USER_UNAUTHORIZED, 'Account API keys can only be used with the console project.');
             }
 
             // Set role and scopes from API key. Every key also holds 'public', which guests already have, so endpoints open to anyone stay open to keys.
@@ -266,14 +282,6 @@ Http::init()
                 $authorization->addRole(Role::team($team->getId())->toString());
                 $authorization->addRole(Role::team($team->getId(), 'owner')->toString());
             } elseif ($apiKey->getType() === API_KEY_ACCOUNT) {
-                // Account keys act as the console user on the Console API only. On any other
-                // project they would inject the console user's roles (user:{id}, users,
-                // team:{orgId}) into that project's data plane, where caller-chosen console
-                // user and organization IDs can collide with the project's own users and teams.
-                if ($project->getId() !== 'console') {
-                    throw new Exception(Exception::USER_UNAUTHORIZED, 'Account API keys can only be used with the console project.');
-                }
-
                 $authorization->addRole(Role::user($user->getId())->toString());
                 $authorization->addRole(Role::users()->toString());
 
@@ -469,6 +477,25 @@ Http::init()
                         ),
                         target: 'users'
                     );
+
+                    // A team is active when one of its members is. Only stale teams are written, so each team costs at most one write a day.
+                    $teamIds = [];
+                    foreach ($user->getAttribute('memberships', []) as $membership) {
+                        if (($membership['confirm'] ?? false) === true) {
+                            $teamIds[] = $membership['teamId'];
+                        }
+                    }
+                    if (! empty($teamIds)) {
+                        $authorization->skip(fn () => $dbForProject->updateDocuments('teams', new Document([
+                            'accessedAt' => $user->getAttribute('accessedAt'),
+                        ]), [
+                            Query::equal('$id', $teamIds),
+                            Query::or([
+                                Query::lessThan('accessedAt', DateTime::addSeconds(new \DateTime(), -APP_USER_ACCESS)),
+                                Query::isNull('accessedAt'),
+                            ]),
+                        ]));
+                    }
                 } else {
                     $lock->tryWithKey(
                         'lock:platform:'.$user->getSequence().':users:'.$user->getId().':accessedAt',
@@ -516,6 +543,18 @@ Http::init()
                 }
             }
 
+            // Account changes are refused in admin mode on a project, unless the route's label allows them.
+            if (
+                $isSignedIn
+                && $project->getId() !== 'console'
+                && $mode === APP_MODE_ADMIN
+                && $namespace === 'account'
+                && $route->getMethod() !== Request::METHOD_GET
+                && $route->getLabel('adminMode', null) !== 'allow'
+            ) {
+                throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Admin mode is not allowed for account changes');
+            }
+
             // DocumentsDB runs only on MongoDB and VectorsDB only on PostgreSQL, while an
             // installation deploys just the engine backing the platform, so neither is on
             // until an operator provisions that engine and says so. Closed to everyone --
@@ -536,12 +575,17 @@ Http::init()
                 throw new Exception(Exception::GENERAL_SERVICE_DISABLED);
             }
 
-            if (
-                array_key_exists($namespace, $project->getAttribute('services', []))
-                && ! $project->getAttribute('services', [])[$namespace]
-                && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
-            ) {
-                throw new Exception(Exception::GENERAL_SERVICE_DISABLED);
+            // A route served under one SDK namespace can also belong to another service, such as team
+            // photos under avatars; its `services` label names the other switches it must respect.
+            $switches = $project->getAttribute('services', []);
+            foreach (\array_unique([$namespace, ...$route->getLabel('services', [])]) as $service) {
+                if (
+                    array_key_exists($service, $switches)
+                    && ! $switches[$service]
+                    && ! ($rolesSource->isPrivileged($authorization->getRoles()) || $rolesSource->isKey($authorization->getRoles()))
+                ) {
+                    throw new Exception(Exception::GENERAL_SERVICE_DISABLED);
+                }
             }
         }
 
@@ -588,8 +632,9 @@ Http::init()
         }
     });
 
+// GraphQL routes are not in the api group, but declare limits of their own: one request carries a batch of operations
 Http::init()
-    ->groups(['api'])
+    ->groups(['api', 'graphql'])
     ->inject('route')
     ->inject('request')
     ->inject('response')
@@ -674,18 +719,15 @@ Http::init()
     ->inject('usage')
     ->inject('publisherForFunctions')
     ->inject('dbForProject')
-    ->inject('resourceToken')
     ->inject('mode')
     ->inject('apiKey')
-    ->inject('plan')
     ->inject('telemetry')
     ->inject('platform')
     ->inject('authorization')
-    ->inject('cacheControlForStorage')
     ->inject('responseCache')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, Document $resourceToken, string $mode, ?Key $apiKey, array $plan, Telemetry $telemetry, array $platform, Authorization $authorization, callable $cacheControlForStorage, callable $responseCache, Document $impersonatorUser, User $targetUser) {
+    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, callable $responseCache, Document $impersonatorUser, User $targetUser) {
 
         $response->setUser($targetUser);
         $response->setImpersonatorUser($impersonatorUser);
@@ -743,16 +785,9 @@ Http::init()
             ]);
         }
 
-        $rolesSource = $impersonatorUser->isEmpty() ? $user : $targetUser;
-
         $useCache = $route->getLabel('cache', false);
         $storageCacheOperationsCounter = $telemetry->createCounter('storage.cache.operations.load');
         if ($useCache) {
-            $roles = $authorization->getRoles();
-            $isAppUser = $rolesSource->isKey($roles);
-            $isImageTransformation = $route->getPath() === '/v1/storage/buckets/:bucketId/files/:fileId/preview';
-            $isDisabled = isset($plan['imageTransformations']) && $plan['imageTransformations'] === -1 && ! $rolesSource->isPrivileged($roles);
-
             $key = $request->cacheIdentifier();
             // `auto` params resolved from the Accept header: the response varies by Accept
             $negotiated = ! empty($request->getNegotiatedParams());
@@ -772,81 +807,38 @@ Http::init()
                 }
             }
 
+            $miss = static function () use ($response, $storageCacheOperationsCounter): void {
+                $storageCacheOperationsCounter->add(1, ['result' => 'miss']);
+                Span::add('storage.cache.hit', false);
+                $response
+                    ->addHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+                    ->addHeader('Pragma', 'no-cache')
+                    ->addHeader('Expires', '0')
+                    ->addHeader('X-Appwrite-Cache', 'miss');
+            };
+
             if (! empty($data) && ! $cacheLog->isEmpty()) {
                 $cacheControl = \sprintf('private, max-age=%d', $timestamp);
                 $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
                 $type = $parts[0];
 
-                if ($type === 'bucket' && (! $isImageTransformation || ! $isDisabled)) {
-                    $bucketId = $parts[1] ?? null;
-                    $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
-
-                    $isToken = ! $resourceToken->isEmpty() && $resourceToken->getAttribute('bucketInternalId') === $bucket->getSequence();
-                    $isPrivilegedUser = $user->isPrivileged($roles);
-
-                    if ($bucket->isEmpty() || (! $bucket->getAttribute('enabled') && ! $isAppUser && ! $isPrivilegedUser)) {
-                        throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
-                    }
-
-                    if (! $bucket->getAttribute('transformations', true) && ! $isAppUser && ! $isPrivilegedUser) {
-                        throw new Exception(Exception::STORAGE_BUCKET_TRANSFORMATIONS_DISABLED);
-                    }
-
-                    $fileSecurity = $bucket->getAttribute('fileSecurity', false);
-                    $valid = $authorization->isValid(new Input(PermissionType::Read, $bucket->getPermissionsByType(PermissionType::Read)));
-                    if (! $fileSecurity && ! $valid && ! $isToken) {
-                        throw new Exception(Exception::USER_UNAUTHORIZED);
-                    }
-
-                    $parts = explode('/', $cacheLog->getAttribute('resource'));
-                    $fileId = $parts[1] ?? null;
-
-                    if ($fileSecurity && ! $valid && ! $isToken) {
-                        $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId);
-                    } else {
-                        $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
-                    }
-
-                    if (! $resourceToken->isEmpty() && $resourceToken->getAttribute('fileInternalId') !== $file->getSequence()) {
-                        throw new Exception(Exception::USER_UNAUTHORIZED);
-                    }
-
-                    if ($file->isEmpty()) {
-                        throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
-                    }
-                    Span::add('storage.bucket.id', $bucketId);
-                    Span::add('storage.file.id', $fileId);
-                    // Do not update transformedAt if it's a console user
-                    if (! $user->isPrivileged($authorization->getRoles())) {
-                        $transformedAt = $file->getAttribute('transformedAt', '');
-                        if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $transformedAt) {
-                            $file->setAttribute('transformedAt', DateTime::now());
-                            $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $file->getAttribute('bucketInternalId'), $file->getId(), new Document([
-                                'transformedAt' => $file->getAttribute('transformedAt')
-                            ])));
-                        }
-                    }
-
-                    if ($isImageTransformation) {
-                        $cacheControl = $cacheControlForStorage(new StorageCacheControl(
-                            source: CacheControl::SOURCE_CACHE,
-                            user: $user,
-                            maxAge: $timestamp,
-                            project: $project,
-                            bucket: $bucket,
-                            file: $file,
-                            resourceToken: $resourceToken,
-                            fileSecurity: $fileSecurity,
-                            cacheLog: $cacheLog,
-                            route: $route,
-                            negotiated: $negotiated,
-                        ));
-                    }
-                } elseif ($type === 'video') {
+                if ($type === 'video') {
                     // Thumbnail previews inherit access from the video document's
                     // `$permissions` — re-check that before serving cached bytes.
                     $videoId = $parts[1] ?? null;
-                    VideosBase::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
+                    $video = VideosBase::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
+
+                    // Cached before this video existed: a deleted video with the same
+                    // ID. Its thumbnails must not be served for the new one.
+                    if ($cacheLog->getCreatedAt() < $video->getCreatedAt()) {
+                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
+                        $cache->purge($key);
+                        $fallback?->purge($key);
+                        Span::add('video.cache.superseded', true);
+                        $miss();
+
+                        return;
+                    }
 
                     Span::add('video.id', $videoId);
                 }
@@ -886,18 +878,10 @@ Http::init()
                     )));
                 }
                 $storageCacheOperationsCounter->add(1, ['result' => 'hit']);
-                if (! $isImageTransformation || ! $isDisabled) {
-                    Span::add('storage.cache.hit', true);
-                    $response->send($data);
-                }
+                Span::add('storage.cache.hit', true);
+                $response->send($data);
             } else {
-                $storageCacheOperationsCounter->add(1, ['result' => 'miss']);
-                Span::add('storage.cache.hit', false);
-                $response
-                    ->addHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
-                    ->addHeader('Pragma', 'no-cache')
-                    ->addHeader('Expires', '0')
-                    ->addHeader('X-Appwrite-Cache', 'miss');
+                $miss();
             }
         }
     });
@@ -1313,7 +1297,11 @@ Http::shutdown()
         $sdkLabel = $route->getLabel('sdk', false);
         $sdkName = $request->getHeaderLine('x-sdk-name', '');
         $sdkLanguage = $request->getHeaderLine('x-sdk-language', '');
-        if (($sdkLabel === false || $sdkLabel === null)
+        // A request from the project's own app or server code: the same callers that count
+        // towards the project's requests (RequestCompleted above), so not the Console team.
+        $appRequest = $project->getId() !== 'console' && ! $user->isPrivileged($authorization->getRoles());
+        if (! $appRequest
+            && ($sdkLabel === false || $sdkLabel === null)
             && ! \in_array($sdkName, ['mcp', 'cli', 'Command Line'], true)
             && $sdkLanguage !== 'cli') {
             return;
@@ -1354,6 +1342,10 @@ Http::shutdown()
             $methods[$installKey] = true;
         }
 
+        if ($appRequest && isset($onboarding['app.request'])) {
+            $methods['app.request'] = true;
+        }
+
         if ($methods === []) {
             return;
         }
@@ -1371,11 +1363,6 @@ Http::shutdown()
             }
         }
 
-        $byMethod = $project->getAttribute('onboarding', []);
-        if (! \is_array($byMethod)) {
-            $byMethod = [];
-        }
-
         $actorType = ($apiKey !== null && $apiKey->getRole() === User::ROLE_KEYS)
             ? match ($apiKey->getType()) {
                 API_KEY_ACCOUNT => ACTOR_TYPE_KEY_ACCOUNT,
@@ -1388,39 +1375,64 @@ Http::shutdown()
             : ACTOR_TYPE_GUEST);
 
         $now = DateTime::now();
-        $dirty = false;
-        foreach (\array_keys($methods) as $method) {
-            $row = $byMethod[$method] ?? null;
-            $status = \is_array($row) ? ($row['status'] ?? null) : null;
-            // Skipped stages still upgrade to completed once the user actually performs the action.
-            if ($status === ONBOARDING_STATUS_COMPLETED) {
-                continue;
+        // The project's stages with this request's ones completed, or null when they already are.
+        $complete = function (Document $project) use ($methods, $now, $actorType): ?array {
+            $byMethod = $project->getAttribute('onboarding', []);
+            if (! \is_array($byMethod)) {
+                $byMethod = [];
             }
-            $byMethod[$method] = [
-                'status' => ONBOARDING_STATUS_COMPLETED,
-                'at' => $now,
-                'actorType' => $actorType,
-            ];
-            $dirty = true;
-        }
 
-        if (! $dirty) {
+            $dirty = false;
+            foreach (\array_keys($methods) as $method) {
+                $row = $byMethod[$method] ?? null;
+                $status = \is_array($row) ? ($row['status'] ?? null) : null;
+                // Skipped stages still upgrade to completed once the user actually performs the action.
+                if ($status === ONBOARDING_STATUS_COMPLETED) {
+                    continue;
+                }
+                $byMethod[$method] = [
+                    'status' => ONBOARDING_STATUS_COMPLETED,
+                    'at' => $now,
+                    'actorType' => $actorType,
+                ];
+                $dirty = true;
+            }
+
+            return $dirty ? $byMethod : null;
+        };
+
+        $byMethod = $complete($project);
+        if ($byMethod === null) {
             return;
         }
 
         try {
-            // last write overwriting the other's stage on multiple request
-            // onboarding is not a native array attribute, it is a string with json filter.
-            // we do not have a query operator for array merge keys
+            // The stages are one JSON attribute, written whole. Write only if the project is unchanged
+            // since it was read, so a skip or another request's stage written meanwhile is kept: on a
+            // conflict, read it again and complete this request's stages there.
             $lock->tryWithKey(
                 'lock:platform:' . $project->getSequence() . ':onboarding',
-                // updateDocument never uses cache, so skip the subqueries.
-                fn () => $authorization->skip(fn () => $dbForPlatform->skipFilters(
-                    fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-                        'onboarding' => $byMethod,
-                    ])),
-                    APP_PROJECTS_SUBQUERIES
-                )),
+                function () use ($dbForPlatform, $authorization, $project, $byMethod, $complete): void {
+                    for ($attempt = 0; $attempt < 3 && $byMethod !== null; $attempt++) {
+                        try {
+                            // updateDocument never uses cache, so skip the subqueries.
+                            $authorization->skip(fn () => $dbForPlatform->withRequestTimestamp(
+                                new \DateTime($project->getUpdatedAt() ?? 'now'),
+                                fn () => $dbForPlatform->skipFilters(
+                                    fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                                        'onboarding' => $byMethod,
+                                    ])),
+                                    APP_PROJECTS_SUBQUERIES
+                                )
+                            ));
+
+                            return;
+                        } catch (ConflictException) {
+                            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId()));
+                            $byMethod = $complete($project);
+                        }
+                    }
+                },
                 target: 'projects',
             );
         } catch (\Throwable) {

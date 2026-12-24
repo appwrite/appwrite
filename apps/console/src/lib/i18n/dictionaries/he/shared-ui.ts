@@ -53,6 +53,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   close: 'סגירה',
   then: 'ואז',
   'already exists': 'כבר קיים',
+  'is defined more than once': 'מוגדר יותר מפעם אחת',
   'is longer than 8192 allowed characters': 'ארוך מ-8192 התווים המותרים',
   'to include more repos.': 'כדי לכלול repos נוספים.',
   'to unlock additional specifications.': 'כדי לפתוח מפרטים נוספים.',
@@ -141,6 +142,11 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Connect existing repository': 'חיבור repo קיים',
   'Connect to GitHub': 'התחברות ל-GitHub',
   'Connect to GitLab': 'התחברות ל-GitLab',
+  'Connect Entire': 'חיבור Entire',
+  'Add Entire account': 'הוספת חשבון Entire',
+  'Add Origin account': 'הוספת חשבון Origin',
+  'Add Bitbucket account': 'הוספת חשבון Bitbucket',
+  'Add Gitea account': 'הוספת חשבון Gitea',
   'Console user': 'משתמש קונסולה',
   'Contact Support': 'פנייה לתמיכה',
   'Contact sales': 'פנייה למכירות',
@@ -343,6 +349,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Spread the word': 'הפיצו את הבשורה',
   'Thank you for building with us.': 'תודה שאתם בונים איתנו.',
   'Just now': 'הרגע',
+  today: 'היום',
   'Ago relative time': 'לפני',
   'In relative time': 'בעוד',
   minute: 'דקה',
@@ -515,6 +522,13 @@ export const heSharedUiDictionary: Record<string, string> = {
   Runtime: 'סביבת ריצה',
   'Same as saved filter': 'זהה לסינון השמור',
   'Same name as a project variable': 'שם זהה למשתנה פרויקט',
+  'Inherited from project': 'עוברים בירושה מהפרויקט',
+  'Override value': 'הגדרת ערך משלכם',
+  'Update project variable': 'עדכון משתנה הפרויקט',
+  Overridden: 'נדרס',
+  'Overrides project': 'גובר על הפרויקט',
+  'Used instead of the project variable with the same key. Delete it to use the project value again.':
+    'משמש במקום משתנה הפרויקט עם אותו מפתח. מחקו אותו כדי לחזור לערך של הפרויקט.',
   'Save current filters with a name:': 'שמירת הסינונים הנוכחיים עם שם:',
   'Save filter': 'שמירת סינון',
   'Save for later': 'שמירה לאחר כך',
@@ -554,6 +568,10 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Search videos by name or ID...': 'חיפוש סרטונים לפי שם או מזהה…',
   'Search rows by ID...': 'חיפוש שורות לפי מזהה…',
   'Search sites...': 'חיפוש אתרים…',
+  'Create a function to protect it with Firewall rules.':
+    'צרו פונקציה כדי להגן עליה בכללי חומת אש.',
+  'Create a site to protect it with Firewall rules.':
+    'צרו אתר כדי להגן עליו בכללי חומת אש.',
   'Search sites by name or ID...': 'חיפוש אתרים לפי שם או מזהה…',
   'Search tables by name or ID...': 'חיפוש טבלאות לפי שם או מזהה…',
   'Search teams...': 'חיפוש צוותים…',
@@ -581,6 +599,7 @@ export const heSharedUiDictionary: Record<string, string> = {
 
   Secret: 'סודי',
   'Select a bucket to browse files': 'בחרו באקט כדי לעיין בקבצים',
+  'This file type is not supported.': 'סוג קובץ זה אינו נתמך.',
   'Select a timezone': 'בחירת אזור זמן',
   'Select a service to build': 'בחרו שירות לבנייה',
   'Select all': 'בחירת הכול',
@@ -785,7 +804,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'No rows to display.': 'אין שורות להצגה.',
   'No matching settings': 'אין הגדרות תואמות',
   'Select project': 'בחירת פרויקט',
-  'Select date': 'בחירת תאריך',
   'Select date & time': 'בחירת תאריך ושעה',
   'Select branch': 'בחירת Branch',
   'Clone template': 'שכפול תבנית',
@@ -1103,12 +1121,7 @@ export const heSharedUiDictionary: Record<string, string> = {
     'שרת SMTP מותאם אישית לאימיילים יוצאים',
   Advisor: 'יועץ',
   Firewall: 'חומת אש',
-  'Settings · Firewall': 'הגדרות · חומת אש',
-  'Firewall has moved': 'חומת האש עברה למקום אחר',
-  'Firewall rules now sit next to what they protect: a Firewall tab on each function and site, and one in project settings for the API.':
-    'כללי חומת האש נמצאים עכשיו ליד מה שהם מגינים עליו: לשונית חומת אש בכל פונקציה ובכל אתר, ואחת בהגדרות הפרויקט עבור ה-API.',
-  'Got it': 'הבנתי',
-  'Open API firewall': 'פתיחת חומת האש של ה-API',
+  'Security · Firewall rules': 'אבטחה · כללי חומת אש',
   // Function and site overview cards, filter chips
   '1 rule': 'כלל אחד',
   '{count} rules': '{count} כללים',
@@ -1336,8 +1349,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Browse documentation': 'עיון בדוקומנטציה',
 
   // Cover generator backgrounds
-  'Light backgrounds': 'רקעים בהירים',
-  'Dark backgrounds': 'רקעים כהים',
   'Plain, bottom pink & purple': 'חלק, ורוד וסגול מלמטה',
   'Plain, bottom teal ambient glow': 'חלק, זוהר טורקיז מלמטה',
   'Plain, monochrome shade glow': 'חלק, זוהר מונוכרום',
@@ -1349,7 +1360,6 @@ export const heSharedUiDictionary: Record<string, string> = {
     'רקע כהה אחיד עם שטיפות רכות בפינות בגוון כהה יותר של אותו צבע.',
 
   // Screenshot frames (cover generator, perspective cards)
-  'Screenshot preview': 'תצוגה מקדימה של צילום מסך',
   Green: 'ירוק',
   Amber: 'ענבר',
   Red: 'אדום',
@@ -1415,20 +1425,52 @@ export const heSharedUiDictionary: Record<string, string> = {
   'App key copied': 'מפתח האפליקציה הועתק',
   'Load more': 'טעינת עוד',
   'Loading more failed. Try again.': 'טעינת פריטים נוספים נכשלה. נסו שוב.',
+  'Browse Init events': 'עיון באירועי Init',
+  'Switch between past and upcoming Init launch weeks.':
+    'מעבר בין שבועות השקה קודמים ועתידיים של Init.',
+  Past: 'עבר',
+  Upcoming: 'בקרוב',
+  'AUGUST 31 - SEPTEMBER 4': '31 באוגוסט - 4 בספטמבר',
+  'NOVEMBER 30 - DECEMBER 4': '30 בנובמבר - 4 בדצמבר',
+  'Starts in': 'מתחיל בעוד',
+  'Join us on our biggest Init ever. 5 days, 5 new product launches. It will be electric.':
+    'הצטרפו ל-Init הגדול ביותר שלנו אי פעם. 5 ימים, 5 השקות מוצר חדשות. זה הולך להיות מחשמל.',
+  "Init 5 is live. Catch today's reveal and join the launch event on Discord.":
+    'Init 5 באוויר. אל תפספסו את החשיפה של היום והצטרפו לאירוע ההשקה ב-Discord.',
+  'Init 5 is a wrap. Explore every launch from the week.':
+    'Init 5 הסתיים. גלו את כל ההשקות של השבוע.',
+  'Init 5 launch event': 'אירוע ההשקה של Init 5',
+  'Introducing Appwrite Analytics': 'מציגים את Appwrite Analytics',
+  'Introducing Appwrite Videos': 'מציגים את Appwrite Videos',
+  'Introducing Appwrite Zero': 'מציגים את Appwrite Zero',
+  'Introducing Appwrite Monitors & Appwrite Beep':
+    'מציגים את Appwrite Monitors ואת Appwrite Beep',
+  'Introducing Appwrite Reviews': 'מציגים את Appwrite Reviews',
+  'One more thing': 'עוד דבר אחד',
+  "What's next for TablesDB": 'מה הלאה ב-TablesDB',
+  'Joins, aggregates and grouping in one query, and faster on every engine.':
+    'Joins, צבירות וקיבוץ בשאילתה אחת, ומהיר יותר בכל מנוע.',
+  'Init has one more thing to show you.': 'ל-Init יש עוד דבר אחד להראות לכם.',
+  'Check back when the countdown ends.': 'חזרו לכאן כשהספירה לאחור תסתיים.',
+  'View launch': 'צפו בהשקה',
+  'Ask us anything': 'שאלו אותנו הכול',
+  'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
+    'הביאו את השאלות שלכם על כל השקה של Init 5. הצוות עונה בשידור חי ב-r/appwrite.',
+  'The team answered your questions about every Init 5 launch on r/appwrite.':
+    'הצוות ענה על השאלות שלכם על כל השקה של Init 5 ב-r/appwrite.',
   Previews: 'תצוגות מקדימות',
   'Early access. Saved in this browser.': 'גישה מוקדמת. נשמר בדפדפן הזה.',
   'Appwrite Analytics': 'Appwrite Analytics',
   'Visitor, page, and campaign tracking.':
     'מעקב אחרי מבקרים, עמודים וקמפיינים.',
-  'Project environments': 'סביבות פרויקט',
-  'Switch or clone staging and production.':
-    'מעבר או שכפול בין staging לפרודקשן.',
-  'Origin Git provider': 'ספק ה-Git Origin',
-  'Deploy from Cursor Origin repositories.': 'פריסה מ-repos של Cursor Origin.',
-  'LDAP directory sign-in for a project.': 'כניסה לפרויקט באמצעות ספריית LDAP.',
+  'Appwrite Videos': 'Appwrite Videos',
+  'Transcode, stream, and caption videos.': 'קידוד, הזרמה וכתוביות לסרטונים.',
+  'Appwrite Reviews': 'Appwrite Reviews',
+  'Review pull requests with AI.': 'סקירת Pull requests עם AI.',
   'Repository not available': 'ה-repo לא זמין',
-  'This Git installation can no longer reach the repository. It may have been deleted, removed from the installation, or moved to another installation. Connect the repository again to keep deploying.':
-    'התקנת ה-Git הזו כבר לא מגיעה ל-repo. ייתכן שהוא נמחק, הוסר מההתקנה או הועבר להתקנה אחרת. חברו את ה-repo מחדש כדי להמשיך לפרוס.',
+  "This Git installation can no longer reach the repository. If it was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved, connect it again.":
+    'התקנת ה-Git הזו כבר לא מגיעה ל-repo. אם הוא הוסר מהרשאות הגישה ל-repos של ההתקנה, הוסיפו אותו חזרה דרך עדכון הגישה ל-repos. אם הוא נמחק או הועבר, חברו אותו מחדש.',
+  'Update repository access': 'עדכון הגישה ל-repos',
   // Halloween caution tape
   Caution: 'זהירות',
   'Spooky zone': 'אזור מפחיד',
@@ -1441,4 +1483,131 @@ export const heSharedUiDictionary: Record<string, string> = {
     'מבקשים רק פעם אחת, מבטיחים. שה-builds שלכם יהיו תמיד ירוקים.',
   'Settings · Identity servers': 'הגדרות · שרתי זהויות',
   'LDAP directory sign-in': 'התחברות דרך ספריית LDAP',
+  // MongoDB collection tools (documents, indexes, aggregations, transfer)
+  'Matched {matched}, updated {modified}, inserted {inserted}':
+    'תאמו {matched}, עודכנו {modified}, נוספו {inserted}',
+  'Matched {matched}, updated {modified}': 'תאמו {matched}, עודכנו {modified}',
+  '{count} documents deleted': '{count} מסמכים נמחקו',
+  '{count} documents match this filter.': '{count} מסמכים תואמים למסנן הזה.',
+  'The filter is empty, so every document is updated. Type the collection name to confirm.':
+    'המסנן ריק, ולכן כל המסמכים יעודכנו. הקלידו את שם האוסף לאישור.',
+  '1 existing document fails these rules.':
+    'מסמך קיים אחד לא עומד בכללים האלה.',
+  '{count} existing documents fail these rules.':
+    '{count} מסמכים קיימים לא עומדים בכללים האלה.',
+  '{locale}, strength {strength}': '{locale}, עוצמה {strength}',
+  'Scan the collection and its indexes for corruption and inconsistencies. Both checks lock the collection while they run, so reads and writes wait. A full check takes longer.':
+    'סרקו את האוסף ואת האינדקסים שלו כדי לאתר נתונים פגומים וחוסר עקביות. שתי הבדיקות נועלות את האוסף בזמן שהן רצות, ולכן קריאות וכתיבות ממתינות. בדיקה מלאה נמשכת זמן רב יותר.',
+  'An index can use only one of the text, 2dsphere, 2d, hashed and wildcard types.':
+    'אינדקס יכול להשתמש רק בסוג אחד מבין: טקסט, 2dsphere, 2d, Hashed ו-Wildcard.',
+  'An index can have only one hashed field.':
+    'לאינדקס יכול להיות רק שדה Hashed אחד.',
+  'An index can have only one wildcard field.':
+    'לאינדקס יכול להיות רק שדה Wildcard אחד.',
+  'A 2d field must come first in the index.':
+    'שדה 2d חייב להופיע ראשון באינדקס.',
+  'A TTL index cannot be on the _id field.':
+    'אי אפשר ליצור אינדקס TTL על השדה _id.',
+  'Wildcard indexes cannot be sparse.':
+    'אינדקסים מסוג Wildcard לא יכולים להיות דלילים.',
+  'Text and 2d indexes compare strings by binary value and do not support collation.':
+    'אינדקסים מסוג טקסט ו-2d משווים מחרוזות לפי ערך בינארי ואינם תומכים ב-Collation.',
+  'A unique index checks every document, which adds time on large collections.':
+    'אינדקס ייחודי בודק כל מסמך, מה שמוסיף זמן באוספים גדולים.',
+  'MongoDB builds the index while reads and writes continue, and locks the collection only briefly at the start and end. The build scans every document and adds load until it finishes.':
+    'MongoDB בונה את האינדקס בזמן שקריאות וכתיבות ממשיכות, ונועל את האוסף רק לרגע בתחילת הבנייה ובסופה. הבנייה סורקת כל מסמך ומוסיפה עומס עד שהיא מסתיימת.',
+  '{count} documents exported. The export stopped early because the server cut a result short.':
+    '{count} מסמכים יוצאו. הייצוא נעצר מוקדם כי השרת קיצר את אחת התוצאות.',
+  '{count} documents exported': '{count} מסמכים יוצאו',
+  'up to {count}': 'עד {count}',
+  'Read {count} of {total}': 'נקראו {count} מתוך {total}',
+  'Document {number}': 'מסמך {number}',
+  '{count} documents imported': '{count} מסמכים יובאו',
+  '{count} documents ready to import.': '{count} מסמכים מוכנים לייבוא.',
+  'Sent {count} of {total}': 'נשלחו {count} מתוך {total}',
+  '{inserted} imported, {failed} failed': '{inserted} יובאו, {failed} נכשלו',
+  'Stage {number}: each stage is an object with one operator, such as { $match: {} }.':
+    'שלב {number}: כל שלב הוא אובייקט עם אופרטור אחד, למשל { $match: {} }.',
+  '{count} documents (sample)': '{count} מסמכים (דגימה)',
+  'Stage {number}': 'שלב {number}',
+  '{operator} must be the last stage.': '{operator} חייב להיות השלב האחרון.',
+  'Pipeline ran. Results were written to {name}.':
+    'ה-pipeline הורץ. התוצאות נכתבו אל {name}.',
+  '{operator} writes its input to a collection. It runs only when you run the pipeline.':
+    '{operator} כותב את הקלט שלו לאוסף. הוא רץ רק כשמריצים את ה-pipeline.',
+  'Run the whole pipeline ({shortcut} in an editor)':
+    'הרצת ה-pipeline כולו ({shortcut} בעורך)',
+  'First {count} documents': '{count} המסמכים הראשונים',
+  'This pipeline ends with {operator} and writes its results to {name}.':
+    'ה-pipeline הזה מסתיים בשלב {operator} וכותב את התוצאות שלו אל {name}.',
+  '{percent} of documents': '{percent} מהמסמכים',
+  'Create an index to speed up queries on this collection.':
+    'צרו אינדקס כדי להאיץ שאילתות על האוסף הזה.',
+  'Item {index} is not a document.': 'פריט {index} אינו מסמך.',
+  '{count} documents inserted': '{count} מסמכים נוספו',
+  'This query scans the collection without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'השאילתה הזו סורקת את האוסף בלי אינדקס. אינדקס על השדות שמסננים לפיהם יאפשר ל-MongoDB לקרוא רק את המסמכים התואמים.',
+  'Scanned 1 document without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    'מסמך אחד נסרק בלי אינדקס. אינדקס על השדות שמסננים לפיהם יאפשר ל-MongoDB לקרוא רק את המסמכים התואמים.',
+  'Scanned {count} documents without an index. An index on the filtered fields lets MongoDB read only the matching documents.':
+    '{count} מסמכים נסרקו בלי אינדקס. אינדקס על השדות שמסננים לפיהם יאפשר ל-MongoDB לקרוא רק את המסמכים התואמים.',
+  '{count} documents selected': '{count} מסמכים נבחרו',
+  'MongoDB cannot replace a single document in a time series collection.':
+    'MongoDB לא יכול להחליף מסמך בודד באוסף של סדרת זמן.',
+  "{ field: -1 } or 'index_name'": "{ field: -1 } או 'index_name'",
+  Mixed: 'מעורב',
+  'Index build may take a few minutes on this collection':
+    'בניית אינדקס על האוסף הזה עשויה לקחת מספר דקות',
+  'Index build may take considerable time on this collection':
+    'בניית אינדקס על האוסף הזה עשויה לקחת זמן משמעותי',
+  'Index build may take a long time on this collection':
+    'בניית אינדקס על האוסף הזה עשויה לקחת זמן רב',
+  '4: also punctuation that levels 1 to 3 ignore':
+    '4: גם סימני פיסוק שרמות 1 עד 3 מתעלמות מהם',
+  '5: identical, ties broken by code point':
+    '5: זהות מלאה, הכרעה לפי נקודת קוד',
+  // 2027 roadmap feedback (header banner and form)
+  "We are planning Appwrite's 2027 roadmap. Tell us how Appwrite worked for you in 2026 and what should come next.":
+    'אנחנו מתכננים את מפת הדרכים של Appwrite ל-2027. ספרו לנו איך הייתה השנה שלכם עם Appwrite ב-2026 ומה כדאי שיגיע בהמשך.',
+  'Share feedback': 'שיתוף משוב',
+  '2027 roadmap feedback': 'משוב על מפת הדרכים ל-2027',
+  'Help shape the 2027 roadmap': 'עזרו לנו לעצב את מפת הדרכים ל-2027',
+  'Every question is optional, and candid answers help us most.':
+    'כל השאלות אופציונליות, ותשובות כנות עוזרות לנו יותר מכל.',
+  'What in Appwrite was most useful to you in 2026?':
+    'מה ב-Appwrite היה הכי שימושי עבורכם ב-2026?',
+  'What is missing, or harder than it should be?':
+    'מה חסר, או מסובך יותר ממה שצריך?',
+  'If we could build or fix one thing in 2027, what should it be?':
+    'אם נוכל לבנות או לתקן דבר אחד בלבד ב-2027, מה זה צריך להיות?',
+  'Your answers are sent to the Appwrite team with your account email.':
+    'התשובות נשלחות לצוות Appwrite יחד עם כתובת האימייל של החשבון שלכם.',
+  'Your answers have been sent to the Appwrite team.':
+    'התשובות שלכם נשלחו לצוות Appwrite.',
+  // Runtime lifecycle banner and runtime selector
+  'Runtime reaching end of life': 'סביבת הריצה מתקרבת לסוף התמיכה',
+  '{runtime} reaches its end of life on {date}.':
+    'התמיכה ב-{runtime} מסתיימת ב-{date}.',
+  'New builds on it will be refused from {date}.':
+    'החל מ-{date} בניות חדשות לא יתאפשרו.',
+  'Switch to a supported version before then.': 'עברו לגרסה נתמכת לפני כן.',
+  'Runtime deprecated': 'סביבת הריצה הוצאה משימוש',
+  '{runtime} has reached its end of life.': 'התמיכה ב-{runtime} הסתיימה.',
+  'New builds on it will be refused once it is frozen.':
+    'לאחר ההקפאה בניות חדשות לא יתאפשרו.',
+  'Switch to a supported version, such as {replacement}, before then.':
+    'עברו לגרסה נתמכת, למשל {replacement}, לפני כן.',
+  'Builds paused': 'הבניות מושהות',
+  '{runtime} has reached its end of life and is frozen, so new builds on it are refused.':
+    'התמיכה ב-{runtime} הסתיימה וסביבת הריצה הוקפאה, ולכן בניות חדשות נדחות.',
+  'Your active deployment keeps serving. Switch to a supported version to deploy again.':
+    'הפריסה הפעילה ממשיכה לפעול. עברו לגרסה נתמכת כדי לפרוס שוב.',
+  'On {date}, Appwrite moves this site to {replacement} and rebuilds it.':
+    'ב-{date}, Appwrite יעביר את האתר ל-{replacement} ויבנה אותו מחדש.',
+  'On {date}, Appwrite moves this function to {replacement} and rebuilds it.':
+    'ב-{date}, Appwrite יעביר את הפונקציה ל-{replacement} ויבנה אותה מחדש.',
+  'Change runtime': 'שינוי סביבת הריצה',
+  'Runtime lifecycle': 'מחזור החיים של סביבות ריצה',
+  Frozen: 'מוקפא',
+  'Not available': 'לא זמין',
 }

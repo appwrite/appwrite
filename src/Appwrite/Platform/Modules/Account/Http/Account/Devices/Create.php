@@ -47,6 +47,7 @@ class Create extends Action
             ->desc('Create device')
             ->groups(['api', 'account'])
             ->label('scope', 'sessions.write')
+            ->label('adminMode', 'allow')
             ->label('audits.event', 'device.create')
             ->label('audits.resource', 'user/{user.$id}')
             ->label('sdk', new Method(
@@ -131,7 +132,7 @@ class Create extends Action
 
         $secret = $proofForToken->generate();
         $detector = new Detector($request->getUserAgent('UNKNOWN'));
-        $geoRecord = $geo->get($request->getIP());
+        $geoRecord = $geo->get($request->getClientIP());
 
         $deviceId = Id::unique();
         $device = new Document(array_merge(
@@ -142,7 +143,7 @@ class Create extends Action
                 'activeSessionId' => '',
                 'activeSessionInternalId' => '',
                 'userAgent' => $request->getUserAgent('UNKNOWN'),
-                'ip' => $request->getIP(),
+                'ip' => $request->getClientIP(),
                 'countryCode' => \strtolower($geoRecord->getCountryCode()),
                 'expire' => $expire,
             ],

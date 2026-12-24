@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 final class V30Test extends TestCase
 {
-    public function testHidesLdapAuthMethodFromProject(): void
+    public function testHidesAuthMethodsNewerThanTheFormatFromProject(): void
     {
         $filter = new V30();
 
@@ -18,7 +18,7 @@ final class V30Test extends TestCase
             '$id' => 'project',
             'authMethods' => [
                 ['$id' => 'email-password', 'enabled' => true],
-                ['$id' => 'ldap', 'enabled' => false],
+                ['$id' => 'directory', 'enabled' => false],
                 ['$id' => 'passkey', 'enabled' => true],
             ],
         ], Response::MODEL_PROJECT);
@@ -32,7 +32,7 @@ final class V30Test extends TestCase
         ], $result);
     }
 
-    public function testHidesLdapAuthMethodFromProjectList(): void
+    public function testHidesAuthMethodsNewerThanTheFormatFromProjectList(): void
     {
         $filter = new V30();
 
@@ -41,7 +41,7 @@ final class V30Test extends TestCase
             'projects' => [[
                 '$id' => 'project',
                 'authMethods' => [
-                    ['$id' => 'ldap', 'enabled' => true],
+                    ['$id' => 'directory', 'enabled' => true],
                     ['$id' => 'anonymous', 'enabled' => true],
                 ],
             ]],
@@ -62,7 +62,7 @@ final class V30Test extends TestCase
     {
         $filter = new V30();
 
-        $content = ['$id' => 'user', 'authMethods' => [['$id' => 'ldap']]];
+        $content = ['$id' => 'user', 'authMethods' => [['$id' => 'directory']]];
 
         $this->assertSame($content, $filter->parse($content, Response::MODEL_USER));
     }

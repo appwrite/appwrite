@@ -8,9 +8,10 @@ use CBOR\MapObject;
 use CBOR\NegativeIntegerObject;
 use CBOR\TextStringObject;
 use CBOR\UnsignedIntegerObject;
+use Utopia\Auth\Passkeys\Algorithm;
 
 /**
- * Software WebAuthn authenticator holding one ES256 passkey, used to drive
+ * Software WebAuthn authenticator holding one ES256 or RS256 passkey, used to drive
  * registration and sign-in ceremonies without a browser.
  */
 class Authenticator
@@ -36,9 +37,14 @@ class Authenticator
     public function __construct(
         public bool $backupEligible = true,
         public bool $userVerified = true,
+        public Algorithm $algorithm = Algorithm::ES256,
     ) {
         $this->credentialId = \random_bytes(16);
-        $key = \openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        $key = \openssl_pkey_new(match ($algorithm) {
+            Algorithm::ES256 => ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'],
+            Algorithm::RS256 => ['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048],
+            default => throw new \LogicException('Only ES256 and RS256 keys can be generated here.'),
+        });
         if ($key === false) {
             throw new \RuntimeException('Unable to create key');
         }
@@ -50,7 +56,7 @@ class Authenticator
      * @param array<mixed> $options creation options returned by createPasskey
      * @return array<string, mixed> PublicKeyCredential.toJSON() shape
      */
-    public function register(array $options, string $origin, ?string $rpId = null): array
+    public function register(array $options, string $origin, ?string $rpId = null, ?MapObject $publicKey = null): array
     {
         $rpId ??= self::string($options, 'rp', 'id');
         $this->userHandle = self::decode(self::string($options, 'user', 'id'));
@@ -62,26 +68,11 @@ class Authenticator
             'crossOrigin' => false,
         ], JSON_THROW_ON_ERROR);
 
-        $details = \openssl_pkey_get_details($this->key);
-        if ($details === false) {
-            throw new \RuntimeException('Unable to read key');
-        }
-
-        $x = self::string($details, 'ec', 'x');
-        $y = self::string($details, 'ec', 'y');
-        $publicKey = new MapObject([
-            MapItem::create(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(2)),
-            MapItem::create(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-7)),
-            MapItem::create(NegativeIntegerObject::create(-1), UnsignedIntegerObject::create(1)),
-            MapItem::create(NegativeIntegerObject::create(-2), ByteStringObject::create(\str_pad($x, 32, "\0", STR_PAD_LEFT))),
-            MapItem::create(NegativeIntegerObject::create(-3), ByteStringObject::create(\str_pad($y, 32, "\0", STR_PAD_LEFT))),
-        ]);
-
         $authenticatorData = $this->getAuthenticatorData($rpId, self::FLAG_ATTESTED)
             . \str_repeat("\0", 16)
             . \pack('n', \strlen($this->credentialId))
             . $this->credentialId
-            . $publicKey;
+            . ($publicKey ?? $this->getPublicKey());
 
         $attestation = new MapObject([
             MapItem::create(TextStringObject::create('fmt'), TextStringObject::create('none')),
@@ -104,9 +95,9 @@ class Authenticator
 
     /**
      * @param array<mixed> $options request options returned by createPasskeyToken
-     * @return array<string, mixed> PublicKeyCredential.toJSON() shape
+     * @return array{id: string, rawId: string, type: string, response: array<string, string>, clientExtensionResults: \stdClass} PublicKeyCredential.toJSON() shape
      */
-    public function authenticate(array $options, string $origin, ?string $rpId = null, bool $crossOrigin = false): array
+    public function authenticate(array $options, string $origin, ?string $rpId = null, bool $crossOrigin = false, ?string $signature = null): array
     {
         $rpId ??= self::string($options, 'rpId');
         $this->counter++;
@@ -120,9 +111,11 @@ class Authenticator
 
         $authenticatorData = $this->getAuthenticatorData($rpId, 0);
 
-        $signature = '';
-        if (!\openssl_sign($authenticatorData . \hash('sha256', $clientData, true), $signature, $this->key, OPENSSL_ALGO_SHA256) || !\is_string($signature)) {
-            throw new \RuntimeException('Unable to sign');
+        if ($signature === null) {
+            $success = \openssl_sign($authenticatorData . \hash('sha256', $clientData, true), $signature, $this->key, OPENSSL_ALGO_SHA256);
+            if (!$success || !\is_string($signature)) {
+                throw new \RuntimeException('Unable to sign');
+            }
         }
 
         return [
@@ -137,6 +130,31 @@ class Authenticator
             ],
             'clientExtensionResults' => new \stdClass(),
         ];
+    }
+
+    private function getPublicKey(): MapObject
+    {
+        $details = \openssl_pkey_get_details($this->key);
+        if ($details === false) {
+            throw new \RuntimeException('Unable to read key');
+        }
+
+        return match ($this->algorithm) {
+            Algorithm::ES256 => new MapObject([
+                MapItem::create(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(2)),
+                MapItem::create(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-7)),
+                MapItem::create(NegativeIntegerObject::create(-1), UnsignedIntegerObject::create(1)),
+                MapItem::create(NegativeIntegerObject::create(-2), ByteStringObject::create(\str_pad(self::string($details, 'ec', 'x'), 32, "\0", STR_PAD_LEFT))),
+                MapItem::create(NegativeIntegerObject::create(-3), ByteStringObject::create(\str_pad(self::string($details, 'ec', 'y'), 32, "\0", STR_PAD_LEFT))),
+            ]),
+            Algorithm::RS256 => new MapObject([
+                MapItem::create(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(3)),
+                MapItem::create(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-257)),
+                MapItem::create(NegativeIntegerObject::create(-1), ByteStringObject::create(self::string($details, 'rsa', 'n'))),
+                MapItem::create(NegativeIntegerObject::create(-2), ByteStringObject::create(self::string($details, 'rsa', 'e'))),
+            ]),
+            default => throw new \LogicException('Supply the public key for a recorded credential.'),
+        };
     }
 
     private function getAuthenticatorData(string $rpId, int $flags): string

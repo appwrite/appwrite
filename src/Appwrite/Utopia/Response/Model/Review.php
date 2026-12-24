@@ -59,6 +59,12 @@ class Review extends Model
                 'default' => '',
                 'example' => '42',
             ])
+            ->addRule('providerPullRequestAuthor', [
+                'type' => self::TYPE_STRING,
+                'description' => 'VCS login of who opened the pull request. Empty for reviews queued before it was recorded.',
+                'default' => '',
+                'example' => 'octocat',
+            ])
             ->addRule('providerCommitHash', [
                 'type' => self::TYPE_STRING,
                 'description' => 'Head commit of the pull request: the one the review was queued for, then the one it reviews.',
@@ -145,6 +151,18 @@ class Review extends Model
                 'description' => 'Date the review ended, in ISO 8601 format.',
                 'default' => '',
                 'example' => self::TYPE_DATETIME_EXAMPLE,
+            ])
+            ->addRule('findingsTotal', [
+                'type' => self::TYPE_INTEGER,
+                'description' => 'Findings the review posted. Findings dropped before posting are not counted.',
+                'default' => 0,
+                'example' => 5,
+            ])
+            ->addRule('severity', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Severity of the worst finding the review posted: critical, major, minor or info. Empty when it posted none.',
+                'default' => '',
+                'example' => 'major',
             ])
             ->addRule('findings', [
                 'type' => Response::MODEL_REVIEW_FINDING,

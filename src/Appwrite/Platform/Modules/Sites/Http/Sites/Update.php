@@ -7,6 +7,8 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\Runtimes;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -88,9 +90,9 @@ class Update extends Base
             ->param('adapter', null, new Nullable(new WhiteList(['static', 'ssr'])), 'Framework adapter defining rendering strategy. Allowed values are: static, ssr', true, enum: new Enum(name: 'Adapter'))
             ->param('fallbackFile', null, new Nullable(new Text(255, 0)), 'Fallback file for single page application sites.', true)
             ->param('installationId', '', new Text(128, 0), 'Appwrite Installation ID for VCS (Version Control System) deployment.', true)
-            ->param('providerRepositoryId', '', new Nullable(new Text(128, 0)), 'Repository ID of the repo linked to the site.', true)
+            ->param('providerRepositoryId', null, new Nullable(new Text(128, 0)), 'Repository ID of the repo linked to the site.', true)
             ->param('providerBranch', '', new Text(128, 0), 'Production branch for the repo linked to the site.', true)
-            ->param('providerSilentMode', null, new Nullable(new Boolean()), 'Is the VCS (Version Control System) connection in silent mode for the repo linked to the site? In silent mode, comments will not be made on commits and pull requests.', true)
+            ->param('providerSilentMode', null, new Nullable(new Boolean()), 'Is the VCS (Version Control System) connection in silent mode for the repo linked to the site? In silent mode, no comments or checks are posted to commits and pull requests.', true)
             ->param('providerRootDirectory', '', new Directory(), 'Path to site code in the linked repo.', true)
             ->param('providerBranches', null, new Nullable(new ArrayList(new Text(128), APP_LIMIT_ARRAY_PARAMS_SIZE)), 'List of branch name patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all branches.', true)
             ->param('providerPaths', null, new Nullable(new ArrayList(new Text(128), APP_LIMIT_ARRAY_PARAMS_SIZE)), 'List of file path patterns to trigger automatic deployments. Supports wildcards. Leave empty to deploy on all file changes.', true)
@@ -110,6 +112,9 @@ class Update extends Base
             ->param('deploymentRetention', null, new Nullable(new Range(0, APP_COMPUTE_DEPLOYMENT_MAX_RETENTION)), 'Days to keep non-active deployments before deletion. Value 0 keeps all deployments unless the server applies a default retention.', true)
             ->param('scopes', null, new Nullable(new ArrayList(new WhiteList(\array_keys(Config::getParam('projectScopes')), true), APP_LIMIT_ARRAY_SCOPES_SIZE)), 'List of scopes allowed for API key auto-generated for every site build and SSR execution. Maximum of ' . APP_LIMIT_ARRAY_SCOPES_SIZE . ' scopes are allowed.', true, enum: new Enum(name: 'ProjectKeyScopes'))
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the site.', true)
+            ->param('providerComments', null, new Nullable(new Boolean()), 'Post a build summary on pull requests for the repo linked to the site. Commit statuses are still reported when disabled. Ignored in silent mode.', true)
+            ->param('providerDeployments', null, new Nullable(new Boolean()), 'Deploy every push that matches the branch and path rules for the repo linked to the site. When disabled, deploy manually.', true)
+            ->param('providerStatuses', null, new Nullable(new Boolean()), 'Report the build status on each commit for the repo linked to the site. Ignored in silent mode.', true)
             ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
@@ -156,6 +161,9 @@ class Update extends Base
         ?int $deploymentRetention,
         ?array $scopes,
         ?string $description,
+        ?bool $providerComments,
+        ?bool $providerDeployments,
+        ?bool $providerStatuses,
         Request $request,
         Response $response,
         Database $dbForProject,
@@ -181,12 +189,6 @@ class Update extends Base
             if (!$validator->isValid($adapter)) {
                 throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Adapter not supported for the selected framework.');
             }
-        }
-
-        $allowList = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_SITES_RUNTIMES', ''))));
-
-        if (!empty($allowList) && !empty($buildRuntime) && !\in_array($buildRuntime, $allowList, true)) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
         }
 
         // TODO: If only branch changes, re-deploy
@@ -219,6 +221,17 @@ class Update extends Base
             $buildRuntime = $site->getAttribute('buildRuntime');
         }
 
+        // Clients resend the build runtime on every save, so only a switch is checked:
+        // a site stays editable on a runtime that is no longer enabled or is deprecated.
+        if ($buildRuntime !== $site->getAttribute('buildRuntime')) {
+            $allowList = Runtimes::allowList(System::getEnv('_APP_SITES_RUNTIMES', ''));
+            if (!empty($allowList) && !\in_array($buildRuntime, $allowList, true)) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Runtime "' . $buildRuntime . '" is not supported');
+            }
+
+            RuntimeStages::current()->assertSelectable($buildRuntime, new \DateTimeImmutable(), 'sites');
+        }
+
         $description ??= $site->getAttribute('description', '');
         $buildSpecification ??= $site->getAttribute('buildSpecification', APP_SITES_BUILD_SPECIFICATION_DEFAULT);
         $runtimeSpecification ??= $site->getAttribute('runtimeSpecification', APP_COMPUTE_SPECIFICATION_DEFAULT);
@@ -229,21 +242,31 @@ class Update extends Base
         $buildCommand ??= $site->getAttribute('buildCommand', '');
         $startCommand ??= $site->getAttribute('startCommand', '');
         $outputDirectory ??= $site->getAttribute('outputDirectory', '');
-        $adapter ??= $site->getAttribute('adapter', '');
         $fallbackFile ??= $site->getAttribute('fallbackFile', '');
-        $providerSilentMode ??= $site->getAttribute('providerSilentMode', false);
         $deploymentRetention ??= $site->getAttribute('deploymentRetention', 0);
+
+        if ($adapter === null) {
+            $adapter = $site->getAttribute('adapter', '');
+            // A kept adapter the new framework does not support is cleared, so the next build detects it again
+            $adapters = \array_keys(Config::getParam('frameworks')[$framework]['adapters'] ?? []);
+            if (!empty($adapter) && !\in_array($adapter, $adapters, true)) {
+                $adapter = '';
+            }
+        }
 
         $repositoryId = $site->getAttribute('repositoryId', '');
         $repositoryInternalId = $site->getAttribute('repositoryInternalId', '');
 
         $isConnected = !empty($site->getAttribute('providerRepositoryId', ''));
 
+        // Disconnecting turns silent mode on, so a new connection starts without it
+        $providerSilentMode ??= !$isConnected && !empty($providerRepositoryId) ? false : $site->getAttribute('providerSilentMode', false);
+
         if (!empty($installationId) && $installation->getAttribute('projectId') !== $project->getId()) {
             throw new Exception(Exception::INSTALLATION_NOT_FOUND);
         }
 
-        // Explicit null providerRepositoryId on a connected site — preserve existing VCS values
+        // Omitted providerRepositoryId (null) on a connected site — preserve existing VCS values
         if ($isConnected && $providerRepositoryId === null) {
             $providerRepositoryId = $site->getAttribute('providerRepositoryId', '');
             $installationId = $site->getAttribute('installationId', '');
@@ -255,7 +278,7 @@ class Update extends Base
         }
 
         // Git disconnect logic. Disconnecting only when providerRepositoryId is empty, allowing for continue updates without disconnecting git
-        if ($isConnected && ($providerRepositoryId !== null && empty($providerRepositoryId))) {
+        if ($isConnected && empty($providerRepositoryId)) {
             $repositories = $dbForPlatform->find('repositories', [
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('resourceInternalId', [$site->getSequence()]),
@@ -338,11 +361,14 @@ class Update extends Base
             $live = false;
         }
 
+        // Enforce Cold Start if spec limits or logging change; a runtime is built for its logging mode.
         if (!empty($site->getAttribute('deploymentId'))) {
             $specsChanged = false;
             if ($site->getAttribute('runtimeSpecification', '') !== $runtimeSpecification) {
                 $specsChanged = true;
             } elseif ($site->getAttribute('buildSpecification', '') !== $buildSpecification) {
+                $specsChanged = true;
+            } elseif ($site->getAttribute('logging', true) !== $logging) {
                 $specsChanged = true;
             }
 
@@ -380,6 +406,9 @@ class Update extends Base
             'providerBranch' => $providerBranch,
             'providerRootDirectory' => $providerRootDirectory,
             'providerSilentMode' => $providerSilentMode,
+            'providerComments' => $providerComments ?? $site->getAttribute('providerComments', true),
+            'providerDeployments' => $providerDeployments ?? $site->getAttribute('providerDeployments', true),
+            'providerStatuses' => $providerStatuses ?? $site->getAttribute('providerStatuses', true),
             'providerBranches' => $providerBranches ?? $site->getAttribute('providerBranches', []),
             'providerPaths' => $providerPaths ?? $site->getAttribute('providerPaths', []),
             'buildSpecification' => $buildSpecification,

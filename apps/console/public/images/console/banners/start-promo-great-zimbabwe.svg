@@ -1,0 +1,28 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="greatZimbabweGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="greatZimbabweBack">
+<path d="M100 150C160 176 222 198 270 202C314 205 352 198 382 188V296H100Z"/>
+</g>
+<g id="greatZimbabwe">
+<path d="M186 296C194 224 205 152 217 90C222 82 230 79 241 79C252 79 260 82 265 90C277 152 288 224 296 296Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#greatZimbabweBack" fill="#19191C"/>
+<use href="#greatZimbabweBack" fill="url(#greatZimbabweGrad)"/>
+<use href="#greatZimbabweBack" stroke="#FD366E" stroke-width="1.36239"/>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M100 155C160 181 222 203 270 207C314 210 352 203 382 193"/><path d="M100 170C160 196 222 218 270 222C314 225 352 218 382 208"/><path d="M100 186C160 212 222 234 270 238C314 241 352 234 382 224"/><path d="M100 201C160 227 222 249 270 253C314 256 352 249 382 239"/><path d="M100 216C160 242 222 264 270 268C314 271 352 264 382 254"/><path d="M100 231C160 257 222 279 270 283C314 286 352 279 382 269"/><path d="M100 246C160 272 222 294 270 298C314 301 352 294 382 284"/><path d="M100 155L107 173.01L114 160.98L121 178.89L128 166.76L135 184.57L142 172.32L149 190.02L156 177.65L163 195.21L170 182.71L177 200.13L184 187.47L191 204.73L198 191.89L205 208.97"/><path d="M282 207.58L289 222.7L296 207.65L303 222.44L310 207.06L317 221.51L324 205.8L331 219.91L338 203.85L345 217.61L352 201.19L359 214.6L366 197.81L373 210.83L380 193.66"/></g>
+<use href="#greatZimbabwe" fill="#19191C"/>
+<use href="#greatZimbabwe" fill="url(#greatZimbabweGrad)"/>
+<use href="#greatZimbabwe" stroke="#FD366E" stroke-width="1.36239"/>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M215.47 98Q241 95.5 266.53 98"/><path d="M213.41 109Q241 106.5 268.59 109"/><path d="M211.41 120Q241 117.5 270.59 120"/><path d="M209.47 131Q241 128.5 272.53 131"/><path d="M207.57 142Q241 139.5 274.43 142"/><path d="M205.73 153Q241 150.5 276.27 153"/><path d="M203.94 164Q241 161.5 278.06 164"/><path d="M202.19 175Q241 172.5 279.81 175"/><path d="M200.49 186Q241 183.5 281.51 186"/><path d="M198.84 197Q241 194.5 283.16 197"/><path d="M197.23 208Q241 205.5 284.77 208"/><path d="M195.67 219Q241 216.5 286.33 219"/><path d="M194.16 230Q241 227.5 287.84 230"/><path d="M192.68 241Q241 238.5 289.32 241"/><path d="M191.26 252Q241 249.5 290.74 252"/><path d="M189.87 263Q241 260.5 292.13 263"/><path d="M188.54 274Q241 271.5 293.46 274"/><path d="M187.25 285Q241 282.5 294.75 285"/></g>
+</svg>

@@ -101,13 +101,28 @@ final class PersonalDataTest extends TestCase
         yield 'strict case differs' => [true, ['appwrite'], 'MyAppWrite2026!', true];
         yield 'zero' => [false, ['0'], 'Default2026!', false];
         yield 'strict zero' => [true, ['0'], 'Default2026!', false];
-        yield 'no unicode folding' => [false, ['ÄCME'], 'Myäcme2026!', true];
+        yield 'unicode folding' => [false, ['ÄCME'], 'Myäcme2026!', false];
         yield 'whitespace preserved' => [false, [' appwrite '], 'MyAppWrite2026!', true];
         yield 'profile still blocked' => [false, [], 'MyProfileName2026!', false];
         yield 'empty terms skipped' => [false, [''], 'SafePassword!', true];
         yield 'short' => [false, [], 'short', false];
         yield 'long' => [false, [], str_repeat('a', 257), false];
         yield 'type' => [false, [], null, false];
+    }
+
+    public function testUnicodeCase(): void
+    {
+        $validator = new PersonalData('userId', 'email@example.com', 'JÜRGEN', null, false);
+
+        $this->assertFalse($validator->isValid('xxjürgen99'));
+        $this->assertTrue($validator->isValid('xxjurgen99'));
+    }
+
+    public function testFalsyFieldsSkipped(): void
+    {
+        $validator = new PersonalData('0', '0', '0', '0', false);
+
+        $this->assertTrue($validator->isValid('password01'));
     }
 
     public function testPasswordless(): void

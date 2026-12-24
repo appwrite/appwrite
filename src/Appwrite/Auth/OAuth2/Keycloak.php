@@ -158,11 +158,7 @@ class Keycloak extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        if ($user['email_verified'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($user['email_verified'] ?? null);
     }
 
     /**

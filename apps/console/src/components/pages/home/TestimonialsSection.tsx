@@ -150,7 +150,7 @@ function CustomerLogoGrid({ logos }: { logos: HomeCustomerLogo[] }) {
       key={pageIndex}
       className={cn(
         'relative z-[1] col-span-6 mt-3 grid min-h-[2.75rem] grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:mt-4 lg:min-h-[3.5rem] lg:grid-cols-subgrid lg:gap-x-8 lg:gap-y-5',
-        !prefersReducedMotion && 'motion-reduce:animate-none animate-in fade-in duration-500',
+        !prefersReducedMotion && 'animate-gpu-fade-in motion-reduce:animate-none',
       )}
       aria-label={t('More customers')}
       aria-live="polite"
@@ -470,7 +470,7 @@ export function TestimonialsSection() {
         <div className="mx-auto mb-10 max-w-3xl text-center sm:mb-12">
           <h2 className="font-aeonik-pro text-balance text-[36px] font-normal leading-none tracking-tight text-foreground sm:text-[44px]">
             {t('Loved by teams building in production')}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-balance text-[14px] leading-6 text-muted-foreground sm:text-[15px] sm:leading-7">
             {t(

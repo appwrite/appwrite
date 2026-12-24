@@ -2,14 +2,13 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ProjectAuthMethodId } from '@appwrite.io/console'
+import { ProjectAuthMethodId, type Models } from '@appwrite.io/console'
 import {
   projectQueryOptions,
   useConsoleVariables,
   usePlatforms,
   useUpdateAuthMethod,
 } from '@/lib/react-query/hooks'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { authMethodsRecordFromProject } from '@/lib/project-settings'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -22,6 +21,7 @@ import {
   UserPlus,
   Lock,
   Network,
+  QrCode,
   Settings,
   type LucideIcon,
 } from 'lucide-react'
@@ -32,6 +32,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { RESOURCE_CARD_GRID_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import { MockPhoneNumbersCard, useAuthSecuritySnapshot } from './Security'
@@ -48,7 +49,7 @@ type AuthMethodPolicy = {
     | '/projects/$projectId/auth/policies/emails'
     | '/projects/$projectId/auth/policies/memberships'
     | '/projects/$projectId/auth/policies/passkeys'
-    | '/projects/$projectId/settings/identity-servers'
+    | '/projects/$projectId/settings/identity-servers/ldap'
   label: string
 }
 
@@ -119,22 +120,29 @@ export const AUTH_METHODS: ReadonlyArray<{
     },
   },
   {
+    key: ProjectAuthMethodId.Qr,
+    label: 'QR code',
+    icon: QrCode,
+  },
+  {
     key: ProjectAuthMethodId.Ldap,
     label: 'LDAP',
     icon: Network,
     policy: {
-      to: '/projects/$projectId/settings/identity-servers',
+      to: '/projects/$projectId/settings/identity-servers/ldap',
       label: 'Identity servers',
     },
   },
 ]
 
-/** The auth methods to list. LDAP is a preview: it is listed only while Identity servers, where it is configured, is on. */
-export function useVisibleAuthMethods(): typeof AUTH_METHODS {
-  const { features } = useConsoleProfile()
+/** The auth methods to show: a server without QR code sign-in does not list it. */
+export function availableAuthMethods(
+  project: Models.Project | null | undefined,
+) {
   return AUTH_METHODS.filter(
     (method) =>
-      method.key !== ProjectAuthMethodId.Ldap || features.identityServers,
+      method.key !== ProjectAuthMethodId.Qr ||
+      project?.authMethods?.some(({ $id }) => $id === method.key),
   )
 }
 
@@ -143,13 +151,17 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
   const queryClient = useQueryClient()
   const { data: projectData } = useQuery(projectQueryOptions(projectId))
   const security = useAuthSecuritySnapshot(projectId)
+  const { isCloud } = useConsoleProfile()
   const mockNumbers = security.authMockNumbers ?? []
   const { platforms } = usePlatforms(projectId)
   const { sitesDomain, functionsDomain } = useConsoleVariables(
     projectData?.region,
   )
+  const availableMethods = availableAuthMethods(projectData).filter(
+    // LDAP is an Appwrite Cloud feature.
+    (method) => isCloud || method.key !== ProjectAuthMethodId.Ldap,
+  )
   const passkeyReady = security.authPasskey.origins.length > 0
-  const visibleAuthMethods = useVisibleAuthMethods()
   // Enabling LDAP needs a directory to sign in against.
   const ldapConfigured = Boolean(
     projectData?.ldapHosts?.length && projectData?.ldapBaseDn,
@@ -249,7 +261,7 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
             {t('Enable the authentication methods you wish to use.')}
           </p>
           <div className={RESOURCE_CARD_GRID_CLASSNAME}>
-            {visibleAuthMethods.map((method) => {
+            {availableMethods.map((method) => {
               const Icon = method.icon
               const isUpdating = updatingAuthMethods.has(method.key)
               const enabled = authMethods[method.key] ?? false

@@ -16,9 +16,14 @@ Install the package with Composer:
 composer require utopia-php/domains
 ```
 
-Utopia Domains requires PHP 8.5 or later with the cURL, mbstring, and SimpleXML extensions.
+Utopia Domains requires PHP 8.5 or later with the cURL, mbstring, SimpleXML and `utopia` extensions.
 
 ## Domain parsing
+
+`Domain` comes from the `utopia` PHP extension (`ext-utopia`, built from `crates/extension` in
+appwrite/appwrite); this package holds the validators, the registrars and the refresh script
+(`data/import.php`) for the Public Suffix List (`crates/utopia/domains/data/public-suffix-list.txt`)
+the extension embeds. 4.4.x is the last release with the parser in PHP.
 
 ```php
 <?php
@@ -61,7 +66,7 @@ The parser exposes these methods:
 - `isPrivate()` reports whether the suffix belongs to the private section.
 - `isTest()` reports whether the top-level domain is `localhost` or `test`.
 
-The generated dataset lives in `data/data.php`. Maintainers can refresh it with:
+The generated dataset lives in `crates/utopia/domains/data/public-suffix-list.txt`. Maintainers can refresh it with:
 
 ```bash
 php data/import.php
@@ -158,7 +163,9 @@ $transferOrderId = $registrar->transfer('example.com', 'auth-code');
 $registrar->updateDomain('example.com', new UpdateDetails(autoRenew: true));
 ```
 
-The registrar API also provides `tlds()`, `updateNameservers()`, `getPrice()`, `getAuthCode()`, `cancelPurchase()`, and `checkTransferStatus()`.
+The Name.com adapter asks for WHOIS privacy on every purchase and transfer, and Name.com adds it where the TLD supports it. Pass `new UpdateDetails(privacy: false)` to `updateDomain()` to turn it off.
+
+The registrar API also provides `tlds()`, `updateNameservers()`, `getDelegationSigners()`, `addDelegationSigner()`, `removeDelegationSigner()`, `removeDnssec()`, `getPrice()`, `getAuthCode()`, `cancelPurchase()`, and `checkTransferStatus()`.
 
 ### Price caching
 

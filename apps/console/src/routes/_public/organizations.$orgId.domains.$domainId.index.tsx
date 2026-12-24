@@ -9,20 +9,14 @@ import {
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
 import { getAppwriteErrorInfo } from '@/lib/utils/error-formatting'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 import { ROWS_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 
 export const Route = createFileRoute(
   '/_public/organizations/$orgId/domains/$domainId/',
 )({
   validateSearch: listSearchSchema,
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
-      },
-    ],
-  }),
   loaderDeps: ({ search }) => search,
   loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return undefined
@@ -69,6 +63,13 @@ export const Route = createFileRoute(
       records,
     }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.domain?.domain ?? 'Domain', 'Domains'),
+      },
+    ],
+  }),
   component: DomainDetailPage,
 })
 

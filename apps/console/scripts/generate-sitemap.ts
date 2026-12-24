@@ -4,7 +4,8 @@
  *
  * This script runs after `vite build` (which copies public/ into dist/client),
  * so write into dist/client too; otherwise a clean build never contains the
- * gitignored sitemap files and production 404s /sitemap.xml.
+ * gitignored sitemap files and production 404s /sitemap.xml. scripts/build.ts
+ * generates the files while Vite builds and writes them with writeSitemap.
  */
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import {
   NEWS_SITEMAP_SECTION_ID,
   generateSitemapFiles,
+  type GeneratedSitemapFiles,
 } from '../src/lib/sitemap/index.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -38,9 +40,11 @@ async function writeSitemapOutputs(
   )
 }
 
-async function main() {
-  const { indexXml, sectionFiles, totalUrls } = await generateSitemapFiles()
-
+export async function writeSitemap({
+  indexXml,
+  sectionFiles,
+  totalUrls,
+}: GeneratedSitemapFiles) {
   const outputDirs = [PUBLIC_DIR]
   const clientDir = join(VIBES_ROOT, 'dist', 'client')
   if (existsSync(clientDir)) outputDirs.push(clientDir)
@@ -61,7 +65,11 @@ async function main() {
   )
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+if (import.meta.main) {
+  generateSitemapFiles()
+    .then(writeSitemap)
+    .catch((err) => {
+      console.error(err)
+      process.exit(1)
+    })
+}

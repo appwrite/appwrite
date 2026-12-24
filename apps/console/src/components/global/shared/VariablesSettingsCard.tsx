@@ -6,7 +6,6 @@
  */
 
 import { useState, useEffect, useRef } from 'react'
-import { Link } from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
 import {
   Loader2,
@@ -19,13 +18,12 @@ import {
   Copy,
   Check,
   Key,
-  AlertTriangle,
   Lock,
   Pencil,
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { useT } from '@/lib/i18n/translate'
+import { translate, useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
   openDialogAfterOverlayCloses,
@@ -43,6 +41,10 @@ import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { VariableRowContextMenu } from '@/components/global/shared/VariableRowContextMenu'
 import { VariableEditor } from '@/components/global/shared/VariableEditor'
 import {
+  InheritedVariables,
+  OverridesProjectBadge,
+} from '@/components/global/shared/InheritedVariables'
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -55,11 +57,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import {
   Table,
   TableBody,
@@ -97,21 +94,148 @@ function isWizardProps(
   return props.variant === 'wizard'
 }
 
+function isAsciiSpace(char: string): boolean {
+  return (
+    char === ' ' ||
+    char === '\t' ||
+    char === '\n' ||
+    char === '\r' ||
+    char === '\f' ||
+    char === '\v'
+  )
+}
+
+/** `export KEY=value` is the same variable. `exported` is a different key. */
+function stripExportPrefix(key: string): string {
+  if (key.startsWith('export') && key.length > 6 && isAsciiSpace(key[6])) {
+    return key.slice(6).trim()
+  }
+  return key
+}
+
+/** Drop one leading quote and one trailing quote. */
+function stripSurroundingQuotes(value: string): string {
+  let start = 0
+  let end = value.length
+  if (start < end && (value[start] === '"' || value[start] === "'")) {
+    start += 1
+  }
+  if (end > start && (value[end - 1] === '"' || value[end - 1] === "'")) {
+    end -= 1
+  }
+  return value.slice(start, end)
+}
+
+/**
+ * Inner text of a quoted value, or null when the quotes do not close cleanly.
+ * A `#` inside the quotes stays. Whitespace or a comment may follow the close.
+ * Double quotes treat `\"` and `\\` as escaped so they do not end the value.
+ */
+function readQuotedValue(raw: string, quote: string): string | null {
+  for (let index = 1; index < raw.length; index++) {
+    const char = raw[index]
+    if (
+      char === '\\' &&
+      quote === '"' &&
+      index + 1 < raw.length &&
+      (raw[index + 1] === '"' || raw[index + 1] === '\\')
+    ) {
+      index += 1
+      continue
+    }
+    if (char === quote) {
+      const rest = raw.slice(index + 1).trim()
+      if (rest !== '' && !rest.startsWith('#')) return null
+      return raw.slice(1, index)
+    }
+  }
+  return null
+}
+
+/**
+ * In an unquoted value, `#` starts a comment at the start of the value or
+ * after whitespace, so `pa#ss` stays whole and `value # note` loses the note.
+ */
+function stripUnquotedComment(value: string): string {
+  let hash = value.indexOf('#')
+  while (hash !== -1) {
+    if (hash === 0) return ''
+    if (isAsciiSpace(value[hash - 1])) {
+      return value.slice(0, hash).trim()
+    }
+    hash = value.indexOf('#', hash + 1)
+  }
+  return value
+}
+
+function parseEnvValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed === '') return ''
+
+  const quote = trimmed[0]
+  if (quote === '"' || quote === "'") {
+    const quoted = readQuotedValue(trimmed, quote)
+    if (quoted !== null) return quoted
+    return stripSurroundingQuotes(trimmed)
+  }
+
+  return stripUnquotedComment(trimmed)
+}
+
+function separatorIndex(line: string): number {
+  const equals = line.indexOf('=')
+  const colon = line.indexOf(':')
+  if (equals === -1) return colon
+  if (colon === -1) return equals
+  return Math.min(equals, colon)
+}
+
+class DuplicateVariableKeyError extends Error {
+  constructor(key: string) {
+    super(
+      `${translate('Variable')} ${key} ${translate(
+        'is defined more than once',
+      )}`,
+    )
+    this.name = 'DuplicateVariableKeyError'
+  }
+}
+
+function duplicateKeyError(error: unknown): string | null {
+  return error instanceof DuplicateVariableKeyError ? error.message : null
+}
+
+/**
+ * Parse a dotenv file into key/value pairs.
+ * Blank lines and whole-line comments are ignored. `KEY = value` is trimmed,
+ * surrounding quotes are removed, and `=` inside a value is kept.
+ * A key that appears twice is an error so the caller can reject the file
+ * before writing any variable.
+ */
 function parseEnvFile(content: string): Record<string, string> {
-  const result: Record<string, string> = {}
+  // No prototype, so a key named `__proto__` is stored instead of being dropped.
+  const result: Record<string, string> = Object.create(null)
   const lines = content.split('\n')
 
   for (const line of lines) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
 
-    const match = trimmed.match(/^([^=:#]+?)[=:](.*)$/)
-    if (match) {
-      const key = match[1].trim()
-      let value = match[2].trim()
-      value = value.replace(/^["']|["']$/g, '')
-      if (key) result[key] = value
+    const separator = separatorIndex(trimmed)
+    if (separator === -1) continue
+
+    // A `#` before the separator is a comment, so the line has no key.
+    const rawKey = trimmed.slice(0, separator)
+    if (rawKey.includes('#')) continue
+
+    const key = stripExportPrefix(rawKey.trim())
+    if (!key) continue
+
+    if (Object.hasOwn(result, key)) {
+      throw new DuplicateVariableKeyError(key)
     }
+
+    result[key] = parseEnvValue(trimmed.slice(separator + 1))
   }
 
   return result
@@ -153,11 +277,11 @@ function CopyableText({
   const displayValue = hideValue && !showValue ? '•'.repeat(20) : value
 
   return (
-    <div className="flex items-center gap-2 group cursor-pointer">
+    <div className="flex min-w-0 max-w-full items-center gap-2 group cursor-pointer">
       <span
         className={cn(
-          'text-[13px] font-mono text-foreground truncate',
-          hideValue && 'w-[200px]',
+          'min-w-0 text-[13px] font-mono text-foreground truncate',
+          hideValue && 'w-[200px] max-w-full',
         )}
         title={value}
       >
@@ -248,6 +372,13 @@ export type VariablesSettingsCardSettingsProps = VariablesCardSharedProps & {
   variant?: 'settings'
   description: string
   variables: VariableRecord[]
+  /**
+   * Every variable, including ones outside the current page. The bulk editor
+   * shows the non-secret entries from this list. A save only creates, updates,
+   * or deletes variables that were loaded here, so one that never arrived
+   * cannot be removed. Defaults to `variables`.
+   */
+  allVariables?: VariableRecord[]
   total: number
   isLoading: boolean
   createMutation: {
@@ -278,15 +409,11 @@ export type VariablesSettingsCardSettingsProps = VariablesCardSharedProps & {
   /** When set with pagination, enables per-page size options (10 / 25 / 50 / 100). */
   onPageSizeChange?: (limit: number) => void
   itemLabel?: string
-  isVariableEditable?: (v: VariableRecord) => boolean
-  getVariableBadge?: (v: VariableRecord) => string | undefined
-  /** When set, rows whose key exists in this set show a warning (e.g. same name as a project variable). */
-  projectVariableKeysForWarning?: Set<string>
-  /** Tooltip for the duplicate project key warning; defaults to a message using `scopeLabel`. */
-  duplicateProjectKeyTooltip?: string
+  /** Keys set on the project. A row with one of them is marked as overriding it. */
+  projectVariableKeys?: Set<string>
   /**
-   * When set (function/site variables), show a left-column shortcut to project-level variables.
-   * Omit on the project variables page itself.
+   * When set (function/site variables), list the project variables this
+   * resource inherits below its own. Omit on the project variables page itself.
    */
   projectVariablesProjectId?: string | null
 }
@@ -318,6 +445,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const wizardDisabled = isWizard ? (props.disabled ?? false) : false
 
   const variables = isWizard ? [] : props.variables
+  const allVariables = isWizard ? undefined : props.allVariables
+  // The table is one page. The editor has to see the whole loaded set, and a
+  // save may only touch that set. A variable that was not loaded stays put.
+  const loadedVariables = allVariables ?? variables
   const total = isWizard ? wizardVariables.length : props.total
   const isLoading = isWizard ? false : props.isLoading
   const createMutation = isWizard ? undefined : props.createMutation
@@ -329,16 +460,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const onPageChange = isWizard ? undefined : props.onPageChange
   const onPageSizeChange = isWizard ? undefined : props.onPageSizeChange
   const itemLabel = isWizard ? 'variables' : (props.itemLabel ?? 'variables')
-  const isVariableEditable = isWizard
-    ? () => true
-    : (props.isVariableEditable ?? (() => true))
-  const getVariableBadge = isWizard ? undefined : props.getVariableBadge
-  const projectVariableKeysForWarning = isWizard
-    ? undefined
-    : props.projectVariableKeysForWarning
-  const duplicateProjectKeyTooltip = isWizard
-    ? undefined
-    : props.duplicateProjectKeyTooltip
+  const projectVariableKeys = isWizard ? undefined : props.projectVariableKeys
   const projectVariablesProjectId = isWizard
     ? undefined
     : props.projectVariablesProjectId
@@ -366,6 +488,9 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const [editorContent, setEditorContent] = useState('')
   const [editorFormat, setEditorFormat] = useState<'env' | 'json'>('env')
   const [editorError, setEditorError] = useState('')
+  // Records copied into the editor. Saves diff against this, not a later fetch,
+  // so a variable that was not in the dialog cannot be deleted.
+  const editorRecordsRef = useRef<VariableRecord[]>([])
   const [deleteError, setDeleteError] = useState('')
   const [showSecrets, setShowSecrets] = useState<Set<string>>(new Set())
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -388,7 +513,12 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
   const currentPage = page + 1
   const hasPagination = limit > 0 && !!onPageChange
 
-  const defaultDuplicateProjectKeyTooltip = `This key is also set on the project. The value in this row overwrites the project default for this ${scopeLabel.toLowerCase()}-only the value here is used in this context.`
+  const ownKeys = new Set(loadedVariables.map((v) => v.key))
+
+  const openOverride = (key: string) => {
+    setCreatePairs([{ key, value: '' }])
+    setShowCreateModal(true)
+  }
 
   const envToObject = (content: string) => parseEnvFile(content)
   const jsonToObject = (content: string) => {
@@ -398,20 +528,6 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       throw new Error(t('Invalid JSON format'))
     }
   }
-
-  useEffect(() => {
-    if (!showEditorModal || isWizard) return
-    if (variables.length > 0) {
-      const editableVars = variables.filter((v) => !v.secret)
-      setEditorContent(
-        editorFormat === 'env'
-          ? variablesToEnv(editableVars)
-          : variablesToJson(editableVars),
-      )
-    } else {
-      setEditorContent(editorFormat === 'env' ? '' : '{}')
-    }
-  }, [showEditorModal, editorFormat, variables, isWizard])
 
   const handleWizardCreate = () => {
     if (!onWizardChange) return
@@ -479,7 +595,16 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
     const reader = new FileReader()
     reader.onload = (event) => {
       const content = (event.target?.result as string) || ''
-      const parsed = parseEnvFile(content)
+      let parsed: Record<string, string>
+      try {
+        parsed = parseEnvFile(content)
+      } catch (error: unknown) {
+        toast.error(
+          duplicateKeyError(error) ??
+            getErrorMessage(error, t('Invalid format')),
+        )
+        return
+      }
       const newVars: EnvVariable[] = []
       for (const [key, value] of Object.entries(parsed)) {
         if (
@@ -522,12 +647,15 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       onWizardChange([...secretVars, ...newVars])
       setShowEditorModal(false)
     } catch (error: unknown) {
-      setEditorError(getErrorMessage(error, t('Invalid format')))
+      setEditorError(
+        duplicateKeyError(error) ?? getErrorMessage(error, t('Invalid format')),
+      )
     }
   }
 
   const handleOpenEditor = () => {
-    const list = isWizard ? wizardVariables : variables
+    const list = isWizard ? wizardVariables : loadedVariables
+    if (!isWizard) editorRecordsRef.current = loadedVariables
     const nonSecret = list.filter((v) => !v.secret)
     setEditorContent(
       editorFormat === 'env'
@@ -707,7 +835,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       setImportFile(null)
       setImportSecret(false)
     } catch (error: unknown) {
-      setImportError(getErrorMessage(error, t('Failed to import variables')))
+      setImportError(
+        duplicateKeyError(error) ??
+          getErrorMessage(error, t('Failed to import variables')),
+      )
     }
   }
 
@@ -724,9 +855,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
           ? envToObject(editorContent)
           : jsonToObject(editorContent)
 
-      const editableVars = variables.filter((v) => !v.secret)
+      const records = editorRecordsRef.current
+      const editableVars = records.filter((v) => !v.secret)
       const secretKeys = new Set(
-        variables.filter((v) => v.secret).map((v) => v.key),
+        records.filter((v) => v.secret).map((v) => v.key),
       )
 
       // Only the keys being created are format-checked. An existing key is
@@ -794,12 +926,15 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       setShowEditorModal(false)
       setEditorContent('')
     } catch (error: unknown) {
-      setEditorError(getErrorMessage(error, t('Failed to save variables')))
+      setEditorError(
+        duplicateKeyError(error) ??
+          getErrorMessage(error, t('Failed to save variables')),
+      )
     }
   }
 
   const handleDownload = () => {
-    const editableVars = (isWizard ? wizardVariables : variables).filter(
+    const editableVars = (isWizard ? wizardVariables : loadedVariables).filter(
       (v) => !v.secret,
     )
     const content =
@@ -840,10 +975,16 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
           : JSON.stringify(parsed, null, 2),
       )
       setEditorFormat(format)
-    } catch {
-      const editableVars = (isWizard ? wizardVariables : variables).filter(
-        (v) => !v.secret,
-      )
+      setEditorError('')
+    } catch (error: unknown) {
+      const duplicate = duplicateKeyError(error)
+      if (duplicate) {
+        setEditorError(duplicate)
+        return
+      }
+      const editableVars = (
+        isWizard ? wizardVariables : editorRecordsRef.current
+      ).filter((v) => !v.secret)
       setEditorContent(
         format === 'env'
           ? variablesToEnv(editableVars)
@@ -896,6 +1037,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
       setEditorContent('')
       setEditorError('')
       setEditorFormat('env')
+      editorRecordsRef.current = []
     }
   }, [showEditorModal])
 
@@ -917,33 +1059,16 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
           <div
             className={cn(!isWizard && 'flex gap-6 @[600px]:flex-row flex-col')}
           >
-            {description || projectVariablesProjectId ? (
+            {description ? (
               <div className="@[600px]:w-64 shrink-0 space-y-4">
-                {description ? (
-                  <p className="text-[13px] text-muted-foreground">
-                    {t(description)}
-                  </p>
-                ) : null}
-                {projectVariablesProjectId ? (
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="sm"
-                    className="h-9 w-full text-[13px]"
-                  >
-                    <Link
-                      to="/projects/$projectId/settings/variables"
-                      params={{ projectId: projectVariablesProjectId }}
-                    >
-                      {t('Manage project variables')}
-                    </Link>
-                  </Button>
-                ) : null}
+                <p className="text-[13px] text-muted-foreground">
+                  {t(description)}
+                </p>
               </div>
             ) : null}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2 mb-4">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2">
                   {isWizard ? (
                     <input
                       ref={fileInputRef}
@@ -1004,16 +1129,18 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                 />
               ) : (
                 <>
-                  <Table>
+                  {/* Fixed columns: a max-length key truncates instead of
+                      stretching the row and pushing Value off screen. */}
+                  <Table className="table-fixed">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent border-b border-border">
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider min-w-[200px] max-w-[400px]">
+                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                           {t('Key')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider min-w-[200px] max-w-[400px]">
+                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                           {t('Value')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider w-[50px]" />
+                        <TableHead className="w-[4.5rem] px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider" />
                       </TableRow>
                     </TableHeader>
                       <TableBody>
@@ -1031,17 +1158,23 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                               <TableRow
                                 className="border-b border-border/50"
                               >
-                                <TableCell className="px-4 py-3">
-                                  <code className="text-[12px] font-mono">
+                                <TableCell className="max-w-0 overflow-hidden px-4 py-3">
+                                  <code
+                                    className="block truncate text-[12px] font-mono"
+                                    title={w.key}
+                                  >
                                     {w.key}
                                   </code>
                                 </TableCell>
-                                <TableCell className="px-4 py-3">
+                                <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                   {w.secret ? (
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex min-w-0 items-center gap-2">
                                       {showSecrets.has(w.key) ? (
                                         <>
-                                          <code className="text-[12px] font-mono text-muted-foreground">
+                                          <code
+                                            className="min-w-0 truncate text-[12px] font-mono text-muted-foreground"
+                                            title={w.value || undefined}
+                                          >
                                             {w.value || t('(empty)')}
                                           </code>
                                           <Button
@@ -1083,7 +1216,10 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                       )}
                                     </div>
                                   ) : (
-                                    <code className="text-[12px] font-mono text-muted-foreground">
+                                    <code
+                                      className="block truncate text-[12px] font-mono text-muted-foreground"
+                                      title={w.value || undefined}
+                                    >
                                       {w.value || t('(empty)')}
                                     </code>
                                   )}
@@ -1133,11 +1269,8 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                           }
 
                           const record = variable as VariableRecord
-                          const editable = isVariableEditable(record)
-                          const badge = getVariableBadge?.(record)
-                          const showProjectKeyWarning =
-                            projectVariableKeysForWarning?.has(record.key) ??
-                            false
+                          const overridesProject =
+                            projectVariableKeys?.has(record.key) ?? false
                           return (
                             <VariableRowContextMenu
                               key={record.$id}
@@ -1167,44 +1300,15 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                               }}
                             >
                             <TableRow>
-                              <TableCell className="px-4 py-3">
+                              <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                 <div className="flex items-center gap-2 min-w-0">
                                   <CopyableText value={record.key} />
-                                  {showProjectKeyWarning && (
-                                    <Tooltip>
-                                      <TooltipTrigger asChild>
-                                        <button
-                                          type="button"
-                                          className="inline-flex shrink-0 text-amber-600 hover:text-amber-700 cursor-help rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                          aria-label={t(
-                                            'Same name as a project variable',
-                                          )}
-                                        >
-                                          <AlertTriangle className="h-3.5 w-3.5" />
-                                        </button>
-                                      </TooltipTrigger>
-                                      <TooltipContent
-                                        side="top"
-                                        className="max-w-[280px] text-[12px]"
-                                      >
-                                        {t(
-                                          duplicateProjectKeyTooltip ??
-                                            defaultDuplicateProjectKeyTooltip,
-                                        )}
-                                      </TooltipContent>
-                                    </Tooltip>
-                                  )}
-                                  {badge && (
-                                    <Badge
-                                      variant="secondary"
-                                      className="text-[11px]"
-                                    >
-                                      {t(badge)}
-                                    </Badge>
+                                  {overridesProject && (
+                                    <OverridesProjectBadge />
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell className="px-4 py-3">
+                              <TableCell className="max-w-0 overflow-hidden px-4 py-3">
                                 {record.secret ? (
                                   <Badge
                                     variant="secondary"
@@ -1220,8 +1324,7 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                 )}
                               </TableCell>
                               <TableCell className="px-4 py-3">
-                                {editable && (
-                                  <DropdownMenu>
+                                <DropdownMenu>
                                     <DropdownMenuTrigger asChild>
                                       <RowActionsMenuTrigger
                                         compact
@@ -1269,7 +1372,6 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                                       </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
-                                )}
                               </TableCell>
                             </TableRow>
                             </VariableRowContextMenu>
@@ -1294,6 +1396,14 @@ export function VariablesSettingsCard(props: VariablesSettingsCardProps) {
                   )}
                 </>
               )}
+
+              {projectVariablesProjectId ? (
+                <InheritedVariables
+                  projectId={projectVariablesProjectId}
+                  ownKeys={ownKeys}
+                  onOverride={openOverride}
+                />
+              ) : null}
             </div>
           </div>
         </div>

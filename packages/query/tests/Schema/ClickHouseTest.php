@@ -238,17 +238,17 @@ class ClickHouseTest extends TestCase
 
     public function testDoesNotImplementForeignKeys(): void
     {
-        $this->assertNotInstanceOf(ForeignKeys::class, new Schema()); // @phpstan-ignore method.alreadyNarrowedType
+        $this->assertNotInstanceOf(ForeignKeys::class, new Schema());
     }
 
     public function testDoesNotImplementProcedures(): void
     {
-        $this->assertNotInstanceOf(Procedures::class, new Schema()); // @phpstan-ignore method.alreadyNarrowedType
+        $this->assertNotInstanceOf(Procedures::class, new Schema());
     }
 
     public function testDoesNotImplementTriggers(): void
     {
-        $this->assertNotInstanceOf(Triggers::class, new Schema()); // @phpstan-ignore method.alreadyNarrowedType
+        $this->assertNotInstanceOf(Triggers::class, new Schema());
     }
 
     public function testDropIfExists(): void
@@ -577,7 +577,7 @@ class ClickHouseTest extends TestCase
             ->enum('status', ["a\\'b"])
             ->create();
 
-        $this->assertSame("CREATE TABLE `items` (`status` Enum8('a\\\\\\'b' = 1)) ENGINE = MergeTree() ORDER BY tuple()", $result->query);
+        $this->assertSame("CREATE TABLE `items` (`status` Enum8('a\\\\''b' = 1)) ENGINE = MergeTree() ORDER BY tuple()", $result->query);
     }
 
     public function testCreateMergeTreeWithoutPrimaryKeysEmitsOrderByTuple(): void

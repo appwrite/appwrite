@@ -1,0 +1,13 @@
+{
+    "default": "storage/logos/none.png",
+    "default_image": "storage/logos/image.png",
+    "video/mp4": "storage/logos/video.png",
+    "video/x-flv": "storage/logos/video.png",
+    "video/webm": "storage/logos/video.png",
+    "application/x-mpegURL": "storage/logos/video.png",
+    "video/MP2T": "storage/logos/video.png",
+    "video/3gpp": "storage/logos/video.png",
+    "video/quicktime": "storage/logos/video.png",
+    "video/x-msvideo": "storage/logos/video.png",
+    "video/x-ms-wmv": "storage/logos/video.png"
+}

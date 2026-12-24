@@ -32,6 +32,21 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-mariadb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-postgresql', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+
+        $compose = $this->render([
+            'database' => 'mongodb',
+        ]);
+
+        $this->assertArrayHasKey('mongodb', $compose['services']);
+        // The Rust API runs on MongoDB installations too, on the same module-prefix routing.
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        $this->assertArrayHasKey('mongodb', $compose['services']['appwrite-rust']['depends_on']);
+        // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest.
+        $this->assertContains(
+            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,teams,databases,messaging,functions,sites}',
+            $compose['services']['appwrite-rust']['environment'],
+        );
     }
 
     public function testDefaultsToPostgreSQL(): void
@@ -44,6 +59,9 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-postgresql', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mariadb', $compose['volumes']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
+        // Every routed module runs on Rust where every lane covers it.
+        $this->assertContains('_APP_RUST_ROUTES_DISABLED', $compose['services']['appwrite-rust']['environment']);
     }
 
     public function testKeepsProductionWorkers(): void
@@ -55,7 +73,6 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-task-interval', $compose['services']);
         $this->assertArrayHasKey('appwrite-embedding', $compose['services']);
         $this->assertArrayHasKey('appwrite-autogravity', $compose['services']);
-        $this->assertArrayHasKey('appwrite-exiftool', $compose['services']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-worker']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-task-scheduler']);
     }
@@ -86,7 +103,7 @@ final class GeneratorTest extends TestCase
     {
         $compose = $this->render();
 
-        $this->assertArrayNotHasKey('appwrite-hansi', $compose['services']);
+        $this->assertArrayNotHasKey('appwrite-reviews', $compose['services']);
     }
 
     public function testAddsReviewsWhenEnabled(): void
@@ -95,8 +112,11 @@ final class GeneratorTest extends TestCase
             'reviews' => true,
         ]);
 
-        $this->assertArrayHasKey('appwrite-hansi', $compose['services']);
-        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-hansi']);
+        $this->assertArrayHasKey('appwrite-reviews', $compose['services']);
+        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-reviews']);
+        $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('host.docker.internal:host-gateway', $compose['services']['appwrite-reviews']['extra_hosts']);
     }
 
     public function testKeepsMongoInitFiles(): void
@@ -182,6 +202,71 @@ final class GeneratorTest extends TestCase
             '--maxmemory-samples',
             '5',
         ], $postgresql['services']['redis']['command']);
+    }
+
+    public function testOrchestratorRequiresTheJobsSecret(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('API_KEY=${_APP_JOBS_SECRET}', $orchestrator['environment'], 'The orchestrator must authenticate callers with the jobs secret');
+
+        $image = \explode('@', $orchestrator['image'])[0];
+        $separator = \strrpos($image, ':');
+
+        $this->assertNotFalse($separator, 'The orchestrator image has no tag');
+
+        $tag = \substr($image, $separator + 1);
+
+        $this->assertSame(2, \substr_count($tag, '.'), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\ctype_digit(\str_replace('.', '', $tag)), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\version_compare($tag, '5.0.0', '>='), "Orchestrator {$tag} is older than 5.0.0");
+    }
+
+    public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $orchestrator['environment'], 'The orchestrator must allow only the builds volume');
+    }
+
+    public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void
+    {
+        $compose = $this->render();
+
+        $image = $compose['services']['openruntimes-executor']['image'];
+        $this->assertIsString($image);
+
+        $separator = \strrpos($image, ':');
+        $this->assertNotFalse($separator, "Executor image {$image} has no tag");
+
+        $tag = \substr($image, $separator + 1);
+        $this->assertTrue(
+            \version_compare($tag, '1.3.10', '>='),
+            "Executor {$tag} follows symlinks when it deletes runtime temp directories; 1.3.10 or later is required",
+        );
+    }
+
+    public function testBuildsRunOnTheirOwnNetwork(): void
+    {
+        $compose = $this->render();
+        $environment = $compose['services']['orchestrator']['environment'];
+
+        foreach (['ORCHESTRATOR_NETWORK', 'DOCKER_NETWORK'] as $name) {
+            $this->assertContains("{$name}=builds", $environment, "{$name} would put build containers next to the databases and Redis");
+        }
+
+        $this->assertArrayHasKey('builds', $compose['networks']);
+
+        $members = [];
+        foreach ($compose['services'] as $name => $service) {
+            $networks = $service['networks'] ?? [];
+            if (\in_array('builds', \array_is_list($networks) ? $networks : \array_keys($networks), true)) {
+                $members[] = $name;
+            }
+        }
+        \sort($members);
+
+        $this->assertSame(['appwrite', 'orchestrator'], $members, 'Only the API and the orchestrator may share a network with build containers');
     }
 
     /**
