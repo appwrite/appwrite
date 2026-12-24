@@ -478,10 +478,16 @@ name = "appwrite-project"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "base64 0.22.1",
+ "hex",
  "serde",
  "serde_json",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
+ "utopia-validators",
 ]
 
 [[package]]
