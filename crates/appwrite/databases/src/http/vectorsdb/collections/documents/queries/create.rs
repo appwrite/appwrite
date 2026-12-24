@@ -4,6 +4,7 @@ use appwrite_core::{param, params};
 use utopia_http::Method;
 
 use crate::http::database_fields::Field;
+use crate::write::WRITE_LIMITS;
 use crate::{GROUPS, LABELS};
 
 params! { spec Params {
@@ -22,7 +23,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "createQuery",
     scopes: &["vectorsdb.documents.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..LABELS },
     summary: "Create query",
     description: "/docs/references/vectorsdb/create-query.md",
     group: "documents",
