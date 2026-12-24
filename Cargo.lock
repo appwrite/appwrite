@@ -140,6 +140,8 @@ name = "appwrite"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -148,6 +150,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
@@ -225,6 +228,29 @@ dependencies = [
  "utopia-system",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-advisor"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+]
+
+[[package]]
+name = "appwrite-alerts"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-query",
 ]
 
 [[package]]
@@ -438,6 +464,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-migrations"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "appwrite-notifications"
 version = "0.1.0"
 dependencies = [
@@ -557,6 +595,8 @@ name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -565,6 +605,7 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",

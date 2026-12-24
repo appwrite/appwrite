@@ -4,6 +4,7 @@ namespace Tests\E2E\Services\Advisor;
 
 use Tests\E2E\Client;
 use Utopia\Database\Id;
+use Utopia\System\System;
 
 trait AdvisorBase
 {
@@ -16,24 +17,49 @@ trait AdvisorBase
         ];
     }
 
+    /**
+     * Advisor read requests go straight to Rust when the Rust endpoint is set.
+     *
+     * @param array<string, mixed> $headers
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    protected function callAdvisor(string $method, string $path, array $headers, array $params = []): array
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return $this->client->call($method, $path, $headers, $params);
+        }
+
+        $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $headers['x-appwrite-fallback'] = '1';
+        $this->client->setEndpoint($rust);
+        try {
+            return $this->client->call($method, $path, $headers, $params);
+        } finally {
+            $this->client->setEndpoint($this->endpoint);
+        }
+    }
+
     protected function getReport(string $reportId, ?array $headers = null): array
     {
-        return $this->client->call(Client::METHOD_GET, '/reports/' . $reportId, $headers ?? $this->serverHeaders());
+        return $this->callAdvisor(Client::METHOD_GET, '/reports/' . $reportId, $headers ?? $this->serverHeaders());
     }
 
     protected function listReports(array $params = [], ?array $headers = null): array
     {
-        return $this->client->call(Client::METHOD_GET, '/reports', $headers ?? $this->serverHeaders(), $params);
+        return $this->callAdvisor(Client::METHOD_GET, '/reports', $headers ?? $this->serverHeaders(), $params);
     }
 
     protected function getInsight(string $reportId, string $insightId, ?array $headers = null): array
     {
-        return $this->client->call(Client::METHOD_GET, '/reports/' . $reportId . '/insights/' . $insightId, $headers ?? $this->serverHeaders());
+        return $this->callAdvisor(Client::METHOD_GET, '/reports/' . $reportId . '/insights/' . $insightId, $headers ?? $this->serverHeaders());
     }
 
     protected function listInsights(string $reportId, array $params = [], ?array $headers = null): array
     {
-        return $this->client->call(Client::METHOD_GET, '/reports/' . $reportId . '/insights', $headers ?? $this->serverHeaders(), $params);
+        return $this->callAdvisor(Client::METHOD_GET, '/reports/' . $reportId . '/insights', $headers ?? $this->serverHeaders(), $params);
     }
 
     public function testListReports(): void

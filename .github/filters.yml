@@ -145,6 +145,7 @@ Platform:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'tests/e2e/Services/Usage/**'
   - 'src/Appwrite/Platform/Modules/Advisor/**'
+  - 'crates/appwrite/advisor/**'
   - 'tests/e2e/Services/Advisor/**'
   - 'src/Appwrite/Platform/Modules/Reviews/**'
   - 'src/Appwrite/Platform/Modules/VCS/**'
@@ -156,6 +157,7 @@ Platform:
 Documents:
   - 'src/Appwrite/Schedule/Source/{Database,Escalations}.php'
   - 'src/Appwrite/Platform/Modules/Alerts/**'
+  - 'crates/appwrite/alerts/**'
   - 'src/Appwrite/Alert/**'
   - 'src/Appwrite/Schedule/Source/Alerts.php'
   - 'src/Appwrite/Platform/Tasks/ScheduleAlerts.php'
@@ -166,6 +168,7 @@ Documents:
   - 'app/config/locale/templates/email-alert.tpl'
   - 'tests/e2e/Services/Alerts/**'
   - 'src/Appwrite/Platform/Modules/Migrations/**'
+  - 'crates/appwrite/migrations/**'
   - 'src/Appwrite/Platform/Modules/Databases/**'
   - 'src/Appwrite/Platform/Workers/Migrations.php'
   - 'src/Appwrite/Databases/**'
