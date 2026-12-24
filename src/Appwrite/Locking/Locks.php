@@ -14,8 +14,6 @@ class Locks
 
     /**
      * Runs the callback while holding the lock, on a connection of the lock pool.
-     *
-     * @param callable(Distributed): mixed $callback
      */
     public function withLock(string $key, int $ttl, callable $callback, float $timeout = 0.0): mixed
     {
