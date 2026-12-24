@@ -400,16 +400,10 @@ impl State {
             organization_scopes: crate::console::load(&config.asset(assets::ORGANIZATION_SCOPES)).await,
             avatars: crate::avatars::Catalogs::load(&config).await,
             console_variables: crate::console::variables::Settings::load(&config),
-<<<<<<< HEAD
-            project_scopes: crate::console::load(&config.asset("app/config/scopes/project.json")).await,
-            locale_codes: crate::locale::catalog::load(&config.asset("app/config/locale/codes.json")).await,
-            video_codecs: crate::videos::enabled_codecs(&config.asset("app/config/videos-codecs.json")).await,
-            switches: crate::switches::Switches::load(&config, &*hooks).await,
-=======
             project_scopes: crate::console::load(&config.asset(assets::PROJECT_SCOPES)).await,
             locale_codes: crate::locale::catalog::load(&config.asset(assets::LOCALES)).await,
             video_codecs: crate::videos::enabled_codecs(&config.asset(assets::VIDEO_CODECS)).await,
->>>>>>> 7404f5d969934c97af6981575c21ad09f0dad5a4
+            switches: crate::switches::Switches::load(&config, &*hooks).await,
             translations,
             dictionary,
             geo,
