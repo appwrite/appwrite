@@ -192,6 +192,111 @@ class MigrationReport extends Model
             'default' => 0,
             'example' => 5,
         ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_VISITORS, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics visitor totals to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_PAGES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics page breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_ENTRY_PAGES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics entry page breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_EXIT_PAGES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics exit page breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_SOURCES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics referrer source breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_UTM_SOURCES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics UTM source breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_UTM_MEDIUMS, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics UTM medium breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_UTM_CAMPAIGNS, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics UTM campaign breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_COUNTRIES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics country breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_REGIONS, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics region breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_CITIES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics city breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_DEVICES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics device breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_BROWSERS, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics browser breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_OPERATING_SYSTEMS, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics operating system breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
+
+        $this->addRule(Resource::TYPE_ANALYTICS_EVENT_NAMES, [
+            'type' => self::TYPE_INTEGER,
+            'description' => 'Number of days of analytics custom event breakdowns to be imported.',
+            'default' => 0,
+            'example' => 180,
+        ]);
     }
 
     /**

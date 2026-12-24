@@ -8,6 +8,7 @@
  */
 
 import { BillingPlanTier } from '@/lib/constants/billing-plan'
+import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 
 /** Resource keys Cloud may put on `billingLimits` when usage >= 100%. */
 export const BILLING_LIMIT_RESOURCE_LABELS = {
@@ -47,7 +48,7 @@ function toFiniteNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-/** Limits that stop only their own feature, except on Free (see APILimits). */
+/** Limits that stop only their own feature, except on Free and Education (see APILimits). */
 const FEATURE_PLAN_USAGE_KEYS = new Set([
   'databasesReads',
   'databasesWrites',
@@ -65,20 +66,23 @@ type PlanUsageResource = {
 
 /**
  * Keys in `billingLimits` (excluding the budget cap) whose value is at or
- * above 100% and suspend the organization's API access. On Free any one of
- * them does; on other plans feature-only limits are left out.
+ * above 100% and suspend the organization's API access. On Free and
+ * Education any one of them does; on other plans feature-only limits are
+ * left out.
  */
 export function getReachedPlanUsageLimitKeys(
   billingLimits: BillingLimitsMap | null | undefined,
   billingPlan?: string | null,
 ): string[] {
   if (!billingLimits || typeof billingLimits !== 'object') return []
-  const isFreePlan = billingPlan === BillingPlanTier.Tier0
+  const suspendsOnAnyLimit =
+    billingPlan === BillingPlanTier.Tier0 ||
+    getPlanNameFromTier(billingPlan) === 'education'
 
   return Object.entries(billingLimits)
     .filter(([key, value]) => {
       if (key === BUDGET_LIMIT_KEY) return false
-      if (!isFreePlan && FEATURE_PLAN_USAGE_KEYS.has(key)) return false
+      if (!suspendsOnAnyLimit && FEATURE_PLAN_USAGE_KEYS.has(key)) return false
       const n = toFiniteNumber(value)
       return n != null && n >= USAGE_LIMIT_THRESHOLD
     })

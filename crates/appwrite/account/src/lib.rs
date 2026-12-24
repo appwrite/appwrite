@@ -127,6 +127,7 @@ mod links;
 pub mod mock;
 #[doc(hidden)]
 pub mod oauth2;
+mod receipts;
 pub mod unported;
 mod url;
 

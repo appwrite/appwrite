@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_SESSION,
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create session",
     description: "/docs/references/account/create-session.md",

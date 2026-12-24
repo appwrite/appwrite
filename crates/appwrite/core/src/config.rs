@@ -240,10 +240,35 @@ pub fn signing_keys(raw: &dyn Fn(&str) -> Option<String>) -> Result<(String, Vec
     Ok((current, accepted))
 }
 
+/// Decode and transform limits from PHP's image resource policy.
+#[derive(Debug, Clone)]
+pub struct AvatarLimits {
+    pub width: u64,
+    pub height: u64,
+    pub memory: u64,
+}
+
+impl AvatarLimits {
+    fn from_env() -> Self {
+        let limit = |name: &str, default: u64| {
+            env(name)
+                .map(|value| php_std::format::str_to_float(value.trim().as_bytes()) as i64)
+                .filter(|value| *value > 0)
+                .map_or(default, |value| value as u64)
+        };
+        Self {
+            width: limit("_APP_IMAGES_LIMIT_WIDTH", 50_000),
+            height: limit("_APP_IMAGES_LIMIT_HEIGHT", 50_000),
+            memory: limit("_APP_IMAGES_LIMIT_MEMORY", 576 * 1024 * 1024),
+        }
+    }
+}
+
 /// All configuration used by the Rust API.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub development: bool,
+    pub avatar_limits: AvatarLimits,
     /// The build's version: `_APP_VERSION`, which a Cloud image sets to its release tag, or
     /// [`crate::VERSION`] when it is not set.
     pub version: String,
@@ -299,6 +324,8 @@ pub struct Config {
     /// [`filters::FILTERS_PHP`]: crate::database::filters::FILTERS_PHP
     pub filters_path: String,
     pub usage_stats: bool,
+    /// ClamAV host and port for Health. Keep invalid ports local to the probe.
+    pub antivirus_endpoint: Option<(String, String)>,
     pub abuse: bool,
     pub pwned_dsn: String,
     /// A geo service to ask where IPs are in place of the embedded database. No environment
@@ -354,7 +381,14 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
+    pub github_webhook_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
+    /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
+    pub sites_runtimes: Vec<String>,
+    /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
+    pub runtime_stages: String,
+    pub runtime_stages_overrides: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -362,6 +396,9 @@ pub struct Config {
     pub queue_audits: String,
     pub queue_mails: String,
     pub queue_messaging: String,
+    pub queue_notifications: String,
+    /// `_APP_NOTIFICATIONS_TRACKING_SECRET`: signs the tokens of the logo in notification emails.
+    pub notifications_tracking_secret: utopia_config::Secret<String>,
     /// `_APP_SMTP_HOST`: empty when the instance sends no email.
     pub smtp_host: String,
     /// `_APP_SMS_PROVIDER`: empty when the instance sends no SMS.
@@ -417,18 +454,22 @@ fn domain_list(value: &str) -> Vec<String> {
     value.split(',').filter(|d| !d.is_empty() && *d != "0").map(str::to_owned).collect()
 }
 
-/// `executionStore`'s DSN, from the variables PHP reads for it.
-fn executions_dsn() -> String {
+/// Usage always uses its own connection, even when execution storage is overridden.
+pub(crate) fn usage_dsn() -> String {
+    if let Some(dsn) = env("_APP_CONNECTIONS_DB_USAGE") {
+        return dsn;
+    }
     let password = env_or("_APP_USAGE_PASS", "");
-    let default = if password.is_empty() {
+    if password.is_empty() {
         String::new()
     } else {
         format!("http://appwrite:{}@clickhouse:8123/appwrite", php_std::encoding::rawurlencode(password.as_bytes()))
-    };
-    env("_APP_CONNECTIONS_DB_EXECUTIONS")
-        .or_else(|| env("_APP_CONNECTIONS_DB_USAGE"))
-        .filter(|dsn| !dsn.is_empty())
-        .unwrap_or(default)
+    }
+}
+
+/// `executionStore`'s DSN, from the variables PHP reads for it.
+fn executions_dsn() -> String {
+    env("_APP_CONNECTIONS_DB_EXECUTIONS").unwrap_or_else(usage_dsn)
 }
 
 /// The port a database server of `scheme` listens on unless told otherwise.
@@ -467,6 +508,24 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     let mut databases = vec![main];
     databases.extend(named_databases(connections.unwrap_or("")));
     databases
+}
+
+/// The first DSN supplies Console. It doubles as the project pool only on
+/// single-database installs. Explicit project aliases keep their own order.
+pub(crate) fn database_health_pools(databases: &[DatabaseDsn]) -> Vec<String> {
+    let projects = match databases {
+        [_, projects @ ..] if !projects.is_empty() => projects,
+        _ => databases,
+    };
+    // Pool registration is keyed by alias. Report each alias at its first project position.
+    let mut seen = std::collections::HashSet::new();
+    let mut names = vec![String::from("console")];
+    for db in projects {
+        if seen.insert(db.name.as_str()) {
+            names.push(format!("database_{}", db.name));
+        }
+    }
+    names
 }
 
 /// The console database: the last entry of `console` (Cloud's
@@ -515,6 +574,7 @@ impl Config {
         let (signing_key, signing_keys) = signing_keys(&env_raw).unwrap_or_default();
 
         Self {
+            avatar_limits: AvatarLimits::from_env(),
             development: env_or("_APP_ENV", "production") == "development",
             version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
             edition: env_or("_APP_EDITION", "self-hosted").into_owned(),
@@ -559,6 +619,12 @@ impl Config {
             connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
+            antivirus_endpoint: (env("_APP_STORAGE_ANTIVIRUS").as_deref() != Some("disabled")).then(|| {
+                (
+                    env_or("_APP_STORAGE_ANTIVIRUS_HOST", "clamav").into_owned(),
+                    env_or("_APP_STORAGE_ANTIVIRUS_PORT", "3310").into_owned(),
+                )
+            }),
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
             geo_endpoint: None,
@@ -589,11 +655,17 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            sites_runtimes: env("_APP_SITES_RUNTIMES")
+                .map(|raw| raw.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
+            runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
+            runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
@@ -601,6 +673,8 @@ impl Config {
             queue_audits: env_or("_APP_AUDITS_QUEUE_NAME", "v1-audits").into_owned(),
             queue_mails: env_or("_APP_MAILS_QUEUE_NAME", "v1-mails").into_owned(),
             queue_messaging: env_or("_APP_MESSAGING_QUEUE_NAME", "v1-messaging").into_owned(),
+            queue_notifications: env_or("_APP_NOTIFICATIONS_QUEUE_NAME", "v1-notifications").into_owned(),
+            notifications_tracking_secret: env_or("_APP_NOTIFICATIONS_TRACKING_SECRET", "").into_owned().into(),
             smtp_host: env_or("_APP_SMTP_HOST", "").into_owned(),
             sms_provider: env_or("_APP_SMS_PROVIDER", "").into_owned(),
             system_email_address: env_or("_APP_SYSTEM_EMAIL_ADDRESS", "team@localhost.test").into_owned(),
@@ -665,6 +739,21 @@ impl Config {
     }
 }
 
+/// The values of `app/config/platform.php` that no variable changes.
+const PLATFORM_CONSTANTS: [(&str, &str); 11] = [
+    ("platformName", "Appwrite"),
+    ("logoUrl", "https://cloud.appwrite.io/images/logos/appwrite-icon.png"),
+    ("accentColor", "#fd366e"),
+    ("footerImageUrl", "https://appwrite.io/email/footer.png"),
+    ("twitterUrl", "https://twitter.com/appwrite"),
+    ("discordUrl", "https://appwrite.io/discord"),
+    ("githubUrl", "https://github.com/appwrite"),
+    ("termsUrl", "https://appwrite.io/terms"),
+    ("privacyUrl", "https://appwrite.io/privacy"),
+    ("websiteUrl", "https://appwrite.io"),
+    ("emailSenderName", "Appwrite"),
+];
+
 /// `app/config/platform.php`.
 fn platform() -> serde_json::Value {
     use serde_json::{Map, Value};
@@ -707,20 +796,7 @@ fn platform() -> serde_json::Value {
         "schemas".into(),
         php_array(env_or("_APP_CONSOLE_SCHEMA", "").split(',').map(|s| Some(s.to_owned())).collect()),
     );
-    let constants = [
-        ("platformName", "Appwrite"),
-        ("logoUrl", "https://cloud.appwrite.io/images/mails/logo.png"),
-        ("accentColor", "#fd366e"),
-        ("footerImageUrl", "https://appwrite.io/email/footer.png"),
-        ("twitterUrl", "https://twitter.com/appwrite"),
-        ("discordUrl", "https://appwrite.io/discord"),
-        ("githubUrl", "https://github.com/appwrite"),
-        ("termsUrl", "https://appwrite.io/terms"),
-        ("privacyUrl", "https://appwrite.io/privacy"),
-        ("websiteUrl", "https://appwrite.io"),
-        ("emailSenderName", "Appwrite"),
-    ];
-    for (k, v) in constants {
+    for (k, v) in PLATFORM_CONSTANTS {
         m.insert(k.into(), Value::String(v.into()));
     }
     m.insert("sitesDomain".into(), Value::String(first("_APP_DOMAIN_SITES")));
@@ -731,6 +807,26 @@ fn platform() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use crate::auth::jwt;
+
+    /// Mails, function jobs and the notifications' jobs carry the platform to PHP's workers.
+    #[test]
+    fn the_platform_s_constants_are_php_s() {
+        let constants = include_str!("../../../../app/init/constants.php");
+        let platform = include_str!("../../../../app/config/platform.php");
+        let constant = |name: &str| {
+            let line = constants.lines().find_map(|line| line.strip_prefix(&format!("const {name} = '")));
+            line.and_then(|rest| rest.split('\'').next()).unwrap_or_else(|| panic!("no text constant {name}"))
+        };
+        for (key, value) in super::PLATFORM_CONSTANTS {
+            let entry = platform.lines().find_map(|line| line.trim().strip_prefix(&format!("'{key}' => ")));
+            let entry = entry.and_then(|rest| rest.strip_suffix(',')).unwrap_or_else(|| panic!("no entry {key}"));
+            let expected = match entry.strip_prefix("'https://' . ") {
+                Some(domain) => format!("https://{}", constant(domain)),
+                None => constant(entry).to_owned(),
+            };
+            assert_eq!(value, expected, "{key}");
+        }
+    }
 
     /// The variables `pairs` names, as `env_raw` reads them.
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -928,6 +1024,7 @@ mod tests {
         );
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02"]);
+        assert_eq!(database_health_pools(&all), ["console", "database_db_fra1_01", "database_db_fra1_02"]);
         assert_eq!(all[0].host, "primary");
         assert_eq!((all[1].host.as_str(), all[1].port, all[1].scheme.as_str()), ("shard-1", 3307, "mysql"));
         assert_eq!(all[2].port, 3306, "the scheme's default port");
@@ -935,16 +1032,23 @@ mod tests {
 
     #[test]
     fn without_connections_only_the_primary_database() {
-        assert_eq!(databases(main_dsn(), None).len(), 1);
+        let single = databases(main_dsn(), None);
+        assert_eq!(single.len(), 1);
+        assert_eq!(database_health_pools(&single), ["console", "database_db_main"]);
         assert_eq!(databases(main_dsn(), Some("")).len(), 1);
         assert_eq!(databases(main_dsn(), Some("no-equals-sign")).len(), 1);
     }
 
     #[test]
     fn an_entry_named_like_the_primary_is_an_extra_project_database() {
-        let all = databases(main_dsn(), Some("db_main=mysql://u:p@elsewhere/appwrite"));
+        let all = databases(main_dsn(), Some("alpha=mysql://shard/appwrite,db_main=mysql://u:p@elsewhere/appwrite"));
+        assert_eq!(database_health_pools(&all), ["console", "database_alpha", "database_db_main"]);
         assert_eq!(all[0].host, "primary", "the console keeps the primary database");
-        assert_eq!((all[1].name.as_str(), all[1].host.as_str()), ("db_main", "elsewhere"));
+        assert_eq!((all[2].name.as_str(), all[2].host.as_str()), ("db_main", "elsewhere"));
+
+        let repeated = databases(main_dsn(), Some("alpha=mysql://a/db,db_main=mysql://b/db,alpha=mysql://c/db"));
+        assert_eq!(repeated.len(), 4);
+        assert_eq!(database_health_pools(&repeated), ["console", "database_alpha", "database_db_main"]);
     }
 
     fn fallback() -> RedisDsn {
@@ -1061,6 +1165,7 @@ mod tests {
         let all = databases(console, Some("selfhosted_fra1_1=mysql://u:p@mysql-console:3306/appwrite"));
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["db_fra1_v14x_01", "selfhosted_fra1_1"]);
+        assert_eq!(database_health_pools(&all), ["console", "database_selfhosted_fra1_1"]);
     }
 
     /// Every entry registers PHP's `console` pool under the same name, so the

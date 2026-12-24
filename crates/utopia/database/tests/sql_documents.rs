@@ -1072,9 +1072,17 @@ mod locked_document_read {
             let db = if engine == Engine::MariaDb { "bdocs_locked_ms" } else { "bdocs_locked_ps" };
             let Some(fx) = books(engine, db, true, tenant.clone()).await else { continue };
             let c = collection(name, vec![]);
-            fx.adapter.get_document(&c, "dune", vec![], true).await.unwrap();
+            // Sampled PostgreSQL and MariaDB PATCHes must retain the plain
+            // tenant-scoped owner lock without an unverified grant snapshot.
+            fx.adapter.start_transaction().await.unwrap();
+            assert!(fx.adapter.locks_rows());
+            fx.profiler.reset();
+            let read = fx.adapter.get_document(&c, "dune", vec![], true);
+            let (result, _) = utopia_database::database::readback::capture_update_row(name, "dune", read).await;
+            result.unwrap();
             fx.adapter.get_document(&c, "dune", vec![], false).await.unwrap();
             let statements = fx.statements();
+            fx.adapter.rollback_transaction().await.unwrap();
             assert_eq!(
                 statements.iter().map(|s| s.0.clone()).collect::<Vec<_>>(),
                 [format!("{select} FOR UPDATE"), select.to_owned()]
@@ -1310,6 +1318,53 @@ mod upsert_new_document_operator {
         assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
     }
 
+    /// PHP: `DocumentTests::testUpsertRefusesAnotherDocumentsUniqueValue` and
+    /// `testRawQueryKeepsItsOwnSubqueryError`.
+    #[cfg(all(feature = "mariadb", feature = "mysql"))]
+    #[utopia_async::test]
+    async fn an_upsert_fails_when_its_unique_value_belongs_to_another_document() {
+        use utopia_database::Kind;
+        for (engine, shared, db) in [
+            (Engine::MariaDb, false, "bdocs_unique_m"),
+            (Engine::MariaDb, true, "bdocs_unique_ms"),
+            (Engine::MySql, false, "bdocs_unique_y"),
+            (Engine::MySql, true, "bdocs_unique_ys"),
+        ] {
+            let Some(fx) = fx(engine, db, shared).await else { continue };
+            fx.create_table("accounts", &[("email", Col::Str)]).await;
+            let columns = if shared { "`_tenant`, `email`(64)" } else { "`email`(64)" };
+            fx.adapter
+                .driver_connection()
+                .lock()
+                .await
+                .batch(&format!("CREATE UNIQUE INDEX `unique_email` ON {} ({columns})", fx.table("accounts")))
+                .await
+                .unwrap();
+            let c = collection("accounts", vec![Attribute::string("email", 64)]);
+            let row = |id: &str, email: &str| document(id, vec![("email", s(email))]);
+            fx.adapter.create_document(&c, row("first", "a")).await.unwrap();
+            let error = upsert_new(&fx, &c, "second", vec![("email", s("a"))]).await.unwrap_err();
+            assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1062), "a create is a plain insert");
+            assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
+
+            let gone = Change::new(row("second", "z"), row("second", "a"));
+            let error = Upserts::upsert_document(&fx.adapter, &c, gone).await.unwrap_err();
+            assert_eq!(error.kind(), Kind::Unique, "{engine:?} {shared}");
+            assert_eq!(error.previous().and_then(|e| e.driver_code()), Some(1242), "an update meets the guard");
+            assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
+            assert_eq!(fx.adapter.get_document(&c, "first", vec![], false).await.unwrap().get("email"), Some(&s("a")));
+
+            let same = Change::new(row("first", "a"), row("first", "b"));
+            Upserts::upsert_document(&fx.adapter, &c, same).await.unwrap();
+            assert_eq!(fx.adapter.get_document(&c, "first", vec![], false).await.unwrap().get("email"), Some(&s("b")));
+
+            let raw = "SELECT (SELECT 1 UNION ALL SELECT 2)";
+            let error = RawQuery::raw_query(&fx.adapter, raw, utopia_query::Array::new()).await.unwrap_err();
+            assert_eq!((error.kind(), error.driver_code()), (Kind::Driver, Some(1242)));
+        }
+    }
+
     #[utopia_async::test]
     async fn now_set_on_a_new_document_is_the_time_of_the_write() {
         let fx = tasks_fx().await;
@@ -1399,10 +1454,11 @@ mod upsert_document {
     async fn an_increase_adds_the_value_to_the_stored_one() {
         let (fx, c) = counters().await;
         for views in [2, 3] {
+            let old = fx.adapter.get_document(&c, "one", vec![], false).await.unwrap();
             Upserts::upsert_documents(
                 &fx.adapter,
                 &c,
-                vec![Change::new(Document::empty(), counter("one", "first", views))],
+                vec![Change::new(old, counter("one", "first", views))],
                 Some("views"),
             )
             .await
@@ -1415,14 +1471,10 @@ mod upsert_document {
     async fn without_an_increase_the_value_is_replaced() {
         let (fx, c) = counters().await;
         for views in [2, 3] {
-            Upserts::upsert_documents(
-                &fx.adapter,
-                &c,
-                vec![Change::new(Document::empty(), counter("one", "first", views))],
-                None,
-            )
-            .await
-            .unwrap();
+            let old = fx.adapter.get_document(&c, "one", vec![], false).await.unwrap();
+            Upserts::upsert_documents(&fx.adapter, &c, vec![Change::new(old, counter("one", "first", views))], None)
+                .await
+                .unwrap();
         }
         assert_eq!(stored(&fx, &c, "one").await, (s("first"), s("3")));
     }
@@ -3024,4 +3076,163 @@ mod float_binding_find {
         assert_eq!(below(0.5).await, 1);
         assert_eq!(below(1e-300).await, 1);
     }
+}
+
+#[cfg(feature = "mysql")]
+#[utopia_async::test]
+async fn mysql_patch_grants_readback() {
+    use utopia_database::database::Hook;
+    use utopia_database::database::readback::{Verdict, capture_update_row};
+    use utopia_database::hook::{Permissions, Tenancy};
+    use utopia_database::{Authorization, Database};
+
+    const NAME: &str = "bdocs_patch_grants";
+    const PLAIN: &str = r#"read("user:x")"#;
+    const VERIFIED: &str = r#"read("user:x/verified")"#;
+
+    fn writer(adapter: Sql) -> Database {
+        let cache = utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None));
+        let db = Database::new(Arc::new(adapter), Arc::new(cache));
+        db.set_authorization(Arc::new(Authorization::new(false)));
+        db.set_database(NAME).set_namespace("ns").set_shared_tables(true).set_tenant(Value::Int(1));
+        db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
+        db.add_hook(Hook::write(Arc::new(Tenancy::default()))).unwrap();
+        db
+    }
+
+    let Some(adapter) = connect(Engine::MySql).await else { return };
+    let _ = adapter.delete(NAME).await;
+    let db = writer(adapter);
+    db.create(None).await.unwrap();
+    for tenant in [2, 1] {
+        db.set_tenant(Value::Int(tenant));
+        db.create_collection(collection("books", vec![Attribute::string("title", 64)])).await.unwrap();
+        let seed = doc(vec![("$id", s("one")), ("$permissions", strings(&[PLAIN]))]);
+        db.create_document("books", seed).await.unwrap();
+    }
+
+    let replace = |roles: &[&str]| doc(vec![("$permissions", strings(roles))]);
+    for (patch, expected) in [
+        (replace(&[VERIFIED, PLAIN, VERIFIED]), vec![VERIFIED, PLAIN]),
+        (doc(vec![("title", s("first"))]), vec![VERIFIED, PLAIN]),
+        (replace(&[PLAIN, VERIFIED]), vec![PLAIN, VERIFIED]),
+        (replace(&[]), vec![]),
+    ] {
+        let (response, snapshot) = capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+        assert_eq!(response.unwrap().permissions().unwrap(), expected);
+        let snapshot = snapshot.unwrap();
+        assert_eq!(snapshot.grant_pre_state(), Some("coherent"));
+        assert_eq!(snapshot.verify().await.unwrap(), Verdict::Match);
+    }
+
+    // A replacement with a preserved timestamp changes both representations.
+    let (first, snapshot) =
+        capture_update_row("books", "one", db.update_document("books", "one", replace(&[PLAIN]))).await;
+    let mut second = replace(&[VERIFIED]);
+    second.put("$updatedAt", s(first.unwrap().updated_at().unwrap()));
+    db.with_preserve_dates(true, db.update_document("books", "one", second)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!(verdict, Verdict::Mismatch);
+    assert_eq!(
+        detail.unwrap().fields(),
+        &[("permissions", "$permissions".into()), ("grant_rows", "$permissions".into())]
+    );
+    db.update_document("books", "one", replace(&[])).await.unwrap();
+
+    // Separate connections. Verify both after the later commit.
+    let other = writer(connect(Engine::MySql).await.unwrap());
+    let (a, b) = utopia_async::join!(
+        capture_update_row("books", "one", db.update_document("books", "one", replace(&[PLAIN]))),
+        capture_update_row("books", "one", other.update_document("books", "one", replace(&[VERIFIED]))),
+    );
+    let mut verdicts = Vec::new();
+    for (response, snapshot) in [a, b] {
+        response.unwrap();
+        let snapshot = snapshot.unwrap();
+        assert_eq!(snapshot.row_locked(), Some(true));
+        assert_eq!(snapshot.grant_pre_state(), Some("coherent"));
+        verdicts.push(snapshot.verify().await.unwrap());
+    }
+    assert!(verdicts.contains(&Verdict::Changed) && verdicts.contains(&Verdict::Match));
+
+    // Compare against the locked inline list. Only a change to that list runs
+    // the hook that reconciles physical grants, even for an explicit list.
+    let missing = "DELETE FROM bdocs_patch_grants.ns_books_perms \
+                   WHERE _tenant = 1 AND _document = 'one' AND _permission = 'user:x'";
+    let extra = "INSERT INTO bdocs_patch_grants.ns_books_perms (_tenant, _document, _type, _permission) \
+                 VALUES (1, 'one', 'delete', 'user:y')";
+    let sql = db.adapter().raw_query().unwrap();
+    for fault in [missing, extra] {
+        for target in [&[PLAIN, r#"update("user:x")"#][..], &[]] {
+            db.update_document("books", "one", replace(&[PLAIN, VERIFIED])).await.unwrap();
+            assert_eq!(sql.raw_mutation(fault, Default::default()).await.unwrap(), 1);
+            for patch in [
+                doc(vec![("title", s("data only"))]),
+                replace(&[PLAIN, VERIFIED]),
+                replace(&[VERIFIED, PLAIN]),
+                doc(vec![("title", s("both")), ("$permissions", strings(&[PLAIN, VERIFIED]))]),
+            ] {
+                let (response, snapshot) =
+                    capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+                assert!(!response.unwrap().has("$readbackGrants"));
+                let snapshot = snapshot.unwrap();
+                assert_eq!(snapshot.grant_pre_state(), Some("drift"));
+                let (verdict, detail) = snapshot.diagnose().await.unwrap();
+                assert_eq!(verdict, Verdict::DriftPreserved);
+                let detail = detail.unwrap();
+                assert_eq!(detail.fields(), &[("grant_rows", "$permissions".into())]);
+                assert!(!detail.changed().await.unwrap());
+            }
+            let (response, snapshot) =
+                capture_update_row("books", "one", db.update_document("books", "one", replace(target))).await;
+            assert_eq!(response.unwrap().permissions().unwrap(), target);
+            let snapshot = snapshot.unwrap();
+            assert_eq!(snapshot.grant_pre_state(), Some("drift"));
+            assert_eq!(snapshot.verify().await.unwrap(), Verdict::Match);
+        }
+    }
+
+    // A grant added after a coherent locked pre-image is still a mismatch.
+    let patch = doc(vec![("title", s("before drift"))]);
+    let (response, snapshot) = capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+    response.unwrap();
+    let snapshot = snapshot.unwrap();
+    assert_eq!(snapshot.grant_pre_state(), Some("coherent"));
+    assert_eq!(sql.raw_mutation(extra, Default::default()).await.unwrap(), 1);
+    let (verdict, detail) = snapshot.diagnose().await.unwrap();
+    assert_eq!(verdict, Verdict::Mismatch);
+    assert_eq!(detail.unwrap().fields(), &[("grant_rows", "$permissions".into())]);
+
+    // An explicit empty list also skips reconciliation if already empty.
+    let mut patch = replace(&[]);
+    patch.put("title", s("already empty"));
+    let (response, snapshot) = capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+    response.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!(verdict, Verdict::DriftPreserved);
+    assert_eq!(detail.unwrap().fields(), &[("grant_rows", "$permissions".into())]);
+
+    // Drift must never hide unrelated corruption or a different physical set.
+    let patch = doc(vec![("title", s("expected"))]);
+    let (response, snapshot) = capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+    response.unwrap();
+    let edit = "UPDATE bdocs_patch_grants.ns_books SET title = 'different' WHERE _tenant = 1 AND _uid = 'one'";
+    assert_eq!(sql.raw_mutation(edit, Default::default()).await.unwrap(), 1);
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!(verdict, Verdict::Mismatch);
+    assert!(detail.unwrap().fields().contains(&("attribute", "title".into())));
+
+    let patch = doc(vec![("title", s("new"))]);
+    let (response, snapshot) = capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+    response.unwrap();
+    let edit =
+        "UPDATE bdocs_patch_grants.ns_books_perms SET _permission = 'user:z' WHERE _tenant = 1 AND _document = 'one'";
+    assert_eq!(sql.raw_mutation(edit, Default::default()).await.unwrap(), 1);
+    assert!(snapshot.unwrap().verify().await.is_err());
+
+    db.set_tenant(Value::Int(2));
+    let patch = doc(vec![("title", s("independent"))]);
+    let (response, snapshot) = capture_update_row("books", "one", db.update_document("books", "one", patch)).await;
+    assert_eq!(response.unwrap().permissions().unwrap(), [PLAIN]);
+    assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match);
 }

@@ -12,6 +12,7 @@ use Appwrite\Messaging\Status as MessageStatus;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Validator\CompoundUID;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Request;
@@ -46,14 +47,18 @@ class Create extends Action
     }
 
     /**
-     * Convert a request JSON object to the associative shape messages expect while
+     * Convert a request JSON object, decoded or still text, to the associative shape messages expect while
      * retaining empty objects at any nested depth. Returns null untouched so the
      * caller can distinguish "not provided" from an explicit empty object.
      */
-    private function normalizeJsonObject(null|array|\stdClass $data): ?array
+    private function normalizeJsonObject(null|array|string|\stdClass $data): ?array
     {
         if (\is_null($data)) {
             return null;
+        }
+
+        if (\is_string($data)) {
+            $data = \json_decode($data, flags: JSON_THROW_ON_ERROR);
         }
 
         $normalizeValue = function (mixed $value) use (&$normalizeValue): mixed {
@@ -147,7 +152,7 @@ class Create extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $messageId, string $title, string $body, ?array $topics, ?array $users, ?array $targets, null|array|\stdClass $data, string $action, string $image, string $icon, string $sound, string $color, string $tag, int $badge, bool $draft, ?string $scheduledAt, bool $contentAvailable, bool $critical, string $priority, string $channelId, bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Document $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
+    public function action(string $messageId, string $title, string $body, ?array $topics, ?array $users, ?array $targets, null|array|string|\stdClass $data, string $action, string $image, string $icon, string $sound, string $color, string $tag, int $badge, bool $draft, ?string $scheduledAt, bool $contentAvailable, bool $critical, string $priority, string $channelId, bool $mutableContent, Event $queueForEvents, Database $dbForProject, Database $dbForPlatform, Project $project, MessagingPublisher $publisherForMessaging, Response $response, array $platform, Request $request)
     {
         $data = $this->normalizeJsonObject($data);
 
@@ -226,7 +231,7 @@ class Create extends Action
             $image = [
                 'bucketId' => $bucket->getId(),
                 'fileId' => $file->getId(),
-                'url' => "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?project={$project->getId()}&token={$jwt}",
+                'url' => "{$endpoint}/storage/buckets/{$bucket->getId()}/files/{$file->getId()}/view?" . \http_build_query([...$project->getAddress(), 'token' => $jwt]),
             ];
         }
 

@@ -140,6 +140,7 @@ class Resolvers
                             $args,
                             self::objectParams($route),
                             self::isMultipartRoute($route),
+                            $response,
                         );
                     } catch (\Throwable $e) {
                         $reject($e);

@@ -83,6 +83,25 @@ final class ResolversTest extends TestCase
             $this->assertFalse($sent->hasHeader($name), $name);
         }
         $this->assertSame('{"prefs":{},"targets":[]}', \json_encode($result));
+
+        // Accepting an invitation as a guest creates the session on the outer response.
+        $cookies = ['session=demo; Path=/; HttpOnly; SameSite=Lax', 'legacy=demo; Path=/; HttpOnly'];
+        $accepted = (new HttpResponse(body: new Stream('{"confirm":true}')))
+            ->withHeader('Set-Cookie', $cookies)
+            ->withHeader('X-Fallback-Cookies', 'fallback')
+            ->withHeader('X-Other', 'ignore');
+        $outer = new Response(new SwooleResponse());
+        $resolver = new RustResolver('http://rust.test/', new CapturingClient([$accepted]));
+        $resolver->resolve(
+            (new Request($incoming))->setPayload([]),
+            'PATCH',
+            '/v1/teams/:teamId/memberships/:membershipId/status',
+            ['teamId' => 't', 'membershipId' => 'm'],
+            outer: $outer,
+        );
+        $this->assertSame($cookies, $outer->getHeaders()['set-cookie']);
+        $this->assertSame(['fallback'], $outer->getHeaders()['x-fallback-cookies']);
+        $this->assertArrayNotHasKey('x-other', $outer->getHeaders());
     }
 
     public static function impersonationParameters(): iterable

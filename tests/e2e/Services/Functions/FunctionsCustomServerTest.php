@@ -4,28 +4,49 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Functions;
 
+use Appwrite\Auth\Key;
+use Appwrite\Bus\Events\ExecutionCompleted;
+use Appwrite\Bus\Listeners\Log;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
+use Appwrite\Event\Publisher\Delete;
+use Appwrite\Event\Publisher\Execution;
+use Appwrite\Event\Publisher\Func;
 use Appwrite\Extend\Exception;
+use Appwrite\Geo\Geo;
+use Appwrite\Locale\GeoRecord;
 use Appwrite\Locking\Locks;
 use Appwrite\Platform\Modules\Compute\Specification;
+use Appwrite\Platform\Modules\Functions\Http\Executions\Create;
 use Appwrite\Tests\Async\Exceptions\Critical;
 use Appwrite\Tests\Retry;
+use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Response;
+use Executor\Executor;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Auth\Proofs\Token;
+use Utopia\Auth\Store;
+use Utopia\Bus\Bus;
+use Utopia\Config\Config;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\Http\Adapter\Swoole\Request;
+use Utopia\Queue\Publisher\Synchronous;
+use Utopia\Queue\Queue;
 use Utopia\System\System;
 
 final class FunctionsCustomServerTest extends Scope
@@ -3488,6 +3509,126 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testBinaryResponseIsRefusedWithoutAJSONAcceptHeader(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test Binary executions',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('binary-response'),
+            'activate' => true
+        ]);
+
+        foreach (['', '*/*'] as $runs => $accept) {
+            $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'accept' => $accept,
+            ], $this->getHeaders()));
+
+            $this->assertSame(400, $execution['headers']['status-code']);
+            $this->assertStringContainsString('Failed to parse response', (string) $execution['body']['message']);
+
+            // Each call ran the function once, and its log is kept.
+            $this->assertEventually(function () use ($functionId, $runs): void {
+                $executions = $this->listExecutions($functionId);
+                $this->assertSame($runs + 1, $executions['body']['total']);
+                foreach ($executions['body']['executions'] as $stored) {
+                    $this->assertSame('completed', $stored['status']);
+                }
+            });
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testAsyncExecutionTakesOnlyValidUtf8(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test async characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('basic'),
+            'activate' => true
+        ]);
+
+        $create = fn (array $params): array => $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'accept' => 'application/json',
+        ], $this->getHeaders()), ['async' => 'true', ...$params]);
+        $scheduledAt = \date('Y-m-d\TH:i:00.000\Z', \time() + 86400);
+
+        foreach ([[], ['scheduledAt' => $scheduledAt]] as $schedule) {
+            foreach (['path' => "/\xff", 'headers' => ['x-note' => "\xff"], 'body' => "\xff"] as $param => $value) {
+                $execution = $create([$param => $value, ...$schedule]);
+                $this->assertSame(400, $execution['headers']['status-code']);
+                $this->assertSame('general_argument_invalid', $execution['body']['type']);
+                $this->assertStringContainsString("`{$param}`", (string) $execution['body']['message']);
+            }
+        }
+
+        $ids = [];
+        foreach ([[], ['scheduledAt' => $scheduledAt]] as $schedule) {
+            $execution = $create(['path' => '/é', 'headers' => ['x-note' => 'é'], 'body' => '€', ...$schedule]);
+            $this->assertSame(202, $execution['headers']['status-code']);
+            $ids[] = $execution['body']['$id'];
+        }
+
+        // Only the valid ones are ever listed.
+        $this->assertEventually(function () use ($functionId, $ids): void {
+            $executions = $this->listExecutions($functionId);
+            $this->assertEqualsCanonicalizing($ids, \array_column($executions['body']['executions'], '$id'));
+            $this->assertEqualsCanonicalizing(['completed', 'scheduled'], \array_column($executions['body']['executions'], 'status'));
+            $this->assertSame(['/é', '/é'], \array_column($executions['body']['executions'], 'requestPath'));
+        }, 60000, 500);
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testLogCharactersDoNotFailAnExecution(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test log characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('log-characters'),
+            'activate' => true
+        ]);
+
+        $execution = $this->createExecution($functionId);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame('invalid', $execution['body']['responseBody']);
+        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body']['logs']);
+        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body']['errors']);
+
+        $execution = $this->createExecution($functionId, ['path' => '/?long=1']);
+        $this->assertSame(201, $execution['headers']['status-code']);
+        $this->assertSame('long', $execution['body']['responseBody']);
+        foreach (['logs' => 'Logs', 'errors' => 'Errors'] as $key => $kind) {
+            $text = (string) $execution['body'][$key];
+            $this->assertStringStartsWith("[WARNING] {$kind} truncated", $text);
+            $this->assertStringNotContainsString("\u{FFFD}", $text);
+            // At most the character the limit falls into is left out.
+            $this->assertLessThanOrEqual(APP_FUNCTION_LOG_LENGTH_LIMIT, \strlen($text));
+            $this->assertGreaterThan(APP_FUNCTION_LOG_LENGTH_LIMIT - 4, \strlen($text));
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
     public function testCreateCustomExecutionBinaryRequest()
     {
         $functionId = $this->setupFunction([
@@ -3558,6 +3699,14 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertArrayHasKey('base', $runtime);
         $this->assertArrayHasKey('supports', $runtime);
 
+        // No lifecycle schedule is configured in the test env, so every version is supported.
+        $this->assertSame('supported', $runtime['stage']);
+        $this->assertNull($runtime['deprecatedAt']);
+        $this->assertNull($runtime['frozenAt']);
+        $this->assertNull($runtime['migratedAt']);
+        $this->assertNull($runtime['removedAt']);
+        $this->assertNull($runtime['replacement']);
+
         // An API key holds no 'public' scope of its own, but must still reach public endpoints
         $runtimes = $this->client->call(Client::METHOD_GET, '/functions/runtimes', array_merge([
             'content-type' => 'application/json',
@@ -3582,6 +3731,12 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertNotEmpty($runtimes['body']['runtimes']);
         $this->assertSame(['node'], \array_unique(\array_column($runtimes['body']['runtimes'], 'key')));
         $this->assertSame(\count($runtimes['body']['runtimes']), $runtimes['body']['total']);
+
+        // Test for SUCCESS: filtered by lifecycle stage
+        $runtimes = $list([Query::equal('stage', ['supported'])]);
+        $this->assertSame(200, $runtimes['headers']['status-code']);
+        $this->assertNotEmpty($runtimes['body']['runtimes']);
+        $this->assertSame(0, $list([Query::equal('stage', ['frozen'])])['body']['total']);
 
         // Test for SUCCESS: a runtime missing from the allowlist stays hidden
         $runtimes = $list([Query::equal('$id', ['java-25'])]);
@@ -4242,6 +4397,47 @@ final class FunctionsCustomServerTest extends Scope
             'x-appwrite-jwt' => $jwt['body']['jwt'],
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+
+        $this->cleanupFunction($functionId);
+    }
+
+    public function testFunctionsDomainKeepsTheLogEntryOfInvalidCharacters(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Domain with log characters',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 15,
+            'execute' => ['any'],
+        ]);
+        $domain = $this->setupFunctionDomain($functionId);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('log-characters'),
+            'activate' => true,
+        ]);
+
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://' . $domain);
+
+        foreach (['/' => 'invalid', '/?long=1' => 'long'] as $path => $body) {
+            $response = $proxyClient->call(Client::METHOD_GET, $path, [], [], false);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame($body, $response['body']);
+
+            $this->assertEventually(function () use ($functionId, $response, $body): void {
+                $execution = $this->getExecution($functionId, $response['headers']['x-appwrite-execution-id']);
+                $this->assertSame(200, $execution['headers']['status-code'], $body);
+                $this->assertSame('completed', $execution['body']['status']);
+                foreach (['logs' => 'Logs', 'errors' => 'Errors'] as $key => $kind) {
+                    if ($body === 'long') {
+                        $this->assertStringStartsWith("[WARNING] {$kind} truncated", $execution['body'][$key]);
+                    } else {
+                        $this->assertStringContainsString("a\u{FFFD}b\u{FFFD}c", (string) $execution['body'][$key]);
+                    }
+                }
+            }, 30_000, 500);
+        }
 
         $this->cleanupFunction($functionId);
     }
@@ -5244,6 +5440,304 @@ final class FunctionsCustomServerTest extends Scope
             }
             if ($functionId !== '') {
                 $this->cleanupFunction($functionId);
+            }
+        }
+    }
+
+    public function testAsyncValidatorDistinguishesIntegerOneFromFloats(): void
+    {
+        $param = (new Create())->getParams()['async'];
+        $this->assertFalse($param['skipValidation']);
+        foreach (['1', '1.0', '1e0'] as $raw) {
+            $value = \json_decode($raw, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame('1', \strval($value));
+            $this->assertSame($raw === '1', $param['validator']->isValid($value), $raw);
+        }
+    }
+
+    #[TestWith(['accepted'])]
+    #[TestWith(['accepted', 'refused'])]
+    #[TestWith(['accepted', 'uncertain'])]
+    #[TestWith(['accepted', 'accepted', 'accepted', 0])]
+    #[TestWith(['accepted', 'accepted', 'refused'])]
+    #[TestWith(['accepted', 'accepted', 'uncertain'])]
+    // Both follow-up queues can fail during the same broker outage.
+    #[TestWith(['accepted', 'refused', 'refused'])]
+    #[TestWith(['accepted', 'uncertain', 'uncertain'])]
+    #[TestWith(['accepted', 'refused', 'uncertain'])]
+    #[TestWith(['accepted', 'uncertain', 'refused'])]
+    #[TestWith(['refused'])]
+    #[TestWith(['uncertain'])]
+    public function testImmediateJobAndWaitingSnapshot(string $outcome, string $history = 'accepted', string $retention = 'accepted', int $retentionCount = 1): void
+    {
+        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
+        $response = $this->createMock(Response::class);
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->never())->method('createExecution');
+        $queue = new Queue('functions');
+        $broker = $this->createMock(Synchronous::class);
+        $publisher = new Func($broker, $queue);
+        $publish = $broker->expects($this->once())->method('publish')->with($this->identicalTo($queue), $this->isArray());
+        $broker->expects($this->never())->method('publishMany');
+        $logs = $this->createMock(Synchronous::class);
+        $logs->expects($this->never())->method('publishMany');
+        $executions = new Execution($logs, new Queue('executions'));
+        $bus = (new Bus())
+            ->subscribe(new Log())
+            ->setResolver(static fn (string $name) => match ($name) {
+                'publisherForExecutions' => $executions,
+                default => throw new \LogicException('Unexpected listener dependency'),
+            });
+        $snapshot = null;
+        $published = [];
+        $expectCleanup = ENABLE_EXECUTIONS_LIMIT_ON_ROUTE && $retentionCount > 0;
+        $cleanup = null;
+        $cleanupBroker = $this->createMock(Synchronous::class);
+        $cleanupBroker->expects($this->never())->method('publishMany');
+        $deletes = new Delete($cleanupBroker, new Queue('deletes'));
+        $job = null;
+        $waiting = null;
+        if ($outcome === 'accepted') {
+            $response->expects($this->once())->method('setStatusCode')->with(202);
+            $response->expects($this->once())->method('dynamic')
+                ->with($this->callback(static function (Document $document) use (&$waiting): bool {
+                    $waiting = $document->getArrayCopy();
+                    return true;
+                }), Response::MODEL_EXECUTION);
+            $publish->willReturnCallback(static function (Queue $queue, array $payload) use (&$job, &$published): bool {
+                $published[] = $queue->name;
+                $job = $payload;
+                return true;
+            });
+            // A failed history write cannot undo an accepted invocation.
+            $logs->expects($this->once())->method('publish')->willReturnCallback(static function (Queue $queue, array $payload) use (&$snapshot, &$published, $history): bool {
+                $published[] = $queue->name;
+                $snapshot = $payload;
+                return match ($history) {
+                    'accepted' => true,
+                    'refused' => false,
+                    'uncertain' => throw new \RuntimeException('Snapshot acknowledgement lost'),
+                    default => throw new \LogicException('Unexpected history outcome'),
+                };
+            });
+            $cleanupBroker->expects($expectCleanup ? $this->once() : $this->never())
+                ->method('publish')->willReturnCallback(static function (Queue $queue, array $payload) use (&$cleanup, &$published, $retention): bool {
+                    $published[] = $queue->name;
+                    $cleanup = $payload;
+                    return match ($retention) {
+                        'accepted' => true,
+                        'refused' => false,
+                        'uncertain' => throw new \RuntimeException('Cleanup acknowledgement lost'),
+                        default => throw new \LogicException('Unexpected cleanup outcome'),
+                    };
+                });
+        } else {
+            $response->expects($this->never())->method('setStatusCode');
+            $response->expects($this->never())->method('dynamic');
+            $logs->expects($this->never())->method('publish');
+            $cleanupBroker->expects($this->never())->method('publish');
+            if ($outcome === 'refused') {
+                $publish->willReturn(false);
+                $this->expectException(Exception::class);
+                $this->expectExceptionCode(500);
+                $this->expectExceptionMessage('Could not enqueue function execution');
+            } else {
+                $publish->willThrowException(new \RuntimeException('Acknowledgement lost'));
+                $this->expectException(\RuntimeException::class);
+                $this->expectExceptionMessage('Acknowledgement lost');
+            }
+        }
+
+        $project = $this->runExecution($fixture, true, $response, $publisher, $executor, $deletes, $retentionCount, $bus);
+        $this->assertIsArray($job);
+        $this->assertIsArray($waiting);
+        $this->assertSame('waiting', $waiting['status']);
+        $this->assertSame($job['execution']['$id'], $waiting['$id']);
+        // Assert outside the listener because the bus catches listener failures.
+        $this->assertSame($expectCleanup ? ['functions', 'executions', 'deletes'] : ['functions', 'executions'], $published);
+        if ($expectCleanup) {
+            $this->assertSame($job['project'], $cleanup['project']);
+            $this->assertSame('executionsLimit', $cleanup['type']);
+            $this->assertSame('functions', $cleanup['resourceType']);
+            $this->assertSame((string) $fixture['function']['$sequence'], $cleanup['resource']);
+        }
+        $this->assertSame(['project' => $job['project'], 'execution' => $job['execution']], $snapshot);
+        $this->assertSame($job['execution']['$id'], $job['headers']['x-appwrite-execution-id']);
+        $job['execution']['$id'] = $job['headers']['x-appwrite-execution-id'] = 'execution';
+        $job['execution']['$createdAt'] = $job['execution']['$updatedAt'] = '2026-01-01 00:00:00.000';
+        $key = Key::decode($project, new Document(), new Document(), $job['headers']['x-appwrite-key']);
+        $this->assertSame('fn1', $key->getFunctionId());
+        $this->assertSame('', $key->getSiteId());
+        $job['headers']['x-appwrite-key'] = 'ephemeral_test';
+        $encoded = \json_decode(\json_encode($job, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(self::ordered($fixture), self::ordered($encoded));
+    }
+
+    #[TestWith([200, 'completed', 'refused'])]
+    #[TestWith([200, 'completed', 'uncertain'])]
+    #[TestWith([503, 'failed', 'refused'])]
+    #[TestWith([503, 'failed', 'uncertain'])]
+    public function testSyncCleanupFailurePreservesTheExecutorResult(int $status, string $state, string $retention): void
+    {
+        $fixture = \json_decode((string) \file_get_contents(__DIR__ . '/../../Support/Functions/async-job.json'), true, flags: JSON_THROW_ON_ERROR);
+        $publisher = $this->createMock(Func::class);
+        $publisher->expects($this->never())->method('enqueue');
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->once())->method('createExecution')->willReturn([
+            'statusCode' => $status,
+            'body' => 'result',
+            'headers' => [],
+        ]);
+        $deletes = $this->createMock(Delete::class);
+        $cleanup = $deletes->expects(ENABLE_EXECUTIONS_LIMIT_ON_ROUTE ? $this->once() : $this->never())
+            ->method('enqueue');
+        if ($retention === 'refused') {
+            $cleanup->willReturn(false);
+        } else {
+            $cleanup->willThrowException(new \RuntimeException('Cleanup acknowledgement lost'));
+        }
+        $response = $this->createMock(Response::class);
+        $response->expects($this->once())->method('setStatusCode')->with(201)->willReturnSelf();
+        $response->expects($this->once())->method('dynamic')->with(
+            $this->callback(function (Document $execution) use ($state, $status): bool {
+                $this->assertSame($state, $execution->getAttribute('status'));
+                $this->assertSame($status, $execution->getAttribute('responseStatusCode'));
+                $this->assertSame('result', $execution->getAttribute('responseBody'));
+
+                return true;
+            }),
+            Response::MODEL_EXECUTION
+        );
+
+        $bus = $this->createMock(Bus::class);
+        $bus->expects($this->once())->method('dispatch')->with($this->isInstanceOf(ExecutionCompleted::class));
+        $this->runExecution($fixture, false, $response, $publisher, $executor, $deletes, 1, $bus);
+    }
+
+    /** @param array<string, mixed> $fixture */
+    private function runExecution(
+        array $fixture,
+        bool $async,
+        Response $response,
+        Func $publisher,
+        Executor $executor,
+        Delete $deletes,
+        int $retentionCount,
+        Bus $bus,
+    ): Document {
+        $project = new Document($fixture['project'] + ['$permissions' => ['read("any")']]);
+        $function = new Document($fixture['function']);
+        $deployment = new Document($fixture['deployment']);
+        $authorization = new Authorization();
+        $authorization->addRole('any');
+        $database = $this->createStub(Database::class);
+        $database->method('getDocument')->willReturn($function, $deployment);
+        $request = $this->createStub(Request::class);
+        $request->method('getHeaderLine')->willReturn('application/json');
+        $request->method('getIP')->willReturn('0.0.0.0');
+        $geo = $this->createStub(Geo::class);
+        $geo->method('get')->willReturn(new GeoRecord(['countryCode' => '--', 'continentCode' => '--']));
+        $platform = Config::getParam('platform');
+        try {
+            Config::setParam('platform', ['apiHostname' => 'localhost']);
+            (new Create())->action(
+                'fn1',
+                '0',
+                $async,
+                '/test?q=x',
+                'PATCH',
+                ['Content-Type' => 'text/plain', 'X-Test' => 'private', 'agent' => false, 'empty' => null],
+                null,
+                $response,
+                $request,
+                $project,
+                $database,
+                $database,
+                new User(),
+                $this->createStub(Event::class),
+                $publisher,
+                $geo,
+                $this->createStub(Store::class),
+                new Token(),
+                $executor,
+                ['apiHostname' => 'localhost'],
+                $authorization,
+                $deletes,
+                $retentionCount,
+                $bus
+            );
+        } finally {
+            Config::setParam('platform', $platform);
+        }
+
+        return $project;
+    }
+
+    private static function ordered(mixed $value): mixed
+    {
+        if (!\is_array($value)) {
+            return $value;
+        }
+        \ksort($value);
+
+        return \array_map(self::ordered(...), $value);
+    }
+
+    public function testAdmissionOrder(): void
+    {
+        $function = ['$id' => 'fn1', 'enabled' => true, 'runtime' => 'node-22', 'deploymentId' => 'd1', 'execute' => ['user:another']];
+        $deployment = ['$id' => 'd1', 'resourceId' => 'fn1', 'status' => 'ready'];
+        $disabled = ['enabled' => false] + $function;
+        foreach ([
+            ['guests', [], [], ['X-Appwrite-Key' => 'reserved'], Exception::GENERAL_ARGUMENT_INVALID],
+            ['guests', [], [], ['Bad-' => 'invalid'], Exception::GENERAL_ARGUMENT_INVALID],
+            ['keys', [], [], [], Exception::FUNCTION_NOT_FOUND],
+            ['guests', $disabled, [], [], Exception::FUNCTION_NOT_FOUND],
+            ['users', $disabled, [], [], Exception::FUNCTION_NOT_FOUND],
+            ['keys', $disabled, [], [], Exception::DEPLOYMENT_NOT_FOUND],
+            ['owner', $disabled, [], [], Exception::DEPLOYMENT_NOT_FOUND],
+            ['guests', ['runtime' => 'unknown'] + $function, [], [], Exception::FUNCTION_RUNTIME_UNSUPPORTED],
+            ['guests', $function, [], [], Exception::DEPLOYMENT_NOT_FOUND],
+            ['guests', $function, ['resourceId' => 'other'], [], Exception::DEPLOYMENT_NOT_FOUND],
+            ['guests', $function, ['status' => 'building'] + $deployment, [], Exception::BUILD_NOT_READY],
+            ['guests', $function, $deployment, [], Exception::USER_UNAUTHORIZED],
+        ] as [$role, $resource, $active, $headers, $error]) {
+            $authorization = new Authorization();
+            $authorization->addRole($role);
+            $database = $this->createStub(Database::class);
+            $database->method('getDocument')->willReturn(new Document($resource), new Document($active));
+            $publisher = $this->createMock(Func::class);
+            $publisher->expects($this->never())->method('enqueue');
+            try {
+                (new Create())->action(
+                    'fn1',
+                    '',
+                    true,
+                    '/',
+                    'POST',
+                    $headers,
+                    null,
+                    $this->createStub(Response::class),
+                    $this->createStub(Request::class),
+                    new Document(),
+                    $database,
+                    $database,
+                    new User(),
+                    $this->createStub(Event::class),
+                    $publisher,
+                    $this->createStub(Geo::class),
+                    $this->createStub(Store::class),
+                    new Token(),
+                    $this->createStub(Executor::class),
+                    [],
+                    $authorization,
+                    $this->createStub(Delete::class),
+                    0,
+                    new Bus()
+                );
+                $this->fail('Expected ' . $error);
+            } catch (Exception $exception) {
+                $this->assertSame($error, $exception->getType());
             }
         }
     }

@@ -44,7 +44,8 @@ pub(in crate::platform) fn formats(context: &mut Context) {
     }
     let locale = string_param(&context.request, "locale")
         .unwrap_or_else(|| context.request.header_or_empty("x-appwrite-locale").to_owned());
-    if !locale.is_empty() && state.translations.has(&locale) {
+    // Only a code of the catalog counts, as in PHP: `de-unknown` is not `de`.
+    if state.locale_codes.as_deref().is_some_and(|codes| crate::locale::codes::contains(codes, &locale)) {
         context.locale = locale;
     }
 }
@@ -118,7 +119,8 @@ pub(in crate::platform) fn force_https(context: &mut Context) -> Result<()> {
                 ));
             }
             let url = format!("https://{}{}", context.request.hostname(), context.request.uri());
-            let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "text/html", Bytes::new());
+            let mut response =
+                Response::with_body(StatusCode::MOVED_PERMANENTLY, "", Bytes::new()).with_default_content_type();
             response.add("location", &url);
             context.send(response);
         }

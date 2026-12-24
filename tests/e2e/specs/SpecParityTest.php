@@ -19,7 +19,6 @@ use Appwrite\Platform\Modules\Project\Services\Http as ProjectService;
 use Appwrite\Platform\Modules\Projects\Services\Http as ProjectsService;
 use Appwrite\Platform\Modules\Reviews\Services\Http as ReviewsService;
 use Appwrite\Platform\Modules\Sites\Services\Http as SitesService;
-use Appwrite\Platform\Modules\Teams\Services\Http as TeamsService;
 use Appwrite\Platform\Modules\VCS\Services\Http as VCSService;
 use Appwrite\Platform\Modules\Videos\Services\Http as VideosService;
 use Appwrite\Platform\Modules\Webhooks\Services\Http as WebhooksService;
@@ -134,7 +133,6 @@ final class SpecParityTest extends TestCase
         yield 'Functions' => ['Functions', FunctionsService::class];
         yield 'Sites' => ['Sites', SitesService::class];
         yield 'Databases' => ['Databases', DatabasesService::class];
-        yield 'Teams' => ['Teams', TeamsService::class];
         yield 'VCS' => ['VCS', VCSService::class];
         yield 'Videos' => ['Videos', VideosService::class];
         yield 'Webhooks' => ['Webhooks', WebhooksService::class];
@@ -160,7 +158,7 @@ final class SpecParityTest extends TestCase
     {
         $rustOnly = static fn (array $methods) => \array_filter($methods, ParametersTest::rustOnly(...), ARRAY_FILTER_USE_KEY);
 
-        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage()])));
+        $declared = \array_filter(\array_map($rustOnly, ParametersTest::methods([RustRoutes::users(), RustRoutes::storage(), RustRoutes::module('teams'), RustRoutes::module('locale')])));
         $locked = \array_filter(\array_map($rustOnly, ParametersTest::locked()));
 
         $this->assertNotEmpty($declared);

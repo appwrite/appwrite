@@ -2,10 +2,11 @@
 //! and locked pre-update values with the committed writer row.
 //! Neither cache contents nor a second schema lookup participate in the check.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::Database;
 use super::filters::{key_text, values_equal};
+use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::datetime::format_tz;
 use crate::document::Document;
@@ -16,12 +17,16 @@ use crate::value::{Ext, Value, to_text};
 utopia_async::task_local! {
     static LINK: Link;
     static CAPTURE: RefCell<Capture>;
+    static INSERTED: Cell<Option<u64>>;
+    static ROW: RowCapture;
     static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
 }
 
 #[derive(Default)]
 struct Capture {
+    /// The table and ID [`capture_create`] waits for.
+    target: Option<(String, String)>,
     snapshot: Option<Created>,
     inserted: Option<u64>,
 }
@@ -42,7 +47,24 @@ pub struct Snapshot {
     engine: &'static str,
 }
 
+// Scoped to the sampled updateRow target. Never project grants into a
+// response, relationship, cache entry or write hook.
+struct RowCapture {
+    table: String,
+    id: String,
+    pre: RefCell<Option<GrantPreimage>>,
+}
+
+// Only a SQL engine reads grants before a write.
+#[cfg_attr(not(any(feature = "postgres", feature = "mariadb", feature = "sqlite")), allow(dead_code))]
+pub(super) enum GrantPreimage {
+    Coherent,
+    Drift(Vec<String>),
+    Unavailable,
+}
+
 struct Patch {
+    pre: Option<GrantPreimage>,
     old: Document,
     requested: Document,
     // Arithmetic returns the previous timestamp even though the adapter writes a new one.
@@ -126,13 +148,29 @@ pub(crate) fn track_link_update<'a>(
 
 /// Capture the last single insert of a create operation. The outer insert
 /// follows nested inserts. Discard the snapshot unless the operation commits.
-pub async fn capture<F: Future>(write: F) -> (F::Output, Option<Created>) {
-    CAPTURE
-        .scope(RefCell::default(), async {
-            let result = write.await;
-            (result, CAPTURE.with(RefCell::take).snapshot)
-        })
-        .await
+pub fn capture<F: Future>(write: F) -> impl Future<Output = (F::Output, Option<Created>)> {
+    capture_for(None, write)
+}
+
+/// [`capture`] for a write that calls [`Database::create_document`]: only the insert of this row
+/// is kept, so a related row the write creates never stands in for it.
+pub fn capture_create<F: Future>(
+    table: &str,
+    id: &str,
+    write: F,
+) -> impl Future<Output = (F::Output, Option<Created>)> {
+    capture_for(Some((table.to_owned(), id.to_owned())), write)
+}
+
+// Not an `async fn`: another layer around the write would grow the stack of every captured one.
+fn capture_for<F: Future>(
+    target: Option<(String, String)>,
+    write: F,
+) -> impl Future<Output = (F::Output, Option<Created>)> {
+    CAPTURE.scope(RefCell::new(Capture { target, ..Capture::default() }), async {
+        let result = write.await;
+        (result, CAPTURE.with(RefCell::take).snapshot)
+    })
 }
 
 /// Whether a [`capture`] is waiting for this task's insert.
@@ -140,9 +178,28 @@ pub(crate) fn capturing() -> bool {
     CAPTURE.try_with(|_| ()).is_ok()
 }
 
+/// Runs an adapter's insert of one document; also returns the sequence the
+/// insert drew, if the adapter reports it ([`inserted`]).
+pub(super) async fn drawing<F: Future>(insert: F) -> (F::Output, Option<u64>) {
+    INSERTED
+        .scope(Cell::new(None), async {
+            let result = insert.await;
+            (result, INSERTED.with(Cell::take).filter(|sequence| *sequence > 0))
+        })
+        .await
+}
+
+/// Whether this task's insert is to report the sequence it draws.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn reports_inserted() -> bool {
+    capturing() || INSERTED.try_with(|_| ()).is_ok()
+}
+
 // Written by the successful SQL INSERT itself. A subsequent get_sequences
 // lookup by ID can already refer to a replacement, even before response flush.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn inserted(sequence: Option<u64>) {
+    let _ = INSERTED.try_with(|slot| slot.set(sequence));
     let _ = CAPTURE.try_with(|slot| slot.borrow_mut().inserted = sequence);
 }
 
@@ -155,6 +212,19 @@ pub(super) fn observe(db: &Database, collection: &Collection, batch: &[Document]
             capture.snapshot = Some(snapshot);
         });
     }
+}
+
+/// The insert of [`Database::create_document`], when [`capture_create`] waits for this row.
+pub(super) fn observe_create(db: &Database, collection: &Collection, document: &Document) {
+    let _ = CAPTURE.try_with(|slot| {
+        let mut capture = slot.borrow_mut();
+        if capture.target.as_ref().is_some_and(|(table, id)| table == collection.id() && id == document.id()) {
+            let mut snapshot = insert(db, collection, document);
+            // The adapter put the sequence its own insert drew on the document.
+            snapshot.inserted = document.sequence().and_then(|sequence| to_text(sequence).parse().ok());
+            capture.snapshot = Some(snapshot);
+        }
+    });
 }
 
 fn insert(db: &Database, collection: &Collection, document: &Document) -> Snapshot {
@@ -201,12 +271,53 @@ pub async fn capture_update<F: Future<Output = Result<Document>>>(write: F) -> (
         .await
 }
 
-pub(super) fn observe_update(db: &Database, collection: &Collection, old: &Document, requested: &Document) {
-    observe_patch(db, collection, old, Some(requested), None);
+/// Capture the grant projection only for this sampled row PATCH. Ordinary
+/// document updates, linked rows and arithmetic retain their existing checks.
+pub async fn capture_update_row(
+    table: &str,
+    id: &str,
+    write: impl Future<Output = Result<Document>>,
+) -> (Result<Document>, Option<Snapshot>) {
+    let row = RowCapture { table: table.to_owned(), id: id.to_owned(), pre: RefCell::default() };
+    ROW.scope(row, capture_update(write)).await
+}
+
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn project_grants(table: &str, id: &str) -> bool {
+    ROW.try_with(|row| row.table == table && row.id == id).unwrap_or(false)
+}
+
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn observe_locked_grants(document: &mut Document) {
+    // Remove the private projection even if decoding fails. A diagnostic
+    // parsing failure must not change the result of the write.
+    let pre = match (physical_grants(document), document.permissions()) {
+        (Ok(Some(mut physical)), Ok(mut inline)) => {
+            physical.dedup();
+            inline.sort_unstable();
+            if inline == physical { GrantPreimage::Coherent } else { GrantPreimage::Drift(physical) }
+        }
+        _ => GrantPreimage::Unavailable,
+    };
+    ROW.with(|row| row.pre.replace(Some(pre)));
+}
+
+pub(super) fn take_grants(table: &str, id: &str) -> Option<GrantPreimage> {
+    ROW.try_with(|row| if row.table == table && row.id == id { row.pre.take() } else { None }).ok().flatten()
+}
+
+pub(super) fn observe_update(
+    db: &Database,
+    collection: &Collection,
+    old: &Document,
+    requested: &Document,
+    pre: Option<GrantPreimage>,
+) {
+    observe_patch(db, collection, old, Some(requested), None, pre);
 }
 
 pub(super) fn observe_counter(db: &Database, collection: &Collection, old: &Document, time: &str) {
-    observe_patch(db, collection, old, None, Some(time));
+    observe_patch(db, collection, old, None, Some(time), None);
 }
 
 fn observe_patch(
@@ -215,10 +326,12 @@ fn observe_patch(
     old: &Document,
     requested: Option<&Document>,
     time: Option<&str>,
+    pre: Option<GrantPreimage>,
 ) {
     let _ = UPDATE.try_with(|slot| {
         let locked = db.adapter().locks_rows();
         let patch = Patch {
+            pre: if locked { pre } else { None },
             old: old.clone(),
             requested: requested.cloned().unwrap_or_default(),
             counter_time: time.map(str::to_owned),
@@ -233,6 +346,8 @@ fn observe_patch(
 pub enum Verdict {
     /// Same document and permissions.
     Match,
+    /// Both grant sets still equal their respective locked pre-images.
+    DriftPreserved,
     /// Same version with different contents.
     Mismatch,
     /// Replaced or updated since the write.
@@ -241,12 +356,30 @@ pub enum Verdict {
     Missing,
 }
 
-/// Only branch names and top-level field keys are exposed to diagnostics.
+/// Only branch names, top-level field keys and [`Label`]s are exposed to diagnostics.
 /// Neither writer image nor the expected document implements Debug here.
 pub struct Mismatch {
     snapshot: Snapshot,
     first: Document,
     fields: Vec<(&'static str, String)>,
+    labels: Vec<Label>,
+    /// The row that differs is the one the written row links to.
+    linked: bool,
+}
+
+/// What is known of an attribute that differs, never its values.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Label {
+    /// The attribute's key.
+    pub key: String,
+    /// The attribute's type.
+    pub kind: &'static str,
+    /// Whether the attribute is a list.
+    pub list: bool,
+    /// Whether the update's request held the attribute; `None` for an insert or a counter.
+    pub requested: Option<bool>,
+    /// Whether the stored value equals the one before the update; `None` for an insert.
+    pub stored_is_old: Option<bool>,
 }
 
 impl Mismatch {
@@ -263,6 +396,21 @@ impl Mismatch {
     /// Comparison branches and differing keys, never values.
     pub fn fields(&self) -> &[(&'static str, String)] {
         &self.fields
+    }
+
+    /// The sequence of the row read back, as the write receipts name it.
+    pub fn sequence(&self) -> Option<u64> {
+        to_text(self.first.sequence()?).parse().ok()
+    }
+
+    /// Whether the row read back is the one the written row links to.
+    pub fn is_linked(&self) -> bool {
+        self.linked
+    }
+
+    /// The type and origin of each attribute among [`Mismatch::fields`], never values.
+    pub fn labels(&self) -> &[Label] {
+        &self.labels
     }
 
     /// Compare the two writer images directly, including same-version edits.
@@ -317,6 +465,29 @@ fn float_match(stored: &Value, expected: &Value) -> bool {
     numeric_match(stored, expected) || single_precision_match(stored, expected)
 }
 
+/// The most units in the last place MySQL may move a number of a JSON column by. It was seen to
+/// move one by up to two.
+const MYSQL_JSON_UNITS: u64 = 3;
+
+/// A list of floats as MySQL returns it. The list is stored as JSON, whose numbers MySQL parses
+/// itself and can return a few units in the last place off. MariaDB keeps the text it was sent.
+fn mysql_list_match(stored: &Value, expected: &Value) -> bool {
+    let (Value::Array(stored), Value::Array(expected)) = (stored, expected) else { return false };
+    stored.len() == expected.len()
+        && stored.iter().zip(expected.iter()).all(|((stored_key, stored), (key, expected))| {
+            let near = match (stored, expected) {
+                (Value::Float(a), Value::Float(b)) => {
+                    a.is_finite()
+                        && b.is_finite()
+                        && a.is_sign_negative() == b.is_sign_negative()
+                        && a.to_bits().abs_diff(b.to_bits()) <= MYSQL_JSON_UNITS
+                }
+                _ => false,
+            };
+            stored_key == key && (near || numeric_match(stored, expected))
+        })
+}
+
 fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
     let Some(rows) = row.remove("$readbackGrants") else { return Ok(None) };
     let pairs: Vec<(String, String)> = match rows {
@@ -329,6 +500,15 @@ fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
 }
 
 impl Snapshot {
+    /// Grant consistency at the locked read, without any permission values.
+    pub fn grant_pre_state(&self) -> Option<&'static str> {
+        match self.patch.as_ref()?.pre.as_ref()? {
+            GrantPreimage::Coherent => Some("coherent"),
+            GrantPreimage::Drift(_) => Some("drift"),
+            GrantPreimage::Unavailable => Some("unknown"),
+        }
+    }
+
     /// The engine the write ran on (`mariadb`, `postgres`, ...), for the diagnostic line.
     pub fn engine(&self) -> &'static str {
         self.engine
@@ -362,7 +542,7 @@ impl Snapshot {
         Ok(self.diagnose().await?.0)
     }
 
-    /// Retain the first writer image only for a mismatch.
+    /// Retain the first writer image for mismatches and preserved grant drift.
     pub async fn diagnose(self) -> Result<(Verdict, Option<Mismatch>)> {
         let (verdict, mismatch, _) = self.diagnose_retaining_missing().await?;
         Ok((verdict, mismatch))
@@ -388,7 +568,10 @@ impl Snapshot {
             return Ok(parent);
         }
         // A subsequent change to one row cannot excuse a mismatch on the other.
-        let result = child.diagnose_one().await?;
+        let mut result = child.diagnose_one().await?;
+        if let Some(detail) = &mut result.1 {
+            detail.linked = true;
+        }
         Ok(if result.0 == Verdict::Match { parent } else { result })
     }
 
@@ -401,13 +584,45 @@ impl Snapshot {
                 if self.patch.as_ref().is_some_and(|p| p.locked) { Verdict::Changed } else { Verdict::Missing };
             return Ok((verdict, None, (verdict == Verdict::Missing).then_some(self)));
         }
-        let mut fields = Vec::new();
-        let verdict = self.compare(first.clone(), &mut fields).await?;
-        let detail = (verdict == Verdict::Mismatch).then_some(Mismatch { snapshot: self, first, fields });
+        let (mut fields, mut labels) = (Vec::new(), Vec::new());
+        let verdict = self.compare(first.clone(), &mut fields, &mut labels).await?;
+        let detail = matches!(verdict, Verdict::Mismatch | Verdict::DriftPreserved).then_some(Mismatch {
+            snapshot: self,
+            first,
+            fields,
+            labels,
+            linked: false,
+        });
         Ok((verdict, detail, None))
     }
 
-    async fn compare(&self, stored: Document, fields: &mut Vec<(&'static str, String)>) -> Result<Verdict> {
+    /// A float attribute's stored value against the request's, as the engine stores it.
+    fn float_match(&self, attribute: &Attribute, stored: &Value, expected: &Value) -> bool {
+        float_match(stored, expected)
+            || (attribute.array && self.engine == "mysql" && mysql_list_match(stored, expected))
+    }
+
+    /// The [`Label`] of `attribute`, whose decoded stored value is `stored`.
+    fn label(&self, attribute: &Attribute, stored: &Value) -> Label {
+        let patch = self.patch.as_ref();
+        Label {
+            key: attribute.key.clone(),
+            kind: attribute.kind.as_str(),
+            list: attribute.array,
+            requested: patch.filter(|p| p.counter_time.is_none()).map(|p| p.requested.has(&attribute.key)),
+            stored_is_old: patch.map(|p| match p.old.get_or(&attribute.key, &Value::Null) {
+                Value::Ext(Ext::Document(row)) => values_equal(stored, &Value::from(row.id())),
+                old => values_equal(stored, old),
+            }),
+        }
+    }
+
+    async fn compare(
+        &self,
+        stored: Document,
+        fields: &mut Vec<(&'static str, String)>,
+        labels: &mut Vec<Label>,
+    ) -> Result<Verdict> {
         // Inserts retain their encoded storage image. PATCH returns a decoded
         // document, so decode the writer row only after checking its version.
         let cast = |row| self.db.casting(&self.collection, self.db.cast_after_document(&self.collection, row)?);
@@ -440,8 +655,24 @@ impl Snapshot {
         if grants != stored_grants {
             fields.push(("permissions", "$permissions".into()));
         }
+        let mut preserved = None;
         if let Some(patch) = &self.patch {
-            if physical_grants(&mut actual)?.is_some_and(|physical| physical != grants) {
+            let mut physical = physical_grants(&mut actual)?;
+            if let Some(pre) = &patch.pre {
+                let rows = physical.as_mut().ok_or_else(|| crate::Error::database("Missing grant projection"))?;
+                rows.dedup();
+                if matches!(pre, GrantPreimage::Unavailable) {
+                    return Err(crate::Error::database("Invalid grant pre-image"));
+                }
+                if let GrantPreimage::Drift(previous) = pre
+                    && *rows != grants
+                {
+                    let mut old = patch.old.permissions()?;
+                    old.sort_unstable();
+                    preserved = Some(*rows == *previous && old == grants);
+                }
+            }
+            if physical.as_ref().is_some_and(|rows| *rows != grants) {
                 fields.push(("grant_rows", "$permissions".into()));
             }
             let mut intended = if patch.requested.has("$permissions") {
@@ -482,7 +713,7 @@ impl Snapshot {
                 }
                 let input = expected.get_or(key, &Value::Null);
                 let same = if attribute.is_numeric() && !attribute.is_integer() {
-                    float_match(stored, input)
+                    self.float_match(attribute, stored, input)
                 } else if attribute.is_numeric() || attribute.is_spatial() {
                     numeric_match(stored, input)
                 } else {
@@ -536,14 +767,11 @@ impl Snapshot {
                     Some(a) => {
                         // Casting both sides to doubles could round the same integer twice.
                         let input = self.document.get(&name).unwrap_or(value);
-                        let matches = if a.is_integer() { numeric_match } else { float_match };
-                        matches(
-                            stored,
-                            match input {
-                                Value::Int(_) | Value::Float(_) | Value::Array(_) => input,
-                                _ => value,
-                            },
-                        )
+                        let input = match input {
+                            Value::Int(_) | Value::Float(_) | Value::Array(_) => input,
+                            _ => value,
+                        };
+                        if a.is_integer() { numeric_match(stored, input) } else { self.float_match(a, stored, input) }
                     }
                     _ => values_equal(stored, value),
                 };
@@ -557,8 +785,22 @@ impl Snapshot {
                 }
             }
         }
+        if !fields.is_empty() {
+            for attribute in self.collection.attributes()? {
+                if fields.iter().any(|(_, key)| *key == attribute.key) {
+                    labels.push(self.label(attribute, actual.get_or(&attribute.key, &Value::Null)));
+                }
+            }
+        }
         Ok(if fields.is_empty() {
             Verdict::Match
+        } else if let Some(preserved) = preserved
+            && fields.len() == 1
+        {
+            if !preserved {
+                return Err(crate::Error::database("Grant drift changed during update"));
+            }
+            Verdict::DriftPreserved
         } else if fields.iter().all(|(kind, _)| *kind == "relationship") {
             Verdict::Changed
         } else {
@@ -596,6 +838,32 @@ mod tests {
         // Test for FAILURE: an integer beyond 2^53 that storage rounded stays a mismatch.
         assert!(!float_match(&Value::Float(9_007_199_254_740_992.0), &Value::Int(9_007_199_254_740_993)));
         assert!(!float_match(&Value::Str("1234.57".into()), &sent));
+    }
+
+    /// MySQL moves the numbers of a JSON list by a few units in the last place, and no more is accepted.
+    #[test]
+    fn a_mysql_list_matches_within_three_units_in_the_last_place() {
+        let list = |values: &[Value]| Value::Array(values.iter().cloned().collect());
+        for sent in [225.09164428710938_f64, -225.09164428710938, 3.0e-7, 6.02214076e23] {
+            let off = |units: u64| Value::Float(f64::from_bits(sent.to_bits() + units));
+            let expected = list(&[Value::Float(sent), Value::Int(2)]);
+            for units in 1..=3 {
+                assert!(mysql_list_match(&list(&[off(units), Value::Int(2)]), &expected), "{sent} {units}");
+                assert!(mysql_list_match(&expected, &list(&[off(units), Value::Int(2)])), "{sent} {units}");
+                // Test for FAILURE: a single value and the other engines' lists stay exact.
+                assert!(!float_match(&off(units), &Value::Float(sent)), "{sent} {units}");
+                assert!(!float_match(&list(&[off(units), Value::Int(2)]), &expected), "{sent} {units}");
+            }
+            // Test for FAILURE: a fourth unit, another length, an integer next to a float.
+            assert!(!mysql_list_match(&list(&[off(4), Value::Int(2)]), &expected), "{sent}");
+            assert!(!mysql_list_match(&list(&[off(1)]), &expected), "{sent}");
+            assert!(!mysql_list_match(&list(&[off(1), Value::Int(3)]), &expected), "{sent}");
+            assert!(!mysql_list_match(&off(1), &Value::Float(sent)), "{sent}");
+        }
+        let (smallest, zero) = (Value::Float(f64::from_bits(1)), Value::Float(0.0));
+        assert!(!mysql_list_match(&list(&[Value::Float(-f64::from_bits(1))]), &list(&[smallest])));
+        assert!(!mysql_list_match(&list(&[Value::Float(f64::INFINITY)]), &list(&[Value::Float(f64::MAX)])));
+        assert!(mysql_list_match(&list(std::slice::from_ref(&zero)), &list(std::slice::from_ref(&zero))));
     }
 
     /// What a real MariaDB FLOAT column returns, read as the adapter reads it.

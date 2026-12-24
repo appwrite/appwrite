@@ -2005,6 +2005,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/functions/executions',
           },
           {
+            label: 'Logs',
+            href: '/docs/products/functions/logs',
+          },
+          {
             label: 'Domains',
             href: '/docs/products/functions/domains',
           },
@@ -2015,6 +2019,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Runtimes',
             href: '/docs/products/functions/runtimes',
+          },
+          {
+            label: 'Runtime lifecycle',
+            href: '/docs/products/functions/runtimes/lifecycle',
           },
         ],
       },
@@ -2314,6 +2322,14 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Frameworks',
             href: '/docs/products/sites/frameworks',
+          },
+          {
+            label: 'Runtimes',
+            href: '/docs/products/sites/runtimes',
+          },
+          {
+            label: 'Runtime lifecycle',
+            href: '/docs/products/sites/runtime-lifecycle',
           },
         ],
       },
@@ -2695,6 +2711,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Zenflow',
             href: '/docs/tooling/ai/vibe-coding/zenflow',
+          },
+          {
+            label: 'Autohive',
+            href: '/docs/tooling/ai/vibe-coding/autohive',
           },
         ],
       },

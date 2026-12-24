@@ -23,7 +23,7 @@ use Utopia\System\System;
  */
 final class Retired
 {
-    public const array MODULES = ['users', 'storage'];
+    public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3'];
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';
@@ -52,21 +52,59 @@ final class Retired
             return false;
         }
 
-        $uri = $request->getURI();
-        foreach (self::MODULES as $module) {
-            if ($uri === "/v1/$module" || \str_starts_with($uri, "/v1/$module/")) {
-                return true;
-            }
+        $uri = self::path($request);
+
+        return match (self::module($uri)) {
+            null => false,
+            // Cloud also registers installations and SSO under /v1/teams.
+            'teams' => self::servesTeams($request->getMethod(), $uri),
+            default => true,
+        };
+    }
+
+    /** The request's URI without a query. */
+    private static function path(Request $request): string
+    {
+        return \explode('?', $request->getURI(), 2)[0];
+    }
+
+    /** The retired module `$uri` is under. Empty segments are left out, as the router does: `/v1//locale` is `/v1/locale`. */
+    private static function module(string $uri): ?string
+    {
+        $segments = \array_values(\array_filter(\explode('/', $uri), static fn (string $segment): bool => $segment !== ''));
+        $module = $segments[1] ?? '';
+
+        return ($segments[0] ?? '') === 'v1' && \in_array($module, self::MODULES, true) ? $module : null;
+    }
+
+    private static function servesTeams(string $method, string $uri): bool
+    {
+        if (\str_contains($uri, '//')) {
+            return false;
         }
 
-        return false;
+        // Only the segments after /v1/teams distinguish these routes.
+        $segments = \array_slice(\explode('/', \rtrim($uri, '/')), 3);
+        $read = $method === 'GET' || $method === 'HEAD';
+
+        return match (\count($segments)) {
+            0 => $read || $method === 'POST',
+            1 => $read || $method === 'PUT' || $method === 'DELETE',
+            2 => match ($segments[1]) {
+                'prefs' => $read || $method === 'PUT',
+                'memberships' => $read || $method === 'POST',
+                default => false,
+            },
+            3 => $segments[1] === 'memberships' && ($read || $method === 'PATCH' || $method === 'DELETE'),
+            4 => $segments[1] === 'memberships' && $segments[3] === 'status' && $method === 'PATCH',
+            default => false,
+        };
     }
 
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
     public static function endpoint(Request $request): string
     {
-        $uri = $request->getURI();
-        if ($uri === '/v1/storage' || \str_starts_with($uri, '/v1/storage/')) {
+        if (\in_array(self::module(self::path($request)), ['storage', 's3'], true)) {
             return System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
         }
 
@@ -92,8 +130,13 @@ final class Retired
             $headers['x-forwarded-for'] = [$chain === '' ? $peer : $chain . ', ' . $peer];
         }
 
+        $rawUri = $request->getURI();
         $query = (string) $request->getServer('query_string', '');
-        $uri = \rtrim($this->endpoint, '/') . $request->getURI() . ($query === '' ? '' : '?' . $query);
+        if ($query !== '' && !\str_contains($rawUri, '?')) {
+            $rawUri .= '?' . $query;
+        }
+        $uri = \rtrim($this->endpoint, '/') . $rawUri;
+        $preserveContentLength = $request->getMethod() === 'HEAD';
 
         try {
             $body = $request->getRawPayload();
@@ -125,7 +168,7 @@ final class Retired
                 $meta = $answer;
                 $status = $answer->getStatusCode();
             };
-            $writeChunk = static function (string $chunk) use ($response, &$meta, &$flushed, &$buffer): void {
+            $writeChunk = static function (string $chunk) use ($response, &$meta, &$flushed, &$buffer, $preserveContentLength): void {
                 if ($chunk === '') {
                     return;
                 }
@@ -138,7 +181,7 @@ final class Retired
                     return;
                 }
                 if ($meta !== null) {
-                    self::writeResponseHeaders($meta, $response);
+                    self::writeResponseHeaders($meta, $response, $preserveContentLength);
                 }
                 $flushed = true;
                 if ($buffer !== '') {
@@ -154,7 +197,7 @@ final class Retired
                 if ($flushed) {
                     $response->end();
                 } else {
-                    self::writeResponseHeaders($meta ?? $answer, $response);
+                    self::writeResponseHeaders($meta ?? $answer, $response, $preserveContentLength);
                     $response->end($buffer);
                 }
 
@@ -177,7 +220,7 @@ final class Retired
             return self::sendUnavailable($response);
         }
 
-        self::writeResponseHeaders($answer, $response);
+        self::writeResponseHeaders($answer, $response, $preserveContentLength);
         $reply = (string) $answer->getBody();
         if (\strlen($reply) <= self::WRITE_CHUNK_SIZE) {
             $response->end($reply);
@@ -202,23 +245,17 @@ final class Retired
         return 502;
     }
 
-    private static function writeResponseHeaders(ResponseInterface $answer, SwooleResponse $response): void
+    private static function writeResponseHeaders(ResponseInterface $answer, SwooleResponse $response, bool $preserveContentLength = false): void
     {
         $response->status($answer->getStatusCode());
         foreach ($answer->getHeaders() as $name => $values) {
             $name = \strtolower((string) $name);
-            if (\in_array($name, self::HOP, true)) {
+            if (\in_array($name, self::HOP, true) && !($preserveContentLength && $name === 'content-length')) {
                 continue;
             }
-            // PSR-7 gives every header as a list; Swoole takes a string, and a cookie is one header line each.
+            // Preserve each Set-Cookie line, including attributes and commas in Expires.
             $values = \array_map('strval', (array) $values);
-            if ($name === 'set-cookie') {
-                foreach ($values as $cookie) {
-                    $response->rawcookie($cookie);
-                }
-                continue;
-            }
-            $response->header($name, \implode(', ', $values));
+            $response->header($name, $name === 'set-cookie' ? $values : \implode(', ', $values));
         }
     }
 

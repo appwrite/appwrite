@@ -1721,7 +1721,12 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10), (:key_11, :key_12, :key_13, :key_14, :key_15, :key_16, :key_17, :key_18, :key_19, :key_20, :key_21)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)",
+                "b": []
+            },
+            {
+                "op": "documents_upsert",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
                 "b": []
             }
         ],
@@ -1795,7 +1800,12 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10), (:key_11, :key_12, :key_13, :key_14, :key_15, :key_16, :key_17, :key_18, :key_19, :key_20, :key_21)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = COALESCE(`count`, 0) + :op_0, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM (\n                        SELECT value FROM json_each(IFNULL(`tags`, '[]'))\n                        UNION ALL\n                        SELECT value FROM json_each(:op_1)\n                    )\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = COALESCE(`count`, 0) + :op_0, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM (\n                        SELECT value FROM json_each(IFNULL(`tags`, '[]'))\n                        UNION ALL\n                        SELECT value FROM json_each(:op_1)\n                    )\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "b": []
+            },
+            {
+                "op": "documents_upsert",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)",
                 "b": []
             },
             {
@@ -1805,7 +1815,7 @@
             },
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)",
                 "b": []
             }
         ],
@@ -1878,7 +1888,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `note` = IFNULL(`note`, '') || :op_0, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10)",
                 "b": []
             }
         ],
@@ -2092,7 +2102,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = COALESCE(`count`, 0) + :op_0, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2153,7 +2163,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE\n                        WHEN COALESCE(`count`, 0) > :op_1 - :op_0 THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) + :op_0\n                    END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2214,7 +2224,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = COALESCE(`count`, 0) - :op_0, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2275,7 +2285,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE\n                        WHEN COALESCE(`count`, 0) < :op_1 + :op_0 THEN COALESCE(`count`, 0)\n                        ELSE COALESCE(`count`, 0) - :op_0\n                    END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2336,7 +2346,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = COALESCE(`price`, 0) * :op_0, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2397,7 +2407,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE\n                        WHEN :op_0 > 0 AND COALESCE(`price`, 0) > :op_1 / :op_0 THEN COALESCE(`price`, 0)\n                        WHEN :op_0 < 0 AND COALESCE(`price`, 0) < :op_1 / :op_0 THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) * :op_0\n                    END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2458,7 +2468,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = COALESCE(`price`, 0) / :op_0, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2519,7 +2529,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE\n                        WHEN :op_0 != 0 AND COALESCE(`price`, 0) / :op_0 < :op_1 THEN COALESCE(`price`, 0)\n                        ELSE COALESCE(`price`, 0) / :op_0\n                    END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2580,7 +2590,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = COALESCE(`count`, 0) % :op_0, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2641,7 +2651,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = POWER(COALESCE(`count`, 0), :op_0), `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2702,7 +2712,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN COALESCE(`count`, 0) <> 0 AND :op_0 * LN(ABS(COALESCE(`count`, 0))) > LN(:op_1) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), :op_0) END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2763,7 +2773,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN COALESCE(`count`, 0) > 0 AND :op_0 * LN(COALESCE(`count`, 0)) > LN(:op_1) THEN COALESCE(`count`, 0) ELSE POWER(COALESCE(`count`, 0), :op_0) END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2824,7 +2834,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = IFNULL(`title`, '') || :op_0",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2885,7 +2895,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = REPLACE(`title`, :op_0, :op_1)",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -2946,7 +2956,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN COALESCE(`active`, 0) = 0 THEN 1 ELSE 0 END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3005,7 +3015,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM (\n                        SELECT value FROM json_each(IFNULL(`tags`, '[]'))\n                        UNION ALL\n                        SELECT value FROM json_each(:op_0)\n                    )\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3060,7 +3070,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM (\n                        SELECT value FROM json_each(:op_0)\n                        UNION ALL\n                        SELECT value FROM json_each(IFNULL(`tags`, '[]'))\n                    )\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3115,7 +3125,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM (\n                        SELECT value, rownum\n                        FROM (\n                            SELECT value, (ROW_NUMBER() OVER ()) - 1 as rownum\n                            FROM json_each(IFNULL(`tags`, '[]'))\n                        )\n                        WHERE rownum < :op_0\n                        UNION ALL\n                        SELECT value, :op_0 as rownum\n                        FROM json_each(json_array(json(:op_1)))\n                        UNION ALL\n                        SELECT value, rownum + 1 as rownum\n                        FROM (\n                            SELECT value, (ROW_NUMBER() OVER ()) - 1 as rownum\n                            FROM json_each(IFNULL(`tags`, '[]'))\n                        )\n                        WHERE rownum >= :op_0\n                        ORDER BY rownum\n                    )\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3170,7 +3180,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM json_each(IFNULL(`tags`, '[]'))\n                    WHERE value != :op_0\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3225,7 +3235,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(DISTINCT value)\n                    FROM json_each(IFNULL(`tags`, '[]'))\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3280,7 +3290,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM json_each(IFNULL(`tags`, '[]'))\n                    WHERE value IN (SELECT value FROM json_each(:op_0))\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3335,7 +3345,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                    SELECT json_group_array(value)\n                    FROM json_each(IFNULL(`tags`, '[]'))\n                    WHERE value NOT IN (SELECT value FROM json_each(:op_0))\n                ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3390,7 +3400,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                                SELECT json_group_array(value)\n                                FROM json_each(IFNULL(`tags`, '[]'))\n                                WHERE value != :op_0\n                            ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3445,7 +3455,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = CASE WHEN _tenant = excluded._tenant THEN excluded.`date` ELSE `date` END, `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = (\n                            SELECT json_group_array(value)\n                            FROM json_each(IFNULL(`tags`, '[]'))\n                            WHERE value IS NOT NULL\n                        ), `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3503,7 +3513,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = datetime(`date`, :op_0 || ' days'), `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],
@@ -3565,7 +3575,7 @@
         "statements": [
             {
                 "op": "documents_upsert",
-                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`)\n            VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)\n            ON CONFLICT (_tenant, _uid) DO UPDATE\n                SET `_permissions` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_permissions` ELSE `_permissions` END, `_updatedAt` = CASE WHEN _tenant = excluded._tenant THEN excluded.`_updatedAt` ELSE `_updatedAt` END, `active` = CASE WHEN _tenant = excluded._tenant THEN excluded.`active` ELSE `active` END, `count` = CASE WHEN _tenant = excluded._tenant THEN excluded.`count` ELSE `count` END, `date` = datetime(`date`, '-' || abs(:op_0) || ' days'), `note` = CASE WHEN _tenant = excluded._tenant THEN excluded.`note` ELSE `note` END, `price` = CASE WHEN _tenant = excluded._tenant THEN excluded.`price` ELSE `price` END, `tags` = CASE WHEN _tenant = excluded._tenant THEN excluded.`tags` ELSE `tags` END, `title` = CASE WHEN _tenant = excluded._tenant THEN excluded.`title` ELSE `title` END",
+                "q": "INSERT INTO `ns_docs` (`_createdAt`, `_permissions`, `_tenant`, `_uid`, `_updatedAt`, `active`, `count`, `date`, `note`, `price`, `tags`, `title`) VALUES (:key_0, :key_1, :key_2, :key_3, :key_4, :key_5, :key_6, :key_7, :key_8, :key_9, :key_10, :key_11)",
                 "b": []
             }
         ],

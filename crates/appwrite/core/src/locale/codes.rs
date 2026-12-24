@@ -31,11 +31,36 @@ impl Code {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodeList<'a> {
-    locale_codes: Cow<'a, [Code]>,
     total: i64,
+    locale_codes: Cow<'a, [Code]>,
+}
+
+/// Whether `locale` is exactly one of `codes`: no other letter case, and no
+/// shortening to its language.
+pub(crate) fn contains(codes: &[Code], locale: &str) -> bool {
+    codes.iter().any(|code| code.code == locale)
 }
 
 pub async fn list(codes: &[Code], queries: StaticList, total: bool) -> Result<CodeList<'_>> {
     let (locale_codes, total) = super::catalog::page(codes, queries, total, Code::document).await?;
-    Ok(CodeList { locale_codes, total })
+    Ok(CodeList { total, locale_codes })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[utopia_async::test]
+    async fn contains_only_exact_codes() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/locale/codes.json");
+        let codes = crate::locale::catalog::load::<Code>(&path).await.unwrap();
+        for locale in ["en", "de", "de-at", "zh-cn"] {
+            assert!(contains(&codes, locale), "{locale}");
+        }
+        for locale in ["", "DE", "de-unknown", "unknown"] {
+            assert!(!contains(&codes, locale), "{locale}");
+        }
+    }
 }

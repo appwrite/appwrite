@@ -47,6 +47,7 @@ class Delete extends Action
             ->desc('Delete device')
             ->groups(['api', 'account'])
             ->label('scope', 'sessions.write')
+            ->label('adminMode', 'allow')
             ->label('audits.event', 'device.delete')
             ->label('audits.resource', 'user/{user.$id}')
             ->label('sdk', new Method(

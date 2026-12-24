@@ -10,9 +10,11 @@ use appwrite_core::unported::Reason;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
     /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
-    /// does not replay, a staged write of a collection with relationships, a staged upsert, or a batch staging an upsert,
-    /// increment or decrement.
+    /// does not replay, a staged write of a collection with relationships, or a staged increment
+    /// or decrement of its own route.
     Transaction,
+    /// The commit of a transaction with a staged update or upsert that sets permissions.
+    TransactionPermissions,
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.
     DedicatedDatabase,
@@ -40,8 +42,9 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 12] = [
+pub const ALL: [Unported; 13] = [
     Unported::Transaction,
+    Unported::TransactionPermissions,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
@@ -59,6 +62,7 @@ impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Unported::Transaction => "transaction",
+            Unported::TransactionPermissions => "transactionPermissions",
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
             Unported::Bulk => "bulk",
@@ -76,6 +80,7 @@ impl Reason for Unported {
     fn message(self) -> &'static str {
         match self {
             Unported::Transaction => "This request within a transaction is not served here yet.",
+            Unported::TransactionPermissions => "Commits that set permissions are not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
@@ -120,6 +125,7 @@ mod tests {
             names,
             [
                 "transaction",
+                "transactionPermissions",
                 "dedicatedDatabase",
                 "join",
                 "bulk",

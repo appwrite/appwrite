@@ -17,8 +17,8 @@ use utopia_telemetry::{Kind, MemoryTelemetry};
 #[utopia_async::test]
 async fn live_creates_and_updates_check_the_writer_after_send() {
     support::set_encryption_key();
-    check_http("readback-http", "cloud", 1.0, 9).await;
-    check_http("readback-off", "cloud", 0.0, 9).await;
+    check_http("readback-http", "cloud", 1.0, 10).await;
+    check_http("readback-off", "cloud", 0.0, 10).await;
     check_http("readback-ce", "self-hosted", 1.0, 0).await;
 }
 
@@ -57,12 +57,18 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     .await;
     let fields = [("text", Value::from("old")), ("secret", Value::from("sealed"))];
     seeded.db.create_document(&vaults, support::document("v", &["any"], &fields)).await.unwrap();
+    let prior = support::document("prior", &["user:grant-marker"], &[("name", Value::from("Before"))]);
+    seeded.db.create_document(&seeded.people, prior).await.unwrap();
+    let loss = format!("DELETE FROM {}_{}_perms WHERE _document = 'prior'", seeded.db.namespace(), seeded.people);
+    assert_eq!(seeded.db.adapter().raw_query().unwrap().raw_mutation(&loss, Default::default()).await.unwrap(), 1);
     // Change just the stored value after the insert, preserving the version.
     let probe = expected > 0 && rate == 1.0;
     let log = ReadbackLog::default();
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     if probe {
         let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
         let trigger = format!(
@@ -112,6 +118,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         ),
         ("POST", "/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"next","data":{"name":"Second"}})),
         ("POST", "/v1/tablesdb/tables/tables/people/rows", json!({"rowId":"another","data":{"name":"Third"}})),
+        ("PATCH", "/v1/tablesdb/tables/tables/people/rows/prior", json!({"data":{"name":"After"}})),
         ("PATCH", "/v1/tablesdb/tables/tables/people/rows/r1", json!({"permissions":["read(\"any\")"]})),
         (
             "PATCH",
@@ -192,16 +199,30 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
         utopia_async::timeout(Duration::from_secs(5), async {
             loop {
                 let output = log.0.lock().unwrap().clone();
-                if let Some(line) = String::from_utf8_lossy(&output)
-                    .lines()
-                    .find(|line| line.contains("database create readback") && line.contains("mismatch"))
+                let logs = String::from_utf8_lossy(&output);
+                if let Some(line) =
+                    logs.lines().find(|line| line.contains("database create readback") && line.contains("mismatch"))
                 {
                     assert!(started.elapsed() >= Duration::from_millis(50));
                     assert!(line.contains("attribute") && line.contains("name") && line.contains("unchanged"));
+                    // An insert has no request to compare with and no earlier value.
+                    assert!(line.contains("requested: None, stored_is_old: None"), "{line}");
+                    // The row is named by its sequence, as the write receipt names it.
+                    assert!(line.contains(" row_sequence=4 ") && !line.contains("linked_row_sequence"), "{line}");
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
-                    break;
+                    if let Some(drift) = logs.lines().find(|line| line.contains("drift-preserved")) {
+                        assert!(drift.contains("updateRow") && drift.contains(r#"pre="drift""#));
+                        assert!(drift.contains("grant_rows") && drift.contains("unchanged"));
+                        assert!(!drift.contains("grant-marker") && !drift.contains("prior"));
+                        // The line carries the receipt of its write.
+                        for field in ["time_ms", "build", "project_sequence", "database_sequence", "table_sequence"] {
+                            assert!(drift.contains(&format!(" {field}=")), "{field}: {drift}");
+                        }
+                        assert!(drift.contains(" row_sequence=") && !drift.contains("linked_row_sequence"), "{drift}");
+                        break;
+                    }
                 }
                 utopia_async::sleep(Duration::from_millis(5)).await;
             }
@@ -214,8 +235,19 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     if probe {
         let output = log.0.lock().unwrap();
         let logs = String::from_utf8_lossy(&output);
-        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
-            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        // A row stored as written is only counted, and so is a committed update.
+        assert!(!logs.contains(r#"word="match""#));
+        for (route, logged) in [
+            ("updateDocument", false),
+            ("updateRow", false),
+            ("createDocument", true),
+            ("createRow", true),
+            ("upsertRow", true),
+            ("incrementDocumentAttribute", true),
+            ("decrementRowColumn", true),
+        ] {
+            let receipt = logs.lines().any(|line| line.contains(route) && line.contains("database write receipt"));
+            assert_eq!(receipt, logged, "{route}");
         }
     }
     assert_eq!(points().len(), expected);
@@ -227,7 +259,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             ("createDocument", 1),
             ("createRow", 2),
             ("updateDocument", 1),
-            ("updateRow", 1),
+            ("updateRow", 2),
             ("upsertRow", 2),
             ("incrementDocumentAttribute", 1),
             ("decrementRowColumn", 1),
@@ -236,7 +268,13 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
             assert_eq!(eligible().iter().filter(|p| p.attributes == labels).count(), count);
             let mismatches = usize::from(probe && operation == "createRow");
             assert_eq!(count_outcomes(&telemetry, operation, "mismatch", "none"), mismatches);
-            assert_eq!(count_outcomes(&telemetry, operation, word, reason), count - mismatches, "{operation} {word}");
+            let preserved = usize::from(probe && operation == "updateRow");
+            assert_eq!(count_outcomes(&telemetry, operation, "drift-preserved", "none"), preserved);
+            assert_eq!(
+                count_outcomes(&telemetry, operation, word, reason),
+                count - mismatches - preserved,
+                "{operation} {word}"
+            );
         }
         if rate == 1.0 {
             // A missing encrypted column in both response and storage must not
@@ -385,6 +423,143 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     support::remove_databases(test);
 }
 
+/// A commit reads one of its rows back after the answer. One that holds only bulk writes counts as
+/// skipped, and a rollback counts nothing.
+#[utopia_async::test]
+async fn a_committed_transaction_reads_one_row_back() {
+    support::set_encryption_key();
+    let test = "readback-commit";
+    let pools = support::pools(test).await;
+    let seeded = support::seed(&pools).await;
+    let db = &seeded.db;
+    support::transaction_collections(db).await;
+    // Change just the stored value after one insert, preserving the version.
+    let table = format!("{}_{}", db.namespace(), seeded.books);
+    let trigger = format!(
+        "CREATE TRIGGER alter_title AFTER INSERT ON {table} WHEN NEW._uid = 'altered'
+         BEGIN UPDATE {table} SET title = 'Stored' WHERE _uid = NEW._uid; END"
+    );
+    db.adapter().raw_query().unwrap().raw_mutation(&trigger, Default::default()).await.unwrap();
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let state = support::state_configured(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        support::fake_redis(Default::default()),
+        None,
+        "cloud",
+        Arc::new(DefaultHooks),
+        |config| config.create_readback_rate = 1.0,
+    )
+    .await
+    .with_telemetry(telemetry.clone());
+    let platform = Platform::new(Arc::new(state)).module(&appwrite_databases::Databases);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(utopia_http::serve_listener(
+        listener,
+        platform.into_service(),
+        Default::default(),
+        async {
+            let _ = stopped.await;
+        },
+    ));
+    let key = support::key(&["documents.write", "rows.write"]);
+    let points = |name: &str| telemetry.points(Kind::Counter, name).unwrap_or_default().len();
+    let collection = seeded.books.rsplit('_').next().unwrap();
+    let book = |title: &str| json!({"title": title, "pages": 1});
+    let cases = [
+        ("created", "commit", vec![("create", "n1", book("New"))], Some(("match", "none"))),
+        // The update leaves the row as committed, so it is the write to check.
+        (
+            "updated",
+            "commit",
+            vec![("create", "n2", book("New")), ("update", "n2", json!({"pages": 2})), ("delete", "b2", json!({}))],
+            Some(("match", "none")),
+        ),
+        (
+            "counted",
+            "commit",
+            vec![("increment", "b1", json!({"column": "pages", "value": 1}))],
+            Some(("match", "none")),
+        ),
+        ("upserted", "commit", vec![("upsert", "n5", book("New"))], Some(("match", "none"))),
+        ("corrupt", "commit", vec![("create", "altered", book("Sent"))], Some(("mismatch", "none"))),
+        ("bulk", "commit", vec![("bulkCreate", "", json!([{"$id": "n3", "title": "New"}]))], Some(("skipped", "bulk"))),
+        // A bulk write that lists its rows leaves the others to check.
+        (
+            "beside",
+            "commit",
+            vec![("create", "n6", book("New")), ("bulkCreate", "", json!([{"$id": "n7", "title": "New"}]))],
+            Some(("match", "none")),
+        ),
+        (
+            "over",
+            "commit",
+            vec![("create", "n8", book("New")), ("bulkUpsert", "", json!([{"$id": "n8", "title": "Newer"}]))],
+            Some(("skipped", "bulk")),
+        ),
+        ("undone", "rollback", vec![("create", "n4", book("New"))], None),
+    ];
+    let mut checked = 0;
+    for (id, finish, operations, outcome) in cases {
+        let fields = [
+            ("status", Value::from("pending")),
+            ("operations", Value::Int(operations.len() as i64)),
+            ("type", Value::from("legacy")),
+        ];
+        let staged = db.create_document("transactions", support::document(id, &[], &fields));
+        let staged = db.authorization().skip(staged).await.unwrap();
+        let sequence = utopia_database::value::to_text(staged.sequence().unwrap());
+        for (n, (action, row, data)) in operations.iter().enumerate() {
+            let mut fields = vec![
+                ("transactionInternalId", Value::from(sequence.as_str())),
+                ("databaseInternalId", Value::from(seeded.legacy.as_str())),
+                ("collectionInternalId", Value::from(collection)),
+                ("action", Value::from(*action)),
+                ("data", Value::from(data.to_string().as_str())),
+            ];
+            if !row.is_empty() {
+                fields.push(("documentId", Value::from(*row)));
+            }
+            let log = support::document(&format!("{id}-{n}"), &[], &fields);
+            db.authorization().skip(db.create_document("transactionLogs", log)).await.unwrap();
+        }
+        let before = outcome.map(|(word, reason)| count_outcomes(&telemetry, "updateTransaction", word, reason));
+        let body = json!({finish: true}).to_string();
+        let request = format!(
+            "PATCH /v1/tablesdb/transactions/{id} HTTP/1.1\r\nHost: localhost\r\nX-Appwrite-Project: p1\r\nX-Appwrite-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).await.unwrap();
+        assert!(answer.starts_with(b"HTTP/1.1 200"), "{id}: {}", String::from_utf8_lossy(&answer));
+        if let (Some((word, reason)), Some(before)) = (outcome, before) {
+            checked += 1;
+            utopia_async::timeout(Duration::from_secs(5), async {
+                while count_outcomes(&telemetry, "updateTransaction", word, reason) == before {
+                    utopia_async::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap_or_else(|_| {
+                let recorded = telemetry.points(Kind::Counter, "databases.creates.readback").unwrap_or_default();
+                let recorded: Vec<_> = recorded.iter().map(|p| &p.attributes).collect();
+                panic!("{id}: no {word} {reason} in {recorded:?}")
+            });
+        } else {
+            utopia_async::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(points("databases.creates.eligible"), checked, "{id}");
+        assert_eq!(points("databases.creates.readback"), checked, "{id}");
+    }
+    stop.send(()).unwrap();
+    server.await.unwrap().unwrap();
+    support::remove_databases(test);
+}
+
 // A correct foreign key alone cannot prove the nested write was stored.
 #[utopia_async::test]
 async fn readback_checks_the_child_even_after_the_parent_changes() {
@@ -429,7 +604,9 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
             let delete = format!("DELETE FROM {table} WHERE _uid = 'gone'");
             assert_eq!(sql.raw_mutation(&delete, Default::default()).await.unwrap(), 1);
         }
-        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+        let (found, detail) = snapshot.unwrap().diagnose().await.unwrap();
+        assert_eq!(found, verdict);
+        assert_eq!(detail.map(|detail| detail.is_linked()), (verdict == Verdict::Mismatch).then_some(true));
     }
     // A link by ID writes only the parent. Under nested sampling this
     // must produce a skipped sample even though the linked row exists.
@@ -486,6 +663,7 @@ async fn permission_change_with_preserved_date_is_a_mismatch() {
         result.unwrap();
         let original = db.get_document(table, id, vec![], false).await.unwrap();
         match verdict {
+            Verdict::DriftPreserved => unreachable!("insert snapshots have no locked grant pre-image"),
             Verdict::Match => {}
             Verdict::Mismatch if id == "dates" => {
                 let edit = format!(

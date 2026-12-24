@@ -10,6 +10,7 @@ publish = false
 [features]
 default = ["core"]
 account = ["dep:appwrite-account"]
+avatars = ["dep:appwrite-avatars"]
 console = ["dep:appwrite-console"]
 core = ["dep:appwrite-core"]
 databases = ["dep:appwrite-databases"]
@@ -17,12 +18,18 @@ functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
 locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
+notifications = ["dep:appwrite-notifications"]
+ping = ["dep:appwrite-ping"]
+presences = ["dep:appwrite-presences"]
+projects = ["dep:appwrite-projects"]
 proxy = ["dep:appwrite-proxy"]
 reviews = ["dep:appwrite-reviews"]
+s3 = ["dep:appwrite-s3"]
 sites = ["dep:appwrite-sites"]
 storage = ["dep:appwrite-storage"]
 teams = ["dep:appwrite-teams"]
 users = ["dep:appwrite-users"]
+vcs = ["dep:appwrite-vcs"]
 worker = ["dep:appwrite-worker"]
 php-std = ["dep:php-std"]
 task-stats-resources = ["dep:task-stats-resources"]
@@ -84,6 +91,7 @@ utopia-storage-telemetry = ["utopia-storage", "utopia-storage/telemetry"]
 
 [dependencies]
 appwrite-account = { workspace = true, optional = true }
+appwrite-avatars = { workspace = true, optional = true }
 appwrite-console = { workspace = true, optional = true }
 appwrite-core = { workspace = true, optional = true }
 appwrite-databases = { workspace = true, optional = true }
@@ -91,12 +99,18 @@ appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
 appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
+appwrite-notifications = { workspace = true, optional = true }
+appwrite-ping = { workspace = true, optional = true }
+appwrite-presences = { workspace = true, optional = true }
+appwrite-projects = { workspace = true, optional = true }
 appwrite-proxy = { workspace = true, optional = true }
 appwrite-reviews = { workspace = true, optional = true }
+appwrite-s3 = { workspace = true, optional = true }
 appwrite-sites = { workspace = true, optional = true }
 appwrite-storage = { workspace = true, optional = true }
 appwrite-teams = { workspace = true, optional = true }
 appwrite-users = { workspace = true, optional = true }
+appwrite-vcs = { workspace = true, optional = true }
 appwrite-worker = { path = "../worker", optional = true }
 php-std = { workspace = true, optional = true, default-features = true }
 task-stats-resources = { path = "../../../apps/task-stats-resources", optional = true }

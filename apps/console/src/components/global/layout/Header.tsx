@@ -98,7 +98,7 @@ import { ANALYTICS_PRODUCT_ICON as AnalyticsIcon } from '@/lib/analytics/product
 import { SANDBOXES_PRODUCT_ICON as SandboxesIcon } from '@/lib/sandboxes/product-icon'
 import { useAnalytics } from '@/hooks/use-analytics'
 import {
-  UPGRADE_ENTRY_TEST,
+  UPGRADE_COLUMN_TEST,
   claimAbTestExposure,
   useAbTestVariant,
 } from '@/lib/ab-tests'
@@ -865,7 +865,7 @@ export function ConsoleHeader({
     (organizationPlan?.price ?? 0) === 0
   // The upgrade experiment tests the plan usage column on the projects list
   // against this button, for Free organizations whose members see billing.
-  const upgradeVariant = useAbTestVariant(UPGRADE_ENTRY_TEST, accountId)
+  const upgradeVariant = useAbTestVariant(UPGRADE_COLUMN_TEST, accountId)
   const inUpgradeExperiment =
     !!showUpgradeButton &&
     !!accountId &&
@@ -877,11 +877,11 @@ export function ConsoleHeader({
     (!inUpgradeExperiment || getUpgradeEntryPoints(upgradeVariant).header)
   const { track } = useAnalytics()
   useEffect(() => {
-    if (!inUpgradeExperiment || !claimAbTestExposure(UPGRADE_ENTRY_TEST)) return
+    if (!inUpgradeExperiment || !claimAbTestExposure(UPGRADE_COLUMN_TEST)) return
     // Plausible groups custom events by `action`, not by name.
     track('Experiment Exposed', {
       action: 'experiment-exposed',
-      experiment: UPGRADE_ENTRY_TEST.id,
+      experiment: UPGRADE_COLUMN_TEST.id,
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
@@ -2299,9 +2299,10 @@ export function ConsoleHeader({
                     )}
                   </div>
 
-                  {/* Same rule as the header Upgrade button; this one stays
-                      reachable when the header hides it on narrow screens. */}
-                  {showHeaderUpgrade && (
+                  {/* Every Free organization has this one, in either variant
+                      of the upgrade experiment: it stays reachable when the
+                      header button is hidden, by the test or a narrow screen. */}
+                  {showUpgradeButton && (
                     <div className="px-2 pb-2 pt-1">
                       <DropdownMenuItem
                         asChild

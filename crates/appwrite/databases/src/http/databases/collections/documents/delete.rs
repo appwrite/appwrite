@@ -86,6 +86,7 @@ pub(crate) async fn delete(
     document_id: String,
     transaction_id: Option<String>,
 ) -> Result<Response> {
+    let timestamp = context.request_timestamp()?;
     let db = context.db()?;
     let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
     let databases_db = write::open_write_database(context, &parents.database).await?;
@@ -97,7 +98,6 @@ pub(crate) async fn delete(
     databases_db.add_hook(Hook::decorator(metadata))?;
 
     if let Some(transaction_id) = &transaction_id {
-        write::parse_timestamp(context.write_timestamp_header())?;
         let transaction = staging::transaction(context, &db, transaction_id).await?;
         let known = staging::known(&db, &transaction).await?;
         if staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?.is_empty() {
@@ -123,7 +123,6 @@ pub(crate) async fn delete(
     let recorder = Arc::new(RelatedUpdates::default());
     let hook = recorder.hook();
     databases_db.add_hook(hook.clone())?;
-    let timestamp = write::parse_timestamp(context.write_timestamp_header())?;
     let delete =
         databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id));
     let deleted = crate::receipt::record_with_commit(
@@ -133,7 +132,7 @@ pub(crate) async fn delete(
         delete,
         |_| None,
         Some(document.id()),
-        |_| {},
+        |_, _| {},
     )
     .await;
     databases_db.remove_hook(&hook);
@@ -145,6 +144,9 @@ pub(crate) async fn delete(
         }
         if error.is_a(Kind::Restricted) {
             return Err(Error::new(pick(ErrorType::DocumentDeleteRestricted, ErrorType::RowDeleteRestricted)));
+        }
+        if write::lost_lock(&error) {
+            return Err(Error::contention(&error));
         }
         return Err(error.into());
     }

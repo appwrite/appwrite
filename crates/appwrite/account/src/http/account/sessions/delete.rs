@@ -43,6 +43,7 @@ pub const ROUTE: Route = route!(
 /// is left with no active session, and the session cookies are deleted when
 /// the request carries this session's secret.
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    context.request_timestamp()?;
     let session_id = match params.session_id {
         Some(id) if id == "current" => context.session().map(|current| current.id.clone()),
         id => id,
@@ -54,6 +55,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(Error::new(ErrorType::UserSessionNotFound));
     };
     let db = context.db()?;
+    context.commit();
     db.delete_document("sessions", &session.id).await?;
 
     let device_id = session.document.string_or_empty("deviceId");

@@ -6,12 +6,14 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
 use php_std::json::Flags;
 use utopia_database::database::BATCH_SIZE;
+use utopia_database::database::readback::{Snapshot, capture, capture_create, capture_update, capture_update_row};
 use utopia_database::value::{ArrayKey, Str};
 use utopia_database::{Array, Database, Document, Kind, PermissionType, Query, Value};
 
@@ -22,6 +24,7 @@ use appwrite_core::{Error, ErrorType, Result};
 use crate::Api;
 use crate::api::Parents;
 use crate::transaction::{fields, text};
+use crate::unported::Unported;
 use crate::write::{database_context_of, has_operator};
 
 /// What `stripResponseMetadata()` removes from a staged document.
@@ -132,6 +135,36 @@ pub(crate) struct Plan {
 impl Plan {
     pub fn needs_upserts(&self) -> bool {
         self.operations.iter().any(|op| matches!(op.action, Action::Upsert | Action::BulkUpsert(_)))
+    }
+
+    /// The operation whose row is read back after the commit: a random one of the single writes
+    /// that leave their row as the transaction commits it. Bulk writes and deletes have none.
+    pub fn readback(&self) -> Option<usize> {
+        let mut written = HashSet::new();
+        let mut bulk = HashSet::new();
+        let mut last = Vec::new();
+        for (index, operation) in self.operations.iter().enumerate().rev() {
+            if let Action::BulkCreate(documents) | Action::BulkUpsert(documents) = &operation.action {
+                written.extend(documents.iter().map(|document| (operation.collection, document.id())));
+            } else if operation.action.bulk() {
+                // Its queries may match any row of the collection written before it.
+                bulk.insert(operation.collection);
+            } else if written.insert((operation.collection, operation.document_id.as_str()))
+                && !bulk.contains(&operation.collection)
+                && !matches!(operation.action, Action::Delete)
+            {
+                last.push(index);
+            }
+        }
+        let random = RandomState::new().hash_one(last.len()) as usize;
+        last.get(random.checked_rem(last.len())?).copied()
+    }
+
+    /// The table and ID of the row `operation` creates or upserts.
+    pub fn created(&self, operation: usize) -> Option<(&str, &str)> {
+        let operation = &self.operations[operation];
+        matches!(operation.action, Action::Create | Action::Upsert)
+            .then(|| (self.collections[operation.collection].table.as_str(), operation.document_id.as_str()))
     }
 }
 
@@ -278,6 +311,22 @@ pub(crate) async fn plan(db: &Database, api: Api, logs: &[Document]) -> Result<O
     Ok(Some(Plan { database, collections: collections.into_iter().map(|(_, parents)| parents).collect(), operations }))
 }
 
+/// Why [`plan`] declines `logs`: staged updates or upserts that set permissions, single or in bulk,
+/// are told apart.
+pub(crate) fn refused(logs: &[Document]) -> Unported {
+    let sets = |row: Array| row.get_str("$permissions").is_some();
+    let permissions = |log: &Document| {
+        let Some(data) = log.get("data").and_then(fields) else { return false };
+        match text(log.get("action")).as_str() {
+            "update" | "upsert" => sets(data),
+            "bulkUpsert" => data.values().filter_map(fields).any(sets),
+            "bulkUpdate" => data.get_str("data").and_then(fields).is_some_and(sets),
+            _ => false,
+        }
+    };
+    if logs.iter().any(permissions) { Unported::TransactionPermissions } else { Unported::Transaction }
+}
+
 /// The document of `collection` whose `$sequence` is `sequence`, read without authorization.
 async fn find(db: &Database, collection: &str, sequence: &str) -> Result<Document> {
     let queries = vec![Query::equal("$sequence", [sequence.to_owned()]), Query::limit(1)];
@@ -328,6 +377,8 @@ fn check_timestamp(old: &Document, staged: &DateTime) -> utopia_database::Result
 pub(crate) struct Replayed {
     pub writes: i64,
     events: Vec<(usize, Option<Document>)>,
+    /// The row to read back, as the committed attempt wrote it.
+    pub snapshot: Option<Snapshot>,
 }
 
 /// A replay that failed: the error, and the document it was working on.
@@ -337,8 +388,54 @@ pub(crate) struct Failure<'a> {
     missing_field: bool,
 }
 
-/// The operations of the plan, in one transaction as the caller.
-pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Result<Replayed, Failure<'a>> {
+impl Failure<'_> {
+    /// Whether the commit's result is unknown.
+    pub fn unconfirmed(&self) -> bool {
+        std::iter::successors(Some(&*self.error), |error| error.previous()).any(|e| e.kind() == Kind::Unconfirmed)
+    }
+}
+
+/// Run an upsert, or the create of the row `create` names. With a `slot`, keep the image it wrote
+/// there.
+async fn insert(
+    slot: Option<&mut Option<Snapshot>>,
+    write: impl Future<Output = utopia_database::Result<Document>>,
+    create: Option<(&str, &str)>,
+) -> utopia_database::Result<Document> {
+    let Some(slot) = slot else { return write.await };
+    let write = Box::pin(write);
+    let (result, snapshot) = match create {
+        Some((table, id)) => capture_create(table, id, write).await,
+        None => capture(write).await,
+    };
+    *slot = snapshot;
+    result
+}
+
+/// Run an update. With a `slot`, keep the image it wrote and the row it locked there.
+async fn update(
+    slot: Option<&mut Option<Snapshot>>,
+    write: impl Future<Output = utopia_database::Result<Document>>,
+    row: Option<(&str, &str)>,
+) -> utopia_database::Result<Document> {
+    let Some(slot) = slot else { return write.await };
+    let write = Box::pin(write);
+    let (result, snapshot) = match row {
+        Some((table, id)) => capture_update_row(table, id, write).await,
+        None => capture_update(write).await,
+    };
+    *slot = snapshot;
+    result
+}
+
+/// The operations of the plan, in one transaction as the caller. `readback` is the operation
+/// whose row is kept to be read back.
+pub(crate) async fn replay<'a>(
+    db: &Database,
+    api: Api,
+    plan: &'a Plan,
+    readback: Option<usize>,
+) -> std::result::Result<Replayed, Failure<'a>> {
     let current = AtomicUsize::new(usize::MAX);
     let missing_field = AtomicBool::new(false);
     let keep_documents = plan.needs_upserts();
@@ -352,6 +449,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                 let mut state = ReplayState::new();
                 let mut events = Vec::with_capacity(plan.operations.len());
                 let mut writes = 0;
+                let mut snapshot = None;
                 for (index, operation) in plan.operations.iter().enumerate() {
                     current.store(index, Ordering::Relaxed);
                     let table = &plan.collections[operation.collection].table;
@@ -361,6 +459,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                     let dependent = prior.is_some();
                     let stamp = (!dependent || matches!(operation.action, Action::Create))
                         .then(|| operation.created_at.clone());
+                    let slot = (readback == Some(index)).then_some(&mut snapshot);
                     let written = match &operation.action {
                         Action::BulkCreate(documents) | Action::BulkUpsert(documents) => {
                             let upsert = matches!(operation.action, Action::BulkUpsert(_));
@@ -411,11 +510,13 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                         }
                         Action::Create => {
                             let create = db.create_document(table, operation.document(None)?);
-                            db.with_request_timestamp(stamp, create).await?
+                            insert(slot, db.with_request_timestamp(stamp, create), Some((table.as_str(), id))).await?
                         }
                         Action::Update => {
-                            let update = db.update_document(table, id, operation.document(None)?);
-                            let document = db.with_request_timestamp(stamp, update).await?;
+                            let write = db.update_document(table, id, operation.document(None)?);
+                            // As a single PATCH does, compare the grant rows of a table's row too.
+                            let row = (api == Api::Tables).then_some((table.as_str(), id));
+                            let document = update(slot, db.with_request_timestamp(stamp, write), row).await?;
                             if document.is_empty() && !dependent {
                                 return Err(utopia_database::Error::new(Kind::NotFound, ""));
                             }
@@ -423,7 +524,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                         }
                         Action::Upsert => {
                             let upsert = db.upsert_document(table, operation.document(prior)?);
-                            db.with_request_timestamp(stamp, upsert).await?
+                            insert(slot, db.with_request_timestamp(stamp, upsert), None).await?
                         }
                         Action::Change { increase, attribute, value, bound } => {
                             let change = async {
@@ -435,7 +536,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                                         .await
                                 }
                             };
-                            let result = db.with_request_timestamp(stamp, change).await;
+                            let result = update(slot, db.with_request_timestamp(stamp, change), None).await;
                             // Both the field and the document can be missing. Check visibility as
                             // the caller while earlier operations are still in the transaction.
                             if result.as_ref().is_err_and(|e| e.is_a(Kind::NotFound))
@@ -464,7 +565,7 @@ pub(crate) async fn replay<'a>(db: &Database, plan: &'a Plan) -> std::result::Re
                     writes += 1;
                     events.push((index, None));
                 }
-                Ok(Replayed { writes, events })
+                Ok(Replayed { writes, events, snapshot })
             }
         })
         .await;
@@ -599,6 +700,7 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
             payload,
             sensitive: Vec::new(),
             database: Some(Box::new(database_context_of(parents, &parents.collection))),
+            bucket: None,
         });
     }
     emissions
