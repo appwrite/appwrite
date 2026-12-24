@@ -1,0 +1,10 @@
+{
+    "name": "utopia-php/svg-benchmark",
+    "description": "The PHP sanitizers utopia-svg is compared with.",
+    "license": "BSD-3-Clause",
+    "require": {
+        "enshrined/svg-sanitize": "1.1.1",
+        "mathiasreker/php-svg-optimizer": "10.0.3",
+        "rhukster/dom-sanitizer": "1.0.22"
+    }
+}
