@@ -355,6 +355,12 @@ test.describe('runtime lifecycle banner (mocked API)', () => {
       .filter({ hasText: 'Runtime reaching end of life' })
     await expect(banner).toBeVisible({ timeout: 30_000 })
     await expect(banner).toContainText('node-22 reaches its end of life on')
+    await expect(
+      banner.getByRole('link', { name: 'Change runtime' }),
+    ).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/functions/${FUNCTION_ID}/settings/runtime`,
+    )
     if (process.env.RUNTIME_BANNER_SCREENSHOT) {
       // Let the loading splash fade before capturing.
       await page.waitForTimeout(2_000)
