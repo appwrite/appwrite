@@ -155,6 +155,8 @@ pub struct Served<'a> {
     pub pool_wait: Duration,
     /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
     pub forwarded: Option<&'a str>,
+    /// Why this process declined it, when PHP never answered it.
+    pub undelivered: Option<&'a crate::fallback::Undelivered>,
     /// The kinds of credential it carried ([`auth_scheme`]).
     pub auth: &'a str,
 }
@@ -534,6 +536,8 @@ pub fn log_if_slow(
         user_memberships = user.memberships,
         status = served.status,
         forwarded = served.forwarded.unwrap_or(""),
+        undelivered = served.undelivered.map(|undelivered| undelivered.reason.as_str()),
+        undelivered_kind = served.undelivered.map(|undelivered| undelivered.kind),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
@@ -1149,6 +1153,7 @@ mod tests {
             duration: Duration::from_millis(30),
             pool_wait: Duration::ZERO,
             forwarded: None,
+            undelivered: None,
             auth: "none",
         }
     }
@@ -1184,8 +1189,8 @@ mod tests {
         assert!(!within_budget(&logged, 8, 10));
     }
 
-    /// What [`log_refused`] writes for an answer with `status` and `error`.
-    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+    /// What `log` writes.
+    fn written(log: impl FnOnce()) -> String {
         #[derive(Clone, Default)]
         struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
         impl std::io::Write for Log {
@@ -1197,15 +1202,35 @@ mod tests {
                 Ok(())
             }
         }
-        let log = Log::default();
-        let writer = log.clone();
+        let lines = Log::default();
+        let writer = lines.clone();
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
-        tracing::subscriber::with_default(subscriber, || {
+        tracing::subscriber::with_default(subscriber, log);
+        let logged = lines.0.lock().unwrap().clone();
+        String::from_utf8(logged).unwrap()
+    }
+
+    /// What [`log_refused`] writes for an answer with `status` and `error`.
+    fn refusal_line(status: u16, error: Option<&'static str>, forwarded: Option<&str>) -> String {
+        written(|| {
             let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
             log_refused(&served, "p1", "default", error.map(ErrorKind), None);
-        });
-        let logged = log.0.lock().unwrap().clone();
-        String::from_utf8(logged).unwrap()
+        })
+    }
+
+    #[test]
+    fn a_slow_request_php_never_answered_says_why() {
+        let undelivered = crate::fallback::Undelivered { reason: "poolWait".into(), kind: "unconfirmed" };
+        let line = |undelivered| {
+            let served = Served { status: 503, undelivered, ..served(Some("/v1/account")) };
+            let (user, pools) = (UserSize::default(), utopia_pools::Timings::default());
+            written(|| log_if_slow(Duration::from_millis(1), &served, "p1", "default", &user, &pools))
+        };
+        let failed = line(Some(&undelivered));
+        let why = " status=503 forwarded=\"\" undelivered=\"poolWait\" undelivered_kind=\"unconfirmed\" total_ms=30 ";
+        assert!(failed.contains(why), "{failed}");
+        let answered = line(None);
+        assert!(answered.contains(" status=503 forwarded=\"\" total_ms=30 "), "{answered}");
     }
 
     #[test]
