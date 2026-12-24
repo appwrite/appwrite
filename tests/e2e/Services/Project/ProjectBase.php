@@ -4376,6 +4376,42 @@ trait ProjectBase
         }
     }
 
+    public function testPolicyRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            'account-devices' => ['enabled' => true],
+            'deny-aliased-email' => ['enabled' => false],
+            'deny-corporate-email' => ['enabled' => false],
+            'deny-disposable-email' => ['enabled' => false],
+            'deny-free-email' => ['enabled' => false],
+            'deny-realtime-guests' => ['enabled' => false],
+            'membership-privacy' => ['userName' => true],
+            'mfa-factors' => ['totp' => true],
+            'passkey' => ['rpId' => ''],
+            'password-dictionary' => ['enabled' => false],
+            'password-history' => ['total' => null],
+            'password-personal-data' => ['enabled' => false],
+            'password-pwned' => ['enabled' => true],
+            'password-rotation' => ['enabled' => false],
+            'password-strength' => ['min' => 8],
+            'session-alert' => ['enabled' => false],
+            'session-duration' => ['duration' => 31536000],
+            'session-invalidation' => ['enabled' => true],
+            'session-limit' => ['total' => 10],
+            'user-limit' => ['total' => null],
+        ] as $policy => $params) {
+            $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
+            $this->assertSame(200, $response['headers']['status-code'], $policy);
+            $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $policy);
+        }
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
