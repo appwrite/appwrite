@@ -164,7 +164,12 @@ class Create extends CollectionAction
             ));
         } catch (\Throwable $e) {
             // The collection stays: one that already existed belongs to another document
-            $dbForProject->deleteDocument($databaseKey, $collection->getId());
+            try {
+                $dbForProject->deleteDocument($databaseKey, $collection->getId());
+            } catch (\Throwable) {
+                // Ignore cleanup errors for document deletion
+            }
+
             throw $this->failure($e, $collectionId);
         }
 
