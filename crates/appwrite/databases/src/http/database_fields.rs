@@ -70,13 +70,9 @@ pub(super) enum Field {
     ProjectKey,
     NewKey,
     RequiredFlag,
-    BooleanDefault { optional: bool },
     RelationshipType,
     OnDelete { create: bool, nullable: bool },
     SpatialDefault(&'static str),
-    FloatValue { optional: bool, example: &'static str },
-    Int64Value { optional: bool, example: &'static str },
-    DatetimeDefault { optional: bool },
     EnumElements { create: bool },
     EnumDefault { optional: bool },
     FormattedDefault { format: Format, optional: bool },
@@ -192,10 +188,6 @@ impl Parameter for Field {
                 };
                 json!({"validator": validator, "default": null, "optional": optional, "nullable": true, "example": example})
             }
-            Self::DatetimeDefault { optional } => json!({
-                "validator": "ProjectDatetime", "default": null, "optional": optional, "nullable": true,
-                "injections": ["dbForProject"], "example": "2020-10-15T06:38:00.000+00:00",
-            }),
             Self::EnumElements { create } => json!({
                 "validator": "Text", "max": utopia_database::database::LENGTH_KEY, "arrayMax": LIMIT_ARRAY_PARAMS_SIZE,
                 "default": if *create { json!([]) } else { Value::Null }, "example": r#"["active","inactive"]"#,
@@ -204,12 +196,6 @@ impl Parameter for Field {
                 "validator": "Text", "max": 0, "default": null, "optional": optional, "nullable": true, "example": "active",
             }),
             Self::RequiredFlag => json!({"validator":"Boolean","default":null,"loose":false}),
-            Self::FloatValue { optional, example } => json!({
-                "validator":"Float","default":null,"nullable":true,"optional":optional,"example":example,
-            }),
-            Self::Int64Value { optional, example } => json!({
-                "validator":"Int64","default":null,"nullable":true,"optional":optional,"example":example,
-            }),
             Self::RelationshipType => {
                 use utopia_database::relationship::RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
                 let values = [OneToOne, ManyToOne, ManyToMany, OneToMany].map(|kind| kind.as_str());
@@ -225,9 +211,6 @@ impl Parameter for Field {
             }
             Self::SpatialDefault(kind) => json!({
                 "validator":kind,"default":null,"nullable":true,"optional":true,
-            }),
-            Self::BooleanDefault { optional } => json!({
-                "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,
             }),
             Self::NewKey => json!({
                 "validator":"Key","default":null,"optional":true,"nullable":true,"injections":["dbForProject"],
@@ -358,13 +341,115 @@ impl Input for TextDefault {
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
         use utopia_validators::object::{Nullable, Text};
-        let validator = Nullable(Text::with_min(0, 0));
-        let value = if self.0 {
-            context.optional(name, Value::Null, &validator)?
-        } else {
-            context.required(name, &validator)?
-        };
+        let value = sent(context, name, self.0, &Nullable(Text::with_min(0, 0)))?;
         Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// The value a column may leave out when `optional`, `null` then; otherwise it is sent, if only as `null`.
+fn sent(
+    context: &Context,
+    name: &str,
+    optional: bool,
+    validator: &dyn utopia_validators::object::Validator,
+) -> Result<Value> {
+    if optional { context.optional(name, Value::Null, validator) } else { context.required(name, validator) }
+}
+
+/// A whole number, whether it may be left out, and an example.
+pub(super) struct Int64(pub bool, pub &'static str);
+
+impl Parameter for Int64 {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator":"Int64","default":null,"nullable":true,"optional":self.0,"example":self.1,
+        })
+    }
+}
+
+impl Input for Int64 {
+    type Output = Option<php_std::value::Number>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<php_std::value::Number>> {
+        use utopia_validators::object::{Integer, Nullable};
+        let value = sent(context, name, self.0, &Nullable(Integer { loose: false, bits: 64, unsigned: false }))?;
+        Ok(value.as_i64().map(php_std::value::Number::Int))
+    }
+}
+
+/// [`Int64`] for a number with a fraction.
+pub(super) struct Float64(pub bool, pub &'static str);
+
+impl Parameter for Float64 {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator":"Float","default":null,"nullable":true,"optional":self.0,"example":self.1,
+        })
+    }
+}
+
+impl Input for Float64 {
+    type Output = Option<php_std::value::Number>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<php_std::value::Number>> {
+        use utopia_validators::object::{Float, Nullable};
+        let value = sent(context, name, self.0, &Nullable(Float { loose: false }))?;
+        Ok(value.as_f64().map(php_std::value::Number::Float))
+    }
+}
+
+/// The default of a boolean column, and whether it may be left out.
+pub(super) struct BooleanDefault(pub bool);
+
+impl Parameter for BooleanDefault {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":self.0,
+        })
+    }
+}
+
+impl Input for BooleanDefault {
+    type Output = utopia_database::Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<utopia_database::Value> {
+        use utopia_validators::object::{Boolean, Nullable};
+        let value = sent(context, name, self.0, &Nullable(Boolean::STRICT))?;
+        Ok(if value.is_null() {
+            utopia_database::Value::Null
+        } else {
+            utopia_database::Value::Bool(php_std::value::truthy(&value))
+        })
+    }
+}
+
+/// The default of a date column, within what the project's database holds, and whether it may be left out.
+pub(super) struct DatetimeDefault(pub bool);
+
+impl Parameter for DatetimeDefault {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator": "ProjectDatetime", "default": null, "optional":self.0, "nullable": true,
+            "injections": ["dbForProject"], "example": "2020-10-15T06:38:00.000+00:00",
+        })
+    }
+}
+
+impl Input for DatetimeDefault {
+    type Output = utopia_database::Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<utopia_database::Value> {
+        use utopia_database::validator::datetime::Datetime;
+        use utopia_validators::object::Nullable;
+        let db = context.db()?;
+        let limits = &db.profile().limits;
+        let value = sent(
+            context,
+            name,
+            self.0,
+            &Nullable(Datetime::between(limits.min_date_time.clone(), limits.max_date_time.clone())),
+        )?;
+        Ok(value.as_str().map_or(utopia_database::Value::Null, utopia_database::Value::from))
     }
 }
 

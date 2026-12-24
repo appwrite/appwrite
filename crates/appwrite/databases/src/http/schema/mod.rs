@@ -8,6 +8,7 @@ mod definitions;
 pub(super) mod indexes;
 mod job;
 mod model;
+pub(super) mod numbers;
 
 use super::database_fields::Field;
 use appwrite_core::database::LIMIT_COUNT;

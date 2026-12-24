@@ -6,10 +6,12 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules::{self, Payload};
 use appwrite_core::{Error, ErrorType, Result};
 use http::StatusCode;
-use utopia_database::attribute::{Patch, Update};
+use php_std::types::ArrayKey;
+use php_std::value::Number;
+use utopia_database::attribute::{Format, Patch, Update};
 use utopia_database::capability::Capability;
 use utopia_database::validator::index_dependency::IndexDependency;
-use utopia_database::value::{Array, list, to_text};
+use utopia_database::value::{Array, list, to_plain, to_text};
 use utopia_database::{Attribute, Database, Document, Kind, PermissionType, Query, Value};
 use utopia_http::Response;
 use utopia_validators::object::{Text, Validator};
@@ -18,7 +20,7 @@ use super::collections::{check_encrypted_size, check_encryption};
 use super::definitions::Owner;
 use super::indexes::{is_available, mark};
 use super::job::{Fields, Job, Operation};
-use super::{collection, database, model};
+use super::{collection, database, model, numbers};
 use crate::Api;
 use crate::unported::Unported;
 
@@ -54,12 +56,41 @@ pub(in crate::http) async fn create(
         }
     }
 
+    let filters = encrypt.then_some("encrypt").into_iter().collect();
+    let column =
+        Column { key, kind, size, required, default: text(default), array, format: None, filters, description };
+    add(context, api, database_id, group, column).await
+}
+
+/// What the document of a new column holds.
+pub(in crate::http) struct Column {
+    pub key: String,
+    pub kind: &'static str,
+    pub size: i64,
+    pub required: bool,
+    pub default: Value,
+    pub array: bool,
+    pub format: Option<Format>,
+    pub filters: Vec<&'static str>,
+    pub description: String,
+}
+
+pub(in crate::http) async fn add(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: &str,
+    group: &str,
+    new: Column,
+) -> Result<Response> {
+    let Column { key, kind, size, required, default, array, format, filters, description } = new;
     let db = context.db()?;
     let parent = database(&db, database_id, true).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
-    check_default(api, required, array, default.is_some())?;
+    check_default(api, required, array, &default)?;
+
+    let (format, options) = format.map(|format| (format.name, format.options)).unwrap_or_default();
 
     let mut column = owner.document(&key, &description, "processing");
     for (name, value) in [
@@ -67,11 +98,11 @@ pub(in crate::http) async fn create(
         ("size", Value::Int(size)),
         ("required", Value::Bool(required)),
         ("signed", Value::Bool(true)),
-        ("default", text(default)),
+        ("default", default),
         ("array", Value::Bool(array)),
-        ("format", Value::from("")),
-        ("formatOptions", Value::Array(Array::default())),
-        ("filters", list(encrypt.then(|| Value::from("encrypt")))),
+        ("format", Value::from(format.as_str())),
+        ("formatOptions", Value::Array(options)),
+        ("filters", list(filters.into_iter().map(Value::from))),
         ("options", Value::Array(Array::default())),
     ] {
         column.put(name, value);
@@ -105,7 +136,7 @@ pub(in crate::http) async fn create(
     }
     .publish(context)
     .await?;
-    let mut response = rules::json(&model::attribute(context, api, column)?)?;
+    let mut response = answer(context, api, column)?;
     response.set_status(StatusCode::ACCEPTED);
     Ok(response)
 }
@@ -126,9 +157,24 @@ async fn store(
     db.create_document("attributes", column).await
 }
 
-fn check_default(api: Api, required: bool, array: bool, default: bool) -> Result<()> {
+/// The column as written: PHP casts the bounds of a float (`\floatval()`), which a whole one stores as an integer.
+fn answer(context: &mut ActionContext<'_>, api: Api, mut column: Document) -> Result<Response> {
+    if column.string_or_empty("type") == "double" {
+        let mut options = column.array("formatOptions");
+        for name in ["min", "max"] {
+            if let Some(bound) = options.get_str(name) {
+                let bound = Value::Float(to_plain(bound).to_double());
+                options.set(ArrayKey::Str(name.into()), bound);
+            }
+        }
+        column.put("formatOptions", Value::Array(options));
+    }
+    rules::json(&model::attribute(context, api, column)?)
+}
+
+fn check_default(api: Api, required: bool, array: bool, default: &Value) -> Result<()> {
     let column = api.column();
-    let message = match (default, required, array) {
+    let message = match (!matches!(default, Value::Null), required, array) {
         (true, true, _) => format!("Cannot set default value for required {column}"),
         (true, _, true) => format!("Cannot set default value for array {column}s"),
         _ => return Ok(()),
@@ -159,6 +205,31 @@ pub(in crate::http) async fn update(
     changes: Changes,
 ) -> Result<Response> {
     let Changes { kind, size, required, default, new_key, description } = changes;
+    let change = Change { kind, size, required, default: text(default), min: None, max: None, new_key, description };
+    self::change(context, api, database_id, group, key, change).await
+}
+
+/// [`Changes`] of a column of any type.
+pub(in crate::http) struct Change {
+    pub kind: &'static str,
+    pub size: Option<i64>,
+    pub required: bool,
+    pub default: Value,
+    pub min: Option<Number>,
+    pub max: Option<Number>,
+    pub new_key: Option<String>,
+    pub description: Option<String>,
+}
+
+pub(in crate::http) async fn change(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: &str,
+    group: &str,
+    key: &str,
+    change: Change,
+) -> Result<Response> {
+    let Change { kind, mut size, required, default, min, max, new_key, description } = change;
     let db = context.db()?;
     let parent = database(&db, database_id, true).await?;
     let doc = collection(&db, api, &parent, group).await?;
@@ -169,10 +240,10 @@ pub(in crate::http) async fn update(
     }
     // A string with a format (an email, an enum) has its own route.
     let formatted = kind == "string" && !column.string_or_empty("format").is_empty();
-    if column.string_or_empty("type") != kind || formatted {
+    if !is_type(&column.string_or_empty("type"), kind) || formatted {
         return Err(Error::with_params(api.column_type_invalid(), &[key]));
     }
-    check_default(api, required, column.get("array").is_some_and(Value::truthy), default.is_some())?;
+    check_default(api, required, column.get("array").is_some_and(Value::truthy), &default)?;
     if let Some(size) = size
         && column.strings("filters").iter().any(|filter| filter == "encrypt")
     {
@@ -180,13 +251,19 @@ pub(in crate::http) async fn update(
     }
 
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
+    let range = numbers::range(api, &column, min, max, &default)?;
+    if let Some(widened) = range.as_ref().and_then(|range| range.size) {
+        size = Some(widened);
+    }
+    let format = range.map(|range| range.format);
     // PHP reads the key "0" as none.
     let new_key = new_key.filter(|new_key| new_key != "0");
     context.commit();
     let update = Update {
         size,
         required: Some(required),
-        default: Patch::Set(text(default.clone())),
+        default: Patch::Set(default.clone()),
+        format: format.clone().map_or(Patch::Unchanged, |format| Patch::Set(Some(format))),
         key: new_key.clone(),
         ..Default::default()
     };
@@ -205,7 +282,10 @@ pub(in crate::http) async fn update(
     })?;
 
     let mut changed = Document::empty();
-    changed.put("default", text(default));
+    changed.put("default", default);
+    if let Some(format) = format {
+        changed.put("formatOptions", Value::Array(format.options));
+    }
     changed.put("required", Value::Bool(required));
     if let Some(description) = description {
         changed.put("description", Value::from(description.as_str()));
@@ -230,7 +310,12 @@ pub(in crate::http) async fn update(
     owner.event(context, database_id);
     context.event_param("attributeId", column.id());
     context.event_param("columnId", column.id());
-    rules::json(&model::attribute(context, api, column)?)
+    answer(context, api, column)
+}
+
+/// `Attribute::sameType()`: a stored big integer has either of its names.
+fn is_type(stored: &str, kind: &str) -> bool {
+    stored == kind || (kind == "bigint" && stored == "biginteger")
 }
 
 /// Names the column by its new key in the indexes over it.

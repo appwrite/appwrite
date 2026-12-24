@@ -1,19 +1,21 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{DatetimeDefault, Required, UpdateDescription};
+use crate::http::schema::columns::Change;
+use crate::http::schema::{self, AttributeKey, NewKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID."),
-    param!("key", Field::ProjectKey, "Attribute Key."),
-    param!("required", Field::RequiredFlag, "Is attribute required?"),
-    param!("default", Field::DatetimeDefault { optional: false }, "Default value for attribute when not provided. Cannot be set when attribute is required."),
-    param!("newKey", Field::NewKey, "New attribute key."),
-    param!("description", Field::UpdateDescription, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    key: param!("key", AttributeKey, "Attribute Key."),
+    required: param!("required", Required, "Is attribute required?"),
+    default: param!("default", DatetimeDefault(false), "Default value for attribute when not provided. Cannot be set when attribute is required."),
+    new_key: param!("newKey", NewKey, "New attribute key."),
+    description: param!("description", UpdateDescription, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -34,5 +36,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "attributeDatetime")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.updateDatetimeColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key, required, default, new_key, description } = params;
+    let change = Change { kind: "datetime", size: None, min: None, max: None, required, default, new_key, description };
+    schema::columns::change(context, Api::Collections, &database_id, &collection_id, &key, change).await
+}
