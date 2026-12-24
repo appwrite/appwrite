@@ -10,6 +10,8 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Storage\Device;
+use Utopia\Storage\Device\DOSpaces;
+use Utopia\Storage\Device\Fallback;
 
 final class StorageTest extends TestCase
 {
@@ -205,6 +207,43 @@ final class StorageTest extends TestCase
         });
     }
 
+    public function testCodeFallbackCoversCodeOnly(): void
+    {
+        $environment = [
+            ...$this->environment('local', ''),
+            '_APP_CONNECTIONS_STORAGE' => 'dospaces://key:secret@host/files?region=fra1',
+            '_APP_CONNECTIONS_STORAGE_CODE' => '',
+            '_APP_CONNECTIONS_STORAGE_CODE_FALLBACK' => 'dospaces://key:secret@host/code?region=fra1',
+        ];
+
+        $this->withEnvironment($environment, function (): void {
+            foreach (['functions', 'sites', 'builds'] as $folder) {
+                $device = getDevice("/storage/{$folder}/app-project");
+
+                $this->assertInstanceOf(Fallback::class, $device);
+                $this->assertInstanceOf(DOSpaces::class, $device->getDevice());
+                $this->assertSame("/storage/{$folder}/app-project", $device->getRoot());
+            }
+
+            $this->assertInstanceOf(DOSpaces::class, getDevice('/storage/uploads/app-project'));
+            $this->assertInstanceOf(DOSpaces::class, getDevice('/storage/builds/app-project', 'dospaces://key:secret@host/other?region=fra1'));
+        });
+    }
+
+    public function testCodeFallbackRefusesLocalStorage(): void
+    {
+        $environment = [
+            ...$this->environment('local', ''),
+            '_APP_CONNECTIONS_STORAGE_CODE' => '',
+            '_APP_CONNECTIONS_STORAGE_CODE_FALLBACK' => 'dospaces://key:secret@host/code?region=fra1',
+        ];
+
+        $this->withEnvironment($environment, function (): void {
+            $this->expectExceptionMessage('_APP_CONNECTIONS_STORAGE_CODE_FALLBACK');
+            getDevice('/storage/builds/app-project');
+        });
+    }
+
     /**
      * @return iterable<string, array{array<string, string>, string}>
      */
@@ -216,6 +255,7 @@ final class StorageTest extends TestCase
         yield 'path-style shared connection' => [['_APP_STORAGE_S3_ENDPOINT' => 'http://storage.invalid', '_APP_CONNECTIONS_STORAGE' => 's3://key:secret@host/files?region=us-east-1', '_APP_CONNECTIONS_STORAGE_CODE' => ''], 'files'];
         yield 'code connection' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1'], 'code'];
         yield 'code connection beside S3 settings' => [['_APP_STORAGE_DEVICE' => 's3', '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1'], 'code'];
+        yield 'code connection with a fallback' => [['_APP_CONNECTIONS_STORAGE' => $files, '_APP_CONNECTIONS_STORAGE_CODE' => 'dospaces://key:secret@host/code?region=fra1', '_APP_CONNECTIONS_STORAGE_CODE_FALLBACK' => $files], 'code'];
         yield 'path-style code connection' => [['_APP_STORAGE_DEVICE' => 's3', '_APP_STORAGE_S3_ENDPOINT' => 'http://storage.invalid', '_APP_CONNECTIONS_STORAGE_CODE' => 's3://key:secret@host/code?region=us-east-1'], 'code'];
     }
 
