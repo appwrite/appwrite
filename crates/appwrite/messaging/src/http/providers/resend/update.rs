@@ -41,7 +41,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
 
     let mut provider = Revision::load(context, Kind::RESEND, &provider_id, name).await?;
     provider.set_options(Sender { from_name, from_email, reply_to_name, reply_to_email }.sent());
-    provider.set_credentials([("apiKey", text(api_key))]);
+    provider.replace_credentials("apiKey", text(api_key));
 
     provider.save(context, enabled).await
 }
