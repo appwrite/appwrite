@@ -6,7 +6,7 @@ description: "Appwrite vs Nhost: compare APIs, databases, auth, functions, and p
 date: 2026-12-15
 cover: /images/blog/appwrite-vs-nhost/cover.avif
 timeToRead: 9
-author: aishwari
+author: atharva
 category: comparisons
 featured: false
 unlisted: false
@@ -182,10 +182,6 @@ Choose Appwrite when:
 - You need **vector search or more than one data model**
 - You want an easy move from Nhost with a **built-in migration tool**
 
-# When Nhost can still make sense
-
-Nhost can fit teams that are committed to GraphQL, already know Hasura well, and only need Node.js functions. If you want more API options, more languages, or fewer services to manage, Appwrite is the stronger choice.
-
 # How to migrate from Nhost to Appwrite
 
 Appwrite has a built-in [Nhost migration](/docs/advanced/migrations/nhost) in the Console:
@@ -199,7 +195,7 @@ Appwrite has a built-in [Nhost migration](/docs/advanced/migrations/nhost) in th
 
 OAuth users need to sign in again after the move, and PostgreSQL-specific features such as advanced indexes and database functions are not migrated. Resource usage during the migration does not count toward your Appwrite Cloud usage.
 
-# Appwrite vs Nhost: the verdict
+# The verdict
 
 Nhost is a solid GraphQL backend, but it keeps you inside Hasura, Node.js, and a separate hosting provider. Appwrite gives you the same open-source, all-in-one start with more APIs, more languages, more databases, messaging, and hosting in one project.
 
