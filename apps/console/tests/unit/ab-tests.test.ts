@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import {
   AB_TESTS,
   HOME_HERO_TEST,
+  HOME_PRODUCTS_TEST,
   UPGRADE_COLUMN_TEST,
   claimAbTestExposure,
   getAbTestCookieExpiry,
@@ -176,6 +177,38 @@ describe('visitor tests', () => {
       'factory',
       'open-factory',
     ])
+  })
+
+  test('the homepage products test runs 30 days on guests, seven ways', () => {
+    const { startsAt, endsAt } = HOME_PRODUCTS_TEST
+    expect(HOME_PRODUCTS_TEST.unit).toBe('visitor')
+    expect(Date.parse(endsAt!) - Date.parse(startsAt!)).toBe(
+      30 * 24 * 60 * 60 * 1000,
+    )
+    // The report reads these ids from account prefs.
+    expect(HOME_PRODUCTS_TEST.id).toBe('home-products-2026-12')
+    expect(HOME_PRODUCTS_TEST.variants.map((variant) => variant.id)).toEqual([
+      'board',
+      'corners',
+      'stack',
+      'spines',
+      'anatomy',
+      'terminal',
+      'phone',
+    ])
+  })
+
+  test('two tests on one page pick apart, so neither skews the other', () => {
+    const pairs = new Map<string, number>()
+    for (let index = 0; index < 21_000; index++) {
+      const pair = `${pickAbTestVariant(HOME_HERO_TEST)}/${pickAbTestVariant(HOME_PRODUCTS_TEST)}`
+      pairs.set(pair, (pairs.get(pair) ?? 0) + 1)
+    }
+    expect(pairs.size).toBe(6 * 7)
+    for (const count of pairs.values()) {
+      expect(count).toBeGreaterThan(380)
+      expect(count).toBeLessThan(620)
+    }
   })
 
   test('every hero variant has a title in every language', () => {
