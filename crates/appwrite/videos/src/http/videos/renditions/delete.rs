@@ -18,7 +18,8 @@ pub const ROUTE: Route = route!(
     serve: Raw(action),
 );
 
-/// Refused while the worker is writing the rendition, but for one it left stuck.
+/// Refused while the worker is writing the rendition, but for one it left stuck. The row is
+/// checked again under its lock, so that the worker cannot claim it in between.
 async fn action(context: &mut Context) -> Result<Response> {
     let Params { video_id, rendition_id } = Params::read(context)?;
     let video = access::video(context, &video_id, false).await?;
@@ -27,19 +28,22 @@ async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
     let missing = ErrorType::VideoRenditionNotFound;
     let rendition = access::child(&db, &video, crate::RENDITIONS, &rendition_id, missing).await?;
-    let running = [status::STARTED, status::ENDED].iter().any(|status| is_text(&rendition, "status", status));
-    if running && rendition.datetime("$updatedAt").is_some_and(|updated| updated > access::stuck_before()) {
-        return Err(Error::new(ErrorType::VideoRenditionInProgress));
-    }
 
     context.commit();
-    let delete = access::without_lists(&db, db.delete_document(crate::RENDITIONS, rendition.id()));
-    if !db.authorization().skip(delete).await? {
-        return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove video rendition from DB"));
+    let stuck = access::stuck_before();
+    let deleted = access::delete_if(&db, crate::RENDITIONS, rendition.id(), |current| {
+        let running = [status::STARTED, status::ENDED].iter().any(|status| is_text(current, "status", status));
+        !running || current.datetime("$updatedAt").is_none_or(|updated| updated <= stuck)
+    })
+    .await?;
+    if !deleted {
+        access::child(&db, &video, crate::RENDITIONS, &rendition_id, missing).await?;
+        return Err(Error::new(ErrorType::VideoRenditionInProgress));
     }
+    // First: the row is gone, so a retry could not queue it.
+    jobs::clean(context, &rendition).await?;
     // The video's cached copy lists the rendition.
     db.purge_cached_document(VIDEOS, video.id()).await?;
-    jobs::clean(context, &rendition).await?;
     purge_segments(context, &video).await?;
 
     context.event_param("videoId", video.id());

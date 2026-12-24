@@ -41,9 +41,10 @@ async fn action(context: &mut Context) -> Result<Response> {
         access::child(&db, &video, crate::CAPTIONS, &caption_id, missing).await?;
         return Err(Error::new(ErrorType::VideoCaptionInProgress));
     }
+    // First: the row is gone, so a retry could not queue it.
+    jobs::clean(context, &caption).await?;
     // The video's cached copy lists its captions.
     db.purge_cached_document(VIDEOS, video.id()).await?;
-    jobs::clean(context, &caption).await?;
 
     context.event_param("videoId", video.id());
     context.event_param("captionId", caption.id());

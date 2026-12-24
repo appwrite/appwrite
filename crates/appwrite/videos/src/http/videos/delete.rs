@@ -51,9 +51,10 @@ async fn action(context: &mut Context) -> Result<Response> {
     if !deleted {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove video from DB"));
     }
+    // First: the row is gone, so a retry could not queue it.
+    jobs::clean(context, &video).await?;
     // Every cached copy, with and without its lists.
     db.purge_cached_document(VIDEOS, video.id()).await?;
-    jobs::clean(context, &video).await?;
 
     context.event_param("videoId", video.id());
     model::event_payload(context, &model::VIDEO, &video)?;
