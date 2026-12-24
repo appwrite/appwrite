@@ -776,6 +776,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// The `$id` of the organization a console route acts on, when the edition names it other than
+    /// CE does (in the path, or a param of its own): its keys authenticate and its members' roles
+    /// apply. An empty ID is no organization. `None`, the default, resolves CE's.
+    fn organization(&self, _context: &Context) -> Option<String> {
+        None
+    }
+
     /// The names `project`'s clients address it by: its session cookie, its device cookie and
     /// its callback scheme. CE's are [`ProjectNames::of`] the project's ID. An edition that
     /// serves a project under another one's ID (Cloud's environments, whose own ID is internal)

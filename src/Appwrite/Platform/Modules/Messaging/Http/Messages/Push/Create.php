@@ -204,7 +204,7 @@ class Create extends Action
 
             $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId);
             if ($file->isEmpty()) {
-                throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
+                throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
             }
 
             if (!\in_array($file->getAttribute('mimeType'), ['image/png', 'image/jpeg'])) {
