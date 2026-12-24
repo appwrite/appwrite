@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-appwrite-autohive-integration",
+    "href": "/blog/post/announcing-appwrite-autohive-integration",
+    "title": "Introducing the Appwrite integration for Autohive",
+    "description": "The Appwrite integration is now in the Autohive Marketplace, so your team's Autohive agents can work with your Appwrite projects and ask before changing data.",
+    "date": "2026-12-24",
+    "lastUpdated": "2026-12-24",
+    "timeToRead": 4,
+    "author": "aditya-oberai",
+    "category": "announcements, ai",
+    "featured": false,
+    "cover": "/images/blog/announcing-appwrite-autohive-integration/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-java-runtime",
     "href": "/blog/post/announcing-java-runtime",
     "title": "Announcing Java runtimes for Appwrite Functions on Cloud",

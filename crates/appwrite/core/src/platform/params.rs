@@ -368,6 +368,10 @@ impl<'a> ActionContext<'a> {
         self.0.mqtt_revoke(user_id).await;
     }
 
+    pub async fn mqtt_unsubscribe(&self, user_id: &str, topic_id: &str) {
+        self.0.mqtt_unsubscribe(user_id, topic_id).await;
+    }
+
     pub async fn delete_presences(&mut self, user: &User) {
         self.0.delete_presences(user).await;
     }
@@ -413,6 +417,10 @@ impl<'a> ActionContext<'a> {
 
     pub fn locale_languages(&self) -> Option<&[crate::locale::languages::Language]> {
         self.0.state.locale_languages.as_deref()
+    }
+
+    pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
+        &self.0.state.runtime_stages
     }
 
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
@@ -564,6 +572,21 @@ impl Input for ProjectUid {
 impl Parameter for ProjectUid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
+    }
+}
+
+/// A [`CustomId`] whose length depends on the project database adapter.
+pub struct ProjectCustomId;
+impl Input for ProjectCustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        context.required_str(name, &crate::validators::ProjectCustomId(db.max_uid_length()))
+    }
+}
+impl Parameter for ProjectCustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId", "injections": ["dbForProject"]})
     }
 }
 

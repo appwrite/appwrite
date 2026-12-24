@@ -78,6 +78,7 @@ pub struct State {
     pub(crate) continent_codes: Option<Vec<String>>,
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
+    pub(crate) runtime_stages: crate::runtimes::Stages,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
     pub(crate) console_variables: Option<crate::console::variables::Settings>,
@@ -328,6 +329,12 @@ impl State {
             Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
             None => Geo::embedded(),
         };
+        let runtime_stages = crate::runtimes::Stages::load(
+            &config.runtime_stages,
+            &config.asset("app/config/runtime-stages.json"),
+            &config.runtime_stages_overrides,
+        )
+        .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
@@ -378,6 +385,7 @@ impl State {
             eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
             continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
             locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
+            runtime_stages,
             locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
             organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
             avatars: crate::avatars::Catalogs::load(&config).await,

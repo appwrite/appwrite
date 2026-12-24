@@ -3,6 +3,9 @@
 
 mod support;
 
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -205,4 +208,78 @@ async fn an_edition_picks_the_platform_a_mail_is_sent_for() {
     let alert = &mails[2]["payload"];
     assert_eq!((&alert["template"], &alert["platform"]["platformName"]), (&json!("session-alert"), &json!("Brand")));
     remove_databases("account-brand");
+}
+
+/// Declines every request its action answered, after the action's writes.
+struct Late;
+
+impl Hooks for Late {
+    fn responding<'a>(&'a self, _context: &'a Context, response: &'a mut Response) -> BoxFuture<'a, ()> {
+        response.add(appwrite_core::unported::HEADER, "late");
+        Box::pin(async {})
+    }
+}
+
+/// Serves `{"php":true}` to every request and counts them.
+fn counting_php() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let served = Arc::new(AtomicUsize::new(0));
+    let counted = served.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream);
+            for line in reader.by_ref().lines() {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            counted.fetch_add(1, Ordering::SeqCst);
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\
+                connection: close\r\n\r\n{\"php\":true}";
+            reader.get_mut().write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    (endpoint, served)
+}
+
+#[utopia_async::test]
+async fn a_write_declined_after_it_started_is_not_handed_over() {
+    let pools = pools("account-late-decline").await;
+    seed(&pools, "{}").await;
+    let (endpoint, served) = counting_php();
+    let redis = fake_redis(Commands::default());
+    let platform =
+        platform_configured(&pools, Arc::new(Memory::new()), redis, None, "cloud", Arc::new(Late), |config| {
+            config.fallback = Some(endpoint);
+            config.smtp_host = "maildev".to_owned();
+        })
+        .await
+        .module(&appwrite_account::Account);
+
+    // A read is handed over, so the hook does decline.
+    let read = send_json(&platform, "GET", "/v1/account", &[ADA], None).await;
+    assert_eq!(read.body, json!({"php": true}));
+    assert_eq!(served.load(Ordering::SeqCst), 1);
+
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery"});
+    let sign_in = json!({"email": "neo@example.com", "password": "correct horse battery"});
+    let recovery = json!({"email": "neo@example.com", "url": "http://localhost/reset"});
+    let code = json!({"userId": "neo", "email": "neo@example.com"});
+    let name = json!({"name": "Ada L."});
+    for (method, path, headers, body, status) in [
+        ("POST", "/v1/account", vec![], Some(&account), 201),
+        ("POST", "/v1/account/sessions/email", vec![], Some(&sign_in), 201),
+        ("POST", "/v1/account/recovery", vec![], Some(&recovery), 201),
+        ("POST", "/v1/account/tokens/email", vec![], Some(&code), 201),
+        ("PATCH", "/v1/account/name", vec![ADA], Some(&name), 200),
+        ("DELETE", "/v1/account/sessions/current", vec![ADA], None, 204),
+    ] {
+        let answer = send_json(&platform, method, path, &headers, body).await;
+        assert_eq!(answer.status, status, "{method} {path}: {}", answer.body);
+        assert_ne!(answer.body, json!({"php": true}), "{method} {path}");
+        assert!(!answer.headers.contains_key(appwrite_core::unported::HEADER), "{method} {path}");
+        assert_eq!(served.load(Ordering::SeqCst), 1, "{method} {path}");
+    }
+    remove_databases("account-late-decline");
 }

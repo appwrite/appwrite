@@ -218,6 +218,7 @@ pub(crate) async fn change(
         Err(e) if e.is_a(Kind::Conflict) => {
             return Err(Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict)));
         }
+        Err(e) if write::lost_lock(&e) => return Err(Error::contention(&e)),
         Err(e) if e.is_a(Kind::NotFound) || e.is_a(Kind::Authorization) => {
             // Read as the caller so an unreadable record also looks missing.
             if store.get_document(table, &document_id, Vec::new(), false).await?.is_empty() {

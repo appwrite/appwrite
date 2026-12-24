@@ -224,6 +224,8 @@ error_types! {
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
     SubscriberNotFound => ("subscriber_not_found", 404, "Subscriber with the request ID could not be found."),
+    SubscriberAlreadyExists => ("subscriber_already_exists", 409, "Subscriber with the request ID already exists."),
+    TargetProviderInvalidType => ("target_provider_invalid_type", 400, "Target has an invalid provider type."),
     MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
@@ -255,6 +257,27 @@ pub static POOL_EXHAUSTED: CustomType = CustomType {
 /// ([`utopia_database::Kind::Unconfirmed`]): CE's `general_unknown`, 500, kept apart as
 /// [`POOL_EXHAUSTED`] is.
 pub static COMMIT_UNCONFIRMED: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The type of a request whose connection to the database was refused or closed
+/// ([`utopia_database::connection::is_unreachable`]): CE's `general_unknown`, 500, kept apart as
+/// [`POOL_EXHAUSTED`] is. Whether the request may have stored something is
+/// [`utopia_database::adapter::pool::may_have_applied`]'s to say.
+pub static UNREACHABLE: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
+
+/// The type of a write the database rolled back over a lock another writer held
+/// ([`utopia_database::Kind::Contention`], once the library's own tries are used up): CE's
+/// `general_unknown`, 500, kept apart as [`POOL_EXHAUSTED`] is.
+pub static CONTENTION: CustomType = CustomType {
     name: ErrorType::GeneralUnknown.name(),
     code: 500,
     description: ErrorType::GeneralUnknown.description(),
@@ -326,6 +349,16 @@ impl Error {
         Self::with_code(ErrorType::GeneralUnknown, message, 500)
     }
 
+    /// A write the database rolled back over a lock another writer held ([`CONTENTION`]),
+    /// logged under its own message. Whether something of the request was stored before is
+    /// [`utopia_database::adapter::pool::may_have_applied`]'s to say: a transaction that was
+    /// rolled back leaves it as it was.
+    #[track_caller]
+    pub fn contention(error: &utopia_database::Error) -> Self {
+        tracing::warn!(error = %error, "database write contention");
+        Self::with_code(ErrorType::Custom(&CONTENTION), error.to_string(), 500)
+    }
+
     /// The status code sent to clients.
     pub fn status(&self) -> u16 {
         if PUBLIC_CODES.contains(&self.code) { self.code } else { 500 }
@@ -341,13 +374,17 @@ impl Error {
     }
 
     /// The database failure an edition may answer with a type of its own
-    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`]).
+    /// ([`POOL_EXHAUSTED`], [`COMMIT_UNCONFIRMED`], [`UNREACHABLE`], [`CONTENTION`]).
     pub fn database_failure(&self) -> Option<DatabaseFailure> {
         let ErrorType::Custom(kind) = self.kind else { return None };
         if std::ptr::eq(kind, &POOL_EXHAUSTED) {
             Some(DatabaseFailure::PoolExhausted)
         } else if std::ptr::eq(kind, &COMMIT_UNCONFIRMED) {
             Some(DatabaseFailure::CommitUnconfirmed)
+        } else if std::ptr::eq(kind, &UNREACHABLE) {
+            Some(DatabaseFailure::Unreachable)
+        } else if std::ptr::eq(kind, &CONTENTION) {
+            Some(DatabaseFailure::Contention)
         } else {
             None
         }
@@ -378,6 +415,15 @@ impl From<utopia_database::Error> for Error {
             tracing::warn!(error = err.message(), "database pool exhausted");
             return Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), err.message().to_owned(), 500);
         }
+        // First: an unconfirmed commit carries the driver error that ended it, and stays one.
+        if err.is_a(Kind::Unconfirmed) {
+            tracing::error!(error = %err, "database commit unconfirmed");
+            return Error::with_code(ErrorType::Custom(&COMMIT_UNCONFIRMED), err.to_string(), 500);
+        }
+        if utopia_database::connection::is_unreachable(&err) {
+            tracing::error!(error = %err, "database error");
+            return Error::with_code(ErrorType::Custom(&UNREACHABLE), err.to_string(), 500);
+        }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
         }
@@ -393,10 +439,6 @@ impl From<utopia_database::Error> for Error {
                     err.attribute().unwrap_or("")
                 ),
             ),
-            Kind::Unconfirmed => {
-                tracing::error!(error = %err, "database commit unconfirmed");
-                Error::with_code(ErrorType::Custom(&COMMIT_UNCONFIRMED), err.to_string(), 500)
-            }
             _ => {
                 tracing::error!(error = %err, "database error");
                 Error::internal(err.to_string())
@@ -446,6 +488,52 @@ mod tests {
         assert_eq!(error.database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
         assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
         assert_eq!(error.public_message(), "Server Error");
+    }
+
+    /// A connection to the database that was refused or closed answers `general_unknown`, 500,
+    /// told apart from other failures; a driver error of a statement that ran is not one, and
+    /// an unconfirmed commit stays an unconfirmed commit.
+    #[test]
+    fn an_unreachable_database_is_general_unknown_told_apart() {
+        let driver = |state: &str, code: i64, message: &str| {
+            utopia_database::Error::new(utopia_database::Kind::Driver, message)
+                .with_string_code(state.as_bytes())
+                .with_driver_code(code)
+        };
+        for unreachable in [
+            driver("HY000", 9001, "SQLSTATE[HY000]: General error: 9001 Max connect timeout reached"),
+            driver("HY000", 9002, "SQLSTATE[HY000]: General error: 9002 Max connect failure"),
+            driver("HY000", 2002, "SQLSTATE[HY000] [2002] Connection timed out"),
+            driver("08001", 0, "SQLSTATE[08001]: could not connect to server"),
+            driver("08006", 0, "SQLSTATE[08006] [7] timeout expired"),
+            driver("08006", 0, "SQLSTATE[08006]: server closed the connection unexpectedly"),
+        ] {
+            let error = Error::from(unreachable);
+            assert_eq!(error.database_failure(), Some(DatabaseFailure::Unreachable));
+            assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+            assert_eq!(error.public_message(), "Server Error");
+        }
+        // A commit that could not be confirmed stays one, whatever ended it.
+        for (state, code) in [("HY000", 1053), ("HY000", 9001), ("HY000", 9002), ("08003", 0), ("08006", 0)] {
+            let ended = driver(state, code, "SQLSTATE: the connection was closed");
+            let unconfirmed = utopia_database::Error::unconfirmed("Failed to commit").with_previous(ended);
+            let error = Error::from(unconfirmed);
+            assert_eq!(error.database_failure(), Some(DatabaseFailure::CommitUnconfirmed), "{state} {code}");
+        }
+        let ran = Error::from(driver("HY000", 1205, "SQLSTATE[HY000]: General error: 1205 Lock wait timeout exceeded"));
+        assert_eq!(ran.database_failure(), None);
+    }
+
+    /// A write rolled back over a lock answers `general_unknown`, 500, told apart from other
+    /// failures; the conversion of a database error alone does not tell it apart.
+    #[test]
+    fn a_write_rolled_back_over_a_lock_is_general_unknown_told_apart() {
+        let lost = utopia_database::Error::new(utopia_database::Kind::Contention, "Deadlock detected");
+        let error = Error::contention(&lost);
+        assert_eq!(error.database_failure(), Some(DatabaseFailure::Contention));
+        assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
+        assert_eq!(error.public_message(), "Server Error");
+        assert_eq!(Error::from(lost).database_failure(), None);
     }
 
     #[test]

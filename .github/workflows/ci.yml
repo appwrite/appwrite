@@ -1298,7 +1298,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
   build-rust:
     name: Build / Rust
@@ -1690,6 +1690,17 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Console \
             --filter 'testGetConsoleResource|testGetDefaultEmailTemplate|testGetVariables|testListOAuth2Provider|testListScopePages|testListKeyScopes|testListOrganizationScopes' --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run runtime lists on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/phpunit \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

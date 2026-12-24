@@ -411,8 +411,12 @@ fn decode_whole(stored: &[u8], cipher: Option<WholeCipher>, compression: Option<
 /// its `read()` would spool what passes 2 MiB to a temporary file first.
 async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>) -> Result<Bytes> {
     if device.kind() != DeviceType::Local {
-        let mut out = Vec::with_capacity(length.unwrap_or(0).min(READ_BUFFER as u64) as usize);
+        let mut out = Vec::new();
+        let hint = length.unwrap_or(0).min(READ_BUFFER as u64) as usize;
         let mut sink = |chunk: Bytes| {
+            if out.is_empty() && hint > chunk.len() {
+                out.reserve(hint);
+            }
             out.extend_from_slice(&chunk);
             Ok(())
         };

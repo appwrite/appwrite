@@ -57,6 +57,7 @@ pub mod profiling;
 pub mod queue;
 pub mod request;
 pub mod response;
+pub mod runtimes;
 pub mod searches;
 pub mod shadow;
 pub mod share;
