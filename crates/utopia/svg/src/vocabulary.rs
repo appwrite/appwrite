@@ -463,7 +463,8 @@ static PROPERTIES: &[(&str, Reach)] = &[
     ("y", Reach::Draw),
 ];
 
-/// CSS functions that load nothing, sorted.
+/// CSS functions that load nothing, sorted. `var` can only name what the document or, in its markup, the
+/// page around it defines; a `url()` with an address is refused in both of its places here.
 #[rustfmt::skip]
 static FUNCTIONS: &[&str] = &[
     "blur", "brightness", "calc", "circle", "clamp", "color", "color-mix", "contrast", "cubic-bezier", "drop-shadow", "ellipse", "grayscale", "hsl", "hsla", "hue-rotate", "hwb", "inset",

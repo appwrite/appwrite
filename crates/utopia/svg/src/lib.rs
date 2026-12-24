@@ -27,6 +27,8 @@ const MAX_DRAWN: u64 = 1_000_000;
 
 /// `svg` without anything that could run a script, load a resource or lead elsewhere.
 ///
+/// In the markup of a page, a `var()` that stays takes what that page defines.
+///
 /// The default [`Sanitizer`].
 ///
 /// # Errors
