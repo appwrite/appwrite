@@ -75,22 +75,8 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/shared/api.php",
-            "line": 730,
-            "text": "$responseCache, Document $impersonatorUser, User $targetUser) {"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "app/controllers/shared/api.php",
             "line": 1043,
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "app/controllers/shared/api.php",
-            "line": 1150,
-            "text": "$responseCache) {"
         },
         {
             "rule": "secret-compare-timing",

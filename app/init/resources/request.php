@@ -36,6 +36,7 @@ use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Usage\Operations;
 use Appwrite\Usage\Policy as UsagePolicy;
+use Appwrite\Utopia\Cache\ResponseCache;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Hook\FunctionCache;
@@ -1158,20 +1159,15 @@ return function (Container $context): void {
     $context->set('deviceForBuilds', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_BUILDS . '/app-' . $project->getId())), ['project', 'telemetry']);
     $context->set('deviceForVideos', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_VIDEOS . '/app-' . $project->getId())), ['project', 'telemetry']);
 
-    // Where a route's cached response lives: [the cache for this key, what to read on its miss].
-    // Without a connection every key stays on the filesystem; with one, every key goes to the device
-    // by default. The hash keeps a key on one side, so raising the percentage from a lower value moves
-    // keys over gradually; a filesystem entry is copied to the device on its first miss there.
-    $context->set('responseCache', fn (Document $project, HttpClientPool $cacheClient) => function (string $key) use ($project, $cacheClient): array {
+    $context->set('responseCache', function (Document $project, HttpClientPool $cacheClient): ResponseCache {
         $root = APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId();
-        $filesystem = new Cache(new Filesystem($root));
         $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '');
 
-        if ($connection === '' || \crc32($key) % 100 >= (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100')) {
-            return [$filesystem, null];
-        }
-
-        return [new Cache(new Storage(getDevice($root, $connection, $cacheClient))), $filesystem];
+        return new ResponseCache(
+            new Cache(new Filesystem($root)),
+            $connection === '' ? null : new Cache(new Storage(getDevice($root, $connection, $cacheClient))),
+            (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100'),
+        );
     }, ['project', 'cacheClient']);
 
     $context->set('embedder', fn () => new AppwriteAdapter(
