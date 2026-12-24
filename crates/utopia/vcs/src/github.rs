@@ -1,6 +1,7 @@
 //! GitHub, through a GitHub App installation.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use php_std::{Array, Value};
@@ -63,6 +64,9 @@ pub struct GitHub {
     access_token: String,
     jwt_token: Option<String>,
     installation_id: Option<String>,
+    /// Owners by installation id. Looking one up counts against the rate
+    /// limit all installations of the app share.
+    owners: Mutex<HashMap<String, String>>,
 }
 
 impl GitHub {
@@ -74,6 +78,7 @@ impl GitHub {
             access_token: String::new(),
             jwt_token: None,
             installation_id: None,
+            owners: Mutex::default(),
         }
     }
 
@@ -211,6 +216,21 @@ impl GitHub {
             ));
         };
         Ok(AccessToken { token: php::text(token.as_bytes()), expires_at: php::text(expires_at.as_bytes()) })
+    }
+
+    /// How many repositories the installation covers, as its own token lists
+    /// them.
+    ///
+    /// PHP: `getInstallationRepositoryCount()`.
+    pub async fn installation_repository_count(&self) -> Result<i64> {
+        let response = self.get("/installation/repositories?per_page=1").await?;
+        match response.at("total_count") {
+            Value::Int(count) if response.status < 400 => Ok(count),
+            _ => Err(Error::exception(
+                format!("Failed to count installation repositories: HTTP {}", response.status),
+                response.status,
+            )),
+        }
     }
 
     /// A user's permission on a repository: `admin`, `write`, `read` or
@@ -365,6 +385,7 @@ impl Adapter for GitHub {
         _refresh_token: Option<&str>,
     ) -> Result<()> {
         self.installation_id = Some(installation_id.to_owned());
+        self.owners.lock().unwrap_or_else(PoisonError::into_inner).clear();
         let cached = self.cache.load(installation_id, APP_JWT_EXPIRY - 60, "").await?;
         match cached {
             Some(response) if !response.loose_eq(&Value::Bool(false)) => {
@@ -394,6 +415,9 @@ impl Adapter for GitHub {
     }
 
     async fn owner_name(&self, installation_id: &str, _repository_id: Option<i64>) -> Result<String> {
+        if let Some(owner) = self.owners.lock().unwrap_or_else(PoisonError::into_inner).get(installation_id) {
+            return Ok(owner.clone());
+        }
         let response = self
             .transport
             .call(Call::get(format!("/app/installations/{installation_id}")).auth(format!("Bearer {}", self.jwt()?)))
@@ -401,12 +425,23 @@ impl Adapter for GitHub {
         if response.status == 404 {
             return Err(Error::OwnerNotFound(format!("Installation '{installation_id}' was not found.")));
         }
-        let account = or(response.at("account"), Value::Array(Array::new()));
-        let fields = php::expect_array(&account, "array_key_exists", "#2 ($array)")?;
-        if !fields.contains_key(&php_std::ArrayKey::from("login")) {
-            return Err(Error::exception("Owner name retrieval response is missing account login.", 0));
-        }
-        php::return_string(or(at(&account, "login"), ""), &format!("{CLASS}::getOwnerName"))
+        // Only a missing installation is permanent; rate limits and server errors stay retryable.
+        let Value::Str(owner) = at(&response.at("account"), "login") else {
+            let message = match response.at("message") {
+                Value::Str(message) => php::text(message.as_bytes()),
+                _ => String::new(),
+            };
+            return Err(Error::exception(
+                format!(
+                    "Owner name retrieval response is missing account login. Status: {}. Response: {message}",
+                    response.status
+                ),
+                response.status,
+            ));
+        };
+        let owner = php::text(owner.as_bytes());
+        self.owners.lock().unwrap_or_else(PoisonError::into_inner).insert(installation_id.to_owned(), owner.clone());
+        Ok(owner)
     }
 
     async fn has_access_to_all_repositories(&self) -> Result<bool> {

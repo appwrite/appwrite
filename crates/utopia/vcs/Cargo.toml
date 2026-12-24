@@ -26,10 +26,12 @@ utopia-async.workspace = true
 utopia-cache.workspace = true
 utopia-client.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
 
 [package.metadata.utopia]
 category = "integrations"
-php-sync = "af9063148938026ea657ca26c500c43c03dde246"
+php-sync = "483f79156fd7a4526cd9b2338d2e5e516f62ad24"
 
 [lints]
 workspace = true

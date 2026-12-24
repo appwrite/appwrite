@@ -162,12 +162,18 @@ fn with_pushed_at(mut repository: Value) -> Value {
 
 /// A merge request in the shape every adapter reports pull requests in.
 fn pull_request_shape(mr: &Value) -> Value {
+    // From another project it is a fork's; unknown without both ids.
+    let external = match (at(mr, "source_project_id"), at(mr, "target_project_id")) {
+        (Value::Null, _) | (_, Value::Null) => Value::Null,
+        (source, target) => Value::Bool(!php::identical(&source, &target)),
+    };
     object([
         ("number", or(at(mr, "iid"), Value::Int(0))),
         ("title", or(at(mr, "title"), "")),
         ("state", or(at(mr, "state"), "")),
         ("head", object([("ref", or(at(mr, "source_branch"), "")), ("sha", or(at(mr, "sha"), ""))])),
         ("base", object([("ref", or(at(mr, "target_branch"), ""))])),
+        ("external", external),
     ])
 }
 
@@ -909,6 +915,8 @@ impl Adapter for GitLab {
         Ok(commit_shape(&first))
     }
 
+    /// The archive URL (the access token travels as a header, see
+    /// [`Git::repository_presigned_url_headers`]).
     async fn repository_presigned_url(
         &self,
         owner: &str,
@@ -926,15 +934,13 @@ impl Adapter for GitLab {
                 ));
             }
         };
-        let token = self.token()?;
         let mut url = format!(
-            "{}/projects/{}/repository/archive.{extension}?access_token={}",
+            "{}/projects/{}/repository/archive.{extension}",
             self.transport.endpoint,
-            project(owner, repository_name),
-            enc(token)
+            project(owner, repository_name)
         );
         if php::filled(reference) {
-            url.push_str(&format!("&sha={}", enc(reference)));
+            url.push_str(&format!("?sha={}", enc(reference)));
         }
         Ok(url)
     }
@@ -942,6 +948,14 @@ impl Adapter for GitLab {
 
 #[async_trait]
 impl Git for GitLab {
+    /// The access token, as a header: the archive URL carries no credential.
+    fn repository_presigned_url_headers(&self) -> Vec<(String, String)> {
+        match self.token() {
+            Ok(token) => vec![("Authorization".into(), format!("Bearer {token}"))],
+            Err(_) => Vec::new(),
+        }
+    }
+
     async fn create_file(
         &self,
         owner: &str,

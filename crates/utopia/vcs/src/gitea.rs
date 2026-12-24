@@ -1170,8 +1170,9 @@ impl Adapter for Gitea {
         ]))
     }
 
-    /// An archive URL carrying the access token as a query parameter; an
-    /// empty ref resolves to the default branch.
+    /// The archive URL (the access token travels as a header, see
+    /// [`Git::repository_presigned_url_headers`]); an empty ref resolves to
+    /// the default branch.
     async fn repository_presigned_url(
         &self,
         owner: &str,
@@ -1199,16 +1200,20 @@ impl Adapter for Gitea {
             resolved
         };
         let encoded = php_std::encoding::rawurlencode(&php::string(&reference)).replace("%2F", "/");
-        Ok(format!(
-            "{}/repos/{owner}/{repository_name}/archive/{encoded}.{extension}?token={}",
-            self.transport.endpoint,
-            php_std::encoding::urlencode(self.token()?.as_bytes())
-        ))
+        Ok(format!("{}/repos/{owner}/{repository_name}/archive/{encoded}.{extension}", self.transport.endpoint))
     }
 }
 
 #[async_trait]
 impl Git for Gitea {
+    /// The access token, as a header: the archive URL carries no credential.
+    fn repository_presigned_url_headers(&self) -> Vec<(String, String)> {
+        match self.token() {
+            Ok(token) => vec![("Authorization".into(), format!("token {token}"))],
+            Err(_) => Vec::new(),
+        }
+    }
+
     async fn create_file(
         &self,
         owner: &str,

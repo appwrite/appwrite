@@ -639,6 +639,11 @@ fn parse_pull_request(pull_request: &Value) -> Value {
         v @ Value::Array(_) => v,
         _ => Value::Array(Array::new()),
     };
+    // From another repository it is a fork's; unknown without both uuids.
+    let external = match (path(&source, &["repository", "uuid"]), path(&destination, &["repository", "uuid"])) {
+        (Value::Null, _) | (_, Value::Null) => Value::Null,
+        (source, destination) => Value::Bool(!php::identical(&source, &destination)),
+    };
     object([
         ("number", or(at(pull_request, "id"), Value::Int(0))),
         ("title", or(at(pull_request, "title"), "")),
@@ -651,6 +656,7 @@ fn parse_pull_request(pull_request: &Value) -> Value {
             ]),
         ),
         ("base", object([("ref", or(path(&destination, &["branch", "name"]), ""))])),
+        ("external", external),
     ])
 }
 
