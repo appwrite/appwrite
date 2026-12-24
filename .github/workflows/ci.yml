@@ -1443,6 +1443,26 @@ jobs:
         DELETE /v1/tablesdb/:databaseId/tables/:tableId,
         POST /v1/tablesdb/:databaseId/tables/:tableId/indexes,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/indexes/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/string,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/string/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/varchar,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/varchar/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/text,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/text/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/longtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/longtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/string,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/string/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/text,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/text/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext/:key,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1585,6 +1605,8 @@ jobs:
           schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
           schema+='|Delete(?:IndexedColumn|ColumnOfProcessingIndex|FailedIndex|StringType(?:Attributes|Columns))'
           schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
+          schema+='|(?:Create|Update)(?:Varchar|Text|Mediumtext|Longtext)(?:Attribute|Column)(?:Failures)?'
+          schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
           transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
