@@ -431,7 +431,8 @@ fn every_rust_route_keeps_its_php_labels() {
     let mut report = Vec::new();
     // A retired module's Rust routes are the only source of its labels.
     let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
-    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
+    let routes = modules.flat_map(|(module, _)| module.routes());
+    for route in routes.filter(|route| route.is_rust() || route.is_ready()) {
         let method = route.method().as_str();
         if CONTROLLERS.contains(&(method, route.path())) {
             continue;
