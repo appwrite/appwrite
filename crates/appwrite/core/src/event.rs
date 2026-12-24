@@ -9,6 +9,7 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use utopia_database::datetime::Timestamp;
 
+use crate::database::Project;
 use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`: no database in context.
@@ -534,6 +535,123 @@ pub fn execution_realtime_target(event: &str, project: &str, payload: &Value) ->
         format!("functions.{function}"),
     ];
     Some(RealtimeTarget { channels: suffixed(channels, suffix_action(&parts)), roles, permissions_changed: false })
+}
+
+/// A target that only the Console may receive (`fromPayload()`'s `projectId` of `console`).
+///
+/// Its roles are the read roles of the project the event is about. They name accounts and teams
+/// of the Console. Inside the project the same text could name one of the project's own teams,
+/// which has nothing to do with the project's readers. So the target is kept private and the
+/// only message it makes is the Console's ([`ConsoleTarget::message`]): it cannot be passed to
+/// [`realtime_message`] with a project's ID.
+pub struct ConsoleTarget(RealtimeTarget);
+
+impl ConsoleTarget {
+    /// The message for the Console, or `None` when no connection could receive it
+    /// ([`realtime_message`]).
+    pub fn message(&self, user_id: Option<&str>, events: &[String], payload: &RawValue) -> Option<Vec<u8>> {
+        realtime_message(Project::CONSOLE, &self.0, user_id, events, payload)
+    }
+}
+
+/// Whether events of `pattern` are project data that only the Console receives
+/// (`fromPayload()`'s cases that set `projectId` to `console`): rules, migrations, monitors,
+/// the project itself, the deployments of functions and sites, and the columns, attributes and
+/// indexes of a database.
+pub fn is_console_only(pattern: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    match parts[0] {
+        "rules" | "migrations" | "monitors" | "projects" => true,
+        "databases" | "tablesdb" | "documentsdb" | "vectorsdb" => {
+            matches!(parts.get(4).copied(), Some("columns" | "attributes" | "indexes"))
+        }
+        "functions" | "sites" => parts.get(2) == Some(&"deployments"),
+        _ => false,
+    }
+}
+
+/// `Realtime::fromPayload()` for an event of `pattern` that only the Console receives
+/// ([`is_console_only`]): `None` for any other event, and when `params` lack an id the pattern
+/// names.
+///
+/// The channels are `console` and `projects.<projectId>`. The project is the one the event
+/// happened in (`project_id`), except for a `projects.[projectId].…` event, which names its
+/// project in `params`. The roles are `read`, the read roles of the project the event happened
+/// in (`$project->getPermissionsByType(PermissionType::Read)`).
+///
+/// `permissionsChanged` is set for `projects.[projectId].sessions.delete`, after which every
+/// connection of the project checks its session again, and for
+/// `projects.[projectId].update.team`, which changes who may read the project.
+pub fn console_realtime_target(
+    pattern: &str,
+    params: &[(String, String)],
+    project_id: &str,
+    read: &[String],
+) -> Option<ConsoleTarget> {
+    if !is_console_only(pattern) {
+        return None;
+    }
+    let parts: Vec<&str> = pattern.split('.').collect();
+    for (index, part) in parts.iter().enumerate() {
+        if part.starts_with('[') {
+            known(&parts, index, params)?;
+        }
+    }
+    let (project, permissions_changed) = if parts[0] == "projects" {
+        let changed = matches!(
+            (parts.get(2).copied(), parts.get(3).copied()),
+            (Some("sessions"), Some("delete")) | (Some("update"), Some("team"))
+        );
+        (known(&parts, 1, params)?, changed)
+    } else {
+        (project_id, false)
+    };
+    if project.is_empty() {
+        return None;
+    }
+    let channels = vec![Project::CONSOLE.to_owned(), format!("projects.{project}")];
+    Some(ConsoleTarget(RealtimeTarget {
+        channels: suffixed(channels, suffix_action(&parts)),
+        roles: read.to_vec(),
+        permissions_changed,
+    }))
+}
+
+/// `Realtime::fromPayload()` for a report (`reports.[reportId].<action>`) or one of its insights
+/// (`reports.[reportId].insights.[insightId].<action>`): `None` for any other event, and when
+/// `params` lack an id the pattern names.
+///
+/// The channels are `reports` and `reports.<reportId>`, and for an insight also
+/// `reports.<reportId>.insights` and `reports.<reportId>.insights.<insightId>`. The message
+/// stays in the project, for the team that owns it (`team_id`, the project's `teamId`); a
+/// project without a team tells nobody.
+pub fn report_realtime_target(
+    pattern: &str,
+    params: &[(String, String)],
+    team_id: Option<&str>,
+) -> Option<RealtimeTarget> {
+    let parts: Vec<&str> = pattern.split('.').collect();
+    if parts[0] != "reports" {
+        return None;
+    }
+    let team = team_id.filter(|team| !team.is_empty())?;
+    let mut channels = vec!["reports".to_owned()];
+    if parts.len() > 1 {
+        let report = known(&parts, 1, params)?;
+        channels.push(format!("reports.{report}"));
+        if parts.get(2) == Some(&"insights") {
+            channels.push(format!("reports.{report}.insights"));
+            if parts.len() > 3 {
+                let insight = known(&parts, 3, params)?;
+                channels.push(format!("reports.{report}.insights.{insight}"));
+            }
+        }
+    }
+    Some(RealtimeTarget {
+        channels: suffixed(channels, suffix_action(&parts)),
+        roles: vec![format!("team:{team}")],
+        permissions_changed: false,
+    })
 }
 
 /// `fromPayload()`'s action: the event's last segment, or the one before it, when it is one of
