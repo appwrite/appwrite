@@ -117,8 +117,9 @@ class OpenSRS extends Adapter
             'action' => 'ADVANCED_UPDATE_NAMESERVERS',
             'domain' => $domain,
             'attributes' => [
-                'add_ns' => $nameservers,
-                'op_type' => 'add_remove',
+                // Assign replaces the whole set; add_remove would keep the previous registrar's nameservers.
+                'assign_ns' => $nameservers,
+                'op_type' => 'assign',
             ],
         ];
 
@@ -1076,10 +1077,10 @@ class OpenSRS extends Adapter
         return implode(PHP_EOL, $result);
     }
 
-    private function createNamespaceAssign(array $nameservers): string
+    private function createNamespaceAssign(array $nameservers, string $key): string
     {
         $result = [
-            '<item key="add_ns">',
+            "<item key=\"{$key}\">",
             '<dt_array>',
         ];
         $counter = \count($nameservers);
@@ -1122,7 +1123,7 @@ class OpenSRS extends Adapter
             $result[] = match ($key) {
                 'contact_set' => $this->createContactSet($value),
                 'nameserver_list' => $this->createNameserverList($value),
-                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value),
+                'assign_ns', 'add_ns', 'remove_ns' => $this->createNamespaceAssign($value, $key),
                 'service_override' => $this->createServiceOverride($value),
                 default => \is_array($value)
                 ? $this->createArray($key, $value)

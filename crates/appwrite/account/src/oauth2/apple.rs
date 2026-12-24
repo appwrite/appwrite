@@ -103,9 +103,9 @@ fn encode(data: &[u8]) -> String {
 }
 
 /// `\openssl_pkey_get_private($keyfile)` for the P-256 key a `.p8` file holds: the first PEM
-/// block that is a PKCS#8 or SEC1 private key.
+/// block that is a PKCS#8 or SEC1 private key. OpenSSL skips a byte order mark before it.
 fn signing_key(pem: &str) -> Option<p256::ecdsa::SigningKey> {
-    let mut lines = pem.lines().map(str::trim);
+    let mut lines = pem.strip_prefix('\u{feff}').unwrap_or(pem).lines().map(str::trim);
     while let Some(line) = lines.next() {
         let Some(label) = line.strip_prefix("-----BEGIN ").and_then(|l| l.strip_suffix("-----")) else {
             continue;
@@ -205,10 +205,15 @@ pub(super) mod tests {
     pub(in crate::oauth2) fn p8() -> (p256::ecdsa::SigningKey, String) {
         let key = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
         let der = key.to_pkcs8_der().unwrap();
-        let body = php_std::encoding::base64_encode(der.as_bytes());
+        let pem = pem(PKCS8_LABEL, der.as_bytes());
+        (key, pem)
+    }
+
+    /// `der` as a PEM block.
+    fn pem(label: &str, der: &[u8]) -> String {
+        let body = php_std::encoding::base64_encode(der);
         let lines: Vec<&str> = body.as_bytes().chunks(64).map(|c| std::str::from_utf8(c).unwrap()).collect();
-        let label = PKCS8_LABEL;
-        (key, format!("-----BEGIN {label}-----\n{}\n-----END {label}-----\n", lines.join("\n")))
+        format!("-----BEGIN {label}-----\n{}\n-----END {label}-----\n", lines.join("\n"))
     }
 
     #[test]
@@ -232,6 +237,52 @@ pub(super) mod tests {
         let signature = p256::ecdsa::Signature::from_slice(&decode(parts[2])).unwrap();
         let signed = format!("{}.{}", parts[0], parts[1]);
         assert!(key.verifying_key().verify(signed.as_bytes(), &signature).is_ok());
+    }
+
+    /// The key of 32 bytes `7` in the forms OpenSSL writes, and the PKCS#8 whose inner key names the
+    /// curve too. PHP's OpenSSL reads the forms this expects to be read, and none of the others.
+    #[test]
+    fn a_key_is_read_in_the_forms_php_reads() {
+        let point = p8().0.verifying_key().to_sec1_point(false);
+        let curve: &[u8] = b"\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07";
+        let algorithm = [b"\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01", curve].concat();
+        let scalar: &[u8] = &[7; 32];
+        let public = [b"\xa1\x44\x03\x42\x00", point.as_bytes()].concat();
+        let sec1 = [b"\x30\x77\x02\x01\x01\x04\x20", scalar, b"\xa0\x0a", curve, &public].concat();
+        let short = [b"\x30\x6b\x02\x01\x01\x04\x20", scalar, &public].concat();
+        let pkcs8 = [b"\x30\x81\x87\x02\x01\x00", algorithm.as_slice(), b"\x04\x6d", &short].concat();
+        let named = [b"\x30\x81\x93\x02\x01\x00", algorithm.as_slice(), b"\x04\x79", &sec1].concat();
+        assert_eq!((sec1.len(), pkcs8.len(), named.len()), (121, 138, 150));
+
+        let pkcs8 = pem(PKCS8_LABEL, &pkcs8);
+        let named = pem(PKCS8_LABEL, &named);
+        let sec1 = pem(SEC1_LABEL, &sec1);
+        let parameters = format!("{}{sec1}", pem("EC PARAMETERS", curve));
+        let crlf = |pem: &str| pem.replace('\n', "\r\n");
+        let mut wrong = Vec::new();
+        for (form, pem, reads) in [
+            ("PKCS#8", pkcs8.clone(), true),
+            ("PKCS#8 with CRLF", crlf(&pkcs8), true),
+            ("PKCS#8 without a last line end", pkcs8.trim_end().to_owned(), true),
+            ("PKCS#8 with a named curve", named.clone(), true),
+            ("PKCS#8 with a named curve and CRLF", crlf(&named), true),
+            ("SEC1", sec1.clone(), true),
+            ("SEC1 with CRLF", crlf(&sec1), true),
+            ("SEC1 after its parameters", parameters.clone(), true),
+            ("SEC1 after its parameters with CRLF", crlf(&parameters), true),
+            ("a byte order mark", format!("\u{feff}{named}"), true),
+            ("a byte order mark and CRLF", format!("\u{feff}{}", crlf(&named)), true),
+            ("two byte order marks", format!("\u{feff}\u{feff}{named}"), false),
+            ("a byte order mark on the second line", format!("\n\u{feff}{named}"), false),
+            ("a byte order mark after a line of text", format!("text\n\u{feff}{named}"), false),
+        ] {
+            let key = signing_key(&pem);
+            if key.is_some() != reads {
+                wrong.push(form);
+            }
+            assert!(key.is_none_or(|key| key == p8().0), "{form} is another key");
+        }
+        assert_eq!(wrong, [""; 0]);
     }
 
     #[test]

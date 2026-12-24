@@ -26,6 +26,7 @@ import {
   type DnsProviderChoice,
   type ReviewedDnsRecord,
 } from '@/lib/domains/delegation'
+import { updateDomainDnssec } from '@/lib/domains/dnssec'
 import { isPendingDomainTransferStatus } from '@/lib/domains/transfer-status'
 import { batchDomainPriceRequests } from '@/lib/domains/prices'
 import { DEFAULT_STALE_TIME, DEFAULT_PAGE_SIZE } from './constants'
@@ -1478,6 +1479,26 @@ export function useUpdateDomainPrivacy() {
     }) => callDomainPrivacy('patch', domainId, { enabled }),
     onSuccess: (privacy, { domainId }) => {
       queryClient.setQueryData(['domain', domainId, 'privacy'], privacy)
+    },
+  })
+}
+
+/**
+ * Mutation hook to turn the DNSSEC of a domain on or off
+ */
+export function useUpdateDomainDnssec() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      domainId,
+      enabled,
+    }: {
+      domainId: string
+      enabled: boolean
+    }) => updateDomainDnssec(domainId, enabled),
+    onSuccess: (domain, { domainId }) => {
+      queryClient.setQueryData(['domain', domainId], domain)
     },
   })
 }

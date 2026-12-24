@@ -1,6 +1,6 @@
 # Security rules
 
-In-repo Semgrep rules for Appwrite PHP coding standards: route declarations (scope, `api` group, abuse limits), authorization skips and global disables, credential responses and sensitive output, guest-reachable input validation (URL, redirect, map params), outbound client settings, client IP and forwarded headers, nested document permissions, secrets and randomness, and process / filesystem / SQL / XML / dynamic-code use in request-serving code.
+In-repo Semgrep rules for Appwrite PHP coding standards: route declarations (scope, `api` group, abuse limits), authorization skips and global disables, credential responses and sensitive output, guest-reachable input validation (URL, redirect, map params), outbound client settings, client IP and forwarded headers, nested document permissions, secrets and randomness, process / filesystem / SQL / XML / dynamic-code use in request-serving code, and the conventions in `AGENTS.md` that are precise enough to check (regular expressions, `search` params on list endpoints).
 
 These run in CI (`Checks / Rules` in `.github/workflows/ci.yml`, and the scheduled `Scan Rules` job in `.github/workflows/security-scan.yml`). They do not replace PHPStan or Trivy.
 
@@ -114,6 +114,10 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | SQL keyword string with concatenation / interpolation / `sprintf` passed to `query` / `exec` / `prepare` | **ERROR** `raw-sql-interpolation` |
 | `LIBXML_NOENT` / `LIBXML_DTDLOAD` / `LIBXML_DTDATTR`, `libxml_disable_entity_loader(false)` | **ERROR** `xml-external-entities` |
 | Taint: `$request->getParam/getQuery/getHeader/getCookie/getPayload/getURI` or a `string` action / route-closure param reaching `include` / `require` / `file_get_contents` / `fopen` / `unlink` / `readfile` / `rename` / `copy` / … without `basename` / `ID::custom`. `realpath()` alone stays tainted; the result is clean only after `if (!str_starts_with($real, $base)) { throw / return }` (or the `substr` + `strlen` form), or inside `if (str_starts_with($real, $base)) { … }` | **ERROR** `request-path-to-filesystem` |
+| `preg_*` / `mb_ereg*` / `mb_split` anywhere under `src/Appwrite`, controllers, init | **ERROR** `regular-expression` |
+| `str_*`, `explode`, `ctype_*`, an existing validator | ok |
+| `->param('search', …)` in a module `XList.php` | **ERROR** `list-search-param` |
+| Search passed as `Query.search()` in the `queries` param | ok |
 | `Permission::write/update/delete/create(Role::any() / Role::guests())` (migration history and mock excluded) | **WARNING** `permissive-write-permission` |
 
 ## Rules
@@ -143,6 +147,8 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | `php.appwrite.xml-external-entities` | ERROR | libxml entity / DTD loading enabled. |
 | `php.appwrite.header-blocklist-filter` | ERROR | Blocklist-style header / host filters. Prefer an allowlist. |
 | `php.appwrite.request-path-to-filesystem` | ERROR | Request-derived value reaching filesystem / include calls (taint). |
+| `php.appwrite.regular-expression` | ERROR | Regular-expression functions. Existing sites are in the baseline. |
+| `php.appwrite.list-search-param` | ERROR | A separate `search` param on a list endpoint. Shipped endpoints are in the baseline. |
 | `php.appwrite.guest-write-without-abuse-limit` | WARNING | Guest-reachable writes with no abuse limit. |
 | `php.appwrite.weak-secret-env-default` | WARNING | Secret env vars with a non-empty literal default. |
 | `php.appwrite.secret-compare-timing` | WARNING | Secret comparisons without `hash_equals()`. |

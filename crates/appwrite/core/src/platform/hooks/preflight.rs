@@ -13,7 +13,7 @@ use crate::platform::{ProjectNames, Routes, State};
 
 /// Answers `OPTIONS` with the CORS headers and 204.
 pub(in crate::platform) fn preflight(state: &Arc<State>, routes: &Routes, request: &Request) -> Response {
-    let mut response = Response::no_content_response();
+    let mut response = Response::no_content_response().with_default_content_type();
     let origin = request.header_or_empty("origin");
     // Re-match the requested actual method against the route table (Cloud's `request.php`)
     // so routes with permissive `origin: '*'` apply the same CORS policy on preflight.
@@ -35,8 +35,6 @@ pub(in crate::platform) fn preflight(state: &Arc<State>, routes: &Routes, reques
         response.add(k, &v);
     }
     response.set("server", "Appwrite");
-    // `noContent()` sends the default content type.
-    response.set("content-type", "text/html");
     // The user resource the handler's injections resolve: a session from the
     // project's cookie (the console's without one), else the fallback.
     let project = request.query_value("project").filter(|p| !p.is_empty()).unwrap_or(Project::CONSOLE);

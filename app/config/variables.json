@@ -1481,6 +1481,24 @@
                 "filter": ""
             },
             {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES",
+                "description": "The runtime lifecycle schedule that ships with Appwrite (app/config/runtime-stages.json). 'enabled' enforces it: from a version's deprecation date it can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. 'announce' only reports it, in the runtimes lists, build logs and Console, and refuses nothing. The default value is 'disabled'.",
+                "introduction": "2.9.0",
+                "default": "disabled",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES",
+                "description": "Replaces the lifecycle schedule of individual runtime versions, as a JSON object keyed by runtime version with \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version, for example to freeze a version early. Applies when _APP_COMPUTE_RUNTIME_STAGES is 'enabled' or 'announce'. Empty by default.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_COMPUTE_BUILD_TIMEOUT",
                 "description": "The maximum number of seconds allowed as a timeout value when building a new function or site. The default value is 2700 seconds.",
                 "introduction": "1.7.0",

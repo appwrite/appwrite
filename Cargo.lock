@@ -210,6 +210,7 @@ dependencies = [
  "sha2 0.10.9",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-client",
@@ -288,6 +289,7 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
+ "socket2",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -415,6 +417,7 @@ name = "appwrite-messaging"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "async-trait",
  "bytes",
  "futures-util",
  "http-body-util",
@@ -6197,6 +6200,7 @@ dependencies = [
  "tokio-postgres",
  "tokio-rustls",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
  "utopia-dsn",
@@ -6342,6 +6346,8 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "utopia-client",
 ]
 

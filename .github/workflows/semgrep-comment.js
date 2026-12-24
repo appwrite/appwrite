@@ -412,6 +412,14 @@ const explainers = {
         issue: `Request-derived ${code(f.snippet)} reaches a filesystem / include call in ${routeOrPlace(f)}.`,
         fix: `Reduce it with ${code('\\basename()')} / a validated ID, or resolve with ${code('realpath()')} and require ${code('str_starts_with($real, $base)')}.`,
     }),
+    'regular-expression': (f) => ({
+        issue: `${code(f.snippet)} in ${routeOrPlace(f)} uses a regular expression.`,
+        fix: `Use string functions (${code('str_starts_with')}, ${code('str_contains')}, ${code('explode')}, ${code('ctype_*')}) or an existing validator.`,
+    }),
+    'list-search-param': (f) => ({
+        issue: `${capital(routeOrPlace(f))} declares a separate ${code('search')} param.`,
+        fix: `Drop it; callers pass ${code('Query.search()')} in the ${code('queries')} param.`,
+    }),
     'guest-write-without-abuse-limit': (f) => {
         const route = f.route;
         const inApi = route?.groups.includes('api');

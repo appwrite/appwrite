@@ -3,6 +3,7 @@
 pub mod deployments;
 pub mod frameworks;
 pub mod logs;
+pub mod runtimes;
 pub mod sites;
 pub mod specifications;
 pub mod templates;
@@ -21,6 +22,7 @@ pub const ROUTES: &[Route] = &[
     sites::update::ROUTE,
     sites::delete::ROUTE,
     frameworks::list::ROUTE,
+    runtimes::list::ROUTE,
     // Deployments
     deployments::create::ROUTE,
     deployments::template::create::ROUTE,

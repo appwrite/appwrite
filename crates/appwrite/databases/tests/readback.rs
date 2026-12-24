@@ -67,6 +67,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     if probe {
         let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
         let trigger = format!(
@@ -228,11 +230,13 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     if probe {
         let output = log.0.lock().unwrap();
         let logs = String::from_utf8_lossy(&output);
-        assert!(logs.lines().any(|line| line.contains("updateRow")
-            && line.contains(r#"pre="coherent""#)
-            && line.contains(r#"word="match""#)));
-        for route in ["incrementDocumentAttribute", "decrementRowColumn"] {
-            assert!(logs.lines().any(|line| line.contains(route) && line.contains("database update readback")));
+        // A row stored as written is only counted. The receipts of all writes stay.
+        assert!(!logs.contains(r#"word="match""#));
+        for route in ["updateDocument", "updateRow", "incrementDocumentAttribute", "decrementRowColumn"] {
+            assert!(
+                logs.lines().any(|line| line.contains(route) && line.contains("database write receipt")),
+                "{route}"
+            );
         }
     }
     assert_eq!(points().len(), expected);

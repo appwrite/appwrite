@@ -3,13 +3,18 @@
 
 mod support;
 
+use appwrite_account::Account;
 use appwrite_core::auth::jwt;
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::Module;
+use appwrite_core::validators::CustomId;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
+    ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, key, messages, refused, remove_databases, send, stack,
+    stack_configured,
 };
 use utopia_database::{Document, Query, Value};
+use utopia_validators::object::Validator;
 
 #[utopia_async::test]
 async fn the_name_is_updated() {
@@ -477,4 +482,139 @@ async fn a_project_without_jwt_authentication_issues_none() {
     assert_eq!(refused(&answer), (501, "user_auth_method_unsupported"));
     assert_eq!(answer.body["message"], "JWT authentication is disabled for this project");
     remove_databases("jwt-disabled");
+}
+
+/// The console user signed in in admin mode, as an owner of `p1`'s organization.
+const AS_ADMIN: [(&str, &str); 2] = [ADMIN, ("x-appwrite-mode", "admin")];
+
+/// Makes the console user an owner of `p1`'s organization.
+async fn own_project(stack: &Stack) {
+    let console = &stack.console;
+    let skip = console.authorization();
+    let organization = support::document("org", &["any"], &[("name", Value::from("Org"))]);
+    let organization = skip.skip(console.create_document("teams", organization)).await.unwrap();
+    let sequence = |document: &Document| document.sequence().map(utopia_database::value::to_text).unwrap();
+    let admin = skip.skip(console.get_document("users", "admin", Vec::new(), false)).await.unwrap();
+    let fields = [
+        ("userId", Value::from("admin")),
+        ("userInternalId", Value::from(sequence(&admin).as_str())),
+        ("teamId", Value::from("org")),
+        ("roles", support::strings(&["owner"])),
+        ("confirm", Value::Bool(true)),
+    ];
+    skip.skip(console.create_document("memberships", support::document("mo", &["any"], &fields))).await.unwrap();
+    let mut updates = Document::default();
+    updates.put("teamInternalId", Value::from(sequence(&organization).as_str()));
+    skip.skip(console.update_document("projects", "p1", updates)).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn admin_mode_on_a_project_changes_no_account() {
+    let stack = stack("admin_mode", "{}").await;
+    own_project(&stack).await;
+    let refused_write = "Admin mode is not allowed for account changes";
+    let answer = stack.send("DELETE", "/v1/account", &AS_ADMIN, json!({})).await;
+    assert_eq!(refused(&answer), (400, "general_bad_request"), "{}", answer.body);
+    assert_eq!(answer.body["message"], refused_write);
+    assert!(stack.deletes().await.is_empty(), "a refused delete left a job");
+    assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a refused write left messages");
+
+    // Reads, by HEAD too, still answer with the console user.
+    let account = get(&stack.platform, "/v1/account", &AS_ADMIN).await;
+    assert_eq!((account.status, &account.body["$id"]), (200, &json!("admin")), "{}", account.body);
+    assert_eq!(send(&stack.platform, "HEAD", "/v1/account", &AS_ADMIN).await.status, 200);
+
+    // Every write of the module is refused, but for those labelled, also when a project key is
+    // sent with the session.
+    let key = key(&["account", "sessions.write", "targets.write"]);
+    let session = ADMIN.1.trim_start_matches("a_session_console=");
+    let with_key = [("x-appwrite-session", session), ("x-appwrite-key", key.as_str()), AS_ADMIN[1]];
+    let cookies = json!({"a_session_console": session}).to_string();
+    let fallback = [("x-fallback-cookies", cookies.as_str()), with_key[1], AS_ADMIN[1]];
+    let mut writes = 0;
+    for route in Account.rust_routes() {
+        if route.namespace() != "account" || *route.method() == "GET" || route.labels().admin_mode {
+            continue;
+        }
+        let target = route.path().split('/').map(|part| if part.starts_with(':') { "x" } else { part });
+        let target = target.collect::<Vec<_>>().join("/");
+        for headers in [&AS_ADMIN[..], &with_key[..], &fallback[..]] {
+            let answer = stack.send(route.method().as_str(), &target, headers, json!({})).await;
+            assert_eq!(refused(&answer), (400, "general_bad_request"), "{} {target}: {}", route.method(), answer.body);
+            assert_eq!(answer.body["message"], refused_write, "{} {target}", route.method());
+        }
+        writes += 1;
+    }
+    assert!(writes > 10, "only {writes} account writes were asked");
+    let jwt = stack.send("POST", "/v1/account/jwts", &AS_ADMIN, json!({})).await;
+    assert_eq!(jwt.status, 201, "{}", jwt.body);
+
+    // A key alone is not signed in as a user.
+    let keyed = stack.send("DELETE", "/v1/account/targets/x/push", &with_key[1..], json!({})).await;
+    assert_eq!(refused(&keyed), (404, "user_target_not_found"), "{}", keyed.body);
+
+    let mut allowed: Vec<_> =
+        Account.routes().iter().filter(|route| route.labels().admin_mode).map(|route| route.name()).collect();
+    allowed.sort_unstable();
+    assert_eq!(allowed, ["createDevice", "createJWT", "deleteDevice", "updateDeviceSession"]);
+
+    // A project's own user can still change their account.
+    let own = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "Ada L."})).await;
+    assert_eq!(own.status, 200, "{}", own.body);
+    remove_databases("admin_mode");
+}
+
+/// A role leaves out the identifier `0`, so a user of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_user_cannot_have_the_id_zero() {
+    let auths = r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "123456"}, {"phone": "+15550003333", "otp": "123456"}]}"#;
+    let stack = stack_configured("zero", auths, |config| {
+        config.smtp_host = "maildev".to_owned();
+        config.sms_provider = "sms://user:secret@mock".to_owned();
+    })
+    .await;
+    let stored = async |collection| stack.db.count(collection, Vec::new(), None).await.unwrap();
+    let (users, tokens) = (stored("users").await, stored("tokens").await);
+    let body = |route: &str, id: &str, number: usize| match route {
+        "/v1/account/tokens/phone" => {
+            json!({"userId": id, "phone": format!("+1555000{number}{number}{number}{number}")})
+        }
+        "/v1/account" => {
+            json!({"userId": id, "email": format!("account{number}@example.com"), "password": "correct horse battery"})
+        }
+        _ => json!({"userId": id, "email": format!("{}{number}@example.com", route.rsplit('/').next().unwrap())}),
+    };
+    let routes =
+        ["/v1/account", "/v1/account/tokens/email", "/v1/account/tokens/magic-url", "/v1/account/tokens/phone"];
+    let mut answers = Vec::new();
+    for route in routes {
+        let answer = stack.send("POST", route, &[], body(route, "0", 1)).await;
+        answers.push((route, answer.status, answer.body["type"].clone(), answer.body["message"].clone()));
+    }
+    let message = format!("Invalid `userId` param: {}", CustomId.description());
+    let expected = routes.map(|route| (route, 400, json!("general_argument_invalid"), json!(message)));
+    assert_eq!(answers, expected);
+    assert_eq!((stored("users").await, stored("tokens").await), (users, tokens), "a refused user was stored");
+    for queue in ["v1-mails", "v1-messaging"] {
+        assert!(stack.queued(queue).await.is_empty(), "a refused user was sent a code in {queue}");
+    }
+    assert!(stack.events().await.is_empty(), "a refused user was announced");
+
+    for (place, route) in routes.into_iter().enumerate() {
+        for (number, id) in [(1, "0".repeat(place + 2)), (2, format!("0{place}a")), (3, "unique()".to_owned())] {
+            let answer = stack.send("POST", route, &[], body(route, &id, number)).await;
+            assert_eq!(answer.status, 201, "{route} {id}: {}", answer.body);
+        }
+    }
+    assert_eq!(stored("users").await, users + 12);
+
+    // An address or a number that has an account leaves the ID unused.
+    for (place, route) in routes.into_iter().enumerate().skip(1) {
+        let answer = stack.send("POST", route, &[], body(route, "0", 1)).await;
+        assert_eq!(answer.status, 201, "{route}: {}", answer.body);
+        let token = stack.document("tokens", answer.body["$id"].as_str().unwrap()).await;
+        assert_eq!(token.string("userId"), Some("0".repeat(place + 2)), "{route}");
+    }
+    assert_eq!(stored("users").await, users + 12);
+    remove_databases("zero");
 }

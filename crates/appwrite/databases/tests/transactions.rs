@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
 use appwrite_core::database::Connections;
+use appwrite_core::platform::Platform;
 use php_std::types::Value as CacheValue;
 use serde_json::json;
 use support::{
@@ -21,6 +22,7 @@ use support::{
 use utopia_cache::{Adapter, Memory};
 use utopia_database::adapter::pool::Pooled;
 use utopia_database::{Query, Value};
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 
@@ -72,6 +74,30 @@ async fn stage_in(
         let log = document(&format!("{id}-{n}"), &[], &fields);
         db.authorization().skip(db.create_document("transactionLogs", log)).await.unwrap();
     }
+}
+
+/// A platform over `pools` that records its metrics.
+async fn metered(
+    pools: &std::collections::HashMap<String, Connections>,
+    redis: u16,
+    hooks: Arc<dyn appwrite_core::platform::Hooks>,
+) -> (Platform, Arc<MemoryTelemetry>) {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let cache = Arc::new(Memory::new());
+    let state = support::state_configured(pools, cache, redis, None, "self-hosted", hooks, |_| {}).await;
+    let platform = Platform::new(Arc::new(state.with_telemetry(telemetry.clone())));
+    (platform.module(&appwrite_databases::Databases), telemetry)
+}
+
+/// The states commits have reached so far, in order.
+fn commit_states(telemetry: &MemoryTelemetry) -> Vec<String> {
+    let points = telemetry.points(Kind::Counter, "databases.transactions.commits").unwrap_or_default();
+    let state = |(_, value): &(_, utopia_telemetry::Value)| match value {
+        utopia_telemetry::Value::Str(state) => state.to_string(),
+        other => format!("{other:?}"),
+    };
+    let counted = points.iter().filter(|point| point.value != utopia_telemetry::Number::Int(0));
+    counted.flat_map(|point| point.attributes.iter().map(state)).collect()
 }
 
 async fn serving(test: &str) -> Stack {
@@ -1315,6 +1341,9 @@ async fn refused_stagings_stage_nothing() {
     ] {
         let answer = write(&stack, "DELETE", &format!("{BOOKS}/b1"), &keyed, json!({"transactionId": id})).await;
         assert_eq!((answer.status, answer.kind()), (status, row), "{id}: {}", answer.raw);
+        let body = json!({"data": {"title": "New"}, "transactionId": id});
+        let upsert = write(&stack, "PUT", &format!("{BOOKS}/b1"), &keyed, body).await;
+        assert_eq!((upsert.status, upsert.kind()), (status, row), "{id}: {}", upsert.raw);
         let target = format!("{}/{id}/operations", TRANSACTIONS[0]);
         let batch = write(&stack, "POST", &target, &keyed, json!({"operations": [delete]})).await;
         assert_eq!((batch.status, batch.kind()), (status, operations), "{id}: {}", batch.raw);
@@ -1765,6 +1794,137 @@ async fn staged_patches_return_inherited_fields_but_log_only_the_patch() {
     remove_databases("tx-partial");
 }
 
+/// `Upsert.php` with a `transactionId`: answered 201 with what was sent and the permissions the
+/// document keeps, those stored or staged before. Only what was sent is logged. The commit lays it
+/// over the stored document, and leaves an upsert that sets permissions to PHP, as a new document's does.
+#[utopia_async::test]
+async fn staged_upserts_are_committed_over_what_is_stored() {
+    let stack = serving("tx-upsert-route").await;
+    let key = key(&["documents.read", "documents.write", "rows.read", "rows.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let db = &stack.seeded.db;
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+    let people = "/v1/tablesdb/tables/tables/people/rows";
+    for (transactions, base, id, field, group, kept) in [
+        (TRANSACTIONS[0], notes, "n1", "text", ("$collectionId", "notes"), json!(["read(\"user:u1\")"])),
+        (TRANSACTIONS[1], people, "r1", "name", ("$tableId", "people"), json!([])),
+    ] {
+        let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
+        let transaction = created.body["$id"].as_str().unwrap().to_owned();
+        let put = |transaction: &str, id: &str, mut body: serde_json::Value| {
+            body["transactionId"] = json!(transaction);
+            let target = format!("{base}/{id}");
+            let (stack, keyed) = (&stack, &keyed);
+            async move { write(stack, "PUT", &target, keyed, body).await }
+        };
+
+        let stored = put(&transaction, id, json!({"data": {(field): "Edited"}})).await;
+        assert_eq!(stored.status, 201, "{}", stored.raw);
+        assert_eq!((&stored.body["$id"], &stored.body[group.0]), (&json!(id), &json!(group.1)), "{}", stored.raw);
+        assert_eq!((&stored.body[field], &stored.body["$permissions"]), (&json!("Edited"), &kept), "{}", stored.raw);
+
+        let grants = json!(["read(\"any\")"]);
+        let new = put(&transaction, "fresh", json!({"data": {(field): "New"}, "permissions": grants})).await;
+        assert_eq!((new.status, &new.body["$permissions"]), (201, &grants), "{}", new.raw);
+        // The permissions staged above are kept, and what was not sent is not answered.
+        let again = put(&transaction, "fresh", json!({"data": {(field): "Newer"}})).await;
+        assert_eq!((again.status, &again.body["$permissions"]), (201, &grants), "{}", again.raw);
+        let only = put(&transaction, "fresh", json!({"permissions": grants})).await;
+        assert_eq!((only.status, only.body.get(field)), (201, None), "{}", only.raw);
+        assert_eq!(staged(&stack, &transaction).await, (4, 4));
+
+        let query = Query::equal("documentId", [id]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(logs[0].get("action").map(utopia_database::value::to_text).as_deref(), Some("upsert"));
+        assert_eq!(logs[0].get("data").unwrap().try_to_json().unwrap(), json!({"$id": id, (field): "Edited"}));
+
+        let within = stack.get(&format!("{base}/fresh?transactionId={transaction}"), &keyed).await;
+        assert_eq!(within.body[field], "Newer", "{}", within.raw);
+        assert_eq!(stack.get(&format!("{base}/fresh"), &keyed).await.status, 404);
+        support::settle().await;
+        assert!(messages(&stack.sent, "PUBLISH", "realtime").is_empty());
+
+        let target = format!("{transactions}/{transaction}");
+        let declined = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!(
+            declined.headers.get("x-appwrite-unported-reason").map(String::as_str),
+            Some("transactionPermissions")
+        );
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], "pending");
+
+        let created = write(&stack, "POST", transactions, &keyed, json!({})).await;
+        let plain = created.body["$id"].as_str().unwrap();
+        // A key has no default permissions, so none are staged for a new document.
+        let bare = put(plain, "bare", json!({"data": {(field): "New"}})).await;
+        assert_eq!((bare.status, &bare.body["$permissions"]), (201, &json!([])), "{}", bare.raw);
+        let query = Query::equal("documentId", ["bare"]);
+        let logs = db.find("transactionLogs", vec![query], utopia_database::PermissionType::Read).await.unwrap();
+        assert_eq!(
+            logs.last().unwrap().get("data").unwrap().try_to_json().unwrap(),
+            json!({"$id": "bare", (field): "New"})
+        );
+        let within = stack.get(&format!("{base}/bare?transactionId={plain}"), &keyed).await;
+        assert_eq!(within.body["$permissions"], json!([]), "{}", within.raw);
+        for value in ["New", "Newer"] {
+            let answer = put(plain, id, json!({"data": {(field): value}})).await;
+            assert_eq!(answer.status, 201, "{}", answer.raw);
+        }
+        let target = format!("{transactions}/{plain}");
+        let committed = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!(committed.body["status"], "committed", "{}", committed.raw);
+        let read = stack.get(&format!("{base}/{id}"), &keyed).await;
+        assert_eq!((&read.body[field], &read.body["$permissions"]), (&json!("Newer"), &kept), "{}", read.raw);
+        support::settle().await;
+        stack.sent.lock().unwrap().clear();
+    }
+    remove_databases("tx-upsert-route");
+}
+
+/// A user stages an upsert only in a transaction of their own and grants only roles they hold.
+/// Whether they may write the document is decided by the commit, as in PHP.
+#[utopia_async::test]
+async fn the_commit_authorizes_a_users_staged_upsert() {
+    let stack = serving("tx-upsert-user").await;
+    grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let notes = "/v1/databases/legacy/collections/notes/documents";
+    let body = |permissions: serde_json::Value| json!({"data": {"text": "New"}, "permissions": permissions, "transactionId": id});
+
+    let foreign = write(&stack, "PUT", &format!("{notes}/n9"), &[BOB], body(json!(null))).await;
+    assert_eq!((foreign.status, foreign.kind()), (404, "transaction_not_found"), "{}", foreign.raw);
+    let grants = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(json!(["read(\"user:u2\")"]))).await;
+    assert_eq!((grants.status, grants.kind()), (401, "user_unauthorized"), "{}", grants.raw);
+    assert_eq!(staged(&stack, id).await, (0, 0));
+
+    // A new document gets the caller's own permissions.
+    let new = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(json!(null))).await;
+    assert_eq!(new.status, 201, "{}", new.raw);
+    let own = json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"]);
+    assert_eq!(new.body["$permissions"], own, "{}", new.raw);
+    // The log marks them as the default ones, and none that were sent.
+    let sent = write(&stack, "PUT", &format!("{notes}/n9"), &[ADA], body(own.clone())).await;
+    assert_eq!(sent.status, 201, "{}", sent.raw);
+    let db = &stack.seeded.db;
+    let query = vec![Query::equal("documentId", ["n9"]), Query::order_asc("", None)];
+    let logs = db.find("transactionLogs", query, utopia_database::PermissionType::Read).await.unwrap();
+    let marks: Vec<_> = logs.iter().map(|log| json!(log.permissions().unwrap())).collect();
+    assert_eq!(marks, [own, json!([])]);
+
+    // `n2` is anyone's to read and nobody's to change.
+    let before = stack.get(&format!("{notes}/n2"), &[ADA]).await;
+    let created = write(&stack, "POST", TRANSACTIONS[0], &[ADA], json!({})).await;
+    let id = created.body["$id"].as_str().unwrap();
+    let change = json!({"data": {"text": "New"}, "transactionId": id});
+    let other = write(&stack, "PUT", &format!("{notes}/n2"), &[ADA], change).await;
+    assert_eq!(other.status, 201, "{}", other.raw);
+    let target = format!("{}/{id}", TRANSACTIONS[0]);
+    let refused = write(&stack, "PATCH", &target, &[ADA], json!({"commit": true})).await;
+    assert_eq!((refused.status, refused.kind()), (401, "user_unauthorized"), "{}", refused.raw);
+    assert_eq!(stack.get(&format!("{notes}/n2"), &[ADA]).await.body, before.body);
+    remove_databases("tx-upsert-user");
+}
+
 /// `Transactions/Update.php`, rollback and an empty commit: the claim marks the transaction
 /// `rolled_back` or `committed`, the deletes worker is told, and a transaction that is no longer
 /// pending, expired or missing answers as PHP does. A commit that has operations to replay goes to
@@ -1865,6 +2025,54 @@ async fn a_transaction_is_rolled_back_or_committed_empty() {
 
 async fn remove_transaction(db: &utopia_database::Database, id: &str) {
     db.authorization().skip(db.delete_document("transactions", id)).await.unwrap();
+}
+
+/// A commit compares the operations it read with the locked transaction: PHP serves one whose
+/// `operations` differ, and nothing is claimed.
+#[utopia_async::test]
+async fn a_commit_compares_the_operations_it_read_with_the_transaction() {
+    let stack = serving("tx-compare").await;
+    let db = &stack.seeded.db;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let status_of = async |id: &str| {
+        let stored = db.authorization().skip(db.get_document("transactions", id, Vec::new(), false)).await.unwrap();
+        stored.get("status").map(utopia_database::value::to_text)
+    };
+    for (n, path) in TRANSACTIONS.into_iter().enumerate() {
+        let id = format!("compare{n}");
+        let row = format!("compared{n}");
+        let target = format!("{path}/{id}");
+        let commit = json!({"commit": true});
+        stage(&stack, &id, "pending", &[], &[("create", Some(&row), json!({"$id": row, "title": "x"}))]).await;
+
+        for counted in [0, 2] {
+            let mut operations = utopia_database::Document::default();
+            operations.put("operations", Value::Int(counted));
+            db.update_document("transactions", &id, operations).await.unwrap();
+            let declined = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&commit)).await;
+            assert_eq!((declined.status, declined.kind()), (405, "general_not_implemented"), "{}", declined.raw);
+            assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+            assert_eq!(status_of(&id).await.as_deref(), Some("pending"));
+            assert_eq!(stack.get(&format!("{BOOKS}/{row}"), &keyed).await.status, 404);
+        }
+
+        let mut operations = utopia_database::Document::default();
+        operations.put("operations", Value::Int(1));
+        db.update_document("transactions", &id, operations).await.unwrap();
+        let committed = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&commit)).await;
+        assert_eq!((committed.status, &committed.body["status"]), (200, &json!("committed")), "{}", committed.raw);
+        assert_eq!(stack.get(&format!("{BOOKS}/{row}"), &keyed).await.status, 200);
+
+        // Without a number there is nothing to compare, even when no operation was read.
+        let id = format!("uncounted{n}");
+        let fields = [("status", Value::from("pending")), ("operations", Value::Null), ("type", Value::from("legacy"))];
+        db.create_document("transactions", document(&id, &[], &fields)).await.unwrap();
+        let declined = send_json(&stack.platform, "PATCH", &format!("{path}/{id}"), &keyed, Some(&commit)).await;
+        assert_eq!((declined.status, declined.kind()), (405, "general_not_implemented"), "{}", declined.raw);
+        assert_eq!(status_of(&id).await.as_deref(), Some("pending"));
+    }
+    remove_databases("tx-compare");
 }
 
 /// Only the user who made a transaction may settle it; for anyone else it is not found. Two
@@ -2003,7 +2211,10 @@ async fn a_commit_with_an_unknown_result_stays_committing() {
         1.0,
     );
     pools.insert("database_db_main".into(), Connections { pool: pool.unwrap() });
-    let stack = stack_over(pools, Arc::new(Memory::new())).await;
+    let seeded = support::seed(&pools).await;
+    let redis = support::fake_redis(Default::default());
+    let (platform, telemetry) = metered(&pools, redis, Arc::new(appwrite_core::platform::DefaultHooks)).await;
+    let stack = Stack { platform, seeded, sent: Default::default() };
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
     let keyed = [("x-appwrite-key", key.as_str())];
@@ -2032,6 +2243,15 @@ async fn a_commit_with_an_unknown_result_stays_committing() {
     let failed = write(&stack, "PATCH", &target("t2"), &keyed, json!({"commit": true})).await;
     assert_eq!((failed.status, failed.kind()), (404, "document_not_found"), "{}", failed.raw);
     assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "failed");
+
+    stage(&stack, "t3", "pending", &[], &[("update", Some("b1"), json!({"title": "Kept"}))]).await;
+    let committed = write(&stack, "PATCH", &target("t3"), &keyed, json!({"commit": true})).await;
+    assert_eq!(committed.status, 200, "{}", committed.raw);
+    stage(&stack, "t4", "pending", &[], &[]).await;
+    let rolled_back = write(&stack, "PATCH", &target("t4"), &keyed, json!({"rollback": true})).await;
+    assert_eq!(rolled_back.status, 200, "{}", rolled_back.raw);
+    let states = ["claimed", "unconfirmed", "claimed", "failed", "claimed", "committed"];
+    assert_eq!(commit_states(&telemetry), states, "a refused commit and a rollback are not counted");
     remove_databases("tx-unconfirmed");
 }
 
@@ -2081,9 +2301,7 @@ async fn a_commit_without_a_connection_ends_failed() {
     let seeded = support::seed(&pools).await;
     let hooks = Arc::new(FullServer { server: Arc::new(server), full: full.clone() });
     let redis = support::fake_redis(Default::default());
-    let platform = support::platform_with(&pools, Arc::new(Memory::new()), redis, None, "self-hosted", hooks)
-        .await
-        .module(&appwrite_databases::Databases);
+    let (platform, telemetry) = metered(&pools, redis, hooks).await;
     let stack = Stack { platform, seeded, sent: Default::default() };
     transaction_collections(&stack.seeded.db).await;
     let key = key(&["documents.read", "documents.write"]);
@@ -2121,6 +2339,7 @@ async fn a_commit_without_a_connection_ends_failed() {
         status = stack.get(&target("t1"), &keyed).await.body["status"].clone();
     }
     assert_eq!(status, "failed");
+    assert_eq!(commit_states(&telemetry), ["claimed", "failed"]);
 
     // Test for FAILURE: `failed` can never be stored.
     lose(100);
@@ -2129,6 +2348,8 @@ async fn a_commit_without_a_connection_ends_failed() {
     assert_eq!((again.status, again.kind()), (refused.status, refused.kind()), "{}", again.raw);
     assert!(started.elapsed() < Duration::from_millis(900), "{:?}", started.elapsed());
     assert_eq!(stack.get(&target("t2"), &keyed).await.body["status"], "committing");
+    // No end is stored, so none is counted.
+    assert_eq!(commit_states(&telemetry), ["claimed", "failed", "claimed"]);
 
     full.store(false, SeqCst);
     let book = stack.get(&format!("{BOOKS}/b1"), &keyed).await;
@@ -2254,7 +2475,7 @@ async fn commit_replays_upserts_and_numeric_changes_in_order() {
     .await;
     let path = format!("{}/grants", TRANSACTIONS[0]);
     let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+    assert_eq!(declined.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transactionPermissions"));
     assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
     assert_eq!(stack.get(&format!("{BOOKS}/b3"), &keyed).await.body["pages"], 9);
     remove_databases("tx-commit-changes");
@@ -2463,7 +2684,8 @@ async fn bulk_upserts_check_independent_rows_and_keep_dependent_fields() {
         .await;
         let path = format!("{}/{id}", TRANSACTIONS[0]);
         let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-        assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+        let reason = if id == "grants" { "transactionPermissions" } else { "transaction" };
+        assert_eq!(declined.headers["x-appwrite-unported-reason"], reason, "{id}");
         assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "Changed");
     }
@@ -2560,7 +2782,8 @@ async fn check_filtered_write(test: &str, action: &str) {
             stage(&stack, id, "pending", &[], &[(action, None, json!({"queries":[filter],"data":patch}))]).await;
             let path = format!("{}/{id}", TRANSACTIONS[0]);
             let declined = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
-            assert_eq!(declined.headers["x-appwrite-unported-reason"], "transaction");
+            let reason = if id == "grants" { "transactionPermissions" } else { "transaction" };
+            assert_eq!(declined.headers["x-appwrite-unported-reason"], reason, "{id}");
             assert_eq!(stack.get(&path, &keyed).await.body["status"], "pending");
         }
     }

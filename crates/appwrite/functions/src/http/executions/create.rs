@@ -245,7 +245,7 @@ async fn retain_executions(context: &ActionContext<'_>, function: &Document) {
     let config = context.config();
     if config.executions_limit_on_route && !context.project().is_console() && context.executions_retention_count() > 0 {
         let delete = json!({
-            "project": message::project(context),
+            "project": context.project().message_payload(),
             "type": "executionsLimit",
             "document": null,
             "resource": sequence_text(function),

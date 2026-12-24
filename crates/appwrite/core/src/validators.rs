@@ -30,6 +30,21 @@ impl Validator for CustomId {
     }
 }
 
+/// `RoleId`: a [`CustomId`] a role can name, as a user's and a team's must. A role leaves out the
+/// identifier `0`, which PHP takes as empty.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoleId;
+
+impl Validator for RoleId {
+    fn description(&self) -> String {
+        CustomId.description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value != "0" && CustomId.is_valid(value)
+    }
+}
+
 /// `APP_LIMIT_ROLE_LENGTH`: `project-<projectId>-<role>` is 9 template
 /// characters around two 36-character IDs.
 pub const LIMIT_ROLE_LENGTH: i64 = 81;
@@ -354,6 +369,10 @@ mod tests {
         assert!(CustomId.is_valid(&json!("unique()")));
         assert!(CustomId.is_valid(&json!("user1")));
         assert!(!CustomId.is_valid(&json!("_x")));
+        assert!(CustomId.is_valid(&json!("0")));
+        for (id, valid) in [("0", false), ("", false), ("_x", false), ("00", true), ("0a", true), ("unique()", true)] {
+            assert_eq!(RoleId.is_valid(&json!(id)), valid, "{id}");
+        }
         assert!(KeywordId("recent()").is_valid(&json!("recent()")));
         assert_eq!(
             KeywordId("recent()").description(),

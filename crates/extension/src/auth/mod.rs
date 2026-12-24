@@ -119,15 +119,12 @@ pub fn exact(this: &ZendObject, class: &ClassEntry) -> bool {
     std::ptr::eq(this.ce, class)
 }
 
-/// `ZEND_INTERNAL_CLASS`: a class an extension registered.
-const INTERNAL_CLASS: std::ffi::c_char = 1;
-
 /// The `$options` slot of an object of this module's classes, holding an array: none of them
 /// redeclares the property, so it sits where `Hash` declared it. A PHP subclass may redeclare
 /// it (with hooks) and goes through the engine, as does a slot unset or holding a reference.
 fn options_slot(this: &mut ZendObject) -> Option<&mut Zval> {
-    // SAFETY: an object's class lives as long as the object.
-    if unsafe { (*this.ce).type_ } != INTERNAL_CLASS {
+    // SAFETY: an object's class lives as long as the object. 1 is `ZEND_INTERNAL_CLASS`.
+    if unsafe { (*this.ce).type_ } != 1 {
         return None;
     }
     engine::private_slot(this, &OPTIONS).filter(|slot| slot.is_array())

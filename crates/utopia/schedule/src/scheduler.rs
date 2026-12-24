@@ -19,6 +19,10 @@ use crate::store::{Claim, MemoryStore, Store};
 use crate::trigger::Trigger;
 use crate::{BoxError, Error};
 
+/// How far an incremental sync reaches back past the previous one. A writer
+/// stamps a change before committing it, so a read between the two misses it.
+const SYNC_OVERLAP: Duration = Duration::from_secs(10);
+
 /// The cadences and identity of a [`Scheduler`]. Every field has a default
 /// ([`Options::default`]), so name the ones that differ:
 ///
@@ -328,7 +332,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     pub async fn reconcile(&mut self, full: bool) -> Result<(), Error> {
         let started = Instant::now();
         let sync_start = self.now();
-        let since = self.last_sync_at;
+        let since = self.last_sync_at.map(|at| earlier(at, SYNC_OVERLAP));
 
         // A change feed cannot report a hard delete, so only a full snapshot
         // converges removals; incremental syncs fill the gaps between them.
