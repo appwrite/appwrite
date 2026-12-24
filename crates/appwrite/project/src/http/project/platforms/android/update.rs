@@ -25,7 +25,7 @@ pub const ROUTE: Route = route!(
     description: "Update an Android platform by its unique ID. Use this endpoint to update the platform's name, application ID or signing certificate fingerprints.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformAndroid")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

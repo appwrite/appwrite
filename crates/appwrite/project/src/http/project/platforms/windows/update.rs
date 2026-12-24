@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Update a Windows platform by its unique ID. Use this endpoint to update the platform's name or package identifier name.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformWindows")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

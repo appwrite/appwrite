@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Create a new Linux platform for your project. Use this endpoint to register a new Linux platform where your users will run your application which will interact with the Appwrite API.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[(201, "platformLinux")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

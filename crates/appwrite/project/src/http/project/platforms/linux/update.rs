@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Update a Linux platform by its unique ID. Use this endpoint to update the platform's name or package name.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("platformLinux")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
