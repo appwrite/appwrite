@@ -1241,7 +1241,7 @@ final class StorageCustomServerTest extends Scope
      *
      * Requires ClamAV (compose profile `antivirus`) and
      * `_APP_STORAGE_ANTIVIRUS=enabled`. File must be >5MB (chunked) and
-     * ≤20MB (`APP_LIMIT_ANTIVIRUS`) so the last chunk triggers a scan.
+     * ≤20MB (Storage's scan limit) so the last chunk triggers a scan.
      */
     #[Group('antivirus')]
     public function testCreateBucketFileChunkedUploadWithAntivirus(): void
@@ -1276,7 +1276,7 @@ final class StorageCustomServerTest extends Scope
         $source = __DIR__ . '/../../../resources/functions/large/blue.mp4';
         $totalSize = \filesize($source);
         $this->assertGreaterThan(5 * 1024 * 1024, $totalSize, 'Fixture must be large enough to chunk.');
-        $this->assertLessThanOrEqual(20_000_000, $totalSize, 'Fixture must stay under APP_LIMIT_ANTIVIRUS.');
+        $this->assertLessThanOrEqual(20_000_000, $totalSize, 'Fixture must stay under the antivirus scan limit.');
 
         $chunkSize = 5 * 1024 * 1024;
         $handle = \fopen($source, 'rb');
