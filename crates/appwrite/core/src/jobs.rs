@@ -21,13 +21,14 @@ impl Drop for Running {
 
 impl Jobs {
     /// Runs `work` in a task of its own. It counts from this call until it ends or panics.
-    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
+    /// Dropping the handle leaves the job running.
+    pub fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> utopia_async::JoinHandle<()> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let running = Running(self.clone());
         utopia_async::spawn(async move {
             let _running = running;
             work.await;
-        });
+        })
     }
 
     /// Waits until every job has ended, at most until `deadline`. Returns how many have not.

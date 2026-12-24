@@ -506,7 +506,7 @@ impl Database {
 
     /// Whether `error` was raised after its outermost transaction committed
     /// (`failedAfterCommit()`).
-    pub(crate) fn failed_after_commit(&self, error: &Error) -> bool {
+    pub fn failed_after_commit(&self, error: &Error) -> bool {
         error.is_marked(Mark::Committed)
     }
 
