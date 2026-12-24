@@ -85,8 +85,9 @@ pub(in crate::http) async fn create(context: &mut ActionContext<'_>, database_id
     let (column_documents, index_documents) = match created {
         Ok(documents) => documents,
         Err(error) => {
-            // The table stays: one that already existed belongs to another collection.
-            db.delete_document(&catalog, collection.id()).await?;
+            // The table stays: one that already existed belongs to another collection. The caller
+            // gets the error of the creation, whatever fails here.
+            let _ = db.delete_document(&catalog, collection.id()).await;
             return Err(error);
         }
     };
