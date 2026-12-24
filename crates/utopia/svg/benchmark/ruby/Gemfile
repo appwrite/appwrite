@@ -1,3 +1,0 @@
-source 'https://rubygems.org'
-
-gem 'loofah', '2.25.3'

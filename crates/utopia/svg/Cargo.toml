@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-exclude = ["/benchmark", "/fuzz"]
+exclude = ["/fuzz"]
 
 [dependencies]
 encoding_rs.workspace = true
