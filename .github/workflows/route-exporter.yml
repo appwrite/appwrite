@@ -7,6 +7,12 @@ on:
     branches: [main]
     paths:
       - 'crates/**'
+      - 'apps/task-schedule-alerts/Cargo.toml'
+      - 'apps/task-schedule-alerts/src/lib.rs'
+      - 'apps/task-schedule-executions/Cargo.toml'
+      - 'apps/task-schedule-executions/src/lib.rs'
+      - 'apps/task-schedule-functions/Cargo.toml'
+      - 'apps/task-schedule-functions/src/lib.rs'
       - 'apps/task-stats-resources/Cargo.toml'
       - 'apps/task-stats-resources/src/lib.rs'
       - 'Cargo.toml'
