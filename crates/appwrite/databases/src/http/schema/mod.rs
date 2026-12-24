@@ -84,6 +84,25 @@ impl Input for IndexKey {
     }
 }
 
+pub(super) struct NewKey;
+
+impl Parameter for NewKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::NewKey.metadata()
+    }
+}
+
+impl Input for NewKey {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        if context.param(name).is_none_or(serde_json::Value::is_null) {
+            return Ok(None);
+        }
+        IndexKey.read(context, name).map(Some)
+    }
+}
+
 fn read_key(context: &Context, db: &Database, name: &str) -> Result<String> {
     let validator = Key::new(false, db.max_uid_length());
     context

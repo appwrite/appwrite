@@ -149,7 +149,7 @@ impl Schema {
         definitions::check_attributes(columns, profile.has_feature(Feature::Spatial), defined).map_err(invalid)?;
         let columns = definitions::items(columns);
         for column in columns.iter().filter(|column| definitions::is_encrypted(column)) {
-            check_encryption(context, api, column)?;
+            check_encryption(context, api, "", Resolved::of(column).size)?;
         }
         let columns = columns.into_iter().map(|column| definitions::attribute(owner, column));
         let (columns, column_documents): (Vec<_>, Vec<_>) = columns.collect::<Result<Vec<_>>>()?.into_iter().unzip();
@@ -168,23 +168,28 @@ impl Schema {
     }
 }
 
-fn check_encryption(context: &ActionContext<'_>, api: Api, column: &Json) -> Result<()> {
-    let refused = |message: String| Err(Error::with_message(ErrorType::GeneralBadRequest, message));
+/// Whether the plan encrypts columns, `prefix` naming their type, and `size` holds an encrypted value.
+pub(super) fn check_encryption(context: &ActionContext<'_>, api: Api, prefix: &str, size: i64) -> Result<()> {
     if !context.is_development() && !context.plan_allows("databasesAllowEncrypt") {
-        let columns = match api {
-            Api::Collections => "attributes",
-            Api::Tables => "columns",
-        };
-        return refused(format!(
-            "Encrypted {columns} are not available on your plan. Please upgrade to create encrypted {columns}."
+        let columns = format!("{prefix}{}s", api.column());
+        return Err(Error::with_message(
+            ErrorType::GeneralBadRequest,
+            format!(
+                "Encrypted {columns} are not available on your plan. Please upgrade to create encrypted {columns}."
+            ),
         ));
     }
-    if Resolved::of(column).size < ENCRYPT_SIZE_MIN {
-        return refused(format!(
-            "Size too small. Encrypted strings require a minimum size of {ENCRYPT_SIZE_MIN} characters."
-        ));
+    check_encrypted_size(size)
+}
+
+pub(super) fn check_encrypted_size(size: i64) -> Result<()> {
+    if size >= ENCRYPT_SIZE_MIN {
+        return Ok(());
     }
-    Ok(())
+    Err(Error::with_message(
+        ErrorType::GeneralBadRequest,
+        format!("Size too small. Encrypted strings require a minimum size of {ENCRYPT_SIZE_MIN} characters."),
+    ))
 }
 
 /// What an update changes; `None` keeps the stored value.

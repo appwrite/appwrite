@@ -3256,6 +3256,7 @@ trait DatabasesBase
 
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals($this->getSchemaParam() . '_type_invalid', $response['body']['type']);
+        $this->assertStringContainsString("'contact'", $response['body']['message']);
 
         /**
          * Test for SUCCESS
@@ -3281,6 +3282,27 @@ trait DatabasesBase
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
+
+        foreach (['contact' => 409, 'title' => 200] as $newKey => $status) {
+            $response = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $containerId) . '/string/label', array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]), [
+                'required' => false,
+                'default' => 'plain',
+                'newKey' => $newKey,
+            ]);
+
+            $this->assertEquals($status, $response['headers']['status-code']);
+
+            if ($status === 409) {
+                $this->assertEquals($this->getSchemaParam() . '_already_exists', $response['body']['type']);
+                $this->assertStringContainsString("'{$newKey}'", $response['body']['message']);
+            }
+        }
+
+        $this->assertEquals('title', $response['body']['key']);
     }
 
     public function testUpdateRelationshipAttributeAliasPrecedence(): void

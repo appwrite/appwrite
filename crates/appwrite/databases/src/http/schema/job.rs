@@ -16,6 +16,7 @@ pub(super) enum Operation {
     DeleteCollection,
     CreateIndex,
     DeleteIndex,
+    CreateAttribute,
     DeleteAttribute,
 }
 
@@ -26,6 +27,7 @@ impl Operation {
             Self::DeleteCollection => "deleteCollection",
             Self::CreateIndex => "createIndex",
             Self::DeleteIndex => "deleteIndex",
+            Self::CreateAttribute => "createAttribute",
             Self::DeleteAttribute => "deleteAttribute",
         }
     }

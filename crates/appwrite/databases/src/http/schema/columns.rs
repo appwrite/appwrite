@@ -1,22 +1,253 @@
-//! `Modules/Databases/Http/Databases/Collections/Attributes/Delete.php`, which TablesDB's action
-//! extends. The databases worker drops the column.
+//! `Modules/Databases/Http/Databases/Collections/Attributes/{Action,Delete}.php`, which TablesDB's
+//! actions extend. The databases worker adds and drops the column; an update changes it here.
 
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
-use appwrite_core::response::rules::Payload;
-use appwrite_core::{Error, Result};
+use appwrite_core::response::rules::{self, Payload};
+use appwrite_core::{Error, ErrorType, Result};
+use http::StatusCode;
+use utopia_database::attribute::{Patch, Update};
 use utopia_database::capability::Capability;
 use utopia_database::validator::index_dependency::IndexDependency;
-use utopia_database::value::to_text;
-use utopia_database::{Attribute, Database, Document, PermissionType, Query, Value};
+use utopia_database::value::{Array, list, to_text};
+use utopia_database::{Attribute, Database, Document, Kind, PermissionType, Query, Value};
 use utopia_http::Response;
+use utopia_validators::object::{Text, Validator};
 
+use super::collections::{check_encrypted_size, check_encryption};
 use super::definitions::Owner;
 use super::indexes::{is_available, mark};
 use super::job::{Fields, Job, Operation};
 use super::{collection, database, model};
 use crate::Api;
 use crate::unported::Unported;
+
+/// The column to create.
+pub(in crate::http) struct New {
+    pub key: String,
+    pub kind: &'static str,
+    pub size: i64,
+    pub required: bool,
+    pub default: Option<String>,
+    pub array: bool,
+    pub encrypt: bool,
+    pub description: String,
+}
+
+pub(in crate::http) async fn create(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: &str,
+    group: &str,
+    new: New,
+) -> Result<Response> {
+    let New { key, kind, size, required, default, array, encrypt, description } = new;
+    if encrypt {
+        check_encryption(context, api, if kind == "string" { "string " } else { "" }, size)?;
+    }
+    if matches!(kind, "string" | "varchar")
+        && let Some(default) = &default
+    {
+        let validator = Text::with_min(size as usize, 0);
+        if !validator.is_valid(&default.as_str().into()) {
+            return Err(Error::with_message(api.column_value_invalid(), validator.description()));
+        }
+    }
+
+    let db = context.db()?;
+    let parent = database(&db, database_id, true).await?;
+    let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
+    let doc = collection(&db, api, &parent, group).await?;
+    let owner = Owner { database: &parent, collection: &doc };
+    check_default(api, required, array, default.is_some())?;
+
+    let mut column = owner.document(&key, &description, "processing");
+    for (name, value) in [
+        ("type", Value::from(kind)),
+        ("size", Value::Int(size)),
+        ("required", Value::Bool(required)),
+        ("signed", Value::Bool(true)),
+        ("default", text(default)),
+        ("array", Value::Bool(array)),
+        ("format", Value::from("")),
+        ("formatOptions", Value::Array(Array::default())),
+        ("filters", list(encrypt.then(|| Value::from("encrypt")))),
+        ("options", Value::Array(Array::default())),
+    ] {
+        column.put(name, value);
+    }
+    let stored = store(context, &db, &data, owner, column).await;
+    // PHP leaves the caches to a full or taken schema, and purges them for every other outcome.
+    let refused = |error: &utopia_database::Error| {
+        [Kind::Duplicate, Kind::Limit, Kind::Structure].into_iter().find(|kind| error.is_a(*kind))
+    };
+    let refused = stored.as_ref().err().and_then(refused);
+    if refused.is_none() {
+        db.purge_cached_document(&owner.catalog(), group).await?;
+        data.purge_cached_collection(&owner.table()).await?;
+    }
+    let column = stored.map_err(|error| match refused {
+        Some(Kind::Duplicate) => Error::with_params(api.column_exists(), &[&key]),
+        Some(Kind::Limit) => Error::with_params(api.column_limit(), &[group]),
+        Some(_) => Error::with_message(api.structure_invalid(), error.message().to_owned()),
+        None => error.into(),
+    })?;
+
+    owner.event(context, database_id);
+    context.event_param("attributeId", column.id());
+    context.event_param("columnId", column.id());
+    Job {
+        operation: Operation::CreateAttribute,
+        database: owner.database,
+        fields: Fields::of(api),
+        collection: Some(owner.collection),
+        item: Some(&column),
+    }
+    .publish(context)
+    .await?;
+    let mut response = rules::json(&model::attribute(context, api, column)?)?;
+    response.set_status(StatusCode::ACCEPTED);
+    Ok(response)
+}
+
+/// Stores the column for the worker, if the collection has room for it and for those still waiting.
+async fn store(
+    context: &mut ActionContext<'_>,
+    db: &Database,
+    data: &Database,
+    owner: Owner<'_>,
+    column: Document,
+) -> utopia_database::Result<Document> {
+    let columns = owner.collection.documents("attributes")?;
+    let pending = columns.iter().filter(|column| column.string_or_empty("status") == "processing");
+    let pending = pending.map(Attribute::from_document).collect::<utopia_database::Result<Vec<_>>>()?;
+    data.check_attribute(&owner.table(), &Attribute::from_document(&column)?, &pending).await?;
+    context.commit();
+    db.create_document("attributes", column).await
+}
+
+fn check_default(api: Api, required: bool, array: bool, default: bool) -> Result<()> {
+    let column = api.column();
+    let message = match (default, required, array) {
+        (true, true, _) => format!("Cannot set default value for required {column}"),
+        (true, _, true) => format!("Cannot set default value for array {column}s"),
+        _ => return Ok(()),
+    };
+    Err(Error::with_message(api.column_default_unsupported(), message))
+}
+
+fn text(value: Option<String>) -> Value {
+    value.map_or(Value::Null, |value| Value::from(value.as_str()))
+}
+
+/// What an update changes; `None` keeps the stored value, but for the default, which it removes.
+pub(in crate::http) struct Changes {
+    pub kind: &'static str,
+    pub size: Option<i64>,
+    pub required: bool,
+    pub default: Option<String>,
+    pub new_key: Option<String>,
+    pub description: Option<String>,
+}
+
+pub(in crate::http) async fn update(
+    context: &mut ActionContext<'_>,
+    api: Api,
+    database_id: &str,
+    group: &str,
+    key: &str,
+    changes: Changes,
+) -> Result<Response> {
+    let Changes { kind, size, required, default, new_key, description } = changes;
+    let db = context.db()?;
+    let parent = database(&db, database_id, true).await?;
+    let doc = collection(&db, api, &parent, group).await?;
+    let owner = Owner { database: &parent, collection: &doc };
+    let column = find(&db, api, owner, key).await?;
+    if !is_available(&column) {
+        return Err(Error::with_params(api.column_not_available(), &[key]));
+    }
+    // A string with a format (an email, an enum) has its own route.
+    let formatted = kind == "string" && !column.string_or_empty("format").is_empty();
+    if column.string_or_empty("type") != kind || formatted {
+        return Err(Error::with_params(api.column_type_invalid(), &[key]));
+    }
+    check_default(api, required, column.get("array").is_some_and(Value::truthy), default.is_some())?;
+    if let Some(size) = size
+        && column.strings("filters").iter().any(|filter| filter == "encrypt")
+    {
+        check_encrypted_size(size)?;
+    }
+
+    let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
+    // PHP reads the key "0" as none.
+    let new_key = new_key.filter(|new_key| new_key != "0");
+    context.commit();
+    let update = Update {
+        size,
+        required: Some(required),
+        default: Patch::Set(text(default.clone())),
+        key: new_key.clone(),
+        ..Default::default()
+    };
+    data.update_attribute(&owner.table(), key, update).await.map_err(|error| {
+        if error.is_a(Kind::Duplicate) {
+            Error::with_params(api.column_exists(), &[new_key.as_deref().unwrap_or(key)])
+        } else if error.is_a(Kind::Index) {
+            Error::with_message(api.index_invalid(), error.message().to_owned())
+        } else if error.is_a(Kind::Limit) {
+            Error::with_params(api.column_limit(), &[group])
+        } else if error.is_a(Kind::Truncate) {
+            Error::new(api.column_invalid_resize())
+        } else {
+            error.into()
+        }
+    })?;
+
+    let mut changed = Document::empty();
+    changed.put("default", text(default));
+    changed.put("required", Value::Bool(required));
+    if let Some(description) = description {
+        changed.put("description", Value::from(description.as_str()));
+    }
+    if let Some(size) = size {
+        changed.put("size", Value::Int(size));
+    }
+    let renamed = new_key.filter(|new_key| new_key != key);
+    if let Some(new_key) = &renamed {
+        changed.put("$id", Value::from(owner.id(new_key).as_str()));
+        changed.put("key", Value::from(new_key.as_str()));
+    }
+    let column = db.update_document("attributes", column.id(), changed).await.map_err(|error| match &renamed {
+        Some(new_key) if error.is_a(Kind::Duplicate) => Error::with_params(api.column_exists(), &[new_key]),
+        _ => error.into(),
+    })?;
+    if let Some(new_key) = &renamed {
+        rename_indexed(&db, owner, key, new_key).await?;
+    }
+    db.purge_cached_document(&owner.catalog(), group).await?;
+
+    owner.event(context, database_id);
+    context.event_param("attributeId", column.id());
+    context.event_param("columnId", column.id());
+    rules::json(&model::attribute(context, api, column)?)
+}
+
+/// Names the column by its new key in the indexes over it.
+async fn rename_indexed(db: &Database, owner: Owner<'_>, key: &str, new_key: &str) -> Result<()> {
+    for index in owner.collection.documents("indexes")? {
+        let mut columns = index.array("attributes");
+        let Some(position) = columns.iter().find(|(_, column)| to_text(column) == key).map(|(at, _)| at.to_owned())
+        else {
+            continue;
+        };
+        columns.set(position, Value::from(new_key));
+        let mut changed = Document::empty();
+        changed.put("attributes", Value::Array(columns));
+        db.update_document("indexes", index.id(), changed).await?;
+    }
+    Ok(())
+}
 
 pub(in crate::http) async fn delete(
     context: &mut ActionContext<'_>,

@@ -173,6 +173,62 @@ impl Api {
         }
     }
 
+    /// `Attributes\Action::getDuplicateException()`.
+    pub fn column_exists(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeAlreadyExists,
+            Api::Tables => ErrorType::ColumnAlreadyExists,
+        }
+    }
+
+    /// `getDefaultUnsupportedException()`.
+    pub fn column_default_unsupported(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeDefaultUnsupported,
+            Api::Tables => ErrorType::ColumnDefaultUnsupported,
+        }
+    }
+
+    /// `getInvalidValueException()`.
+    pub fn column_value_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeValueInvalid,
+            Api::Tables => ErrorType::ColumnValueInvalid,
+        }
+    }
+
+    /// `getTypeInvalidException()`.
+    pub fn column_type_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeTypeInvalid,
+            Api::Tables => ErrorType::ColumnTypeInvalid,
+        }
+    }
+
+    /// `getInvalidResizeException()`.
+    pub fn column_invalid_resize(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::AttributeInvalidResize,
+            Api::Tables => ErrorType::ColumnInvalidResize,
+        }
+    }
+
+    /// `getStructureException()`.
+    pub fn structure_invalid(self) -> ErrorType {
+        match self {
+            Api::Collections => ErrorType::DocumentInvalidStructure,
+            Api::Tables => ErrorType::RowInvalidStructure,
+        }
+    }
+
+    /// `Attributes\Action::getContext()`: `attribute` or `column`.
+    pub fn column(self) -> &'static str {
+        match self {
+            Api::Collections => "attribute",
+            Api::Tables => "column",
+        }
+    }
+
     /// `getNotFoundException()`.
     pub fn not_found(self, id: &str) -> Error {
         let kind = match self {

@@ -565,18 +565,18 @@ abstract class Action extends DatabasesAction
         }
 
         if ($attribute->getAttribute('status') !== 'available') {
-            throw new Exception($this->getNotAvailableException());
+            throw new Exception($this->getNotAvailableException(), params: [$key]);
         }
 
         if (!AttributeDefinition::sameType($attribute->getAttribute('type', ''), $type)) {
-            throw new Exception($this->getTypeInvalidException());
+            throw new Exception($this->getTypeInvalidException(), params: [$key]);
         }
 
         // The discriminator for a formatted string is persisted as 'format', and is
         // the empty string for a plain one, while the plain string endpoint passes
         // no filter at all.
         if ($attribute->getAttribute('type') === ColumnType::String->value && $attribute->getAttribute('format', '') !== ($filter ?? '')) {
-            throw new Exception($this->getTypeInvalidException());
+            throw new Exception($this->getTypeInvalidException(), params: [$key]);
         }
 
         if ($required && isset($default)) {
@@ -698,7 +698,7 @@ abstract class Action extends DatabasesAction
             } catch (IndexException) {
                 throw new Exception(Exception::INDEX_INVALID);
             } catch (LimitException) {
-                throw new Exception($this->getLimitException(), params: [$collectionId]);
+                throw new Exception($this->getLimitException(), params: [$collection->getId()]);
             } catch (RelationshipException $e) {
                 throw new Exception(Exception::RELATIONSHIP_VALUE_INVALID, $e->getMessage());
             } catch (StructureException $e) {
@@ -734,11 +734,11 @@ abstract class Action extends DatabasesAction
                     ),
                 );
             } catch (DuplicateException) {
-                throw new Exception($this->getDuplicateException(), params: [$key]);
+                throw new Exception($this->getDuplicateException(), params: [$newKey ?: $key]);
             } catch (IndexException $e) {
                 throw new Exception($this->getInvalidIndexException(), $e->getMessage());
             } catch (LimitException) {
-                throw new Exception($this->getLimitException(), params: [$collectionId]);
+                throw new Exception($this->getLimitException(), params: [$collection->getId()]);
             } catch (TruncateException) {
                 throw new Exception($this->getInvalidResizeException());
             }

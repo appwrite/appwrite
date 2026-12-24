@@ -74,9 +74,6 @@ pub(super) enum Field {
     RelationshipType,
     OnDelete { create: bool, nullable: bool },
     SpatialDefault(&'static str),
-    TextDefault { optional: bool },
-    StringSize { optional: bool },
-    VarcharSize { optional: bool },
     FloatValue { optional: bool, example: &'static str },
     Int64Value { optional: bool, example: &'static str },
     DatetimeDefault { optional: bool },
@@ -229,16 +226,6 @@ impl Parameter for Field {
             Self::SpatialDefault(kind) => json!({
                 "validator":kind,"default":null,"nullable":true,"optional":true,
             }),
-            Self::TextDefault { optional } => json!({
-                "validator":"Text","min":0,"max":0,"default":null,"nullable":true,"optional":optional,"example":"Hello World",
-            }),
-            Self::StringSize { optional } | Self::VarcharSize { optional } => {
-                let max = match self {
-                    Self::StringSize { .. } => 1_073_741_824, // APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH
-                    _ => 16_381,
-                };
-                json!({"validator":"Range","min":1,"max":max,"default":null,"nullable":optional,"optional":optional})
-            }
             Self::BooleanDefault { optional } => json!({
                 "validator":"Boolean","default":null,"loose":false,"nullable":true,"optional":optional,
             }),
@@ -334,6 +321,91 @@ impl Input for UpdateEnabled {
         use utopia_validators::object::{Boolean, Nullable};
         let value = context.optional(name, Value::Null, &Nullable(Boolean::STRICT))?;
         Ok((!value.is_null()).then(|| php_std::value::truthy(&value)))
+    }
+}
+
+/// Whether a column is required.
+pub(super) struct Required;
+
+impl Parameter for Required {
+    fn metadata(&self) -> Value {
+        Field::RequiredFlag.metadata()
+    }
+}
+
+impl Input for Required {
+    type Output = bool;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        let value = context.required(name, &utopia_validators::object::Boolean::STRICT)?;
+        Ok(php_std::value::truthy(&value))
+    }
+}
+
+/// The default of a text column, and whether it may be left out; an update sends one, if only `null`.
+pub(super) struct TextDefault(pub bool);
+
+impl Parameter for TextDefault {
+    fn metadata(&self) -> Value {
+        json!({
+            "validator":"Text","min":0,"max":0,"default":null,"nullable":true,"optional":self.0,"example":"Hello World",
+        })
+    }
+}
+
+impl Input for TextDefault {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        use utopia_validators::object::{Nullable, Text};
+        let validator = Nullable(Text::with_min(0, 0));
+        let value = if self.0 {
+            context.optional(name, Value::Null, &validator)?
+        } else {
+            context.required(name, &validator)?
+        };
+        Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// The size of a string column (`APP_DATABASE_ATTRIBUTE_STRING_MAX_LENGTH`).
+pub(super) const STRING_SIZE: i64 = 1_073_741_824;
+pub(super) const VARCHAR_SIZE: i64 = 16_381;
+
+/// The characters a column holds, up to the most its type allows.
+pub(super) struct Size(pub i64);
+
+impl Parameter for Size {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Range","min":1,"max":self.0,"default":null,"nullable":false,"optional":false})
+    }
+}
+
+impl Input for Size {
+    type Output = i64;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        let value = context.required(name, &utopia_validators::object::Range::new(1, self.0))?;
+        Ok(utopia_validators::object::Range::value(&value).unwrap_or(self.0))
+    }
+}
+
+/// [`Size`] an update may leave as it is.
+pub(super) struct UpdateSize(pub i64);
+
+impl Parameter for UpdateSize {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Range","min":1,"max":self.0,"default":null,"nullable":true,"optional":true})
+    }
+}
+
+impl Input for UpdateSize {
+    type Output = Option<i64>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<i64>> {
+        use utopia_validators::object::{Nullable, Range};
+        let value = context.optional(name, Value::Null, &Nullable(Range::new(1, self.0)))?;
+        Ok(Range::value(&value))
     }
 }
 
