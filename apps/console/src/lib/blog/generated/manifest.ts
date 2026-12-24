@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "utopia-for-rust-benchmarks",
+    "href": "/blog/post/utopia-for-rust-benchmarks",
+    "title": "Utopia for Rust benchmarks against PHP, Laravel and Symfony",
+    "description": "We benchmarked utopia-http, the Rust framework behind Appwrite, against Utopia PHP, Laravel in PHP, Rust and Go, and Symfony. See throughput, CPU and memory.",
+    "date": "2026-12-28",
+    "lastUpdated": "2026-12-28",
+    "timeToRead": 9,
+    "author": "aditya-oberai",
+    "category": "performance, comparisons",
+    "featured": false,
+    "cover": "/images/blog/utopia-for-rust-benchmarks/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-appwrite-autohive-integration",
     "href": "/blog/post/announcing-appwrite-autohive-integration",
     "title": "Introducing the Appwrite integration for Autohive",
