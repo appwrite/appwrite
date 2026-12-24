@@ -5,7 +5,7 @@ use serde::Serialize;
 use utopia_database::value::to_long;
 use utopia_database::{Document, Query};
 
-use crate::api::ALLOWED_TYPES;
+use crate::Api;
 
 #[derive(Serialize)]
 pub(crate) struct TransactionList {
@@ -26,8 +26,9 @@ pub(crate) struct Transaction {
     status: String,
     operations: i64,
     expires_at: String,
+    /// `getAttribute('type') ?: 'legacy'`.
     #[serde(skip)]
-    visible: bool,
+    kind: String,
 }
 
 impl From<&Document> for Transaction {
@@ -39,19 +40,24 @@ impl From<&Document> for Transaction {
             status: doc.string("status").unwrap_or_else(|| "pending".into()),
             operations: doc.get("operations").map(to_long).unwrap_or_default(),
             expires_at: doc.string_or_empty("expiresAt"),
-            visible: !super::mismatch(doc),
+            kind: doc
+                .string("type")
+                .filter(|kind| !matches!(kind.as_str(), "" | "0"))
+                .unwrap_or_else(|| "legacy".into()),
         }
     }
 }
 
 impl Transaction {
     /// The database has already checked read permission. Lookups and cursors also require a matching API family.
-    pub(crate) fn is_visible(&self) -> bool {
-        self.visible
+    pub(crate) fn is_visible(&self, api: Api) -> bool {
+        api.allowed_types().contains(&self.kind.as_str())
     }
 
-    /// Transactions stored before the type field was introduced belong to the legacy family.
-    pub(crate) fn current_or_legacy() -> Query {
-        Query::or([Query::equal("type", ALLOWED_TYPES), Query::is_null("type")])
+    /// `getTransactionTypeQueryFilters()`: transactions stored before the type field was introduced belong to the legacy family.
+    pub(crate) fn of(api: Api) -> Query {
+        let types = api.allowed_types();
+        let kind = Query::equal("type", types);
+        if types.contains(&"legacy") { Query::or([kind, Query::is_null("type")]) } else { kind }
     }
 }
