@@ -39,17 +39,17 @@ async fn action(context: &mut Context) -> Result<Response> {
     if db.authorization().skip(running).await? > 0 {
         return Err(Error::new(ErrorType::VideoRenditionInProgress));
     }
-    if is_text(&video, "timelineStatus", status::STARTED)
-        && video.datetime("$updatedAt").is_some_and(|updated| updated > stuck)
-    {
-        return Err(Error::new(ErrorType::VideoTimelineInProgress));
-    }
 
     context.commit();
-    let delete = db.delete_document(VIDEOS, video.id());
-    let deleted = if access::trusted(context) { db.authorization().skip(delete).await? } else { delete.await? };
+    // The worker claims a timeline on the video's own row, so the row is checked under its lock.
+    let deleted = access::delete_if(&db, VIDEOS, video.id(), |current| {
+        !is_text(current, "timelineStatus", status::STARTED)
+            || current.datetime("$updatedAt").is_none_or(|updated| updated <= stuck)
+    })
+    .await?;
     if !deleted {
-        return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove video from DB"));
+        access::video(context, &video_id, false).await?;
+        return Err(Error::new(ErrorType::VideoTimelineInProgress));
     }
     // First: the row is gone, so a retry could not queue it.
     jobs::clean(context, &video).await?;
