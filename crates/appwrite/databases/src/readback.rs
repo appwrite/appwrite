@@ -94,7 +94,12 @@ impl Commit {
     /// The check of a replayed transaction, armed once its database transaction has committed.
     /// `created` is the row to read back when the commit created or upserted it. As on the single
     /// upsert route, an upsert counts as a create.
-    pub(crate) fn transaction(context: &impl ObserveWrite, created: Option<(&str, &str)>, sampled: bool) -> Self {
+    pub(crate) fn transaction(
+        context: &impl ObserveWrite,
+        created: Option<(&str, &str)>,
+        operations: usize,
+        sampled: bool,
+    ) -> Self {
         let context = context.write_observation();
         if context.config.edition != "cloud" || context.shadow || appwrite_core::shadow::dry_run().is_some() {
             return Self::default();
@@ -113,6 +118,7 @@ impl Commit {
             row_sequence: None,
             pre: None,
             skip: Some("response"),
+            transaction: Some(Transaction { project: context.project.sequence.parse().ok(), operations }),
         }))))
     }
 
@@ -138,6 +144,7 @@ impl Commit {
                 row_sequence: None,
                 pre: None,
                 skip: Some("response"),
+                transaction: None,
             });
         }
     }
@@ -318,11 +325,22 @@ struct Outcome {
     row_sequence: Option<u64>,
     recheck: Option<&'static str>,
     skip: Option<&'static str>,
+    transaction: Option<Transaction>,
+}
+
+/// What the line of a committed transaction says beside the result of its check.
+#[derive(Clone, Copy)]
+struct Transaction {
+    project: Option<u64>,
+    operations: usize,
 }
 
 impl Outcome {
     fn count(&self, word: &'static str, reason: &'static str) {
         self.counter.add(1, &[("operation", self.route.into()), ("word", word.into()), ("reason", reason.into())]);
+        if let Some(Transaction { project, operations }) = self.transaction {
+            tracing::info!(parent: None, route = self.route, project_sequence = project, operations, word, reason, "database transaction committed");
+        }
     }
 
     fn record(&self, word: &'static str, reason: &'static str) {
@@ -412,6 +430,7 @@ mod receipts {
             row_sequence: None,
             recheck: None,
             skip: None,
+            transaction: None,
         };
         let line = |outcome: Outcome, word| {
             outcome.record(word, "none");

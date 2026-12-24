@@ -170,7 +170,7 @@ pub(crate) async fn update(
                     Ok(mut done) => {
                         // Armed before anything else is awaited: the writes stand from here on.
                         let created = operation.and_then(|operation| plan.created(operation));
-                        let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
+                        let check = crate::readback::Commit::transaction(context, created, logs.len(), slot.is_ok());
                         readback = Some((check, slot, done.snapshot.take()));
                         replayed = Some((target, plan, done));
                     }
