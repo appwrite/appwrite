@@ -2487,6 +2487,8 @@ async fn a_commit_publishes_its_events_before_it_answers() {
 enum Fault {
     Panics,
     Refused,
+    /// None is sent: the functions cannot be listed.
+    Unlisted,
     /// It is taken once the broker is `released`.
     Waits,
 }
@@ -2544,15 +2546,17 @@ async fn stuck(
 ) -> (Arc<appwrite_core::platform::State>, Arc<Stuck>, Stack) {
     let pools = pools_of(test, 1).await;
     let seeded = support::seed(&pools).await;
-    let events = vec![Attribute::string("events", 256).array(true)];
-    let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
-    seeded.db.create_collection(functions.unwrap()).await.unwrap();
-    let listener = document(
-        "listener",
-        &["any"],
-        &[("events", support::strings(&["databases.*.collections.*.documents.*.update"]))],
-    );
-    seeded.db.create_document("functions", listener).await.unwrap();
+    if fault != Fault::Unlisted {
+        let events = vec![Attribute::string("events", 256).array(true)];
+        let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+        seeded.db.create_collection(functions.unwrap()).await.unwrap();
+        let listener = document(
+            "listener",
+            &["any"],
+            &[("events", support::strings(&["databases.*.collections.*.documents.*.update"]))],
+        );
+        seeded.db.create_document("functions", listener).await.unwrap();
+    }
     let broker = Arc::new(Stuck { fault, released: AtomicBool::new(false), functions: AtomicUsize::new(0) });
     let sent = support::Arguments::default();
     let redis = support::recording_redis(Default::default(), sent.clone());
@@ -2590,6 +2594,7 @@ async fn a_commit_answers_when_its_events_cannot_be_published() {
         ("tx-events-slow", Fault::Waits, "late"),
         ("tx-events-panic", Fault::Panics, "failed"),
         ("tx-events-refused", Fault::Refused, "failed"),
+        ("tx-events-unlisted", Fault::Unlisted, "failed"),
     ] {
         let telemetry = Arc::new(MemoryTelemetry::new());
         let (state, broker, stack) = stuck(test, fault, 0, telemetry.clone()).await;
@@ -2602,7 +2607,8 @@ async fn a_commit_answers_when_its_events_cannot_be_published() {
         let settled = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&json!({"commit": true}))).await;
         let waited = started.elapsed().as_secs();
         assert_eq!((settled.status, &settled.body["status"]), (200, &json!("committed")), "{test}: {}", settled.raw);
-        assert_eq!(broker.functions.load(SeqCst), 1, "{test}");
+        let messages = usize::from(fault != Fault::Unlisted);
+        assert_eq!(broker.functions.load(SeqCst), messages, "{test}");
         let waits = fault == Fault::Waits;
         assert!(if waits { (10..15).contains(&waited) } else { waited < 5 }, "{test}: {waited} s");
 
@@ -2614,7 +2620,7 @@ async fn a_commit_answers_when_its_events_cannot_be_published() {
         let measured = sent_events(&telemetry);
         let [(ended, seconds)] = &measured[..] else { panic!("{test}: {measured:?}") };
         assert_eq!((ended.as_str(), *seconds >= 10), (result, waits), "{test}: {seconds} s");
-        assert_eq!(broker.functions.load(SeqCst), 1, "{test}: sent once");
+        assert_eq!(broker.functions.load(SeqCst), messages, "{test}: sent once");
         assert_eq!(stack.get(&target, &keyed).await.body["status"], "committed", "{test}");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "stored", "{test}");
         remove_databases(test);
