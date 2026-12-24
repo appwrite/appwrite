@@ -185,8 +185,16 @@ impl Commit {
             let word = match utopia_async::timeout(Duration::from_secs(2), snapshot.diagnose_retaining_missing()).await
             {
                 Ok(Ok((Verdict::Match, _, _))) => "match",
-                Ok(Ok((verdict @ (Verdict::Mismatch | Verdict::DriftPreserved), Some(detail), _))) => {
-                    let word = if verdict == Verdict::DriftPreserved { "drift-preserved" } else { "mismatch" };
+                Ok(Ok((
+                    verdict @ (Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved),
+                    Some(detail),
+                    _,
+                ))) => {
+                    let word = match verdict {
+                        Verdict::DriftPreserved => "drift-preserved",
+                        Verdict::SameDate => "same-date",
+                        _ => "mismatch",
+                    };
                     // The initial mismatch is final even if the diagnostic read fails or is cancelled.
                     outcome.skip = None;
                     outcome.count(word, "none");
@@ -224,7 +232,9 @@ impl Commit {
                     if proven && result == "absent" { "gone" } else { "missing" }
                 }
                 Ok(Ok((Verdict::Missing, _, _))) => "missing",
-                Ok(Ok((Verdict::Mismatch | Verdict::DriftPreserved, None, _))) | Ok(Err(_)) | Err(_) => "error",
+                Ok(Ok((Verdict::Mismatch | Verdict::SameDate | Verdict::DriftPreserved, None, _)))
+                | Ok(Err(_))
+                | Err(_) => "error",
             };
             outcome.skip = None;
             outcome.record(word, "none");
@@ -286,7 +296,8 @@ impl Drop for MismatchLog {
         let adapter = self.detail.engine();
         let row_lock = lock_word(adapter, self.detail.row_locked());
         if self.update {
-            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, ?labels, row_sequence, linked_row_sequence, recheck, adapter, row_lock, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = receipt.and_then(|r| r.correlation.as_deref()), "database update readback");
+            let date_sent = self.detail.date_sent();
+            tracing::info!(parent: None, route, word = self.word, pre = self.pre, reason = "none", ?fields, ?labels, row_sequence, linked_row_sequence, recheck, adapter, row_lock, date_sent, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = receipt.and_then(|r| r.correlation.as_deref()), "database update readback");
         } else {
             tracing::info!(parent: None, route, word = "mismatch", reason = "none", ?fields, ?labels, row_sequence, linked_row_sequence, recheck, adapter, row_lock, time_ms = receipt.map(|r| r.time), build = receipt.map(|r| r.build.as_str()), project_sequence = receipt.and_then(|r| r.project), database_sequence = receipt.and_then(|r| r.database), table_sequence = receipt.and_then(|r| r.table), correlation = self.create.as_ref().map(|c| c.key.as_str()), "database create readback");
         }

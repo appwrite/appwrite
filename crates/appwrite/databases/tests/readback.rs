@@ -663,7 +663,7 @@ async fn permission_change_with_preserved_date_is_a_mismatch() {
         result.unwrap();
         let original = db.get_document(table, id, vec![], false).await.unwrap();
         match verdict {
-            Verdict::DriftPreserved => unreachable!("insert snapshots have no locked grant pre-image"),
+            Verdict::DriftPreserved | Verdict::SameDate => unreachable!("insert snapshots have no locked pre-image"),
             Verdict::Match => {}
             Verdict::Mismatch if id == "dates" => {
                 let edit = format!(
@@ -944,5 +944,63 @@ async fn locked_patch_then_delete_is_changed() {
     let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
     assert_eq!(verdict, Verdict::Changed);
     assert!(detail.is_none());
+    support::remove_databases(test);
+}
+
+/// An update whose date the caller sent has its own verdict when a later one sends the same date.
+#[utopia_async::test]
+async fn an_update_knows_whether_its_date_was_sent() {
+    const SENT: &str = "2026-01-01T00:00:00.000+00:00";
+    let test = "readback-date-sent";
+    let seeded = support::seed(&support::pools(test).await).await;
+    let db = &seeded.db;
+    let change = |title: &str, date: Option<&str>| {
+        let mut patch = Document::default();
+        patch.put("title", Value::from(title));
+        if let Some(date) = date {
+            patch.put("$updatedAt", Value::from(date));
+        }
+        db.with_preserve_dates(true, db.update_document(&seeded.books, "dated", patch))
+    };
+    let mut item = support::document("dated", &["any"], &[("title", Value::from("Title"))]);
+    item.put("tags", support::strings(&["novel"]));
+    db.create_document(&seeded.books, item).await.unwrap();
+
+    let (first, snapshot) = capture_update(change("First", Some(SENT))).await;
+    first.unwrap();
+    change("Second", Some(SENT)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!((verdict, detail.unwrap().date_sent()), (Verdict::SameDate, Some(true)));
+
+    // A stored value from before the update stays a mismatch.
+    let (third, snapshot) = capture_update(change("Third", Some(SENT))).await;
+    third.unwrap();
+    change("Second", Some(SENT)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!((verdict, detail.unwrap().date_sent()), (Verdict::Mismatch, Some(true)));
+
+    // So does an attribute the request did not hold.
+    let (untouched, snapshot) = capture_update(change("Untouched", Some(SENT))).await;
+    untouched.unwrap();
+    let mut patch = Document::default();
+    patch.put("title", Value::from("Tagged"));
+    patch.put("tags", support::strings(&["other"]));
+    patch.put("$updatedAt", Value::from(SENT));
+    db.with_preserve_dates(true, db.update_document(&seeded.books, "dated", patch)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    let detail = detail.unwrap();
+    assert_eq!((verdict, detail.date_sent()), (Verdict::Mismatch, Some(true)));
+    assert_eq!(detail.fields().len(), 2);
+
+    // So does any other value without a sent date.
+    let (fourth, snapshot) = capture_update(change("Fourth", None)).await;
+    let date = fourth.unwrap().updated_at().unwrap().to_owned();
+    change("Fifth", Some(&date)).await.unwrap();
+    let (verdict, detail) = snapshot.unwrap().diagnose().await.unwrap();
+    assert_eq!((verdict, detail.unwrap().date_sent()), (Verdict::Mismatch, Some(false)));
+
+    let (last, snapshot) = capture_update(change("Last", Some(SENT))).await;
+    last.unwrap();
+    assert_eq!(snapshot.unwrap().verify().await.unwrap(), Verdict::Match);
     support::remove_databases(test);
 }

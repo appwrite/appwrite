@@ -236,9 +236,13 @@ impl Database {
                             }
                         }
 
+                        let mut date_sent = false;
                         if should_update && !keep_date {
                             let updated_at = match new_updated_at {
-                                Some(u) if self.is_preserving_dates() => u.clone(),
+                                Some(u) if self.is_preserving_dates() => {
+                                    date_sent = true;
+                                    u.clone()
+                                }
                                 _ => time,
                             };
                             let value = Value::Str(Str::from(updated_at));
@@ -299,7 +303,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
-                        super::super::readback::observe_update(self, collection, &old, &requested, pre);
+                        super::super::readback::observe_update(self, collection, &old, &requested, date_sent, pre);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),

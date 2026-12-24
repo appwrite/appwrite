@@ -284,7 +284,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
         &databases_db,
         Box::pin(insert),
         |batch| batch.first(),
-        Some(&id),
+        crate::receipt::Row { id: Some(&id), ..Default::default() },
         commit.observer(context, slot.is_ok()),
     );
     let (created, snapshot) = if slot.is_ok() {
