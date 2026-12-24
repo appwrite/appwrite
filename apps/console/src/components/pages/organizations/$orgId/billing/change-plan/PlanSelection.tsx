@@ -28,6 +28,10 @@ import {
 } from '@/lib/analytics-actions'
 import { useT } from '@/lib/i18n/translate'
 import { formatCurrency } from '../utils'
+import {
+  DEFAULT_BILLING_CURRENCY,
+  getPlanPriceIn,
+} from '@/lib/billing/currency'
 
 const ENTERPRISE_INTRO =
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.'
@@ -68,6 +72,8 @@ interface PlanSelectionProps {
   isCreateMode?: boolean
   variant?: 'card' | 'inline'
   orgId?: string
+  /** The currency to price plans in; a plan without a price in it shows USD. */
+  currency?: string
 }
 
 type PlanRecord = {
@@ -76,6 +82,7 @@ type PlanRecord = {
   order?: number
   price?: number
   currency?: string
+  prices?: Record<string, number>
   /** The API returns `desc`; `description` is the older field name. */
   desc?: string
   description?: string
@@ -91,6 +98,7 @@ export function PlanSelection({
   isCreateMode = false,
   variant = 'card',
   orgId,
+  currency: offeredCurrency = DEFAULT_BILLING_CURRENCY,
 }: PlanSelectionProps) {
   const t = useT()
   const [enterpriseOpen, setEnterpriseOpen] = useState(false)
@@ -305,8 +313,10 @@ export function PlanSelection({
             })
             const disabled = isDisabled(planTier)
             const isCurrent = isCurrentPlan(planTier)
-            const price = planData?.price || 0
-            const currency = planData?.currency || 'USD'
+            const { price, currency } = getPlanPriceIn(
+              planData,
+              offeredCurrency,
+            )
             const description = planData?.desc || planData?.description
             const planDescription = hasFreePlanConflict(planTier)
               ? t(FREE_PLAN_CONFLICT_DESCRIPTION)

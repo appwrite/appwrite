@@ -27,8 +27,10 @@ import {
   useCreateOrganization,
   usePaymentMethods,
   useOrganizations,
+  useBillingCurrency,
   deleteOrganization,
 } from '@/lib/react-query/hooks'
+import { getPlanPriceIn } from '@/lib/billing/currency'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
 import {
@@ -330,6 +332,13 @@ export function ChangePlanWizardFullscreen() {
     selectablePlans,
     isLoading: plansLoading,
   } = useSelectableBillingPlans(isCreateMode ? null : organization?.billingPlan)
+  const billingCurrency = useBillingCurrency(accountModel?.$id, organization)
+  /** The currency `planId` is priced and billed in: USD when it has no price in the chosen one. */
+  const getPlanCurrency = (planId: string | null | undefined) =>
+    getPlanPriceIn(
+      resolveBillingPlanRecord(planId, billingPlans),
+      billingCurrency,
+    ).currency
 
   // A free org, including one with a scheduled downgrade to Free, occupies
   // the account's single free-organization slot.
@@ -821,6 +830,8 @@ export function ChangePlanWizardFullscreen() {
     shouldFetchUpdateEstimationDebounced ? orgId : null,
     shouldFetchUpdateEstimationDebounced ? debouncedPlanChangePlan : null,
     shouldFetchUpdateEstimationDebounced ? estimationCouponId : undefined,
+    undefined,
+    getPlanCurrency(debouncedPlanChangePlan),
   )
 
   const createEstimation = useEstimationCreateOrganization(
@@ -830,6 +841,7 @@ export function ChangePlanWizardFullscreen() {
     shouldFetchCreateEstimationDebounced
       ? debouncedEstimationPaymentMethodId
       : null,
+    getPlanCurrency(debouncedEstimationPlan),
   )
 
   const estimation = isCreateMode ? createEstimation : updateEstimation
@@ -1228,6 +1240,7 @@ export function ChangePlanWizardFullscreen() {
         invites: [],
         budget: billingBudget,
         taxId: taxId || null,
+        currency: getPlanCurrency(selectedPlan),
       })
 
       // 3DS / authentication required: backend signals it by including a
@@ -1516,6 +1529,7 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
+        currency: getPlanCurrency(selectedPlan),
       })
       // The plan has changed; a failure after this only loses feedback or UI.
       step = 'refreshing'
@@ -1605,6 +1619,7 @@ export function ChangePlanWizardFullscreen() {
           : undefined,
         budget: billingBudget,
         taxId: taxId || null,
+        currency: getPlanCurrency(selectedPlan),
       })
 
       const resultObj = result as {
@@ -1975,6 +1990,7 @@ export function ChangePlanWizardFullscreen() {
                   isCreateMode={isCreateMode}
                   variant="inline"
                   orgId={orgId}
+                  currency={billingCurrency}
                 />
               ) : (
                 <div className="rounded-xl border border-border bg-card/50 overflow-hidden">

@@ -15,7 +15,13 @@ import {
 } from '@tanstack/react-query'
 import { useMemo, useSyncExternalStore } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { Query, ID, type Models } from '@appwrite.io/console'
+import {
+  Query,
+  ID,
+  Organizations,
+  type Client,
+  type Models,
+} from '@appwrite.io/console'
 import {
   BillingPlanTier,
   type BillingPlanTier as BillingPlanTierType,
@@ -55,6 +61,9 @@ const EMPTY_ESTIMATION_INVITES: string[] = []
 // One identity while the list is pending or failed: callers pass it to effects.
 const EMPTY_PROJECTS: Models.Project[] = []
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { BILLING_CURRENCY_TEST, useAbTestVariant } from '@/lib/ab-tests'
+import { resolveBillingCurrency } from '@/lib/billing/currency'
+import { getOrganizationCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
 import { resolveOrganizationCanonicalPlan } from '@/lib/utils/plan-filter'
 import {
   DEFAULT_STALE_TIME,
@@ -934,13 +943,14 @@ export async function fetchEstimationCreateOrganization(
   couponId: string | null | undefined,
   collaborators: string[],
   paymentMethodId?: string,
+  currency?: string,
 ) {
   const couponParam =
     typeof couponId === 'string' && couponId.trim().length > 0
       ? couponId.trim()
       : undefined
 
-  return await sdk.forConsole.organizations.estimationCreateOrganization({
+  return await organizationsIn(currency).estimationCreateOrganization({
     billingPlan,
     paymentMethodId,
     invites: collaborators,
@@ -965,6 +975,7 @@ export async function fetchPlanEstimation(
   billingPlan: BillingPlanTierType,
   couponId: string | null | undefined,
   collaborators: string[],
+  currency?: string,
 ) {
   if (!organizationId) {
     return null
@@ -975,12 +986,66 @@ export async function fetchPlanEstimation(
       ? couponId.trim()
       : undefined
 
-  return await sdk.forConsole.organizations.createPlanEstimation({
+  return await organizationsIn(currency).createPlanEstimation({
     organizationId,
     billingPlan,
     invites: collaborators,
     couponId: couponParam,
   })
+}
+
+/**
+ * The organizations service, sending `currency` with each call when given.
+ * Called this way because `currency` is not in a released Console SDK yet;
+ * servers without it ignore the extra param.
+ */
+function organizationsIn(currency: string | undefined) {
+  if (!currency) return sdk.forConsole.organizations
+  const client = sdk.forConsole.client
+  const withCurrency: Client = Object.assign(Object.create(client), {
+    call: (
+      ...[method, url, headers, params, responseType]: Parameters<
+        Client['call']
+      >
+    ) =>
+      client.call(method, url, headers, { ...params, currency }, responseType),
+  })
+  return new Organizations(withCurrency)
+}
+
+/** Whether a paid invoice locks the organization's billing currency, as Cloud checks it. */
+export async function fetchOrganizationCurrencyLocked(organizationId: string) {
+  const response = await sdk.forConsole.organizations.listInvoices({
+    organizationId,
+    queries: [
+      Query.equal('status', ['succeeded']),
+      Query.greaterThan('grossAmount', 0),
+      Query.limit(1),
+    ],
+  })
+  return (response.invoices ?? []).length > 0
+}
+
+/**
+ * The currency to price and bill `organization` (or a new one) in for this
+ * account: the one `BILLING_CURRENCY_TEST` offers, or the organization's own
+ * once a paid invoice locks it.
+ */
+export function useBillingCurrency(
+  accountId: string | null | undefined,
+  organization: Models.Organization | null | undefined,
+): string {
+  const offered = useAbTestVariant(BILLING_CURRENCY_TEST, accountId)
+  const current = organization ? getOrganizationCurrency(organization) : null
+  const { data: locked = true } = useQuery({
+    queryKey: ['organization', 'currency-locked', organization?.$id],
+    queryFn: () => fetchOrganizationCurrencyLocked(organization!.$id),
+    // Only a different currency needs the lookup; until it answers, keep the organization's.
+    enabled: !!organization?.$id && current !== offered,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
+  return resolveBillingCurrency(offered, current, locked)
 }
 
 // ============================================================================
@@ -1003,6 +1068,7 @@ export async function createOrganization(orgData: {
   invites?: string[]
   budget?: number
   taxId?: string | null
+  currency?: string
 }) {
   if (!isMultiTenancyEnabled()) {
     // Single-tenant profiles allow exactly one organization: the personal-org
@@ -1023,7 +1089,7 @@ export async function createOrganization(orgData: {
   const organizationId = orgData.organizationId || ID.unique()
 
   if (isBillingEnabled()) {
-    return await sdk.forConsole.organizations.create({
+    return await organizationsIn(orgData.currency).create({
       organizationId,
       name: orgData.name.trim(),
       billingPlan: orgData.billingPlan ?? BillingPlanTier.Tier0,
@@ -1206,7 +1272,10 @@ export async function updateOrganizationBillingAddress(params: {
   })
 }
 
-export async function updateOrganizationPlan(params: {
+export async function updateOrganizationPlan({
+  currency,
+  ...params
+}: {
   organizationId: string
   billingPlan: BillingPlanTierType
   paymentMethodId?: string
@@ -1215,8 +1284,9 @@ export async function updateOrganizationPlan(params: {
   invites?: string[]
   budget?: number
   taxId?: string | null
+  currency?: string
 }) {
-  return sdk.forConsole.organizations.updatePlan({
+  return organizationsIn(currency).updatePlan({
     ...params,
     taxId: params.taxId || undefined,
   })
@@ -3078,6 +3148,7 @@ export function useEstimationCreateOrganization(
   couponId: string | null | undefined,
   collaborators: string[] = EMPTY_ESTIMATION_INVITES,
   paymentMethodId?: string | null,
+  currency?: string,
 ) {
   // Serialize collaborators array to avoid reference equality issues
   // Sort and join to create a stable key - use JSON.stringify for more reliable comparison
@@ -3093,6 +3164,7 @@ export function useEstimationCreateOrganization(
       couponId ?? null,
       collaboratorsKey,
       paymentMethodId ?? null,
+      currency ?? null,
     ],
     queryFn: () =>
       fetchEstimationCreateOrganization(
@@ -3100,6 +3172,7 @@ export function useEstimationCreateOrganization(
         couponId ?? null,
         collaborators,
         paymentMethodId ?? undefined,
+        currency,
       ),
     enabled: !!billingPlan && !!paymentMethodId,
     staleTime: ESTIMATION_STALE_TIME,
@@ -3137,6 +3210,7 @@ export function usePlanEstimation(
   billingPlan: BillingPlanTierType | null | undefined,
   couponId: string | null | undefined,
   collaborators: string[] = EMPTY_ESTIMATION_INVITES,
+  currency?: string,
 ) {
   // Serialize collaborators array to avoid reference equality issues
   // Sort and join to create a stable key - use JSON.stringify for more reliable comparison
@@ -3152,6 +3226,7 @@ export function usePlanEstimation(
       billingPlan,
       couponId ?? null,
       collaboratorsKey,
+      currency ?? null,
     ],
     queryFn: () =>
       fetchPlanEstimation(
@@ -3159,6 +3234,7 @@ export function usePlanEstimation(
         billingPlan!,
         couponId ?? undefined,
         collaborators,
+        currency,
       ),
     enabled: !!organizationId && !!billingPlan,
     staleTime: ESTIMATION_STALE_TIME,

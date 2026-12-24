@@ -6,6 +6,14 @@ import {
 } from '@/components/pages/organizations/$orgId/billing/utils'
 import { getPricingPlanPrice, pricingPlans } from '@/lib/pricing/plans'
 import type { PricingPlan } from '@/lib/pricing/types'
+import { getPlanPriceIn, resolveBillingCurrency } from '@/lib/billing/currency'
+import {
+  BILLING_CURRENCY_TEST,
+  getAbTestControl,
+  getAbTestVariant,
+  isAbTestRunning,
+} from '@/lib/ab-tests'
+import { formatDedicatedMonthlyPrice } from '@/lib/database-create-pricing'
 
 describe('formatCurrency', () => {
   test('keeps USD output unchanged', () => {
@@ -63,5 +71,66 @@ describe('getPricingPlanPrice', () => {
   test('uses a listed price in the requested currency', () => {
     const plan: PricingPlan = { ...pro, prices: { USD: 25, GBP: 20 } }
     expect(getPricingPlanPrice(plan, 'GBP')).toBe('£20')
+  })
+})
+
+describe('getPlanPriceIn', () => {
+  const pro = { price: 25, currency: 'USD', prices: { USD: 25, GBP: 20 } }
+
+  test('USD plans read as before', () => {
+    expect(getPlanPriceIn(pro, 'USD')).toEqual({ price: 25, currency: 'USD' })
+  })
+
+  test('uses the price listed in the chosen currency', () => {
+    expect(getPlanPriceIn(pro, 'GBP')).toEqual({ price: 20, currency: 'GBP' })
+  })
+
+  test('falls back to USD, never converting', () => {
+    expect(getPlanPriceIn(pro, 'EUR')).toEqual({ price: 25, currency: 'USD' })
+  })
+
+  test('servers without prices quote the plan currency', () => {
+    expect(getPlanPriceIn({ price: 15 }, 'GBP')).toEqual({
+      price: 15,
+      currency: 'USD',
+    })
+    expect(getPlanPriceIn({ price: 20, currency: 'GBP' }, 'EUR')).toEqual({
+      price: 20,
+      currency: 'GBP',
+    })
+    expect(getPlanPriceIn(null, 'USD')).toEqual({ price: 0, currency: 'USD' })
+  })
+})
+
+describe('resolveBillingCurrency', () => {
+  test('offers the chosen currency until a paid invoice locks it', () => {
+    expect(resolveBillingCurrency('GBP', null, false)).toBe('GBP')
+    expect(resolveBillingCurrency('GBP', 'USD', false)).toBe('GBP')
+    expect(resolveBillingCurrency('GBP', 'USD', true)).toBe('USD')
+  })
+})
+
+describe('BILLING_CURRENCY_TEST', () => {
+  test('everyone gets USD until the split is scheduled', () => {
+    expect(getAbTestControl(BILLING_CURRENCY_TEST)).toBe('USD')
+    expect(isAbTestRunning(BILLING_CURRENCY_TEST)).toBe(false)
+    expect(getAbTestVariant(BILLING_CURRENCY_TEST, 'user-1', null)).toBe('USD')
+  })
+
+  test('a variant picked in the debug menu applies', () => {
+    expect(getAbTestVariant(BILLING_CURRENCY_TEST, 'user-1', 'GBP')).toBe('GBP')
+  })
+})
+
+describe('formatDedicatedMonthlyPrice', () => {
+  test('keeps USD output unchanged', () => {
+    expect(formatDedicatedMonthlyPrice(10)).toBe('$10/mo')
+    expect(formatDedicatedMonthlyPrice(1200.5)).toBe('$1200.50/mo')
+  })
+
+  test('takes the plan currency symbol', () => {
+    expect(formatDedicatedMonthlyPrice(8, getCurrencySymbol('GBP'))).toBe(
+      '£8/mo',
+    )
   })
 })

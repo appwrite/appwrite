@@ -88,10 +88,14 @@ export function formatDatabaseComputeCreditsNote(amountUsd: number): string {
 /** Marketing fallback when no organization plan is available. */
 export const DATABASE_COMPUTE_CREDITS_NOTE = formatDatabaseComputeCreditsNote(10)
 
-export function formatDedicatedMonthlyPrice(amountUsd: number): string {
+/** `symbol` defaults to USD's: specification prices are quoted in USD. */
+export function formatDedicatedMonthlyPrice(
+  amountUsd: number,
+  symbol: string = '$',
+): string {
   const rounded =
     Number.isInteger(amountUsd) ? amountUsd.toFixed(0) : amountUsd.toFixed(2)
-  return `$${rounded}/mo`
+  return `${symbol}${rounded}/mo`
 }
 
 export function formatDedicatedAddonPrice(amountUsd: number): string {

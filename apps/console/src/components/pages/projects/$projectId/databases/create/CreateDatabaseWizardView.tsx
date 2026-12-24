@@ -103,6 +103,8 @@ import {
   formatDedicatedMonthlyPrice,
   getDedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
+import { getBillingPlanCurrency } from '@/lib/billing/currency'
+import { getCurrencySymbol } from '@/components/pages/organizations/$orgId/billing/utils'
 import {
   getDedicatedDatabaseIdError,
   formatDedicatedDatabaseCreateError,
@@ -1387,7 +1389,10 @@ export function CreateDatabaseWizardView({
                   {t('Compute credits')}
                 </span>
                 <span className="text-[13px] font-semibold tabular-nums text-foreground">
-                  {formatDedicatedMonthlyPrice(computeCreditsUsd)}{' '}
+                  {formatDedicatedMonthlyPrice(
+                    computeCreditsUsd,
+                    getCurrencySymbol(getBillingPlanCurrency(organizationPlan)),
+                  )}{' '}
                   {t('included')}
                 </span>
               </div>

@@ -132,11 +132,32 @@ export const ONBOARDING_CREDITS_TEST: AbTest = {
   report: 'ab-tests-dashboard',
 }
 
+/**
+ * The currency the upgrade flow prices and bills a new paid plan in; variant
+ * ids are ISO 4217 codes. Not scheduled: the empty window keeps everyone on
+ * USD until a real `startsAt` and `endsAt` start the split. Cloud records the
+ * currency sent on each organization (`billingCurrency`).
+ */
+export const BILLING_CURRENCY_TEST: AbTest = {
+  id: 'billing-currency',
+  name: 'Billing currency',
+  description:
+    'Accounts upgrading or creating a paid organization: the currency plans are priced and billed in. A plan not priced in it falls back to USD.',
+  variants: [
+    { id: 'USD', description: 'US dollars, as before.' },
+    { id: 'EUR', description: 'Euros.' },
+    { id: 'GBP', description: 'Pounds sterling.' },
+  ],
+  startsAt: '2026-12-24T00:00:00Z',
+  endsAt: '2026-12-24T00:00:00Z',
+}
+
 /** Every A/B test, running or not. Keep ended ones until their code is gone. */
 export const AB_TESTS: readonly AbTest[] = [
   UPGRADE_COLUMN_TEST,
   HOME_HERO_TEST,
   ONBOARDING_CREDITS_TEST,
+  BILLING_CURRENCY_TEST,
 ]
 
 export type AbTestStatus = 'scheduled' | 'running' | 'ended'
