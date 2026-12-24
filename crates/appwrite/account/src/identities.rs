@@ -134,6 +134,7 @@ pub(crate) async fn claim(context: &mut ActionContext<'_>, user: &mut User) -> R
     let address = user.email.clone();
     let id = user.id.clone();
     let unchecked = db.authorization();
+    context.commit();
     let outcome = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();

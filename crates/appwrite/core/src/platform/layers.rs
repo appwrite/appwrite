@@ -744,6 +744,51 @@ mod tests {
         assert_eq!(outcomes(&telemetry), ["forwarded"]);
     }
 
+    /// A stop waits longer than the server's default 30 seconds, as PHP may still be serving a
+    /// request. Then the server returns, and its binary flushes what it holds.
+    #[utopia_async::test(threads = 2)]
+    async fn a_stopping_server_waits_for_the_answer_of_a_slow_php() {
+        use std::io::{Read, Write};
+        use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
+
+        let php = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", php.local_addr().unwrap());
+        let (received, stop) = utopia_async::sync::oneshot::channel();
+        let php = std::thread::spawn(move || {
+            let (mut stream, _) = php.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            received.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(31));
+            let sent = Instant::now();
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\nphp");
+            sent
+        });
+        let telemetry = MemoryTelemetry::new();
+        let service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "disabled" });
+        let listener = utopia_async::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut client = utopia_async::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut answer = String::new();
+        let request = async {
+            let request =
+                "POST /v1/users HTTP/1.1\r\nhost: localhost\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
+            client.write_all(request.as_bytes()).await.unwrap();
+            client.read_to_string(&mut answer).await.unwrap();
+        };
+        let server = async {
+            let options = crate::process::options(false);
+            utopia_http::serve_listener(listener, service, options, async { stop.await.unwrap() }).await.unwrap();
+            Instant::now()
+        };
+        let ((), returned) = utopia_async::join!(request, server);
+        let sent = php.join().unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n") && answer.ends_with("\r\n\r\nphp"), "{answer}");
+        // The process ends once the server returns: not before PHP answered, and soon after.
+        assert!(returned >= sent, "the server returned {:?} before PHP answered", sent - returned);
+        assert!(returned - sent < Duration::from_secs(5), "the server returned {:?} after PHP", returned - sent);
+        assert_eq!(outcomes(&telemetry), ["forwarded"]);
+    }
+
     #[utopia_async::test]
     async fn php_serves_a_declined_request_of_any_method() {
         let (endpoint, sent) = php();

@@ -224,6 +224,8 @@ error_types! {
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
     SubscriberNotFound => ("subscriber_not_found", 404, "Subscriber with the request ID could not be found."),
+    SubscriberAlreadyExists => ("subscriber_already_exists", 409, "Subscriber with the request ID already exists."),
+    TargetProviderInvalidType => ("target_provider_invalid_type", 400, "Target has an invalid provider type."),
     MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }

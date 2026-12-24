@@ -39,6 +39,7 @@ pub async fn action(context: &mut ActionContext<'_>, _params: Params) -> Result<
     };
     let db = context.db()?;
     let owned = Query::equal("userInternalId", [user.sequence.to_string()]);
+    context.commit();
     let deleted = db.with_transaction(|| {
         let (db, id, owned) = (db.clone(), user.id.clone(), owned.clone());
         async move {

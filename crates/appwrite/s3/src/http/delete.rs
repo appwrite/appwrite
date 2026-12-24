@@ -14,7 +14,7 @@ use utopia_http::Method;
 use crate::base::{
     self, LOCK_TIMEOUT_SECS, LOCK_TTL_SECS, S3Error, S3Result, authorize, bucket, delete_multipart_upload,
     enqueue_audit, enqueue_file_cache_delete, find_object, into_s3_response, is_folder_marker, multipart_lock_key,
-    multipart_upload_for_bucket, object_lock_key, parts, query, queue_bucket_event, queue_file_event,
+    multipart_upload_for_bucket, object_lock_key, parts, query, queue_bucket_event, queue_file_event, reclaim,
     unsupported_subresource, with_lock,
 };
 
@@ -101,6 +101,8 @@ async fn route(context: &mut Context) -> S3Result<Response> {
     }
 
     // DeleteObject (`DELETE /v1/s3/<bucket>/<key>`)
+    // Delete the DB document first so concurrent lockless GET/HEAD readers observe
+    // 404 NoSuchKey rather than reading a DB row whose backend S3 blob is already gone.
     let collection = schema::bucket_collection(&sequence_text(&bucket_doc));
     let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &key);
     let file = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
@@ -108,13 +110,20 @@ async fn route(context: &mut Context) -> S3Result<Response> {
             return Ok(None);
         };
         let path = file.string_or_empty(file_attr::PATH);
-        if !storage.delete(&path, false).await? {
-            return Err(S3Error::Appwrite(Error::with_message(
-                ErrorType::GeneralServerError,
-                "Failed to delete object.",
-            )));
-        }
         db.authorization().skip(db.delete_document(&collection, file.id())).await?;
+        if !path.is_empty() {
+            match storage.delete(&path, false).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    tracing::warn!(path = %path, "storage refused delete after DB removal; queueing reclaim");
+                    reclaim(context, storage.as_ref(), &path).await;
+                }
+                Err(err) => {
+                    tracing::warn!(path = %path, error = %err, "storage delete failed after DB removal; queueing reclaim");
+                    reclaim(context, storage.as_ref(), &path).await;
+                }
+            }
+        }
         Ok(Some(file))
     })
     .await?;

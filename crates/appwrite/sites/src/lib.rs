@@ -203,7 +203,11 @@ mod tests {
                 "{}",
                 route.path()
             );
-            let scopes: &[&str] = if route.path().contains("/logs") { LOG_READ } else { READ };
+            let scopes: &[&str] = match route.name() {
+                "listRuntimes" => &["public"],
+                _ if route.path().contains("/logs") => LOG_READ,
+                _ => READ,
+            };
             assert_eq!(route.scopes(), scopes, "{}", route.path());
         }
     }

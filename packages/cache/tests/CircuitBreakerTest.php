@@ -44,7 +44,9 @@ final class CircuitBreakerTest extends TestCase
                 default => $cache->{$operation}('key'),
             };
             $this->fail('An unavailable coordination record must not read as a miss');
-        } catch (Unavailable) {
+        } catch (Unavailable $error) {
+            $this->assertSame('Versioned cache unavailable', $error->getMessage());
+            $this->assertNotInstanceOf(\Throwable::class, $error->getPrevious());
             $this->assertSame($before, $backend->calls);
             $this->assertFalse($backend->load('key', 60));
         }
@@ -64,7 +66,9 @@ final class CircuitBreakerTest extends TestCase
                 default => $cache->{$operation}('key'),
             };
             $this->fail('A transport failure must not read as eviction or a CAS conflict');
-        } catch (Unavailable) {
+        } catch (Unavailable $error) {
+            $this->assertSame('Versioned cache unavailable', $error->getMessage());
+            $this->assertSame($backend->failure, $error->getPrevious());
             $this->assertSame(1, $breaker->getFailureCount());
         }
         $backend->failure = null;
@@ -86,7 +90,9 @@ final class CircuitBreakerTest extends TestCase
         try {
             $this->coordinate($cache, $operation, $version);
             $this->fail('A slow coordination read must not read as eviction or a CAS conflict');
-        } catch (Unavailable) {
+        } catch (Unavailable $error) {
+            $this->assertSame('Versioned cache timed out', $error->getMessage());
+            $this->assertSame($backend->failure, $error->getPrevious());
             $this->assertTrue($breaker->isClosed());
             $this->assertSame(0, $breaker->getFailureCount());
             $this->assertSame(1, $breaker->getSlowCount());
