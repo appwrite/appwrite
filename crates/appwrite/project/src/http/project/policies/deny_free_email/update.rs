@@ -1,10 +1,9 @@
 use crate::http::project::inputs::Disabled;
 use crate::http::project::stored;
 use crate::http::project::*;
-use crate::model::Project;
 use crate::unported::project_format;
-use appwrite_core::Result;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
+use appwrite_core::{Error, ErrorType, Result};
 
 params! { Params {
     enabled: param!("enabled", Disabled, "Set whether or not to block free email addresses during signup and email updates."),
@@ -26,10 +25,15 @@ pub const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    if params.enabled && !ctx.plan_allows("supportsFreeEmailValidation") {
+        let message = "Your plan does not support free email validation.";
+        return Err(Error::with_message(ErrorType::GeneralAccessForbidden, message));
+    }
+
     let project = stored::change_policy(ctx, "deny-free-email", |auths| {
         auths.set("freeEmails".into(), params.enabled.into());
     })
     .await?;
 
-    Ok(ctx.ok(&Project::new(&project, ctx.switches(), ctx.render())))
+    Ok(ctx.ok(&ctx.project_answer(&project)?))
 }
