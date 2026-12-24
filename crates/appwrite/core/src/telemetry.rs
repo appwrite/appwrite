@@ -107,6 +107,18 @@ pub struct Matched {
     pub mode: &'static str,
     /// The route logs the refusals it answers ([`log_refused`]).
     pub log_refusals: bool,
+    /// The stored password, on a password sign-in that looked for one.
+    pub password: Option<PasswordCheck>,
+}
+
+/// What a password sign-in logs of the stored password it checked.
+#[derive(Clone, Copy)]
+pub struct PasswordCheck {
+    /// A name of [`crate::auth::proofs::hash_kind`], never the row's own text.
+    pub kind: &'static str,
+    /// Why the password was refused without being compared: `missing` for a row that stores
+    /// none, `unreadable` for one that does not decrypt, `failed` for a check that failed.
+    pub check: Option<&'static str>,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -418,10 +430,16 @@ impl Refusals {
 }
 
 /// Logs a 4xx or 5xx this process answered itself, by its error type (`unknown` for a response
-/// that carries none): never the error's message or anything of the request but its project. At
-/// most [`REFUSED_LOGS`] a second for each type; the next refusal in a later second logs how many
-/// were dropped, and how long ago.
-pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+/// that carries none): never the error's message or anything of the request but its project. A
+/// password sign-in adds the kind of the stored password, and whether its check failed. At most [`REFUSED_LOGS`] a second for
+/// each type; the next refusal in a later second logs how many were dropped, and how long ago.
+pub fn log_refused(
+    served: &Served<'_>,
+    project: &str,
+    request_mode: &str,
+    error: Option<ErrorKind>,
+    password: Option<PasswordCheck>,
+) {
     if served.status < 400 || served.forwarded.is_some() {
         return;
     }
@@ -443,8 +461,27 @@ pub fn log_refused(served: &Served<'_>, project: &str, request_mode: &str, error
         request_mode,
         status = served.status,
         error,
+        password_kind = password.map(|check| check.kind),
+        password_check = password.and_then(|check| check.check),
         "request refused"
     );
+}
+
+/// How many [`log_signed_in`] lines a process writes a second at most.
+const SIGNED_IN_LOGS: u64 = 10;
+
+/// The second [`log_signed_in`] last wrote in, as [`UNAUTHORIZED_LOGGED`].
+static SIGNED_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Logs a password sign-in this process completed, by its project: nothing of the user. At most
+/// [`SIGNED_IN_LOGS`] a second; `rust.writes.results` counts them all.
+pub fn log_signed_in(served: &Served<'_>, project: &str) {
+    if served.status >= 400 || served.forwarded.is_some() {
+        return;
+    }
+    if within_budget(&SIGNED_IN_LOGGED, EPOCH.elapsed().as_secs(), SIGNED_IN_LOGS) {
+        tracing::info!(route = served.route.unwrap_or(""), project, "password sign-in completed");
+    }
 }
 
 /// What makes an answer slow ([`slow`]). PHP: `SLOW_REQUEST_THRESHOLD`.
@@ -1165,7 +1202,7 @@ mod tests {
         let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
         tracing::subscriber::with_default(subscriber, || {
             let served = Served { method: "POST", status, forwarded, ..served(Some("/v1/account")) };
-            log_refused(&served, "p1", "default", error.map(ErrorKind));
+            log_refused(&served, "p1", "default", error.map(ErrorKind), None);
         });
         let logged = log.0.lock().unwrap().clone();
         String::from_utf8(logged).unwrap()

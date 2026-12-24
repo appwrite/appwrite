@@ -39,6 +39,8 @@ services:
       - appwrite
   appwrite:
     container_name: appwrite
+    # Running requests get time to finish when the container is stopped.
+    stop_grace_period: 70s
     logging:
       driver: json-file
       options:
@@ -312,6 +314,8 @@ services:
     # defaults to uid 65532, which cannot write those volumes.
     user: "0:0"
     restart: unless-stopped
+    # It waits up to 65 seconds for running requests when it is stopped (crates/appwrite/core/src/process.rs).
+    stop_grace_period: 70s
     logging:
       driver: json-file
       options:
