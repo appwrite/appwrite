@@ -1,4 +1,15 @@
 /target
-/vendor
 /work
-composer.lock
+/php/vendor
+/php/composer.lock
+/javascript/node_modules
+/javascript/package-lock.json
+/python/venv
+/go/benchmark
+/go/go.sum
+/java/target
+/ruby/.bundle
+/ruby/vendor
+/ruby/Gemfile.lock
+/dotnet/bin
+/dotnet/obj

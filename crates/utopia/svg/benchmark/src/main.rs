@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
+use html5ever::driver::ParseOpts;
+use html5ever::tendril::TendrilSink;
+use html5ever::{QualName, local_name, ns, parse_fragment};
+use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use resvg::{tiny_skia, usvg};
 
 type Sanitize = Box<dyn Fn(&[u8]) -> Option<Vec<u8>>>;
@@ -51,8 +55,8 @@ fn ammonia() -> ammonia::Builder<'static> {
     let names = |list: &'static str| list.split_whitespace();
     let mut builder = ammonia::Builder::empty();
     builder
-        .add_tags(names(include_str!("elements.txt")))
-        .add_generic_attributes(names(include_str!("attributes.txt")))
+        .add_tags(names(include_str!("../allowed/elements.txt")))
+        .add_generic_attributes(names(include_str!("../allowed/attributes.txt")))
         .clean_content_tags(["script", "style"].into())
         .link_rel(None);
     builder
@@ -109,10 +113,16 @@ fn render(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
     options.fontdb_mut().load_system_fonts();
     let (mut same, mut total) = (0, 0);
     for path in drawings(from)? {
-        let Some(before) = draw(&path, &options) else { continue };
+        let Some(before) = fs::read_to_string(&path).ok().and_then(|svg| draw(&svg, &options)) else { continue };
         total += 1;
         let name = path.file_name().ok_or("a file has a name")?;
-        if draw(&to.join(name), &options).is_some_and(|after| look_alike(&before, &after)) {
+        let Ok(clean) = fs::read_to_string(to.join(name)) else {
+            eprintln!("{}", path.display());
+            continue;
+        };
+        // Most libraries write HTML, so what looks the same in a page will do.
+        let alike = |svg: &str| draw(svg, &options).is_some_and(|after| look_alike(&before, &after));
+        if alike(&clean) || alike(&in_page(&clean)) {
             same += 1;
         } else {
             eprintln!("{}", path.display());
@@ -123,20 +133,60 @@ fn render(from: &Path, to: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 /// The drawing, unless resvg cannot read it, or panics as it does for some.
-fn draw(path: &Path, options: &usvg::Options<'_>) -> Option<tiny_skia::Pixmap> {
-    let mut svg = fs::read_to_string(path).ok()?;
-    // HTML knows this prefix, and ammonia writes HTML.
-    if svg.contains("xlink:") && !svg.contains("xmlns:xlink") {
-        svg = svg.replacen("<svg", "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\"", 1);
-    }
+fn draw(svg: &str, options: &usvg::Options<'_>) -> Option<tiny_skia::Pixmap> {
     catch_unwind(AssertUnwindSafe(|| {
-        let tree = usvg::Tree::from_str(&svg, options).ok()?;
+        let tree = usvg::Tree::from_str(svg, options).ok()?;
         let mut pixmap = tiny_skia::Pixmap::new(128, 128)?;
         let scale = 128.0 / tree.size().width().max(tree.size().height());
         resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
         Some(pixmap)
     }))
     .ok()?
+}
+
+/// `svg` as a page would hold it, in XML.
+fn in_page(svg: &str) -> String {
+    let body = QualName::new(None, ns!(html), local_name!("body"));
+    let page = parse_fragment(RcDom::default(), ParseOpts::default(), body, Vec::new(), false).one(svg);
+    let mut out = String::new();
+    let svg = |node: &Handle| matches!(&node.data, NodeData::Element { name, .. } if &*name.local == "svg");
+    let mut left = vec![page.document.clone()];
+    while let Some(node) = left.pop() {
+        if svg(&node) {
+            write(&node, &mut out);
+            break;
+        }
+        left.extend(node.children.borrow().iter().rev().cloned());
+    }
+    out
+}
+
+/// Adds `node` to `out` as XML.
+fn write(node: &Handle, out: &mut String) {
+    match &node.data {
+        NodeData::Element { name, attrs, .. } => {
+            out.push_str(&format!("<{}", name.local));
+            if &*name.local == "svg" {
+                out.push_str(r#" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink""#);
+            }
+            for attribute in attrs.borrow().iter().filter(|attribute| !attribute.name.local.starts_with("xmlns")) {
+                let prefix = if attribute.name.ns == ns!(xlink) { "xlink:" } else { "" };
+                let value = escape(&attribute.value).replace('"', "&quot;");
+                out.push_str(&format!(" {prefix}{}=\"{value}\"", attribute.name.local));
+            }
+            out.push('>');
+            for child in node.children.borrow().iter() {
+                write(child, out);
+            }
+            out.push_str(&format!("</{}>", name.local));
+        }
+        NodeData::Text { contents } => out.push_str(&escape(&contents.borrow())),
+        _ => {}
+    }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Rounding a number may move an edge by a shade, and no more.

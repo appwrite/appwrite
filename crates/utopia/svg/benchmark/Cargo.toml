@@ -7,6 +7,8 @@ publish = false
 
 [dependencies]
 ammonia = "=4.2.7"
+html5ever = "0.40"
+markup5ever_rcdom = "0.40"
 resvg = "0.47"
 svg-hush = "=0.9.7"
 utopia-svg = { path = ".." }

@@ -181,7 +181,6 @@ static ATTRIBUTES: &[(&str, Attribute)] = &[
     ("fill-opacity", Attribute::Css(Reach::Draw)),
     ("fill-rule", Attribute::Css(Reach::Draw)),
     ("filter", Attribute::Css(Reach::Draw)),
-    ("filterRes", Attribute::Plain),
     ("filterUnits", Attribute::Plain),
     ("flood-color", Attribute::Css(Reach::Draw)),
     ("flood-opacity", Attribute::Css(Reach::Draw)),
@@ -481,13 +480,30 @@ static PSEUDO_CLASSES: &[&str] = &[
     "dir", "has", "is", "lang", "not", "nth-child", "nth-last-child", "nth-last-of-type", "nth-of-type", "where",
 ];
 
+/// How many of the attributes come before those that start with each byte of ASCII.
+static INITIALS: [usize; 129] = {
+    let mut initials = [0; 129];
+    let mut byte = 1;
+    while byte < initials.len() {
+        let mut count = initials[byte - 1];
+        while count < ATTRIBUTES.len() && (ATTRIBUTES[count].0.as_bytes()[0] as usize) < byte {
+            count += 1;
+        }
+        initials[byte] = count;
+        byte += 1;
+    }
+    initials
+};
+
 pub(crate) fn element(name: &str) -> Option<&'static Element> {
     ELEMENTS.binary_search_by(|element| element.name.cmp(name)).ok().map(|index| &ELEMENTS[index])
 }
 
 pub(crate) fn attribute(name: &str) -> Option<Attribute> {
-    if let Ok(index) = ATTRIBUTES.binary_search_by(|(known, _)| known.cmp(&name)) {
-        return Some(ATTRIBUTES[index].1);
+    let first = usize::from(*name.as_bytes().first()?);
+    let known = &ATTRIBUTES[INITIALS.get(first).copied()?..INITIALS.get(first + 1).copied()?];
+    if let Ok(index) = known.binary_search_by(|(known, _)| known.cmp(&name)) {
+        return Some(known[index].1);
     }
     let aria = name.strip_prefix("aria-")?;
     (!aria.is_empty() && aria.bytes().all(|byte| byte.is_ascii_lowercase())).then_some(Attribute::Plain)
@@ -518,6 +534,14 @@ mod tests {
         assert!(PROPERTIES.is_sorted_by(|a, b| a.0 < b.0));
         assert!(FUNCTIONS.is_sorted_by(|a, b| a < b));
         assert!(PSEUDO_CLASSES.is_sorted_by(|a, b| a < b));
+    }
+
+    #[test]
+    fn every_attribute_is_found() {
+        assert!(ATTRIBUTES.iter().all(|(name, known)| attribute(name) == Some(*known)));
+        for name in ["", "é", "fil", "filll", "~"] {
+            assert!(attribute(name).is_none(), "{name}");
+        }
     }
 
     #[test]

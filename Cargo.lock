@@ -6861,8 +6861,10 @@ dependencies = [
  "encoding_rs",
  "html5ever",
  "markup5ever_rcdom",
+ "memchr",
  "quick-xml",
  "roxmltree",
+ "serde_json",
  "thiserror 2.0.24",
 ]
 

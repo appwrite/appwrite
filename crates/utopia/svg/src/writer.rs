@@ -11,8 +11,20 @@ pub(crate) fn text(text: &str, out: &mut String) {
     });
 }
 
+/// Adds the attribute `name` with `value`, which [is plain](is_plain).
+pub(crate) fn plain(name: &str, value: &str, out: &mut String) {
+    out.push(' ');
+    out.push_str(name);
+    out.push_str("=\"");
+    out.push_str(value);
+    out.push('"');
+}
+
 /// Adds the attribute `name` with `value`.
 pub(crate) fn attribute(name: &str, value: &str, out: &mut String) {
+    if is_plain(value) {
+        return plain(name, value, out);
+    }
     out.push(' ');
     out.push_str(name);
     out.push_str("=\"");
@@ -28,6 +40,15 @@ pub(crate) fn attribute(name: &str, value: &str, out: &mut String) {
         _ => None,
     });
     out.push('"');
+}
+
+/// Whether an attribute with the value `text` is written, and was read, as it is.
+pub(crate) fn is_plain(text: &str) -> bool {
+    let special = |byte: &u8| matches!(byte, b'&' | b'<' | b'>' | b'"' | b'\n' | b'\t' | b'\r');
+    // Whole chunks are checked at a time, without a branch for each byte.
+    let (chunks, rest) = text.as_bytes().as_chunks::<16>();
+    !chunks.iter().any(|chunk| chunk.iter().fold(false, |found, byte| found | special(byte)))
+        && !rest.iter().any(special)
 }
 
 /// `reference` only answers for ASCII, so the text is only cut between characters.
