@@ -666,3 +666,63 @@ async fn after_send_waits_for_a_backpressured_socket() {
     stop.send(()).unwrap();
     server.await.unwrap().unwrap();
 }
+
+/// How long the server keeps a connection that sent `sent` and, once that was answered,
+/// `then`, up to `limit`.
+async fn kept(port: u16, sent: &str, then: &str, limit: Duration) -> Duration {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(sent.as_bytes()).await.unwrap();
+    if !then.is_empty() {
+        let mut answer = [0u8; 1024];
+        assert!(stream.read(&mut answer).await.unwrap() > 0);
+        utopia_async::sleep(Duration::from_millis(100)).await;
+        stream.write_all(then.as_bytes()).await.unwrap();
+    }
+    let started = std::time::Instant::now();
+    let mut buffer = [0u8; 1024];
+    let closed = async { while stream.read(&mut buffer).await.is_ok_and(|read| read > 0) {} };
+    let _ = utopia_async::time::timeout(limit, closed).await;
+    started.elapsed()
+}
+
+#[utopia_async::test(threads = 2)]
+async fn an_idle_connection_outlasts_the_time_to_read_headers() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let options = ServerOptions {
+        header_read_timeout: Duration::from_millis(300),
+        idle_timeout: Duration::from_millis(1500),
+        ..ServerOptions::default()
+    };
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(app())), options, async {
+        let _ = stopped.await;
+    }));
+    let get = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let limit = Duration::from_secs(5);
+
+    // A connection that waits for its next request is kept for the idle time.
+    let idle = kept(port, get, "", limit).await;
+    assert!(idle > Duration::from_millis(1300) && idle < Duration::from_millis(2500), "{idle:?}");
+
+    // A new connection that sends nothing is kept as long.
+    let silent = kept(port, "", "", limit).await;
+    assert!(silent > Duration::from_millis(1300) && silent < Duration::from_millis(2500), "{silent:?}");
+
+    // A request whose headers have begun has the header time, not the idle time.
+    let begun = kept(port, "GET / HTTP/1.1\r\nHost: loc", "", limit).await;
+    assert!(begun < Duration::from_millis(1000), "{begun:?}");
+
+    // The same after an answered request on the connection.
+    let second = kept(port, get, "GET / HTTP/1.1\r\nHost: loc", limit).await;
+    assert!(second < Duration::from_millis(1000), "{second:?}");
+
+    // A stop closes an idle connection at once.
+    let waiting = utopia_async::spawn(kept(port, get, "", limit));
+    utopia_async::sleep(Duration::from_millis(200)).await;
+    let _ = stop.send(());
+    let stopped = std::time::Instant::now();
+    server.await.unwrap().unwrap();
+    assert!(waiting.await.unwrap() < Duration::from_millis(1000));
+    assert!(stopped.elapsed() < Duration::from_millis(500), "{:?}", stopped.elapsed());
+}
