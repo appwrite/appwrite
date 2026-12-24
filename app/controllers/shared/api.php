@@ -1214,7 +1214,7 @@ Http::shutdown()
         // expiry counted from the last write doesn't take out everything copied on the same day.
         $rewrite = $stale && ($fallback === null || \crc32($key) % 15 === \intdiv(\time(), 86400) % 15);
         $missed = \in_array('miss', $response->getHeaders()['x-appwrite-cache'] ?? [], true);
-        if ($rewrite || $missed || $signature !== $cacheLog->getAttribute('signature')) {
+        if ($rewrite || $missed || !\hash_equals((string) $cacheLog->getAttribute('signature', ''), $signature)) {
             $cache->save($key, $data['payload']);
         }
     });
