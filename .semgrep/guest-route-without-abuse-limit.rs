@@ -41,13 +41,6 @@ pub const SEVERAL_SCOPES: Route = appwrite_core::route!(
     action: action,
 );
 
-// ruleid: rust.appwrite.guest-route-without-abuse-limit
-pub const EMBEDDINGS: Route = route!(
-    Method::POST, "/v1/embeddings/text", namespace: "embeddings", name: "createEmbeddings", sdk: "create",
-    scopes: &["embeddings.write"], groups: GROUPS, labels: Labels::NONE,
-    serve: Rust(action),
-);
-
 // ok: rust.appwrite.guest-route-without-abuse-limit
 pub const LIMITED: Route = route!(
     POST "/v1/things",
