@@ -243,11 +243,21 @@ fn limits_are_where_they_are_said_to_be() {
     // Ten thousand elements, drawn again by each `<use>`.
     let drawn =
         |uses: usize| format!("<svg><g id='a'>{}</g>{}</svg>", "<g/>".repeat(9_999), "<use href='#a'/>".repeat(uses));
+    // Each group draws the one before it, or the one after it.
+    let chained = |links: usize, step: isize| {
+        let group = |index: usize| {
+            let next = index.wrapping_add_signed(step);
+            format!("<g id='g{index}'><use href='#g{next}'/></g>")
+        };
+        format!("<svg>{}</svg>", (1..=links).map(group).collect::<String>())
+    };
     for (accepted, refused, error) in [
         (nested(256), nested(257), Error::TooLarge),
         (many(250_000), many(250_001), Error::TooLarge),
         (named(256), named(257), Error::TooLarge),
         (drawn(98), drawn(99), Error::TooComplex),
+        (chained(33, -1), chained(34, -1), Error::TooComplex),
+        (chained(33, 1), chained(34, 1), Error::TooComplex),
     ] {
         assert!(sanitize(accepted.as_bytes()).is_ok());
         assert_eq!(sanitize(refused.as_bytes()), Err(error));

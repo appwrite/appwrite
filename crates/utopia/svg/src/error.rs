@@ -22,7 +22,8 @@ pub enum Error {
     /// on one of them, 256 namespaces, or 4 MiB from entities.
     #[error("the document is too large")]
     TooLarge,
-    /// It repeats parts of itself without end, or would draw more than 1,000,000 elements.
+    /// It repeats parts of itself without end or through more than 32 references in a row, or would
+    /// draw more than 1,000,000 elements.
     #[error("the document repeats itself too often")]
     TooComplex,
 }

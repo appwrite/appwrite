@@ -77,6 +77,23 @@ impl Graph {
     }
 }
 
+/// What an element draws.
+#[derive(Clone, Copy)]
+struct Drawn {
+    /// How many elements, itself included.
+    elements: u64,
+    /// How many references lead on from it, one after another.
+    chain: usize,
+}
+
+impl Drawn {
+    /// Adds what a reference leads to, `times` over.
+    fn add(&mut self, other: Self, times: u64) {
+        self.elements = self.elements.saturating_add(other.elements.saturating_mul(times));
+        self.chain = self.chain.max(other.chain + 1);
+    }
+}
+
 /// Counts what an element draws.
 struct Cost<'a> {
     graph: &'a Graph,
@@ -89,7 +106,7 @@ struct Cost<'a> {
     /// The elements that paint together. The first set is empty.
     sets: Vec<Vec<usize>>,
     /// What the elements referred to draw; `None` while it is counted.
-    known: HashMap<usize, Option<u64>>,
+    known: HashMap<usize, Option<Drawn>>,
     steps: Steps,
 }
 
@@ -146,46 +163,46 @@ impl Cost<'_> {
         }
     }
 
-    /// How many elements `target` draws, itself included, when `chain` references led to it.
-    fn of(&mut self, target: usize, chain: usize) -> Result<u64, Error> {
+    /// What `target` draws, when `chain` references led to it.
+    fn of(&mut self, target: usize, chain: usize) -> Result<Drawn, Error> {
         match self.known.get(&target) {
-            Some(Some(cost)) => return Ok(*cost),
-            // It is in what it draws.
-            Some(None) => return Err(Error::TooComplex),
-            None if chain > MAX_CHAIN => return Err(Error::TooComplex),
-            None => self.known.insert(target, None),
+            Some(Some(drawn)) if chain + drawn.chain <= MAX_CHAIN => return Ok(*drawn),
+            None if chain <= MAX_CHAIN => self.known.insert(target, None),
+            // It is in what it draws, or the chain is too long.
+            _ => return Err(Error::TooComplex),
         };
         let nodes = target..self.graph.nodes[target].end;
         self.steps.take(nodes.len())?;
-        let mut total = nodes.len() as u64;
+        let mut total = Drawn { elements: nodes.len() as u64, chain: 0 };
         let first = self.draws.partition_point(|(owner, _)| *owner < nodes.start);
         let last = self.draws.partition_point(|(owner, _)| *owner < nodes.end);
         for draw in first..last {
             let (owner, drawn) = self.draws[draw];
             let drawn = self.of(drawn, chain + 1)?;
+            total.add(drawn, 1);
             // What a `<use>` draws is painted the way it is.
-            let painted = if self.graph.nodes[owner].name == "use" { self.paint(owner, chain)? } else { 0 };
-            total = total.saturating_add(drawn.saturating_mul(painted.saturating_add(1)));
+            if self.graph.nodes[owner].name == "use" {
+                self.paint(owner, chain, drawn.elements, &mut total)?;
+            }
         }
         for index in nodes {
-            total = total.saturating_add(self.paint(index, chain)?);
+            self.paint(index, chain, 1, &mut total)?;
         }
-        if total > MAX_DRAWN {
+        if total.elements > MAX_DRAWN {
             return Err(Error::TooComplex);
         }
         self.known.insert(target, Some(total));
         Ok(total)
     }
 
-    /// How many elements painting the element at `index` draws.
-    fn paint(&mut self, index: usize, chain: usize) -> Result<u64, Error> {
+    /// Adds what painting the element at `index` draws to `total`, `times` over.
+    fn paint(&mut self, index: usize, chain: usize, times: u64, total: &mut Drawn) -> Result<(), Error> {
         let set = self.paints[index];
         self.steps.take(self.sets[set].len())?;
-        let mut total = 0_u64;
         for paint in 0..self.sets[set].len() {
-            total = total.saturating_add(self.of(self.sets[set][paint], chain + 1)?);
+            total.add(self.of(self.sets[set][paint], chain + 1)?, times);
         }
-        Ok(total)
+        Ok(())
     }
 }
 
