@@ -22,7 +22,7 @@ pub const ROUTE: Route = route!(
     description: "Update properties of a specific protocol. Use this endpoint to enable or disable a protocol in your project. ",
     auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
