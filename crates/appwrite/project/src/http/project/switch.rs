@@ -15,7 +15,7 @@ pub(super) async fn switch(
             Some(Value::Array(fields) | Value::Object(fields)) => fields.clone(),
             _ => Default::default(),
         };
-        fields.insert(key.into(), Value::from(enabled));
+        fields.set(key.into(), Value::from(enabled));
 
         let mut updates = Document::default();
         updates.put(attribute, Value::Array(fields));
