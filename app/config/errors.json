@@ -695,6 +695,16 @@
         "description": "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable.",
         "code": 404
     },
+    "function_runtime_deprecated": {
+        "name": "function_runtime_deprecated",
+        "description": "The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites.",
+        "code": 400
+    },
+    "function_runtime_frozen": {
+        "name": "function_runtime_frozen",
+        "description": "The runtime version has reached its end of life and is frozen, so new builds on it are refused. Switch the function or site to a supported version to build again.",
+        "code": 400
+    },
     "function_already_exists": {
         "name": "function_already_exists",
         "description": "Function with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.",

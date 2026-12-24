@@ -2,7 +2,7 @@
 //! and locked pre-update values with the committed writer row.
 //! Neither cache contents nor a second schema lookup participate in the check.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::Database;
 use super::filters::{key_text, values_equal};
@@ -17,6 +17,7 @@ use crate::value::{Ext, Value, to_text};
 utopia_async::task_local! {
     static LINK: Link;
     static CAPTURE: RefCell<Capture>;
+    static INSERTED: Cell<Option<u64>>;
     static ROW: RowCapture;
     static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
@@ -54,6 +55,8 @@ struct RowCapture {
     pre: RefCell<Option<GrantPreimage>>,
 }
 
+// Only a SQL engine reads grants before a write.
+#[cfg_attr(not(any(feature = "postgres", feature = "mariadb", feature = "sqlite")), allow(dead_code))]
 pub(super) enum GrantPreimage {
     Coherent,
     Drift(Vec<String>),
@@ -175,10 +178,28 @@ pub(crate) fn capturing() -> bool {
     CAPTURE.try_with(|_| ()).is_ok()
 }
 
+/// Runs an adapter's insert of one document; also returns the sequence the
+/// insert drew, if the adapter reports it ([`inserted`]).
+pub(super) async fn drawing<F: Future>(insert: F) -> (F::Output, Option<u64>) {
+    INSERTED
+        .scope(Cell::new(None), async {
+            let result = insert.await;
+            (result, INSERTED.with(Cell::take).filter(|sequence| *sequence > 0))
+        })
+        .await
+}
+
+/// Whether this task's insert is to report the sequence it draws.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn reports_inserted() -> bool {
+    capturing() || INSERTED.try_with(|_| ()).is_ok()
+}
+
 // Written by the successful SQL INSERT itself. A subsequent get_sequences
 // lookup by ID can already refer to a replacement, even before response flush.
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn inserted(sequence: Option<u64>) {
+    let _ = INSERTED.try_with(|slot| slot.set(sequence));
     let _ = CAPTURE.try_with(|slot| slot.borrow_mut().inserted = sequence);
 }
 
@@ -342,6 +363,8 @@ pub struct Mismatch {
     first: Document,
     fields: Vec<(&'static str, String)>,
     labels: Vec<Label>,
+    /// The row that differs is the one the written row links to.
+    linked: bool,
 }
 
 /// What is known of an attribute that differs, never its values.
@@ -378,6 +401,11 @@ impl Mismatch {
     /// The sequence of the row read back, as the write receipts name it.
     pub fn sequence(&self) -> Option<u64> {
         to_text(self.first.sequence()?).parse().ok()
+    }
+
+    /// Whether the row read back is the one the written row links to.
+    pub fn is_linked(&self) -> bool {
+        self.linked
     }
 
     /// The type and origin of each attribute among [`Mismatch::fields`], never values.
@@ -540,7 +568,10 @@ impl Snapshot {
             return Ok(parent);
         }
         // A subsequent change to one row cannot excuse a mismatch on the other.
-        let result = child.diagnose_one().await?;
+        let mut result = child.diagnose_one().await?;
+        if let Some(detail) = &mut result.1 {
+            detail.linked = true;
+        }
         Ok(if result.0 == Verdict::Match { parent } else { result })
     }
 
@@ -560,6 +591,7 @@ impl Snapshot {
             first,
             fields,
             labels,
+            linked: false,
         });
         Ok((verdict, detail, None))
     }

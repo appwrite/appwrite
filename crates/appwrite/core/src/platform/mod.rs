@@ -90,6 +90,8 @@ pub enum DatabaseFailure {
     PoolExhausted,
     /// A commit was sent but its result could not be confirmed.
     CommitUnconfirmed,
+    /// The connection to the database was refused or closed.
+    Unreachable,
 }
 
 /// Audit labels (`audits.event`, `audits.resource`).
@@ -271,6 +273,9 @@ pub struct Labels {
     /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
     /// through the request's project database, the cache or the publishers.
     pub dry_run: bool,
+    /// Rust only: the refusals a live process answers on the route are logged
+    /// ([`crate::telemetry::log_refused`]).
+    pub log_refusals: bool,
     /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
@@ -306,6 +311,7 @@ impl Labels {
         cache_params: None,
         cache_negotiate: &[],
         dry_run: false,
+        log_refusals: false,
         resource_type: None,
         usage_resource: "",
         read_ahead: None,
@@ -843,6 +849,17 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `proxyRule` model adds after CE's, each rendered as the rule
+    /// document holds it or as its default. None by default.
+    fn rule_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's rule list filters and orders on besides CE's. None by default.
+    fn rule_filters(&self) -> &'static [crate::database::collections::Field] {
+        &[]
+    }
+
     /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
     /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
     fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {
@@ -914,6 +931,15 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Runs once the action of an `api` request succeeded, before its response is sent, which it may
+    /// add headers and cookies to: `context.user` is the one the action set. The client waits for it,
+    /// so it does nothing unless the request needs it. It cannot fail the request, whose writes are
+    /// made. Not called for a failed request, a response a hook sent or in shadow mode. Nothing by
+    /// default.
+    fn responding<'a>(&'a self, _context: &'a Context, _response: &'a mut Response) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// What [`Hooks::shutdown`] needs of a successful `api` request beyond [`Finished`], taken while
     /// its context exists: `context.user` is the one the action set. Keep small owned values, not
     /// the context. Not called for a failed request or in shadow mode, which run no such hook.
@@ -927,6 +953,11 @@ pub trait Hooks: Send + Sync + 'static {
     fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
+
+    /// Runs for each slow answer of this process ([`crate::telemetry::slow`]), a failed one too,
+    /// before it is sent: an edition starts a task for what takes time. Not called for a request
+    /// PHP served, one without a project, or in shadow mode.
+    fn slow_answer(&self, _answer: SlowAnswer) {}
 
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
@@ -1010,6 +1041,15 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The type a request of `method` and `route` is answered with when it was handed to PHP
+    /// ([`crate::fallback`]) and may have been served, but no answer came back: the connection
+    /// broke or timed out. Its description is sent whatever its code is. For a route whose
+    /// request must not be repeated blindly. `None`, the default, answers with the refusal, as
+    /// for a request that was never sent.
+    fn handover_unconfirmed(&self, _method: &str, _route: &str) -> Option<crate::ErrorType> {
+        None
+    }
+
     /// The hooks added to every project database (`dbForProject`, and each database the
     /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
     /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
@@ -1077,6 +1117,22 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A slow answer, as [`Hooks::slow_answer`] sees it.
+pub struct SlowAnswer {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    /// The request's plan ([`Hooks::plan`]).
+    pub plan: Option<Map<String, Value>>,
+    pub route: &'static str,
+    pub status: u16,
+    /// From the request's arrival to its answer.
+    pub total: std::time::Duration,
+    /// How long it held database connections, added up over those held at once.
+    pub connected: std::time::Duration,
+    /// How long it waited for them.
+    pub wait: std::time::Duration,
 }
 
 /// Where [`Hooks::credentials`] runs, in PHP's order.
@@ -1228,7 +1284,14 @@ impl Platform {
                     gauge.record(self.routes.retired_unmatched.len(), &[("status", "unknown".into())]);
                 }
                 let retired = self.routes.retired.iter().map(|(method, path)| (method.as_str().to_owned(), *path));
-                Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()).retiring(retired)))
+                let answering = state.clone();
+                let fallback = Fallback::new(endpoint, state.fallback.clone()).retiring(retired).answering(
+                    move |method, route| {
+                        let kind = answering.hooks.handover_unconfirmed(method, route)?;
+                        Some(hooks::error::described(&answering, kind))
+                    },
+                );
+                Some(Arc::new(fallback))
             }
             _ => None,
         };

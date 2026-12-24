@@ -488,6 +488,20 @@ impl Context {
         mqtt_revoke(&self.state, &self.project.id, user_id).await;
     }
 
+    /// `$mqtt->revokeTopic($projectId, $userId, $topicId)`: asks the MQTT brokers to end the
+    /// user's subscription to the topic. Failures are logged, as in PHP.
+    pub async fn mqtt_unsubscribe(&self, user_id: &str, topic_id: &str) {
+        let message = serde_json::json!({
+            "action": "unsubscribe",
+            "project": self.project.id,
+            "userId": user_id,
+            "topic": topic_id,
+        });
+        if let Err(e) = self.state.publish("mqtt", message.to_string().as_bytes()).await {
+            tracing::error!(error = %e, "Failed to unsubscribe MQTT connection");
+        }
+    }
+
     /// `(clone $queueForRealtime)->reset()->setProject($project)
     /// ->setEvent('users.[userId].sessions.delete')->setParam('userId', $id)
     /// ->trigger()`: tells the user's realtime connections, now and with no
@@ -668,10 +682,7 @@ impl Context {
     }
 
     pub fn no_content(&self) -> Response {
-        // `noContent()` sends the default content type.
-        let mut response = Response::no_content_response();
-        response.set("content-type", "text/html");
-        response
+        Response::no_content_response().with_default_content_type()
     }
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).

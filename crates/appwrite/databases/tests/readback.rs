@@ -67,6 +67,8 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     if probe {
         let table = format!("{}_{}", seeded.db.namespace(), seeded.people);
         let trigger = format!(
@@ -206,7 +208,7 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                     // An insert has no request to compare with and no earlier value.
                     assert!(line.contains("requested: None, stored_is_old: None"), "{line}");
                     // The row is named by its sequence, as the write receipt names it.
-                    assert!(line.contains(" row_sequence=4 "), "{line}");
+                    assert!(line.contains(" row_sequence=4 ") && !line.contains("linked_row_sequence"), "{line}");
                     // The line names the engine and says no row was read first for an insert.
                     assert!(line.contains(r#"adapter="sqlite""#) && line.contains(r#"row_lock="none""#), "{line}");
                     assert!(!line.contains("Third") && !line.contains("stored-marker") && !line.contains("another"));
@@ -214,6 +216,11 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
                         assert!(drift.contains("updateRow") && drift.contains(r#"pre="drift""#));
                         assert!(drift.contains("grant_rows") && drift.contains("unchanged"));
                         assert!(!drift.contains("grant-marker") && !drift.contains("prior"));
+                        // The line carries the receipt of its write.
+                        for field in ["time_ms", "build", "project_sequence", "database_sequence", "table_sequence"] {
+                            assert!(drift.contains(&format!(" {field}=")), "{field}: {drift}");
+                        }
+                        assert!(drift.contains(" row_sequence=") && !drift.contains("linked_row_sequence"), "{drift}");
                         break;
                     }
                 }
@@ -228,13 +235,19 @@ async fn check_http(test: &str, edition: &str, rate: f64, expected: usize) {
     if probe {
         let output = log.0.lock().unwrap();
         let logs = String::from_utf8_lossy(&output);
-        // A row stored as written is only counted. The receipts of all writes stay.
+        // A row stored as written is only counted, and so is a committed update.
         assert!(!logs.contains(r#"word="match""#));
-        for route in ["updateDocument", "updateRow", "incrementDocumentAttribute", "decrementRowColumn"] {
-            assert!(
-                logs.lines().any(|line| line.contains(route) && line.contains("database write receipt")),
-                "{route}"
-            );
+        for (route, logged) in [
+            ("updateDocument", false),
+            ("updateRow", false),
+            ("createDocument", true),
+            ("createRow", true),
+            ("upsertRow", true),
+            ("incrementDocumentAttribute", true),
+            ("decrementRowColumn", true),
+        ] {
+            let receipt = logs.lines().any(|line| line.contains(route) && line.contains("database write receipt"));
+            assert_eq!(receipt, logged, "{route}");
         }
     }
     assert_eq!(points().len(), expected);
@@ -591,7 +604,9 @@ async fn readback_checks_the_child_even_after_the_parent_changes() {
             let delete = format!("DELETE FROM {table} WHERE _uid = 'gone'");
             assert_eq!(sql.raw_mutation(&delete, Default::default()).await.unwrap(), 1);
         }
-        assert_eq!(snapshot.unwrap().verify().await.unwrap(), verdict);
+        let (found, detail) = snapshot.unwrap().diagnose().await.unwrap();
+        assert_eq!(found, verdict);
+        assert_eq!(detail.map(|detail| detail.is_linked()), (verdict == Verdict::Mismatch).then_some(true));
     }
     // A link by ID writes only the parent. Under nested sampling this
     // must produce a skipped sample even though the linked row exists.

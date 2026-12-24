@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     name: "deleteTopic",
     scopes: TOPICS_WRITE,
     event: "topics.[topicId].delete",
-    audit: ("topic.delete", "topic/{request.$topicId}"),
+    audit: ("topic.delete", "topic/{request.topicId}"),
     resource: "topics",
     summary: "Delete topic",
     description: "/docs/references/messaging/delete-topic.md",

@@ -103,7 +103,7 @@ Events:
   - 'src/Appwrite/Utopia/Database/Validator/Indexes.php'
   - 'tests/e2e/Services/Webhooks/**'
   - 'tests/e2e/Services/ProjectWebhooks/**'
-  - 'src/Appwrite/Platform/Modules/S3/**'
+  - 'crates/appwrite/s3/**'
   - 'src/Appwrite/Platform/Modules/Tokens/**'
   - 'tests/e2e/Services/Storage/**'
   - 'tests/e2e/Support/Storage/**'
@@ -376,6 +376,7 @@ extension:
   - 'app/config/scopes/**'
   - 'app/config/storage/**'
   - 'app/assets/security/**'
+  - '.github/workflows/ci.yml'
 
 database:
   - 'crates/utopia/database*/**'

@@ -47,6 +47,7 @@ pub(crate) async fn issue(
     };
     let token = token_document(context, &user_id, internal, kind, hash, expire);
     let unchecked = db.authorization();
+    context.commit();
     let created = match deliverable {
         true => {
             unchecked
@@ -177,6 +178,7 @@ pub(crate) async fn reset(
 
     let db = context.db()?;
     let console = context.project().is_console();
+    context.commit();
     let spent = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let user = user.clone();

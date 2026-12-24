@@ -681,3 +681,41 @@ async fn a_membership_event_reaches_its_own_team_without_the_hidden_fields() {
     }
     remove_databases("membership-event");
 }
+
+/// `Memberships/Status/Update.php`: an API key accepts for the user invited, whom the event names.
+#[utopia_async::test]
+async fn the_event_of_an_invitation_a_key_accepts_names_the_invited_user() {
+    use utopia_database::{Attribute, Collection, Document, Value};
+
+    let pools = pools("invite-event").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let events = vec![Attribute::string("events", 256).array(true)];
+    let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+    db.create_collection(functions.unwrap()).await.unwrap();
+    let subscribed = support::strings(&["teams.*.memberships.*.update.status"]);
+    db.create_document("functions", support::document("f1", &[], &[("events", subscribed)])).await.unwrap();
+    let mut verified = Document::default();
+    verified.put("emailVerification", Value::Bool(true));
+    db.update_document("users", "u4", verified).await.unwrap();
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    db.update_document("memberships", "m4", pending).await.unwrap();
+
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let api = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let body = r#"{"userId":"u4","secret":"proof"}"#;
+    let target = "/v1/teams/team2/memberships/m4/status";
+    let accepted = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    support::settle().await;
+
+    let jobs = messages(&arguments, "LPUSH", "utopia-queue.queue.v1-functions");
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["payload"]["user"]["$id"], "u4");
+    assert_eq!(jobs[0]["payload"]["user"]["email"], "dee@example.com");
+    remove_databases("invite-event");
+}

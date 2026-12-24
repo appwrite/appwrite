@@ -200,6 +200,8 @@ class Exception extends \Exception
     public const string FUNCTION_NOT_FOUND = 'function_not_found';
     public const string FUNCTION_ALREADY_EXISTS = 'function_already_exists';
     public const string FUNCTION_RUNTIME_UNSUPPORTED = 'function_runtime_unsupported';
+    public const string FUNCTION_RUNTIME_DEPRECATED = 'function_runtime_deprecated';
+    public const string FUNCTION_RUNTIME_FROZEN = 'function_runtime_frozen';
     public const string FUNCTION_ENTRYPOINT_MISSING = 'function_entrypoint_missing';
     public const string FUNCTION_SYNCHRONOUS_TIMEOUT = 'function_synchronous_timeout';
     public const string FUNCTION_ASYNCHRONOUS_TIMEOUT = 'function_asynchronous_timeout';

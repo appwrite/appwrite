@@ -479,7 +479,8 @@ impl From<&Document> for Project {
             apis: json_or_empty("apis"),
             auths: json_or_empty("auths"),
             onboarding: match d.get("onboarding") {
-                None => Some(Map::new()),
+                // PHP: `getAttribute('onboarding', [])`, whose default also replaces a null.
+                None | Some(utopia_database::Value::Null) => Some(Map::new()),
                 Some(_) => json_fields(d, "onboarding"),
             },
             keys: d.nested("keys").into_iter().map(Key::from).collect(),

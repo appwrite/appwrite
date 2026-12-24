@@ -4244,6 +4244,10 @@
             "queries",
             "total"
         ],
+        "sites.listRuntimes": [
+            "total",
+            "queries"
+        ],
         "sites.listSpecifications": [
             "type",
             "total"
@@ -8807,6 +8811,10 @@
             "siteId",
             "queries",
             "total"
+        ],
+        "sites.listRuntimes": [
+            "total",
+            "queries"
         ],
         "sites.listSpecifications": [
             "type",

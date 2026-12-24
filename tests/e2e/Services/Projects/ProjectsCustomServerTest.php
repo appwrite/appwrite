@@ -387,11 +387,11 @@ final class ProjectsCustomServerTest extends Scope
             \usleep(100_000);
         }
 
-        $this->assertEventually(function () use ($project, $presenceId, $cohort): void {
+        $this->assertEventually(function () use ($project, $presenceId, $cohort, $queue, $processed): void {
             $this->assertSame(0, $this->countPresenceRows($project['$id'], $presenceId), 'the scheduler maintained the ' . $cohort->value . ' project and deleted its expired presence');
+            // The job deletes the presence before the broker counts it as committed.
+            $this->assertGreaterThan($processed, $this->countProcessedJobs($queue), 'a worker committed at least one job from the ' . $queue . ' queue while the test waited');
         }, self::TIMEOUT * 1_000, 1_000);
-
-        $this->assertGreaterThan($processed, $this->countProcessedJobs($queue), 'a worker committed at least one job from the ' . $queue . ' queue while the test waited');
 
         $stored = '';
         $this->withFactory(function ($factory) use ($project, &$stored): void {

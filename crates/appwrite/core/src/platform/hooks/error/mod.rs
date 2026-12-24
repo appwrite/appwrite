@@ -13,7 +13,7 @@ use serde_json::Value;
 use utopia_http::Response;
 
 use crate::VERSION;
-use crate::error::Error;
+use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::{Hooks, State};
 use crate::response::ErrorModel;
@@ -80,6 +80,13 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
     json(state, error)
 }
 
+/// Error JSON of `kind` with its description, also where [`Error::public_message`] masks its code.
+pub(in crate::platform) fn described(state: &State, kind: ErrorType) -> Response {
+    let error = Error::new(kind);
+    failed(state, None, &error);
+    render(state, &error, kind.description())
+}
+
 /// Logs and reports a server error ([`crate::span`]); a client error is neither.
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
     // A shadow request whose long read was shed is answered as shed, and the read was counted
@@ -101,9 +108,13 @@ fn reported(error: &Error) -> bool {
 }
 
 fn json(state: &State, error: &Error) -> Response {
+    render(state, error, error.public_message())
+}
+
+fn render(state: &State, error: &Error, message: &str) -> Response {
     let status = error.status();
     let model = ErrorModel {
-        message: error.public_message(),
+        message,
         code: status,
         kind: error.kind.name(),
         version: VERSION,

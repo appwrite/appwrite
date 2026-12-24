@@ -274,6 +274,7 @@
         "GET /v1/sites/:siteId/variables",
         "GET /v1/sites/:siteId/variables/:variableId",
         "GET /v1/sites/frameworks",
+        "GET /v1/sites/runtimes",
         "GET /v1/sites/specifications",
         "GET /v1/sites/templates",
         "GET /v1/sites/templates/:templateId",
