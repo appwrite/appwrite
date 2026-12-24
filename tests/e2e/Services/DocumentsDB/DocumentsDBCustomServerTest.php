@@ -64,6 +64,63 @@ final class DocumentsDBCustomServerTest extends Scope
     use ApiDocumentsDB;
     use DatabasesUrlHelpers;
 
+    public function testTransactionsOfOtherDatabasesAreNotFound(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $database = $this->client->call(Client::METHOD_POST, '/documentsdb', $headers, [
+            'databaseId' => Id::unique(),
+            'name' => 'Transactions',
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $collections = '/documentsdb/' . $database['body']['$id'] . '/collections';
+        $collection = $this->client->call(Client::METHOD_POST, $collections, $headers, [
+            'collectionId' => Id::unique(),
+            'name' => 'Transactions',
+        ]);
+        $this->assertSame(201, $collection['headers']['status-code']);
+        $documents = $collections . '/' . $collection['body']['$id'] . '/documents';
+        $document = $this->client->call(Client::METHOD_POST, $documents, $headers, [
+            'documentId' => 'first',
+            'data' => ['name' => 'original', 'counter' => 1],
+        ]);
+        $this->assertSame(201, $document['headers']['status-code']);
+
+        foreach (['/databases/transactions', '/tablesdb/transactions'] as $path) {
+            $transaction = $this->client->call(Client::METHOD_POST, $path, $headers);
+            $this->assertSame(201, $transaction['headers']['status-code']);
+            $transactionId = $transaction['body']['$id'];
+            $own = '/documentsdb/transactions/' . $transactionId;
+            $staged = ['transactionId' => $transactionId];
+
+            foreach ([
+                [Client::METHOD_GET, $own, []],
+                [Client::METHOD_PATCH, $own, ['commit' => true]],
+                [Client::METHOD_DELETE, $own, []],
+                [Client::METHOD_GET, $documents, $staged],
+                [Client::METHOD_GET, "$documents/first", $staged],
+                [Client::METHOD_POST, $documents, $staged + ['documentId' => 'second', 'data' => ['name' => 'staged']]],
+                [Client::METHOD_PATCH, "$documents/first", $staged + ['data' => ['name' => 'staged']]],
+                [Client::METHOD_PUT, "$documents/first", $staged + ['data' => ['name' => 'staged']]],
+                [Client::METHOD_PATCH, "$documents/first/counter/increment", $staged + ['value' => 1]],
+                [Client::METHOD_DELETE, "$documents/first", $staged],
+            ] as [$method, $url, $params]) {
+                $response = $this->client->call($method, $url, $headers, $params);
+                $this->assertSame(404, $response['headers']['status-code'], "$method $url");
+                $this->assertSame('transaction_not_found', $response['body']['type'], "$method $url");
+            }
+
+            $pending = $this->client->call(Client::METHOD_GET, "$path/$transactionId", $headers);
+            $this->assertSame(['pending', 0], [$pending['body']['status'], $pending['body']['operations']]);
+        }
+
+        $unchanged = $this->client->call(Client::METHOD_GET, "$documents/first", $headers);
+        $this->assertSame(['original', 1], [$unchanged['body']['name'], $unchanged['body']['counter']]);
+    }
+
     public function testQueuedAttributeCreatesCompleteWithoutDeadlock(): void
     {
         if (!$this->getSupportForAttributes()) {
