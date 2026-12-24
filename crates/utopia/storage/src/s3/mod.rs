@@ -1640,12 +1640,11 @@ impl Hashed {
             return Err(Error::InvalidArgument("S3 requires a seekable stream so the payload can be signed".into()));
         }
         if let Some(bytes) = data.memory_bytes() {
-            return Ok(Hashed {
-                sha256: sha256_hex(&bytes),
-                md5: None,
-                length: bytes.len() as u64,
-                payload: Payload::from(bytes),
-            });
+            let sha256 = match data.precomputed_sha256() {
+                Some(hash) => hash.to_owned(),
+                None => sha256_hex(&bytes),
+            };
+            return Ok(Hashed { sha256, md5: None, length: bytes.len() as u64, payload: Payload::from(bytes) });
         }
         data.rewind().await.map_err(Error::Body)?;
         let mut sha256 = digest::Context::new(&digest::SHA256);

@@ -104,6 +104,8 @@ pub struct State {
     pub eligible_creates: Counter,
     /// Temporary Cloud create and update readbacks by operation, verdict and skip reason.
     pub create_readbacks: Counter,
+    /// `databases.transactions.commits`, by [`crate::telemetry::CommitState`].
+    pub transaction_commits: crate::telemetry::TransactionCommits,
     /// Concurrent after-send writer checks. Leave room for foreground requests.
     pub readback_readers: Arc<utopia_async::sync::Semaphore>,
     /// `shadow.dry_run.results`, by [`crate::shadow::WriteResult`].
@@ -212,6 +214,7 @@ impl State {
         let backends = Backends {
             cache: match redis.cache {
                 Some(connection) => {
+                    let connection = crate::telemetry::CountedConnection::new(connection, &*telemetry);
                     let writer = utopia_cache::AnyCodec::named(&config.cache_codec)?;
                     if shadow.is_none() {
                         dedicated = dedicated_cache(connection.clone(), writer, &config);
@@ -252,6 +255,7 @@ impl State {
         self.dry_runs = dry_runs(&*telemetry);
         self.eligible_creates = eligible_creates(&*telemetry);
         self.create_readbacks = create_readbacks(&*telemetry);
+        self.transaction_commits = crate::telemetry::TransactionCommits::new(&*telemetry);
         self.dry_run_results = dry_run_results(&*telemetry);
         self.write_results = write_results(&*telemetry);
         self.unported = unported(&*telemetry);
@@ -396,6 +400,7 @@ impl State {
             dry_runs: dry_runs(&NoTelemetry),
             eligible_creates: eligible_creates(&NoTelemetry),
             create_readbacks: create_readbacks(&NoTelemetry),
+            transaction_commits: crate::telemetry::TransactionCommits::new(&NoTelemetry),
             dry_run_results: dry_run_results(&NoTelemetry),
             write_results: write_results(&NoTelemetry),
             execution_list_reads: None,
@@ -1290,6 +1295,78 @@ mod tests {
         assert_ne!(senders(&received, "PUBLISH"), cache, "pub/sub has its own");
         let opened: HashSet<usize> = received.lock().unwrap().iter().map(|(n, _)| *n).collect();
         assert_eq!(opened.len(), 2);
+    }
+
+    /// Each failed command of the cache counts once by its reason, a pipeline's too; one the cache
+    /// answers with the script itself does not.
+    #[utopia_async::test]
+    async fn failed_cache_commands_count_by_reason() {
+        use utopia_cache::redis::aio::ConnectionLike;
+        use utopia_cache::redis::{Cmd, Pipeline, RedisError, RedisFuture, Value, cmd};
+        use utopia_telemetry::Kind::Counter;
+
+        /// Answers a command as its name says.
+        #[derive(Clone)]
+        struct Answers;
+        fn answer(name: &[u8]) -> Result<Value, RedisError> {
+            use utopia_cache::redis::{ErrorKind, ServerErrorKind};
+            Err(match name {
+                b"LATE" => std::io::Error::from(std::io::ErrorKind::TimedOut).into(),
+                b"LOST" => std::io::Error::from(std::io::ErrorKind::BrokenPipe).into(),
+                b"SCRIPT" => (ErrorKind::Server(ServerErrorKind::NoScript), "no script").into(),
+                b"REFUSED" => (ErrorKind::Server(ServerErrorKind::ReadOnly), "read only").into(),
+                _ => return Ok(Value::Okay),
+            })
+        }
+        impl ConnectionLike for Answers {
+            fn req_packed_command<'a>(&'a mut self, cmd: &'a Cmd) -> RedisFuture<'a, Value> {
+                let Some(utopia_cache::redis::Arg::Simple(name)) = cmd.args_iter().next() else { unreachable!() };
+                Box::pin(std::future::ready(answer(name)))
+            }
+            fn req_packed_commands<'a>(
+                &'a mut self,
+                cmd: &'a Pipeline,
+                _: usize,
+                _: usize,
+            ) -> RedisFuture<'a, Vec<Value>> {
+                Box::pin(async move {
+                    let mut answers = Vec::new();
+                    for cmd in cmd.cmd_iter() {
+                        answers.push(self.req_packed_command(cmd).await?);
+                    }
+                    Ok(answers)
+                })
+            }
+            fn get_db(&self) -> i64 {
+                0
+            }
+        }
+
+        let telemetry = utopia_telemetry::MemoryTelemetry::new();
+        let mut connection = crate::telemetry::CountedConnection::new(Answers, &telemetry);
+        let counted = || {
+            let points = telemetry.points(Counter, "cache.command.failures").unwrap();
+            ["timeout", "connection", "other"].map(|reason| {
+                let ours = |point: &&utopia_telemetry::Point| {
+                    point.attributes == [("reason".to_owned(), reason.to_owned().into())]
+                };
+                let values: Vec<_> = points.iter().filter(ours).map(|point| point.value).collect();
+                values
+            })
+        };
+        let zero = || vec![0_i64.into()];
+        cmd("GET").exec_async(&mut connection).await.unwrap();
+        cmd("SCRIPT").exec_async(&mut connection).await.unwrap_err();
+        assert_eq!(counted(), [zero(), zero(), zero()]);
+        for name in ["LATE", "LOST", "REFUSED"] {
+            cmd(name).exec_async(&mut connection).await.unwrap_err();
+        }
+        let one = || vec![0_i64.into(), 1_i64.into()];
+        assert_eq!(counted(), [one(), one(), one()]);
+        let mut pipeline = Pipeline::new();
+        pipeline.cmd("GET").cmd("LATE").cmd("GET");
+        pipeline.exec_async(&mut connection).await.unwrap_err();
+        assert_eq!(counted(), [vec![0_i64.into(), 1_i64.into(), 3_i64.into()], one(), one()]);
     }
 
     /// A pool of `size` connections that counts how many it opens and fails
