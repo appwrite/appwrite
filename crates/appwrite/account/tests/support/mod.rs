@@ -1003,6 +1003,16 @@ impl Stack {
         points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
+    /// The requests to `route` counted (`rust.writes.results`) as the console's, or as another project's.
+    pub fn counted_for(&self, route: &str, console: bool) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
+        let expected = [("http.route", route.into()), ("console", console.into())];
+        let counted = |point: &&utopia_telemetry::Point| {
+            expected.iter().all(|(name, value)| point.attributes.iter().any(|(n, v)| n == name && v == value))
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
     pub async fn send(&self, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> Answer {
         send_json(&self.platform, method, target, headers, Some(&body)).await
     }

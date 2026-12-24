@@ -299,6 +299,7 @@ pub(crate) async fn create(context: &mut ActionContext<'_>, api: Api, creation: 
     };
     let mut created = match created {
         Ok(created) => created,
+        Err(error) if write::lost_lock(&error) => return Err(Error::contention(&error)),
         Err(error) => {
             let refusals = Refusals {
                 api,

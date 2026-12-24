@@ -419,6 +419,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.locale_languages.as_deref()
     }
 
+    pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
+        &self.0.state.runtime_stages
+    }
+
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.organization_scopes.as_deref()
     }

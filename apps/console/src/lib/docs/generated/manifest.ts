@@ -4529,6 +4529,31 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 4
   },
   {
+    "slug": "tooling/ai/vibe-coding/autohive",
+    "title": "Autohive",
+    "description": "Connect Autohive agents to the Appwrite MCP server so your team's agents can look up data, change resources with approval, and search the Appwrite docs.",
+    "layout": "article",
+    "readingTimeMinutes": 4,
+    "faqs": [
+      {
+        "question": "Do I need an API key to connect Autohive to Appwrite?",
+        "answer": "No. Autohive connects to the hosted Appwrite MCP server with OAuth. You sign in to Appwrite Cloud and authorize Autohive, so there is no API key to create or rotate."
+      },
+      {
+        "question": "Can I limit which Appwrite projects Autohive can access?",
+        "answer": "Yes. On the Authorize Autohive screen, choose specific projects under Project access and specific organizations under Organization access. Expand Customize access to switch on Read-only or to choose Read or Read + Write for each type of resource."
+      },
+      {
+        "question": "Can I review changes before an Autohive agent makes them?",
+        "answer": "Yes. Switch on Requires approval for the Run Appwrite write operation action. The agent then pauses before each change and shows the operation, its arguments, and its reason until someone approves or declines it."
+      },
+      {
+        "question": "Does the Autohive integration work with self-hosted Appwrite?",
+        "answer": "No. The Autohive integration connects to Appwrite Cloud through the hosted MCP server. For self-hosted Appwrite, use the local MCP server with an AI tool that runs it on your machine."
+      }
+    ]
+  },
+  {
     "slug": "tooling/ai/vibe-coding/bolt",
     "title": "Bolt",
     "description": "Learn how to connect the Appwrite MCP server to Bolt for AI-assisted development with access to the Appwrite API and documentation.",

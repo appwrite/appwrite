@@ -708,6 +708,7 @@ async fn sign_in(context: &mut ActionContext<'_>, params: Params, case: &mut Opt
 
     // Stored under the user row lock, ordered against a claim of the account: one that committed
     // since the request read the account fails it, and a later one revokes what it wrote.
+    context.commit();
     let stored = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let snapshot = snapshot.clone();

@@ -392,6 +392,29 @@ async fn test_a_write_that_got_a_connection_may_have_applied() {
     .await;
 }
 
+/// A read that goes to the write pool stores nothing: one for another permission than read, or
+/// one that locks what it reads, leaves the request clean, and a write after it does not.
+#[utopia_async::test]
+async fn test_a_read_on_the_write_pool_has_applied_nothing() {
+    use utopia_database::PermissionType;
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections_of("read-for-update", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections);
+    let books = collection("books");
+    tracking_writes(async {
+        let _ = pool.find(&books, vec![], Find { for_permission: PermissionType::Update, ..Find::default() }).await;
+        assert!(!may_have_applied(), "a find for update permission");
+        let _ = pool.find(&books, vec![], Find { for_update: true, ..Find::default() }).await;
+        assert!(!may_have_applied(), "a find that locks");
+        let _ = pool.get_document(&books, "b", vec![], true).await;
+        assert!(!may_have_applied(), "a document read that locks");
+        let _ = pool.delete_document(&books, "b").await;
+        assert!(may_have_applied(), "a write that got a connection");
+    })
+    .await;
+}
+
 /// In a transaction the outermost commit decides: a rollback leaves the request as it was, also
 /// one of a nested call, and a commit that may be stored is never forgotten.
 #[utopia_async::test]

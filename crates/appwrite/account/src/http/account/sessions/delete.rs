@@ -55,6 +55,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         return Err(Error::new(ErrorType::UserSessionNotFound));
     };
     let db = context.db()?;
+    context.commit();
     db.delete_document("sessions", &session.id).await?;
 
     let device_id = session.document.string_or_empty("deviceId");
