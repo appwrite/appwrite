@@ -63,32 +63,44 @@ pub(in crate::http) async fn create(context: &mut ActionContext<'_>, database_id
         _ => error.into(),
     })?;
 
-    let mut columns = vec![Attribute::vector("embeddings", dimension)];
-    columns.extend(attributes(&VECTOR_COLLECTIONS["defaultAttributes"])?);
-    let indexes = indexes(&VECTOR_COLLECTIONS["defaultIndexes"])?;
+    let table = format!("{catalog}_collection_{}", sequence_text(&collection));
     let owner = Owner { database: &parent, collection: &collection };
-    let column_documents = columns.iter().map(|column| column_document(owner, column)).collect::<Result<Vec<_>>>()?;
-    let index_documents = indexes.iter().map(|index| index_document(owner, index)).collect::<Vec<_>>();
 
-    // As in PHP, what fails from here on leaves the collection's document.
-    create_metadata(&data).await?;
-    let stored = async {
-        let table = format!("{catalog}_collection_{}", sequence_text(&collection));
+    // The table is DDL, which no transaction with the document above covers: what fails from here
+    // on takes the document away again.
+    let created = async {
+        let mut columns = vec![Attribute::vector("embeddings", dimension)];
+        columns.extend(attributes(&VECTOR_COLLECTIONS["defaultAttributes"])?);
+        let indexes = indexes(&VECTOR_COLLECTIONS["defaultIndexes"])?;
+        let column_documents =
+            columns.iter().map(|column| column_document(owner, column)).collect::<Result<Vec<_>>>()?;
+        let index_documents = indexes.iter().map(|index| index_document(owner, index)).collect::<Vec<_>>();
+        create_metadata(&data).await?;
         let definition =
-            Collection::create(table, "", columns, indexes, Some(permissions), security, Default::default())?;
-        data.create_collection(definition).await?;
-        db.create_documents("attributes", column_documents, BATCH_SIZE, None).await?;
-        db.create_documents("indexes", index_documents, BATCH_SIZE, None).await?;
-        Ok::<_, utopia_database::Error>(())
+            Collection::create(&*table, "", columns, indexes, Some(permissions), security, Default::default())?;
+        data.create_collection(definition).await.map_err(|error| failed(api, &id, error))?;
+        Ok::<_, Error>((column_documents, index_documents))
     }
     .await;
-    stored.map_err(|error| match error.kind() {
-        Kind::Duplicate => api.already_exists(&id),
-        Kind::Index => Error::new(api.index_invalid()),
-        // The row width, which the dimension decides.
-        Kind::Limit => Error::with_message(api.column_limit(), error.message().to_owned()),
-        _ => error.into(),
-    })?;
+    let (column_documents, index_documents) = match created {
+        Ok(documents) => documents,
+        Err(error) => {
+            // The table stays: one that already existed belongs to another collection.
+            db.delete_document(&catalog, collection.id()).await?;
+            return Err(error);
+        }
+    };
+    let stored = async {
+        db.create_documents("attributes", column_documents, BATCH_SIZE, None).await?;
+        db.create_documents("indexes", index_documents, BATCH_SIZE, None).await
+    }
+    .await;
+    if let Err(error) = stored {
+        // The caller gets the error of the write, whatever fails here.
+        let _ = data.delete_collection(&table).await;
+        let _ = db.delete_document(&catalog, collection.id()).await;
+        return Err(failed(api, &id, error));
+    }
 
     context.event_database(&parent);
     context.event_param("databaseId", database_id);
@@ -96,6 +108,16 @@ pub(in crate::http) async fn create(context: &mut ActionContext<'_>, database_id
     let mut response = rules::json(&model::unmeasured_collection(context, api, &collection)?)?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
+}
+
+fn failed(api: Api, id: &str, error: utopia_database::Error) -> Error {
+    match error.kind() {
+        Kind::Duplicate => api.already_exists(id),
+        Kind::Index => Error::new(api.index_invalid()),
+        // The row width, which the dimension decides.
+        Kind::Limit => Error::with_message(api.column_limit(), error.message().to_owned()),
+        _ => error.into(),
+    }
 }
 
 /// Create the database's metadata without asking first, as several first collections may be
