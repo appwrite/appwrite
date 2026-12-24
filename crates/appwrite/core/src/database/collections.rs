@@ -370,6 +370,19 @@ pub const PLATFORMS: Schema = Schema {
     ],
 };
 
+/// `Queries\VideoProfiles`.
+pub const VIDEO_PROFILES: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("codec", STRING, false),
+        ("width", INTEGER, false),
+        ("height", INTEGER, false),
+        ("videoBitRate", INTEGER, false),
+        ("audioBitRate", INTEGER, false),
+        ("search", STRING, false),
+    ],
+};
+
 /// `Queries\Logs`: `Queries\Executions` without `trigger`.
 pub const LOGS: Schema = Schema {
     attributes: &[
@@ -494,6 +507,9 @@ pub const RUNTIMES: StaticSchema = StaticSchema {
 
 // The shared static query validator supplies the ID. Provider parameters are not filterable.
 pub const CONSOLE_OAUTH2_PROVIDERS: StaticSchema = StaticSchema { collection: "providers", attributes: Vec::new };
+
+/// Each policy has its own fields, so only the ID is shared.
+pub const POLICIES: StaticSchema = StaticSchema { collection: "policies", attributes: Vec::new };
 
 pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
     collection: "scopes",

@@ -1715,6 +1715,15 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
             --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run the Project suite through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
+            --exclude-group abuseEnabled
+
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10

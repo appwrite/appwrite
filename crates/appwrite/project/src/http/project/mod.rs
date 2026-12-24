@@ -5,6 +5,7 @@ use appwrite_core::{ok, param, params, route};
 use utopia_http::Method;
 
 mod fields;
+mod inputs;
 
 use fields::Field;
 

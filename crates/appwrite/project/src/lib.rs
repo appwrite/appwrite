@@ -6,6 +6,7 @@ mod http {
 }
 
 mod model;
+mod passkeys;
 
 pub struct Project;
 

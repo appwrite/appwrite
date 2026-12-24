@@ -1,5 +1,6 @@
 //! Public fields of the Platform models. Their identifier is stored as `key`.
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::database::project::map_platform_type;
 use appwrite_core::response::{Render, dt};
 use appwrite_core::{Error, Result};
 use serde::Serialize;
@@ -74,7 +75,7 @@ impl Details {
 impl Platform {
     /// A single platform of an unknown type is shown as a web platform.
     pub fn new(row: &Document, render: Render) -> Self {
-        let kind = current_type(row.string_or_empty("type"));
+        let kind = map_platform_type(&row.string_or_empty("type"));
         let key = row.string_or_empty("key");
         let details = match kind.as_str() {
             "apple" => Details::Apple { bundle_identifier: key },
@@ -105,18 +106,5 @@ impl Platform {
         }
 
         Ok(platform)
-    }
-}
-
-/// `Platform::mapDeprecatedType()`.
-fn current_type(stored: String) -> String {
-    match stored.as_str() {
-        "flutter-web" | "unity" => "web".to_owned(),
-        "flutter-ios" | "flutter-macos" | "apple-ios" | "apple-macos" | "apple-watchos" | "apple-tvos"
-        | "react-native-ios" => "apple".to_owned(),
-        "flutter-android" | "react-native-android" => "android".to_owned(),
-        "flutter-windows" => "windows".to_owned(),
-        "flutter-linux" => "linux".to_owned(),
-        _ => stored,
     }
 }
