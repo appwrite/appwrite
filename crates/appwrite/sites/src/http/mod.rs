@@ -9,7 +9,7 @@ pub mod specifications;
 pub mod templates;
 pub mod variables;
 
-use utopia_database::{Database, Document};
+use utopia_database::{Database, Document, Value};
 
 use appwrite_core::platform::Route;
 use appwrite_core::{Error, ErrorType, Result};
@@ -56,4 +56,11 @@ pub(crate) async fn site(db: &Database, id: &str) -> Result<Document> {
         return Err(Error::new(ErrorType::SiteNotFound));
     }
     Ok(site)
+}
+
+/// Marks a site as changed since its active deployment was built.
+pub(crate) async fn outdate(db: &Database, site: &Document) -> Result<()> {
+    let update = Document::from_pairs([("live", Value::Bool(false))])?;
+    db.update_document("sites", site.id(), update).await?;
+    Ok(())
 }

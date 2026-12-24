@@ -1,4 +1,4 @@
-//! Each route the module serves against the PHP action that serves it today
+//! Each route the module serves against its PHP action
 //! (`src/Appwrite/Platform/Modules/Sites/Http`): method and path, SDK name, scopes, groups, the
 //! `resourceType` and `usage.resource` labels, and the params in declaration order.
 
@@ -152,7 +152,7 @@ fn every_route_is_its_php_action() {
         let groups = if route.groups().len() == 1 { "['api']" } else { "['api', 'sites']" };
         assert!(source.contains(&format!("->groups({groups})")), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
-        if !route.is_rust() {
+        if !route.is_rust() || route.method().as_str() != "GET" {
             assert_eq!(quoted(&source, "->httpAlias('"), route.aliases(), "{file}");
             assert_eq!(route.event(), label(&source, "event").first().map(String::as_str), "{file}");
             if route.method().as_str() == "GET" {
@@ -180,8 +180,7 @@ fn every_route_is_its_php_action() {
             assert_eq!(spec["responses"][0]["code"], 200);
             assert_eq!(spec["responses"][0]["model"], model);
         }
-        if !route.is_rust() || read_model.is_some() {
-            let spec = route.spec().unwrap();
+        if let Some(spec) = route.spec() {
             let fields = spec["params"].as_array().unwrap();
             assert_eq!(fields.len(), params.len(), "{file}");
             for (field, name) in fields.iter().zip(params) {

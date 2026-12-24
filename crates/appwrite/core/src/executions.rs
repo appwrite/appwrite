@@ -1,5 +1,5 @@
 //! The executions of functions and sites, kept in ClickHouse (`Appwrite\Execution\Store`): its
-//! reads, as the API serves them.
+//! reads, as the API serves them, and its delete of one.
 //!
 //! The table holds immutable snapshots of each execution, written by the executions worker.
 //! `ReplacingMergeTree` and the `version` column make updates and deletes append-only: a single
@@ -7,7 +7,9 @@
 //! table with `FINAL`. Every query here is PHP's, with the same parameters.
 
 use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
 
+use appwrite_executions::Versions;
 use serde_json::Value as Json;
 use utopia_database::value::{from_query, to_long, to_text};
 use utopia_database::{Document, Query, Value};
@@ -137,29 +139,38 @@ type Order = Option<(String, bool)>;
 pub struct Store {
     /// The client and the quoted table, or why there is none (PHP fails each read the same way).
     connection: std::result::Result<(utopia_clickhouse::Client, String), String>,
+    /// Seconds a tombstone is kept.
+    retention: i64,
+    versions: Arc<Mutex<Versions>>,
 }
 
 impl Store {
     /// The store of `dsn` (`executionStore`). Without a DSN, or with one that does not parse,
-    /// every read fails as PHP's does.
-    pub fn from_dsn(dsn: &str) -> Self {
-        if dsn.is_empty() {
-            return Self { connection: Err("Execution ClickHouse connection is not configured".to_owned()) };
+    /// every query fails as PHP's does.
+    pub fn from_dsn(dsn: &str, retention: i64) -> Self {
+        let connection = Self::connect(dsn);
+        if let Err(reason) = &connection
+            && !dsn.is_empty()
+        {
+            tracing::warn!(reason = reason.as_str(), "the executions store is unavailable");
         }
-        let connection = utopia_clickhouse::Client::from_dsn(dsn)
-            .map_err(|e| format!("Invalid execution ClickHouse DSN: {e}"))
-            .and_then(|client| {
+        Self { connection, retention, versions: Arc::default() }
+    }
+
+    fn connect(dsn: &str) -> std::result::Result<(utopia_clickhouse::Client, String), String> {
+        if dsn.is_empty() {
+            return Err("Execution ClickHouse connection is not configured".to_owned());
+        }
+        utopia_clickhouse::Client::from_dsn(dsn).map_err(|e| format!("Invalid execution ClickHouse DSN: {e}")).and_then(
+            |client| {
                 let table = format!(
                     "{}.{}",
                     identifier(client.database()).map_err(|e| e.message.into_owned())?,
                     identifier(TABLE).map_err(|e| e.message.into_owned())?
                 );
                 Ok((client, table))
-            });
-        if let Err(reason) = &connection {
-            tracing::warn!(reason = reason.as_str(), "the executions store is unavailable");
-        }
-        Self { connection }
+            },
+        )
     }
 
     fn connection(&self) -> Result<(&utopia_clickhouse::Client, &str)> {
@@ -268,6 +279,27 @@ impl Store {
             Some(Json::String(s)) => php_std::format::str_to_int(s.as_bytes()),
             _ => 0,
         })
+    }
+
+    /// `Store::delete($projectId, $execution)`: a tombstone over every snapshot of the execution,
+    /// readable once this returns.
+    pub async fn delete(&self, project_id: &str, execution: &Document) -> Result<()> {
+        let (client, _) = self.connection()?;
+        let row = {
+            let mut versions = self.versions.lock().unwrap_or_else(|e| e.into_inner());
+            appwrite_executions::tombstone(project_id, execution.plain_copy(), self.retention, &mut versions)
+                .map_err(Error::internal)?
+        };
+        client
+            .clone()
+            .with_setting("async_insert", "0")
+            .insert(
+                &format!("{}.{TABLE}", client.database()),
+                [utopia_query::Value::Array(row)],
+                COLUMNS.map(str::to_owned).to_vec(),
+            )
+            .await
+            .map_err(|e| Error::internal(format!("ClickHouse execution insert failed: {e}")))
     }
 
     /// `Store::latestSql()`: each execution's latest snapshot, among those `condition` selects.

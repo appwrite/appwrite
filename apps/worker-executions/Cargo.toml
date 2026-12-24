@@ -14,6 +14,7 @@ publish = false
 [workspace]
 
 [dependencies]
+appwrite-executions = { path = "../../crates/appwrite/executions" }
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 # preserve_order: the payload is re-decoded through php-std, and the stored document keeps the
@@ -22,7 +23,6 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["rt"] }
 utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
 utopia-config = { path = "../../crates/utopia/config" }
-utopia-database = { path = "../../crates/utopia/database", default-features = false }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }

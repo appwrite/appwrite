@@ -79,10 +79,13 @@ pub struct State {
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
     pub(crate) runtime_stages: crate::runtimes::Stages,
+    /// `None` when the image does not carry the catalog.
+    pub site_frameworks: Option<Vec<crate::sites::Framework>>,
+    pub(crate) site_templates: Option<Vec<crate::sites::Template>>,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
     pub(crate) console_variables: Option<crate::console::variables::Settings>,
-    pub(crate) project_scopes: Option<Vec<crate::console::Scope>>,
+    pub project_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) locale_codes: Option<Vec<crate::locale::codes::Code>>,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
@@ -339,7 +342,7 @@ impl State {
         .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
-        let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
+        let executions = crate::executions::Store::from_dsn(&config.executions_dsn, config.executions_retention);
         let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =
@@ -388,6 +391,8 @@ impl State {
             continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
             locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
             runtime_stages,
+            site_frameworks: crate::sites::load_frameworks(&config).await,
+            site_templates: crate::sites::load_templates(&config).await,
             locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
             organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
             avatars: crate::avatars::Catalogs::load(&config).await,

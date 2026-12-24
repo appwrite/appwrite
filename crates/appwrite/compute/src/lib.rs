@@ -6,6 +6,7 @@
 
 pub mod configuration;
 pub mod deployments;
+pub mod inputs;
 pub mod listing;
 pub mod model;
 pub mod specifications;

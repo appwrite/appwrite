@@ -101,9 +101,25 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
     }
 }
 
-/// A query the fake ClickHouse received: its SQL and its bound parameters.
+/// The JSON messages pushed to `queue`, oldest first.
+pub fn messages(arguments: &Arguments, queue: &str) -> Vec<Json> {
+    let sent = arguments.lock().unwrap();
+    sent.iter()
+        .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case("LPUSH") && args[1] == queue)
+        .map(|args| serde_json::from_str(&args[2]).unwrap())
+        .collect()
+}
+
+/// The background work a request leaves (its events) has time to run.
+pub async fn settle() {
+    utopia_async::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+/// A request the fake ClickHouse received: its method and URL (which names the statement an insert's
+/// rows are for), its body (the SQL of a read) and its bound parameters.
 #[derive(Debug, Clone)]
 pub struct Received {
+    pub request: String,
     pub sql: String,
     pub params: HashMap<String, String>,
 }
@@ -171,7 +187,8 @@ fn http_session(stream: TcpStream, seen: &Mutex<Vec<Received>>, answer: &(dyn Fn
             .filter_map(|pair| pair.split_once('='))
             .filter_map(|(name, value)| Some((name.strip_prefix("param_")?.to_owned(), decode(value))))
             .collect();
-        let received = Received { sql: String::from_utf8_lossy(&body).into_owned(), params };
+        let request = decode(request_line.rsplit_once(' ').map_or("", |(request, _)| request));
+        let received = Received { request, sql: String::from_utf8_lossy(&body).into_owned(), params };
         let reply = answer(&received).to_string();
         seen.lock().unwrap().push(received);
         let response = format!(
@@ -295,6 +312,24 @@ fn filtered(key: &str, filter: &str) -> Attribute {
     attribute
 }
 
+/// The attributes of `collection` in `app/config/collections/<file>.json`. Values are stored as
+/// they are given, not encrypted.
+fn configured(file: &str, collection: &str) -> Vec<Attribute> {
+    let path = format!("{}/../../../app/config/collections/{file}.json", env!("CARGO_MANIFEST_DIR"));
+    let config: Json = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    config[collection]["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|attribute| {
+            let Value::Array(attribute) = Value::from_json(attribute) else { panic!("{attribute}") };
+            let mut attribute = Attribute::from_array(&attribute).unwrap();
+            attribute.filters.retain(|filter| filter != "encrypt");
+            attribute
+        })
+        .collect()
+}
+
 pub fn strings(values: &[&str]) -> Value {
     utopia_database::value::list(values.iter().map(|v| Value::from(*v)))
 }
@@ -357,53 +392,12 @@ async fn project_collections(db: &Database) {
         Attribute::string("factors", 64).array(true),
         Attribute::datetime("expire"),
     ];
-    let sites = vec![
-        Attribute::string("name", 128),
-        Attribute::boolean("enabled"),
-        Attribute::boolean("live"),
-        Attribute::string("framework", 128),
-        Attribute::string("deploymentId", 64),
-        Attribute::string("deploymentInternalId", 64),
-        Attribute::string("scopes", 128).array(true),
-        Attribute::integer("timeout"),
-        Attribute::string("buildCommand", 1024),
-        Attribute::string("installCommand", 1024),
-        Attribute::string("outputDirectory", 1024),
-        Attribute::string("installationId", 64),
-        Attribute::string("adapter", 64),
-        Attribute::string("search", 16384),
-        filtered("vars", "subQueryVariables"),
-    ];
-    let deployments = vec![
-        Attribute::string("resourceId", 64),
-        Attribute::string("resourceInternalId", 64),
-        Attribute::string("resourceType", 64),
-        Attribute::string("type", 64),
-        Attribute::string("entrypoint", 256),
-        Attribute::integer("sourceSize"),
-        Attribute::integer("buildSize"),
-        Attribute::integer("totalSize"),
-        Attribute::integer("buildDuration"),
-        Attribute::boolean("activate"),
-        Attribute::string("status", 32),
-        Attribute::string("buildLogs", 16384),
-        Attribute::string("search", 16384),
-    ];
-    let variables = vec![
-        Attribute::string("resourceType", 64),
-        Attribute::string("resourceId", 64),
-        Attribute::string("resourceInternalId", 64),
-        Attribute::string("key", 255),
-        Attribute::string("value", 8192),
-        Attribute::boolean("secret"),
-        Attribute::string("search", 16384),
-    ];
     for (id, attributes) in [
         ("users", users),
         ("sessions", sessions),
-        ("sites", sites),
-        ("deployments", deployments),
-        ("variables", variables),
+        ("sites", configured("projects", "sites")),
+        ("deployments", configured("projects", "deployments")),
+        ("variables", configured("projects", "variables")),
         ("authenticators", vec![Attribute::string("userInternalId", 64)]),
         ("memberships", vec![Attribute::string("userInternalId", 64)]),
         ("targets", vec![Attribute::string("userInternalId", 64)]),
@@ -437,6 +431,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         Attribute::string("name", 128),
         Attribute::string("database", 256),
         Attribute::string("region", 128),
+        Attribute::string("teamId", 64),
         Attribute::string("teamInternalId", 64),
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
@@ -445,16 +440,14 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     platform.create_collection(collection("projects", projects)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
-    let rules = vec![
-        Attribute::string("domain", 256),
-        Attribute::string("projectId", 64),
-        Attribute::string("projectInternalId", 64),
-    ];
-    platform.create_collection(collection("rules", rules)).await.unwrap();
+    for id in ["rules", "ruleRecords", "installations", "repositories"] {
+        platform.create_collection(collection(id, configured("platform", id))).await.unwrap();
+    }
     let fields = [
         ("name", Value::from("Sites")),
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
+        ("teamId", Value::from("t1")),
         ("auths", Value::from("{}")),
     ];
     let project = platform.create_document("projects", document("p1", &readers(&["any"]), &fields)).await.unwrap();
@@ -471,6 +464,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     let blog = [
         ("name", Value::from("Blog")),
         ("enabled", Value::Bool(true)),
+        ("logging", Value::Bool(true)),
         ("live", Value::Bool(true)),
         ("framework", Value::from("astro")),
         ("deploymentId", Value::from("d1")),
@@ -486,6 +480,8 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     let off = [
         ("name", Value::from("Off")),
         ("enabled", Value::Bool(false)),
+        ("live", Value::Bool(true)),
+        ("logging", Value::Bool(true)),
         ("framework", Value::from("nextjs")),
         ("timeout", Value::Int(15)),
         ("search", Value::from("st2 Off")),
@@ -548,6 +544,8 @@ pub async fn all_rows(platform: &Database, project: &Database) -> String {
         (project, "sites"),
         (project, "deployments"),
         (project, "variables"),
+        (platform, "rules"),
+        (platform, "repositories"),
     ] {
         let documents =
             db.find(collection, vec![utopia_database::Query::limit(100)], PermissionType::Read).await.unwrap();
@@ -566,6 +564,19 @@ pub async fn platform_with(
     hooks: Arc<dyn Hooks>,
     telemetry: Arc<dyn Telemetry>,
 ) -> Platform {
+    platform_configured(pools, clickhouse, redis_port, shadow, hooks, telemetry, |_| {}).await
+}
+
+/// [`platform_with`], with changes to its configuration.
+pub async fn platform_configured(
+    pools: &HashMap<String, Connections>,
+    clickhouse: Option<&ClickHouse>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    telemetry: Arc<dyn Telemetry>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -574,6 +585,7 @@ pub async fn platform_with(
     config.signing_key = OPENSSL_KEY.to_owned();
     config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     config.executions_dsn = clickhouse.map(ClickHouse::dsn).unwrap_or_default();
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let cache: Arc<dyn DynAdapter> = Arc::new(Memory::new());
@@ -624,6 +636,23 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_body(platform, method, target, headers, Bytes::new()).await
+}
+
+/// [`send`] with a JSON body.
+pub async fn send_json(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    payload: &Json,
+) -> Answer {
+    let mut all = headers.to_vec();
+    all.push(("content-type", "application/json"));
+    send_body(platform, method, target, &all, payload.to_string().into()).await
+}
+
+async fn send_body(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)], body: Bytes) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -634,7 +663,7 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();

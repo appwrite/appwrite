@@ -244,10 +244,13 @@ name = "appwrite-compute"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-runtimes",
+ "serde",
  "serde_json",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -265,6 +268,7 @@ name = "appwrite-core"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "appwrite-executions",
  "appwrite-logging",
  "appwrite-runtimes",
  "async-trait",
@@ -351,6 +355,16 @@ dependencies = [
  "utopia-query",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-executions"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "utopia-database",
+ "utopia-php-std",
+ "utopia-query",
 ]
 
 [[package]]
@@ -590,7 +604,10 @@ version = "0.1.0"
 dependencies = [
  "appwrite-compute",
  "appwrite-core",
+ "appwrite-executor",
+ "appwrite-runtimes",
  "bytes",
+ "futures-util",
  "http-body-util",
  "serde_json",
  "tower",

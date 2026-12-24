@@ -244,6 +244,43 @@ impl Executor {
 
         Ok(ExecutionResponse { status_code, headers, logs, errors, body })
     }
+
+    /// Stops the runtime of a deployment, wherever it runs (`Executor::deleteRuntime`). One that is
+    /// gone, or already being removed, is a success.
+    pub async fn delete_runtime(&self, project_id: &str, deployment_id: &str) -> Result<(), ExecutorError> {
+        const TIMEOUT: u64 = 30;
+        let rt_id = runtime_id(project_id, deployment_id);
+        let client = self.client.clone().with_timeout(Duration::from_secs(TIMEOUT));
+        let request = client
+            .delete(format!("{}/runtimes/{rt_id}", self.endpoint))
+            .header("authorization", format!("Bearer {}", self.secret))
+            .header("x-opr-addressing-method", "broadcast")
+            .header("content-type", "application/json")
+            .header("x-executor-response-format", RESPONSE_FORMAT_OBJECT_HEADERS)
+            .body("[]")
+            .build()
+            .map_err(|error| ExecutorError::Transport(error.to_string()))?;
+        let response = client.send(request).await.map_err(|error| match error {
+            ClientError::Timeout(_) => {
+                ExecutorError::Timeout(format!("Executor request timed out after {TIMEOUT} seconds"))
+            }
+            other => ExecutorError::Transport(other.to_string()),
+        })?;
+
+        let status = response.status().as_u16();
+        if status < 400 || status == 404 {
+            return Ok(());
+        }
+        let body = response.into_body();
+        let message = serde_json::from_slice::<Value>(&body)
+            .ok()
+            .map(|body| body["message"].as_str().unwrap_or_default().to_owned())
+            .unwrap_or_else(|| String::from_utf8_lossy(&body).into_owned());
+        if status == 500 && message.contains("already in progress") {
+            return Ok(());
+        }
+        Err(ExecutorError::Http { status, message })
+    }
 }
 
 fn has_unsafe_header_chars(s: &str) -> bool {

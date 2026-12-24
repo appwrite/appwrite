@@ -100,6 +100,11 @@ impl<'a> ActionContext<'a> {
         self.project().is_console() && self.0.state.hooks.single_organization()
     }
 
+    /// The plan of the request's project (`$plan`), if the edition has plans.
+    pub fn plan(&self) -> Option<serde_json::Map<String, Value>> {
+        self.0.state.hooks.plan(self.0)
+    }
+
     /// Share the PHP lease across all callers. A failed acquisition must
     /// never run the critical section unlocked. Dry runs use only the overlay.
     pub async fn with_organization_lock<T: Send>(&self, section: impl Future<Output = Result<T>> + Send) -> Result<T> {
@@ -266,6 +271,29 @@ impl<'a> ActionContext<'a> {
         self.0.is_key()
     }
 
+    /// Whether the request may grant `scopes`, such as to a function or site: a key grants no scope
+    /// it does not hold (`Key::mayGrant()`).
+    pub fn may_grant<'s>(&self, scopes: impl IntoIterator<Item = &'s String>) -> bool {
+        self.0.key.as_ref().is_none_or(|key| scopes.into_iter().all(|scope| key.scopes.contains(scope)))
+    }
+
+    /// `Appwrite\Platform\Permission::getPermissions()`: the project's team, its owners and
+    /// developers, and those of this project alone.
+    pub fn team_permissions(&self) -> Vec<String> {
+        use utopia_database::{Permission, Role};
+        let project = self.project();
+        let team = project.team_id.as_deref().unwrap_or_default();
+        let project_role = |role: &str| Role::team(team, format!("project-{}-{role}", project.id));
+        [[Role::team(team, "owner"), Role::team(team, "developer")], [project_role("owner"), project_role("developer")]]
+            .iter()
+            .flat_map(|roles| {
+                [Permission::read, Permission::update, Permission::delete]
+                    .into_iter()
+                    .flat_map(|permission| roles.iter().map(permission))
+            })
+            .collect()
+    }
+
     /// Whether the GraphQL API made the request for its caller.
     pub fn is_graphql(&self) -> bool {
         self.0.request.header_or_empty("x-appwrite-source") == "graphql"
@@ -421,6 +449,14 @@ impl<'a> ActionContext<'a> {
 
     pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
         &self.0.state.runtime_stages
+    }
+
+    pub fn site_frameworks(&self) -> Option<&[crate::sites::Framework]> {
+        self.0.state.site_frameworks.as_deref()
+    }
+
+    pub fn site_templates(&self) -> Option<&[crate::sites::Template]> {
+        self.0.state.site_templates.as_deref()
     }
 
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {

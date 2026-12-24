@@ -253,7 +253,11 @@ impl Serialize for FieldValue<'_> {
 }
 
 pub fn json(content: &Content) -> Result<Response> {
+    Ok(Response::json_bytes(StatusCode::OK, bytes(content)?))
+}
+
+/// The JSON of `content`, as a response or an event carries it.
+pub fn bytes(content: &Content) -> Result<Vec<u8>> {
     let model = Fields { content, object: content.is_empty(), depth: 1 };
-    let body = super::encode(&model).map_err(|error| Error::internal(format!("Failed to parse response: {error}")))?;
-    Ok(Response::json_bytes(StatusCode::OK, body))
+    super::encode(&model).map_err(|error| Error::internal(format!("Failed to parse response: {error}")))
 }

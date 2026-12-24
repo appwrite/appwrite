@@ -455,6 +455,12 @@ pub fn render_one(
     json(&content)
 }
 
+/// `$queueForEvents->setPayload($response->output($document, $model))`: the model as events carry
+/// it, without the client's format filters.
+pub fn payload(render: Render, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Vec<u8>> {
+    rules::bytes(&output(model, document, render.sensitive, attributes)?)
+}
+
 /// `$response->dynamic(new Document(['<items>' => $documents, 'total' => $total]), $listModel)`:
 /// `total` then the items, each through the client's format filters; `selected` names the
 /// attributes a `select` keeps (`ListSelection`).

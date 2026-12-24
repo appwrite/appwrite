@@ -12,6 +12,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-executions"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "utopia-database",
+ "utopia-php-std",
+ "utopia-query",
+]
+
+[[package]]
 name = "appwrite-logging"
 version = "0.1.0"
 dependencies = [
@@ -2236,13 +2246,13 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worker-executions"
 version = "0.1.0"
 dependencies = [
+ "appwrite-executions",
  "appwrite-worker",
  "async-nats",
  "serde_json",
  "tokio",
  "utopia-clickhouse",
  "utopia-config",
- "utopia-database",
  "utopia-dsn",
  "utopia-php-std",
  "utopia-query",

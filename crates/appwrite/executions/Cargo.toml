@@ -1,0 +1,17 @@
+[package]
+name = "appwrite-executions"
+description = "The rows of the executions table, shared by the API and the executions worker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+php-std.workspace = true
+serde_json.workspace = true
+utopia-database = { workspace = true, default-features = false }
+utopia-query.workspace = true
+
+[lints]
+workspace = true
