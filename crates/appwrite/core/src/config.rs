@@ -384,6 +384,11 @@ pub struct Config {
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
+    /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
+    pub sites_runtimes: Vec<String>,
+    /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
+    pub runtime_stages: String,
+    pub runtime_stages_overrides: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -656,6 +661,11 @@ impl Config {
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
                 .map(|raw| raw.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            sites_runtimes: env("_APP_SITES_RUNTIMES")
+                .map(|raw| raw.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
+            runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
+            runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),
@@ -729,6 +739,21 @@ impl Config {
     }
 }
 
+/// The values of `app/config/platform.php` that no variable changes.
+const PLATFORM_CONSTANTS: [(&str, &str); 11] = [
+    ("platformName", "Appwrite"),
+    ("logoUrl", "https://cloud.appwrite.io/images/logos/appwrite-icon.png"),
+    ("accentColor", "#fd366e"),
+    ("footerImageUrl", "https://appwrite.io/email/footer.png"),
+    ("twitterUrl", "https://twitter.com/appwrite"),
+    ("discordUrl", "https://appwrite.io/discord"),
+    ("githubUrl", "https://github.com/appwrite"),
+    ("termsUrl", "https://appwrite.io/terms"),
+    ("privacyUrl", "https://appwrite.io/privacy"),
+    ("websiteUrl", "https://appwrite.io"),
+    ("emailSenderName", "Appwrite"),
+];
+
 /// `app/config/platform.php`.
 fn platform() -> serde_json::Value {
     use serde_json::{Map, Value};
@@ -771,20 +796,7 @@ fn platform() -> serde_json::Value {
         "schemas".into(),
         php_array(env_or("_APP_CONSOLE_SCHEMA", "").split(',').map(|s| Some(s.to_owned())).collect()),
     );
-    let constants = [
-        ("platformName", "Appwrite"),
-        ("logoUrl", "https://cloud.appwrite.io/images/mails/logo.png"),
-        ("accentColor", "#fd366e"),
-        ("footerImageUrl", "https://appwrite.io/email/footer.png"),
-        ("twitterUrl", "https://twitter.com/appwrite"),
-        ("discordUrl", "https://appwrite.io/discord"),
-        ("githubUrl", "https://github.com/appwrite"),
-        ("termsUrl", "https://appwrite.io/terms"),
-        ("privacyUrl", "https://appwrite.io/privacy"),
-        ("websiteUrl", "https://appwrite.io"),
-        ("emailSenderName", "Appwrite"),
-    ];
-    for (k, v) in constants {
+    for (k, v) in PLATFORM_CONSTANTS {
         m.insert(k.into(), Value::String(v.into()));
     }
     m.insert("sitesDomain".into(), Value::String(first("_APP_DOMAIN_SITES")));
@@ -795,6 +807,26 @@ fn platform() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use crate::auth::jwt;
+
+    /// Mails, function jobs and the notifications' jobs carry the platform to PHP's workers.
+    #[test]
+    fn the_platform_s_constants_are_php_s() {
+        let constants = include_str!("../../../../app/init/constants.php");
+        let platform = include_str!("../../../../app/config/platform.php");
+        let constant = |name: &str| {
+            let line = constants.lines().find_map(|line| line.strip_prefix(&format!("const {name} = '")));
+            line.and_then(|rest| rest.split('\'').next()).unwrap_or_else(|| panic!("no text constant {name}"))
+        };
+        for (key, value) in super::PLATFORM_CONSTANTS {
+            let entry = platform.lines().find_map(|line| line.trim().strip_prefix(&format!("'{key}' => ")));
+            let entry = entry.and_then(|rest| rest.strip_suffix(',')).unwrap_or_else(|| panic!("no entry {key}"));
+            let expected = match entry.strip_prefix("'https://' . ") {
+                Some(domain) => format!("https://{}", constant(domain)),
+                None => constant(entry).to_owned(),
+            };
+            assert_eq!(value, expected, "{key}");
+        }
+    }
 
     /// The variables `pairs` names, as `env_raw` reads them.
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {

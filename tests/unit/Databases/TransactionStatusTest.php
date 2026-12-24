@@ -13,7 +13,10 @@ use Appwrite\Platform\Modules\Databases\Http\Databases\Transactions\Update;
 use Appwrite\Usage\Context;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Swoole\Coroutine;
+use Swoole\Runtime;
 use Tests\Unit\Database\UnconfirmedSQLite;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -24,6 +27,8 @@ use Utopia\Database\Exception\Unconfirmed as UnconfirmedException;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
 
+use function Swoole\Coroutine\run;
+
 require_once __DIR__ . '/../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
 
 /**
@@ -31,6 +36,8 @@ require_once __DIR__ . '/../../../src/Appwrite/Platform/Modules/Databases/Consta
  */
 final class TransactionStatusTest extends TestCase
 {
+    private UnconfirmedSQLite $project;
+
     private Database $dbForProject;
 
     private UnconfirmedSQLite $adapter;
@@ -41,7 +48,8 @@ final class TransactionStatusTest extends TestCase
     {
         $permissions = [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any()), Permission::delete(Role::any())];
 
-        $this->dbForProject = UnconfirmedSQLite::memory()->database('project');
+        $this->project = UnconfirmedSQLite::memory();
+        $this->dbForProject = $this->project->database('project');
         $this->dbForProject->createCollection(Collection::create(
             id: 'transactions',
             attributes: [Attribute::string('status', size: 16), Attribute::integer('operations'), Attribute::datetime('expiresAt')],
@@ -125,6 +133,66 @@ final class TransactionStatusTest extends TestCase
         }
 
         $this->assertSame('failed', $this->storedStatus());
+    }
+
+    #[DataProvider('laterTries')]
+    public function testAStatusThatCannotBeStoredIsTriedAgainAfterTheAnswer(int $lost, string $status): void
+    {
+        // The claim is stored, the next tries to store `failed` are not.
+        $this->project->planCommits(null, ...\array_fill(0, $lost, false));
+
+        $reported = $answered = null;
+        $seconds = 0.0;
+        // run() leaves every runtime hook on, which breaks the later tests that start a process. A
+        // failed assertion inside it would end PHP, so the assertions follow it.
+        $hooks = Runtime::getHookFlags();
+        try {
+            run(function () use (&$reported, &$answered, &$seconds): void {
+                $started = \hrtime(true);
+                try {
+                    $this->commit(static fn (): never => throw new \RuntimeException('No database'));
+                } catch (\Throwable $error) {
+                    $reported = $error;
+                }
+                $seconds = (\hrtime(true) - $started) / 1e9;
+                $answered = $this->storedStatus();
+
+                // End each pause between the tries early.
+                $this->endPauses();
+            });
+        } finally {
+            Runtime::setHookFlags($hooks);
+        }
+
+        $this->assertInstanceOf(\RuntimeException::class, $reported);
+        $this->assertSame('No database', $reported->getMessage());
+        $this->assertLessThan(0.5, $seconds, 'The answer waits for no further try');
+        $this->assertSame('committing', $answered);
+        $this->assertSame($status, $this->storedStatus());
+    }
+
+    /**
+     * @return array<string, array{int, string}>
+     */
+    public static function laterTries(): array
+    {
+        return [
+            'the second try is stored' => [1, 'failed'],
+            'the last try is stored' => [5, 'failed'],
+            'no try is stored' => [6, 'committing'],
+        ];
+    }
+
+    private function endPauses(): void
+    {
+        for ($pause = 0; $pause < 5; $pause++) {
+            foreach (Coroutine::listCoroutines() as $coroutine) {
+                if ($coroutine !== Coroutine::getCid()) {
+                    Coroutine::cancel($coroutine);
+                }
+            }
+            Coroutine::sleep(0.01);
+        }
     }
 
     private function storedStatus(): string

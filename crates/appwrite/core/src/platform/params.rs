@@ -12,15 +12,16 @@ pub use static_list::StaticList;
 
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, Query};
 
-use super::{Context, Route};
+use super::{Context, Hooks, Route};
 use crate::Result;
 use crate::database::{
     LIMIT_COUNT, Project,
-    collections::{Schema, StaticSchema},
+    collections::{self, Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
 };
@@ -188,6 +189,29 @@ impl<'a> ActionContext<'a> {
         crate::unported::refuse(self.0, reason)
     }
 
+    /// [`Context::search`].
+    pub fn search(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Vec<Query>,
+        total: bool,
+    ) -> BoxFuture<'static, utopia_database::Result<(Vec<Document>, i64)>> {
+        self.0.search(db, collection, queries, total)
+    }
+
+    /// [`Context::search`] with typed documents.
+    pub async fn search_page<T: for<'d> From<&'d Document>>(
+        &self,
+        db: &Database,
+        collection: &str,
+        queries: Queries,
+        total: bool,
+    ) -> Result<(Vec<T>, i64)> {
+        let (page, total) = self.search(db, collection, queries.into_inner(), total).await?;
+        Ok((documents::all(&page), total))
+    }
+
     /// Reserve the project's share before taking a connection. Shadow reads
     /// already have a separate pool that bounds their concurrency.
     pub async fn list_share(&mut self, db: &Database) -> Result<Option<Arc<Share>>> {
@@ -271,6 +295,10 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.site_attributes(self.0)
     }
 
+    pub fn rule_attributes(&self) -> &'static [ModelAttribute] {
+        self.0.state.hooks.rule_attributes(self.0)
+    }
+
     pub fn team_model(&self, team: &Team) -> Option<Extension> {
         self.0.state.hooks.team_model(self.0, team)
     }
@@ -340,6 +368,10 @@ impl<'a> ActionContext<'a> {
         self.0.mqtt_revoke(user_id).await;
     }
 
+    pub async fn mqtt_unsubscribe(&self, user_id: &str, topic_id: &str) {
+        self.0.mqtt_unsubscribe(user_id, topic_id).await;
+    }
+
     pub async fn delete_presences(&mut self, user: &User) {
         self.0.delete_presences(user).await;
     }
@@ -385,6 +417,10 @@ impl<'a> ActionContext<'a> {
 
     pub fn locale_languages(&self) -> Option<&[crate::locale::languages::Language]> {
         self.0.state.locale_languages.as_deref()
+    }
+
+    pub fn runtime_stages(&self) -> &crate::runtimes::Stages {
+        &self.0.state.runtime_stages
     }
 
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
@@ -484,6 +520,20 @@ impl Parameter for CustomId {
     }
 }
 
+/// The ID of a new user or team.
+pub struct RoleId;
+impl Input for RoleId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &crate::validators::RoleId)
+    }
+}
+impl Parameter for RoleId {
+    fn metadata(&self) -> Value {
+        CustomId.metadata()
+    }
+}
+
 pub struct OptionalEmail;
 impl Input for OptionalEmail {
     type Output = String;
@@ -522,6 +572,21 @@ impl Input for ProjectUid {
 impl Parameter for ProjectUid {
     fn metadata(&self) -> Value {
         json!({"default": "", "validator": "UID", "injections": ["dbForProject"]})
+    }
+}
+
+/// A [`CustomId`] whose length depends on the project database adapter.
+pub struct ProjectCustomId;
+impl Input for ProjectCustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.db()?;
+        context.required_str(name, &crate::validators::ProjectCustomId(db.max_uid_length()))
+    }
+}
+impl Parameter for ProjectCustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId", "injections": ["dbForProject"]})
     }
 }
 
@@ -647,6 +712,25 @@ impl Input for QueryList {
 impl Parameter for QueryList {
     fn metadata(&self) -> Value {
         json!({"default": [], "validator": self.1, "optional": true})
+    }
+}
+
+/// A [`QueryList`] that also accepts the fields an edition adds, which its hooks name.
+pub struct ExtendedQueries(pub QueryList, pub fn(&dyn Hooks) -> &'static [collections::Field]);
+
+impl Input for ExtendedQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), fields) = self;
+        let validator = schema.validator_with(fields(context.state.hooks.as_ref()));
+        context.named_queries(name, &validator).map(Queries)
+    }
+}
+
+impl Parameter for ExtendedQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
     }
 }
 

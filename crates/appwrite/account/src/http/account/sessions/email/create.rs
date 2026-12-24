@@ -36,7 +36,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_AUTH_SESSION,
-    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), log_refusals: true, ..Labels::NONE },
     dry_run: true,
     summary: "Create email password session",
     description: "/docs/references/account/create-session-email-password.md",
@@ -115,6 +115,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     context.authorization().add_role(&user_role(&user.id));
 
     let db = context.db()?;
+    context.commit();
     let policy = context.project().auth("passwordPwned").cloned().unwrap_or(Json::Null);
     if policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
         // Every sign-in records the outcome; only the `sessions` option refuses the sign-in.

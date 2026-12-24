@@ -39,7 +39,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     queries.search(&params.search);
     let db = context.db()?;
     queries.resolve_cursor::<Team>(&db, "teams", "Team", |_| true).await?;
-    let (teams, total) = queries.find_page::<Team>(&db, "teams", params.total).await?;
+    let (teams, total) = context.search_page::<Team>(&db, "teams", queries, params.total).await?;
     let attributes = context.team_attributes();
     let extensions: Vec<_> = teams.iter().map(|team| context.team_model(team)).collect();
     Ok(context.ok(&TeamListModel { total, teams: &teams, attributes, extensions: &extensions }))

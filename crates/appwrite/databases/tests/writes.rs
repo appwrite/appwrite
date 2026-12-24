@@ -381,11 +381,11 @@ async fn check_write_fallback() {
         ] {
             cases.push((method, format!("{path}?transactionId=tx"), body.clone(), "transaction"));
             body["transactionId"] = json!("tx");
-            // Single creates, updates and deletes named in the body are staged here, not handed off.
+            // Single creates, updates, upserts and deletes named in the body are staged here, not handed off.
             let mut empty = body.clone();
             empty["transactionId"] = json!("");
             cases.push((method, path.clone(), empty, "transaction"));
-            if method == "PUT" || path.ends_with("crement") {
+            if path.ends_with("crement") {
                 cases.push((method, path, body, "transaction"));
             } else {
                 staged.push((method, path, body));
@@ -614,7 +614,7 @@ async fn check_write_fallback() {
         assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "PUT {target}");
         assert!(sent.lock().unwrap().is_empty(), "PUT {target}");
     }
-    assert_eq!(staged.len(), 6);
+    assert_eq!(staged.len(), 8);
     for (method, target, body) in staged {
         let answer = send_json(&platform, method, &target, &headers, Some(&body)).await;
         assert_eq!(answer.kind(), "transaction_not_found", "{method} {target} {body}: {}", answer.raw);
@@ -959,13 +959,10 @@ async fn rows_are_created_and_updated() {
     assert_eq!(updated.status, 200, "{}", updated.raw);
     assert_eq!(updated.body["name"], "Grace Hopper");
     let lines = log.lines();
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].contains("createRow") && lines[1].contains("updateRow"), "{lines:?}");
-    let target = |line: &str| {
-        line.split_whitespace().filter(|part| part.contains("_sequence=")).map(str::to_owned).collect::<Vec<_>>()
-    };
-    assert_eq!(target(&lines[0]).len(), 4, "{lines:?}");
-    assert_eq!(target(&lines[0]), target(&lines[1]));
+    // The committed update is counted, not logged.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("createRow"), "{lines:?}");
+    assert_eq!(lines[0].split_whitespace().filter(|part| part.contains("_sequence=")).count(), 4, "{lines:?}");
     remove_databases("rows-write");
 }
 
@@ -1295,8 +1292,6 @@ async fn atomic_changes_round_and_enforce_bounds_on_both_apis() {
     assert_eq!(denied.kind(), "user_unauthorized", "{}", denied.raw);
     let unreadable = call(&stack, "PATCH", &increment, &[], json!({})).await;
     assert_eq!(unreadable.kind(), "document_not_found", "{}", unreadable.raw);
-    let staged = keyed(&stack, "PUT", &document, json!({"transactionId":"tx","data":{"pages":0}})).await;
-    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
 
     support::transaction_collections(&stack.seeded.db).await;
     let tx = keyed(&stack, "POST", "/v1/databases/transactions", json!({})).await;

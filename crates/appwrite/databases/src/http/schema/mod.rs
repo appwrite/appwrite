@@ -351,15 +351,13 @@ impl CatalogPage {
             queries.push(Query::equal("type", ALLOWED_TYPES));
             "databases".to_owned()
         };
-        let filters = Query::group_by_type(&queries)?.filters;
-        let count = async { if total { db.count(&catalog, filters, Some(LIMIT_COUNT)).await } else { Ok(0) } };
-        let find = db.find(&catalog, queries, PermissionType::Read);
         let failed = |e| resource.failed(api, e);
         let (docs, total) = if resource == Resource::Index {
-            let total = count.await.map_err(failed)?;
-            (find.await.map_err(failed)?, total)
+            let filters = Query::group_by_type(&queries)?.filters;
+            let total = if total { db.count(&catalog, filters, Some(LIMIT_COUNT)).await.map_err(failed)? } else { 0 };
+            (db.find(&catalog, queries, PermissionType::Read).await.map_err(failed)?, total)
         } else {
-            (find.await.map_err(failed)?, count.await.map_err(failed)?)
+            context.search(&db, &catalog, queries, total).await.map_err(failed)?
         };
         let mut items = Vec::with_capacity(docs.len());
         for doc in docs {

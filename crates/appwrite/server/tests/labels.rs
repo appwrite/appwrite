@@ -16,32 +16,7 @@ use appwrite_core::platform::{Limit, Route};
 use appwrite_server::{MODULES, RETIRED};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-const DIFFERENCES: &[(&str, &str, &str)] = &[
-    // S3 actions run in `groups(['s3'])` (not `api`): PHP sets default `event`/`audits.resource`/`usage.resource`
-    // labels on `Base.php` that `api` hooks never read, and sets events/audits explicitly in write actions.
-    // Rust omits those unused default labels (so `shutdown::Job` never emits an event on reads), sets
-    // `resourceType = buckets` explicitly (mirroring Cloud's `general.php`), and splits verb files for `route_layout`.
-    ("GET", "/v1/s3", "getName"),
-    ("GET", "/v1/s3", "event"),
-    ("GET", "/v1/s3", "audits.resource"),
-    ("GET", "/v1/s3", "resourceType"),
-    ("GET", "/v1/s3", "usage.resource"),
-    ("PUT", "/v1/s3", "getName"),
-    ("PUT", "/v1/s3", "event"),
-    ("PUT", "/v1/s3", "audits.resource"),
-    ("PUT", "/v1/s3", "resourceType"),
-    ("PUT", "/v1/s3", "usage.resource"),
-    ("POST", "/v1/s3", "getName"),
-    ("POST", "/v1/s3", "event"),
-    ("POST", "/v1/s3", "audits.resource"),
-    ("POST", "/v1/s3", "resourceType"),
-    ("POST", "/v1/s3", "usage.resource"),
-    ("DELETE", "/v1/s3", "getName"),
-    ("DELETE", "/v1/s3", "event"),
-    ("DELETE", "/v1/s3", "audits.resource"),
-    ("DELETE", "/v1/s3", "resourceType"),
-    ("DELETE", "/v1/s3", "usage.resource"),
-];
+const DIFFERENCES: &[(&str, &str, &str)] = &[];
 
 /// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
 const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
@@ -419,6 +394,8 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("auth.type", text("auth.type").unwrap_or_default(), authentication));
     let impersonation = labels.impersonation.map(|kind| php_case(&format!("{kind:?}"), "-")).unwrap_or_default();
     pairs.push(("impersonation", text("impersonation").unwrap_or_default(), impersonation));
+    let admin_mode = if labels.admin_mode { "allow" } else { "" };
+    pairs.push(("adminMode", text("adminMode").unwrap_or_default(), admin_mode.to_owned()));
     // A flag PHP leaves out is `false`; any value but a literal bool is a mismatch.
     let flag = |name: &str| match php(name) {
         None => "false".to_owned(),

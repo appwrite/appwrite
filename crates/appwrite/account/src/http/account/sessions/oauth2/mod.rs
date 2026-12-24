@@ -206,7 +206,7 @@ pub(crate) fn nonce_cookie(context: &ActionContext<'_>) -> String {
 
 /// `$response->redirect($url)`: `301` to `url`.
 pub(crate) fn redirect(url: &str) -> Response {
-    let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "text/html", "");
+    let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "", "").with_default_content_type();
     response.add("location", url);
     response
 }

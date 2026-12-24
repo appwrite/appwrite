@@ -36,5 +36,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let (learnings, total) = queries.find_page::<Learning>(&db, "reviewLearnings", total).await?;
 
-    Ok(ctx.ok(&LearningList { learnings, total }))
+    Ok(ctx.ok(&LearningList { total, learnings }))
 }

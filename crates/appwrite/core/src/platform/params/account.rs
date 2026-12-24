@@ -161,6 +161,10 @@ impl ActionContext<'_> {
         crate::mail::custom_template(self.0, kind, &self.0.locale)
     }
 
+    pub fn mail_platform(&self) -> std::borrow::Cow<'_, Value> {
+        crate::mail::platform(self.0)
+    }
+
     pub fn project_name(&self) -> Value {
         crate::mail::project_name(self.0)
     }

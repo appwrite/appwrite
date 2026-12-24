@@ -11,6 +11,7 @@ use super::s;
 use crate::attribute::Attribute;
 use crate::cache::testing::Leasable;
 use crate::database::Database;
+use crate::database::fixtures::stable_filters;
 use crate::database::spy::{Spy, Stage};
 use crate::database::testing::block_on;
 use crate::database::testing_memory::{collection, crud, doc, unique};
@@ -59,6 +60,7 @@ async fn burst(db: &Database, id: &str) -> Vec<crate::error::Result<crate::docum
 
 #[test]
 fn reads_missing_the_same_slot_at_once_make_one_database_read() {
+    let _filters = stable_filters();
     block_on(async {
         let (db, _spy, reads) = movies("fills-one", false).await;
         let started = std::time::Instant::now();
@@ -75,6 +77,7 @@ fn reads_missing_the_same_slot_at_once_make_one_database_read() {
 
 #[test]
 fn reads_missing_a_document_that_does_not_exist_make_one_database_read() {
+    let _filters = stable_filters();
     block_on(async {
         let (db, _spy, reads) = movies("fills-none", false).await;
         for document in burst(&db, "m2").await {
@@ -86,6 +89,7 @@ fn reads_missing_a_document_that_does_not_exist_make_one_database_read() {
 
 #[test]
 fn reads_of_different_documents_do_not_wait_for_each_other() {
+    let _filters = stable_filters();
     block_on(async {
         let (db, _spy, reads) = movies("fills-apart", false).await;
         db.create_document(MOVIES, doc(vec![("$id", s("m2")), ("name", s("Heat"))])).await.unwrap();
@@ -104,6 +108,7 @@ fn reads_of_different_documents_do_not_wait_for_each_other() {
 
 #[test]
 fn a_failed_fill_leaves_the_waiting_reads_to_the_database_and_caches_nothing() {
+    let _filters = stable_filters();
     block_on(async {
         let (db, _spy, reads) = movies("fills-failed", true).await;
         let read = burst(&db, "m1").await;
@@ -169,6 +174,7 @@ fn a_read_hook_reading_the_same_document_does_not_wait_on_the_fill_when_the_save
 /// A follower must finish while the leader's refused save is still held open.
 #[test]
 fn a_reader_during_lease_grace_does_not_wait_for_a_fill() {
+    let _filters = stable_filters();
     block_on(async {
         use utopia_async::sync::oneshot;
         let (db, spy, reads) = movies("fills-grace", false).await;
@@ -221,6 +227,7 @@ async fn block(db: &Database) {
 /// The first read starts at once; the others arrive while it runs, so one more answers them all.
 #[test]
 fn reads_of_a_blocked_collection_share_their_database_reads() {
+    let _filters = stable_filters();
     block_on(async {
         let (db, _spy, reads) = movies("fills-blocked", false).await;
         block(&db).await;
@@ -304,6 +311,7 @@ fn a_read_that_arrives_after_a_write_does_not_take_an_older_shared_read() {
 /// A request dropped while it reads for others leaves the read to the next of them.
 #[test]
 fn a_dropped_shared_read_is_read_by_the_next_caller() {
+    let _filters = stable_filters();
     block_on(async {
         let (db, spy, reads) = movies("fills-dropped", false).await;
         block(&db).await;

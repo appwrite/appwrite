@@ -158,11 +158,12 @@ pub(in crate::platform) fn prepare(
         context.route.audit().map(|audit| resource_params(&context, audit.resource)).unwrap_or_default();
     let audit_user_id = context.roles_user().map(|u| u.id.clone()).unwrap_or_default();
     // The `session` group's session limit: the user of the session created.
-    let session_user = if context.route.has_group(Group::Session) && status.is_success() {
-        serde_json::from_slice::<Value>(&body)
-            .ok()
-            .and_then(|b| b.get("userId").and_then(Value::as_str).map(str::to_owned))
-            .filter(|id| !id.is_empty())
+    let session_user = if context.route.has_group(Group::Session) && status.as_u16() < 400 {
+        let named = || {
+            let body = status.is_success().then(|| serde_json::from_slice::<Value>(&body).ok()).flatten()?;
+            body.get("userId").and_then(Value::as_str).map(str::to_owned)
+        };
+        context.events.session_user.clone().or_else(named).filter(|id| !id.is_empty())
     } else {
         None
     };
@@ -330,7 +331,8 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 
 impl Job {
     /// Runs onboarding and the cache write, then the rest in a background
-    /// task; `response_size` is the bytes sent (`getSize()`).
+    /// task a stopping process waits for ([`crate::jobs`]); `response_size`
+    /// is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
         // A shadow process schedules nothing: a dry run's job is recorded ([`Job::capture`]).
         if self.state.is_shadow() {
@@ -344,7 +346,8 @@ impl Job {
             // (an overwrite's) must not be undone by a write still pending.
             self.cache_write().await;
         }
-        utopia_async::spawn(self.run());
+        let jobs = self.state.jobs.clone();
+        jobs.spawn(self.run());
     }
 
     /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is

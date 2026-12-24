@@ -391,9 +391,6 @@ async fn load_source(
         return Ok(Bytes::from(bytes));
     }
     let device = crate::device::files(&context.project.id).map_err(contents::storage_error)?;
-    if !device.exists(file_path).await.map_err(contents::storage_error)? {
-        return Err(Error::new(ErrorType::StorageFileNotFound));
-    }
     contents::whole(context, device, file, file_path).await
 }
 

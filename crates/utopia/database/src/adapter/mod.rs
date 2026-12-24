@@ -1410,6 +1410,15 @@ async fn begin<A: Adapter + ?Sized>(adapter: &A) -> Result<bool> {
     begun
 }
 
+/// Whether `error`, or a cause of it, is the engine's answer that it rolled
+/// the transaction back: SQLSTATE class 40 (a deadlock, a serialization
+/// failure), except `40003`, which leaves the result open.
+pub(crate) fn rolled_back(error: &Error) -> bool {
+    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
+        cause.kind() == Kind::Driver && cause.state().is_some_and(|state| state.starts_with("40") && state != "40003")
+    })
+}
+
 /// `adapter.commit_transaction()`, its time counted as [`crate::phase::SQL_COMMIT`].
 async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool) + Sync)>) -> Result<bool> {
     let started = std::time::Instant::now();
@@ -1417,7 +1426,7 @@ async fn commit<A: Adapter + ?Sized>(adapter: &A, observer: Option<&(dyn Fn(bool
     crate::phase::record(crate::phase::SQL_COMMIT, started.elapsed());
     if let Some(observer) = observer {
         match &committed {
-            Err(error) if sql::transaction::rolled_back(error) => {}
+            Err(error) if rolled_back(error) => {}
             Ok(true) => observer(true),
             Ok(false) | Err(_) => observer(false),
         }
@@ -1597,6 +1606,27 @@ pub trait Casting: Send + Sync {
 
     /// A datetime string as the value the engine compares stored datetimes
     /// with (`castDatetime()`).
+    fn cast_datetime(&self, value: &str) -> Result<Value>;
+
+    /// The same conversions, when they need nothing of the connection but its schema mode: a pool
+    /// then converts with them and checks no connection out.
+    fn conversion(&self) -> Option<&'static dyn Conversion> {
+        None
+    }
+}
+
+/// The conversions of a [`Casting`] adapter without a connection. `defined` is whether the
+/// connection would answer [`Capability::DefinedAttributes`].
+///
+/// Not in PHP.
+pub trait Conversion: Send + Sync {
+    /// [`Casting::cast_before`].
+    fn cast_before(&self, defined: bool, collection: &Collection, document: Document) -> Result<Document>;
+
+    /// [`Casting::cast_after`].
+    fn cast_after(&self, defined: bool, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>>;
+
+    /// [`Casting::cast_datetime`].
     fn cast_datetime(&self, value: &str) -> Result<Value>;
 }
 

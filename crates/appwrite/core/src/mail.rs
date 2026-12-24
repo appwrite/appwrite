@@ -4,6 +4,7 @@
 //! project's SMTP settings, custom templates and the platform's branding they
 //! carry.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use php_std::value as php;
@@ -67,7 +68,7 @@ impl Mail {
 
     /// `$publisherForMails->enqueue(new Mail(...))`, now.
     pub async fn enqueue(&self, context: &Context) {
-        let message = self.message(&context.project, &context.state.config.platform);
+        let message = self.message(&context.project, &platform(context));
         context.enqueue(&context.state.config.queue_mails, &message).await;
     }
 }
@@ -236,6 +237,15 @@ pub fn alert_smtp(context: &Context, custom: &Map<String, Value>) -> Map<String,
     settings
 }
 
+/// The platform the request's mail is sent for: the edition's ([`crate::platform::Hooks::mail_platform`]),
+/// else CE's.
+pub fn platform(context: &Context) -> Cow<'_, Value> {
+    match context.state.hooks.mail_platform(context) {
+        Some(platform) => Cow::Owned(platform),
+        None => Cow::Borrowed(&context.state.config.platform),
+    }
+}
+
 /// The platform's branding the styled base template reads (`accentColor` to `platform`).
 pub fn branded_variables(platform: &Value, variables: &mut Map<String, Value>) {
     for (key, source) in [
@@ -262,7 +272,7 @@ pub fn platform_sender(platform: &Value) -> Map<String, Value> {
 /// The project's name in a message: the platform's on the console.
 pub fn project_name(context: &Context) -> Value {
     if context.project.is_console() {
-        context.state.config.platform.get("platformName").cloned().unwrap_or(Value::Null)
+        platform(context).get("platformName").cloned().unwrap_or(Value::Null)
     } else {
         Value::String(context.project.name.clone())
     }
@@ -319,7 +329,7 @@ pub fn link_mail(context: &crate::platform::ActionContext<'_>, input: LinkMail<'
     variables.insert("redirect".into(), Value::String(input.redirect.to_owned()));
     variables.insert("project".into(), context.project_name());
     variables.insert("team".into(), Value::String(String::new()));
-    let platform = &context.config().platform;
+    let platform = &context.mail_platform();
     if input.base == BRANDED {
         branded_variables(platform, &mut variables);
     }

@@ -14,13 +14,13 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
 use support::{
-    Answer, Arguments, Commands, CountingCache, get, platform_configured, pools, recording_redis, remove_databases,
-    seed, send, send_json, settle, stack, stack_with_mock,
+    Answer, Arguments, Commands, CountingCache, Log, Stack, bearer, document, get, platform_configured, pools,
+    recording_redis, refusals, remove_databases, seed, send, send_json, settle, stack, stack_with_mock,
 };
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
 use utopia_client::{Client, Error, Request, Response};
-use utopia_database::Query;
+use utopia_database::{Document, PermissionType, Query, Value};
 
 /// Sends the provider's requests to [`PLATFORM`], as the Rust container's own port 80 serves them.
 #[derive(Clone)]
@@ -194,7 +194,67 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert_eq!(stack.results(REDIRECT, "success"), 2.0);
     assert_eq!(stack.counted(&[("http.route", REDIRECT), ("result", "success"), ("provider", "mock")]), 2.0);
     assert_eq!(stack.results("/v1/account/sessions/oauth2/:provider", "success"), 0.0, "a start signs nobody in");
+    the_session_limit_applies_to_a_sign_in().await;
     remove_databases("oauth2_sign_in");
+}
+
+/// The ids and providers of `user`'s sessions, once the requests' shutdown work is done.
+async fn sessions(stack: &Stack, user: &str) -> Vec<(String, Option<String>)> {
+    settle().await;
+    let sessions = stack.db.find("sessions", vec![Query::equal("userId", [user])], PermissionType::Read).await.unwrap();
+    sessions.iter().map(|session| (session.id().to_owned(), session.string("provider"))).collect()
+}
+
+/// PHP: the `session` group's shutdown hook. It reads the created session from the payload, whatever
+/// the response's status. The provider's requests still reach the test's first platform.
+async fn the_session_limit_applies_to_a_sign_in() {
+    const SESSION: &str = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
+    const TOKEN: &str = "/v1/account/tokens/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok";
+
+    let stack = stack_with_mock("oauth2_session_limit", r#"{"maxSessions":1}"#).await;
+    // The provider names Ada, who has two sessions.
+    let mut address = Document::default();
+    address.put("email", Value::from("useroauth@localhost.test"));
+    stack.db.update_document("users", "u1", address).await.unwrap();
+    assert_eq!(sessions(&stack, "u1").await.len(), 2);
+
+    // The token flow creates no session, so it ends none.
+    let answer = sign_in(&stack.platform, TOKEN, &[]).await;
+    assert_eq!(query(location(&answer))["userId"], json!("u1"), "{}", answer.body);
+    assert_eq!(sessions(&stack, "u1").await.len(), 2);
+
+    let mut last = String::new();
+    for _ in 0..2 {
+        let answer = sign_in(&stack.platform, SESSION, &[]).await;
+        assert_eq!(answer.status, 301, "{}", answer.body);
+        let left = sessions(&stack, "u1").await;
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(left[0].1.as_deref(), Some("mock"));
+        assert_ne!(left[0].0, last, "the newest session stays");
+        last = left[0].0.clone();
+    }
+
+    // A session the response's body names.
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "a-long-password"});
+    assert_eq!(stack.send("POST", "/v1/account", &[], account).await.status, 201);
+    for _ in 0..2 {
+        let password = json!({"email": "neo@example.com", "password": "a-long-password"});
+        let answer = stack.send("POST", "/v1/account/sessions/email", &[], password).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+        assert_eq!(
+            sessions(&stack, "neo").await,
+            [(answer.body["$id"].as_str().unwrap().to_owned(), Some("email".to_owned()))]
+        );
+    }
+    remove_databases("oauth2_session_limit");
+
+    let stack = stack_with_mock("oauth2_session_default", "{}").await;
+    for _ in 0..11 {
+        assert_eq!(sign_in(&stack.platform, SESSION, &[]).await.status, 301);
+    }
+    let user = stack.db.find_one("users", vec![Query::equal("email", ["useroauth@localhost.test"])]).await.unwrap();
+    assert_eq!(sessions(&stack, user.id()).await.len(), 10, "the default limit");
+    remove_databases("oauth2_session_default");
 }
 
 #[utopia_async::test]
@@ -377,6 +437,130 @@ async fn a_provider_secret_that_cannot_be_decrypted_ends_the_flow() {
     assert_eq!(after.string("providerAccessToken"), before.string("providerAccessToken"));
     assert_eq!(after.string("expire"), before.string("expire"));
     remove_databases("oauth2_unreadable_secret");
+}
+
+/// A project whose provider was switched off.
+struct ProviderOff;
+
+impl Hooks for ProviderOff {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        let project = Arc::make_mut(&mut context.project);
+        project.oauth_providers["mockEnabled"] = json!(false);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[utopia_async::test]
+async fn a_refused_sign_in_logs_its_kind_and_nothing_of_the_request() {
+    let (log, _guard) = Log::capture();
+    let stack = stack("oauth2_refusal_kind", "{}").await;
+    let off = platform_configured(
+        &stack.pools,
+        stack.cache.clone(),
+        support::fake_redis(Commands::default()),
+        None,
+        "cloud",
+        Arc::new(ProviderOff),
+        |_| {},
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Fprivatepage";
+    for (platform, sent, same_browser, refusal) in [
+        (&stack.platform, "&code=privatecode", false, "user_oauth2_state_invalid"),
+        (&stack.platform, "&error=privateerror&error_description=privatetext", true, "user_oauth2_provider_error"),
+        (&stack.platform, "", true, "code_missing"),
+        (&off, "&code=privatecode", true, "project_provider_disabled"),
+    ] {
+        let started = get(&stack.platform, start, &[]).await;
+        let state = query(location(&started))["state"].as_str().unwrap().to_owned();
+        let nonce = cookie(&started, "a_oauth2_p1");
+        let nonces = format!("a_oauth2_p1={nonce}");
+        let headers = if same_browser { vec![("cookie", nonces.as_str())] } else { Vec::new() };
+        let encoded = php_std::encoding::urlencode(state.as_bytes());
+        log.take();
+        let target = format!("/v1/account/sessions/oauth2/mock/redirect?state={encoded}{sent}");
+        let answer = get(platform, &target, &headers).await;
+        assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
+
+        let logged = log.take();
+        assert_eq!(refusals(&logged), [format!("project=p1 provider=\"mock\" refusal=\"{refusal}\"")]);
+        for private in ["private", "localhost", nonce.as_str(), state.as_str()] {
+            assert!(!logged.contains(private), "{private} in {logged}");
+        }
+    }
+    remove_databases("oauth2_refusal_kind");
+}
+
+#[utopia_async::test]
+async fn a_sign_in_refused_for_an_existing_account_logs_which_check_refused_it() {
+    const ADDRESS: &str = "useroauth@localhost.test";
+    let (log, _guard) = Log::capture();
+    let stack = stack_with_mock("oauth2_refusal_case", "{}").await;
+    let _ = PLATFORM.set(stack.platform.clone());
+    appwrite_account::oauth2::install_client(Client::with_adapter(Loopback));
+    let ada = bearer("u1", "s1");
+    let signed_in = [("x-appwrite-jwt", ada.as_str())];
+    let start = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok&failure=http%3A%2F%2Flocalhost%2Fprivatepage";
+    let refused = async |headers: &[(&str, &str)], case: &str| {
+        log.take();
+        let answer = sign_in(&stack.platform, start, headers).await;
+        assert!(location(&answer).starts_with("http://localhost/privatepage?error="), "{}", answer.body);
+        assert!(location(&answer).contains("user_already_exists"), "{}", location(&answer));
+        let logged = log.take();
+        let expected = format!("project=p1 provider=\"mock\" refusal=\"user_already_exists\" case=\"{case}\"");
+        assert_eq!(refusals(&logged), [expected]);
+        for private in ["private", "localhost", "abcdef", ada.as_str()] {
+            assert!(!logged.contains(private), "{private} in {logged}");
+        }
+    };
+
+    // Cy's messaging target holds the address the provider names, and no account has it.
+    let cy = stack.document("users", "u3").await;
+    let mut target = Document::default();
+    target.put("$id", Value::from("taken"));
+    target.put("userId", Value::from("u3"));
+    target.put("userInternalId", cy.sequence().unwrap().clone());
+    target.put("providerType", Value::from("email"));
+    target.put("identifier", Value::from(ADDRESS));
+    stack.db.create_document("targets", target).await.unwrap();
+    refused(&[], "new_account").await;
+
+    // Ada has no address, so the sign-in would fill in the provider's.
+    let left = stack.db.find_one("users", vec![Query::equal("email", [ADDRESS])]).await.unwrap();
+    stack.db.delete_document("users", left.id()).await.unwrap();
+    let mut address = Document::default();
+    address.put("email", Value::Null);
+    stack.db.update_document("users", "u1", address).await.unwrap();
+    refused(&signed_in, "storing").await;
+
+    // The provider's identity is Cy's, who has no address, and Bob's account has the one it names.
+    stack.db.delete_document("targets", "taken").await.unwrap();
+    for (user, email) in [("u3", Value::Null), ("u2", Value::from(ADDRESS))] {
+        let mut address = Document::default();
+        address.put("email", email);
+        stack.db.update_document("users", user, address).await.unwrap();
+    }
+    let fields = [
+        ("userId", Value::from("u3")),
+        ("userInternalId", cy.sequence().unwrap().clone()),
+        ("provider", Value::from("mock")),
+        ("providerUid", Value::from("1")),
+        ("providerEmail", Value::from("cy@example.com")),
+    ];
+    stack.db.create_document("identities", document("linked", &["any"], &fields)).await.unwrap();
+    refused(&[], "missing_address").await;
+    refused(&signed_in, "caller_identity").await;
+
+    // Another identity of Cy's has the address, then only Bob's account.
+    let mut other = Document::default();
+    other.put("providerUid", Value::from("2"));
+    other.put("providerEmail", Value::from(ADDRESS));
+    stack.db.update_document("identities", "linked", other).await.unwrap();
+    refused(&signed_in, "caller_address").await;
+    stack.db.delete_document("identities", "linked").await.unwrap();
+    refused(&signed_in, "caller_address").await;
+    remove_databases("oauth2_refusal_case");
 }
 
 /// Cloud gives the Console its provider settings from the process environment. Model a

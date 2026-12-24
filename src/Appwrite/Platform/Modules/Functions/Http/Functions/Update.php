@@ -8,6 +8,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Event\Validator\FunctionEvent;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Platform\Modules\Compute\Validator\Specification;
 use Appwrite\SDK\AuthType;
@@ -215,6 +216,12 @@ class Update extends Base
 
         if (empty($runtime)) {
             $runtime = $function->getAttribute('runtime');
+        }
+
+        // Clients resend the runtime on every save, so only a switch is checked:
+        // a function stays editable on a deprecated runtime.
+        if ($runtime !== $function->getAttribute('runtime')) {
+            RuntimeStages::current()->assertSelectable($runtime, new \DateTimeImmutable(), 'functions');
         }
 
         $execute ??= $function->getAttribute('execute', []);

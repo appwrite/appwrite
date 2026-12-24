@@ -2,10 +2,11 @@
 //! and locked pre-update values with the committed writer row.
 //! Neither cache contents nor a second schema lookup participate in the check.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::Database;
 use super::filters::{key_text, values_equal};
+use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::datetime::format_tz;
 use crate::document::Document;
@@ -16,6 +17,7 @@ use crate::value::{Ext, Value, to_text};
 utopia_async::task_local! {
     static LINK: Link;
     static CAPTURE: RefCell<Capture>;
+    static INSERTED: Cell<Option<u64>>;
     static ROW: RowCapture;
     static UPDATE: RefCell<Option<(Database, Collection, Value, Patch, &'static str)>>;
     pub(crate) static WRITER_READBACK: bool;
@@ -53,6 +55,8 @@ struct RowCapture {
     pre: RefCell<Option<GrantPreimage>>,
 }
 
+// Only a SQL engine reads grants before a write.
+#[cfg_attr(not(any(feature = "postgres", feature = "mariadb", feature = "sqlite")), allow(dead_code))]
 pub(super) enum GrantPreimage {
     Coherent,
     Drift(Vec<String>),
@@ -174,10 +178,28 @@ pub(crate) fn capturing() -> bool {
     CAPTURE.try_with(|_| ()).is_ok()
 }
 
+/// Runs an adapter's insert of one document; also returns the sequence the
+/// insert drew, if the adapter reports it ([`inserted`]).
+pub(super) async fn drawing<F: Future>(insert: F) -> (F::Output, Option<u64>) {
+    INSERTED
+        .scope(Cell::new(None), async {
+            let result = insert.await;
+            (result, INSERTED.with(Cell::take).filter(|sequence| *sequence > 0))
+        })
+        .await
+}
+
+/// Whether this task's insert is to report the sequence it draws.
+#[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
+pub(crate) fn reports_inserted() -> bool {
+    capturing() || INSERTED.try_with(|_| ()).is_ok()
+}
+
 // Written by the successful SQL INSERT itself. A subsequent get_sequences
 // lookup by ID can already refer to a replacement, even before response flush.
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub(crate) fn inserted(sequence: Option<u64>) {
+    let _ = INSERTED.try_with(|slot| slot.set(sequence));
     let _ = CAPTURE.try_with(|slot| slot.borrow_mut().inserted = sequence);
 }
 
@@ -334,12 +356,30 @@ pub enum Verdict {
     Missing,
 }
 
-/// Only branch names and top-level field keys are exposed to diagnostics.
+/// Only branch names, top-level field keys and [`Label`]s are exposed to diagnostics.
 /// Neither writer image nor the expected document implements Debug here.
 pub struct Mismatch {
     snapshot: Snapshot,
     first: Document,
     fields: Vec<(&'static str, String)>,
+    labels: Vec<Label>,
+    /// The row that differs is the one the written row links to.
+    linked: bool,
+}
+
+/// What is known of an attribute that differs, never its values.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Label {
+    /// The attribute's key.
+    pub key: String,
+    /// The attribute's type.
+    pub kind: &'static str,
+    /// Whether the attribute is a list.
+    pub list: bool,
+    /// Whether the update's request held the attribute; `None` for an insert or a counter.
+    pub requested: Option<bool>,
+    /// Whether the stored value equals the one before the update; `None` for an insert.
+    pub stored_is_old: Option<bool>,
 }
 
 impl Mismatch {
@@ -356,6 +396,21 @@ impl Mismatch {
     /// Comparison branches and differing keys, never values.
     pub fn fields(&self) -> &[(&'static str, String)] {
         &self.fields
+    }
+
+    /// The sequence of the row read back, as the write receipts name it.
+    pub fn sequence(&self) -> Option<u64> {
+        to_text(self.first.sequence()?).parse().ok()
+    }
+
+    /// Whether the row read back is the one the written row links to.
+    pub fn is_linked(&self) -> bool {
+        self.linked
+    }
+
+    /// The type and origin of each attribute among [`Mismatch::fields`], never values.
+    pub fn labels(&self) -> &[Label] {
+        &self.labels
     }
 
     /// Compare the two writer images directly, including same-version edits.
@@ -408,6 +463,29 @@ fn single_precision_match(stored: &Value, expected: &Value) -> bool {
 /// A float attribute's stored value against the request's.
 fn float_match(stored: &Value, expected: &Value) -> bool {
     numeric_match(stored, expected) || single_precision_match(stored, expected)
+}
+
+/// The most units in the last place MySQL may move a number of a JSON column by. It was seen to
+/// move one by up to two.
+const MYSQL_JSON_UNITS: u64 = 3;
+
+/// A list of floats as MySQL returns it. The list is stored as JSON, whose numbers MySQL parses
+/// itself and can return a few units in the last place off. MariaDB keeps the text it was sent.
+fn mysql_list_match(stored: &Value, expected: &Value) -> bool {
+    let (Value::Array(stored), Value::Array(expected)) = (stored, expected) else { return false };
+    stored.len() == expected.len()
+        && stored.iter().zip(expected.iter()).all(|((stored_key, stored), (key, expected))| {
+            let near = match (stored, expected) {
+                (Value::Float(a), Value::Float(b)) => {
+                    a.is_finite()
+                        && b.is_finite()
+                        && a.is_sign_negative() == b.is_sign_negative()
+                        && a.to_bits().abs_diff(b.to_bits()) <= MYSQL_JSON_UNITS
+                }
+                _ => false,
+            };
+            stored_key == key && (near || numeric_match(stored, expected))
+        })
 }
 
 fn physical_grants(row: &mut Document) -> Result<Option<Vec<String>>> {
@@ -490,7 +568,10 @@ impl Snapshot {
             return Ok(parent);
         }
         // A subsequent change to one row cannot excuse a mismatch on the other.
-        let result = child.diagnose_one().await?;
+        let mut result = child.diagnose_one().await?;
+        if let Some(detail) = &mut result.1 {
+            detail.linked = true;
+        }
         Ok(if result.0 == Verdict::Match { parent } else { result })
     }
 
@@ -503,17 +584,45 @@ impl Snapshot {
                 if self.patch.as_ref().is_some_and(|p| p.locked) { Verdict::Changed } else { Verdict::Missing };
             return Ok((verdict, None, (verdict == Verdict::Missing).then_some(self)));
         }
-        let mut fields = Vec::new();
-        let verdict = self.compare(first.clone(), &mut fields).await?;
+        let (mut fields, mut labels) = (Vec::new(), Vec::new());
+        let verdict = self.compare(first.clone(), &mut fields, &mut labels).await?;
         let detail = matches!(verdict, Verdict::Mismatch | Verdict::DriftPreserved).then_some(Mismatch {
             snapshot: self,
             first,
             fields,
+            labels,
+            linked: false,
         });
         Ok((verdict, detail, None))
     }
 
-    async fn compare(&self, stored: Document, fields: &mut Vec<(&'static str, String)>) -> Result<Verdict> {
+    /// A float attribute's stored value against the request's, as the engine stores it.
+    fn float_match(&self, attribute: &Attribute, stored: &Value, expected: &Value) -> bool {
+        float_match(stored, expected)
+            || (attribute.array && self.engine == "mysql" && mysql_list_match(stored, expected))
+    }
+
+    /// The [`Label`] of `attribute`, whose decoded stored value is `stored`.
+    fn label(&self, attribute: &Attribute, stored: &Value) -> Label {
+        let patch = self.patch.as_ref();
+        Label {
+            key: attribute.key.clone(),
+            kind: attribute.kind.as_str(),
+            list: attribute.array,
+            requested: patch.filter(|p| p.counter_time.is_none()).map(|p| p.requested.has(&attribute.key)),
+            stored_is_old: patch.map(|p| match p.old.get_or(&attribute.key, &Value::Null) {
+                Value::Ext(Ext::Document(row)) => values_equal(stored, &Value::from(row.id())),
+                old => values_equal(stored, old),
+            }),
+        }
+    }
+
+    async fn compare(
+        &self,
+        stored: Document,
+        fields: &mut Vec<(&'static str, String)>,
+        labels: &mut Vec<Label>,
+    ) -> Result<Verdict> {
         // Inserts retain their encoded storage image. PATCH returns a decoded
         // document, so decode the writer row only after checking its version.
         let cast = |row| self.db.casting(&self.collection, self.db.cast_after_document(&self.collection, row)?);
@@ -604,7 +713,7 @@ impl Snapshot {
                 }
                 let input = expected.get_or(key, &Value::Null);
                 let same = if attribute.is_numeric() && !attribute.is_integer() {
-                    float_match(stored, input)
+                    self.float_match(attribute, stored, input)
                 } else if attribute.is_numeric() || attribute.is_spatial() {
                     numeric_match(stored, input)
                 } else {
@@ -658,14 +767,11 @@ impl Snapshot {
                     Some(a) => {
                         // Casting both sides to doubles could round the same integer twice.
                         let input = self.document.get(&name).unwrap_or(value);
-                        let matches = if a.is_integer() { numeric_match } else { float_match };
-                        matches(
-                            stored,
-                            match input {
-                                Value::Int(_) | Value::Float(_) | Value::Array(_) => input,
-                                _ => value,
-                            },
-                        )
+                        let input = match input {
+                            Value::Int(_) | Value::Float(_) | Value::Array(_) => input,
+                            _ => value,
+                        };
+                        if a.is_integer() { numeric_match(stored, input) } else { self.float_match(a, stored, input) }
                     }
                     _ => values_equal(stored, value),
                 };
@@ -676,6 +782,13 @@ impl Snapshot {
             for (key, value) in right.iter() {
                 if !matches!(value, Value::Null) && !left.contains_key(&key.to_owned()) {
                     fields.push(difference(key_text(&key), "unexpected_attribute"));
+                }
+            }
+        }
+        if !fields.is_empty() {
+            for attribute in self.collection.attributes()? {
+                if fields.iter().any(|(_, key)| *key == attribute.key) {
+                    labels.push(self.label(attribute, actual.get_or(&attribute.key, &Value::Null)));
                 }
             }
         }
@@ -725,6 +838,32 @@ mod tests {
         // Test for FAILURE: an integer beyond 2^53 that storage rounded stays a mismatch.
         assert!(!float_match(&Value::Float(9_007_199_254_740_992.0), &Value::Int(9_007_199_254_740_993)));
         assert!(!float_match(&Value::Str("1234.57".into()), &sent));
+    }
+
+    /// MySQL moves the numbers of a JSON list by a few units in the last place, and no more is accepted.
+    #[test]
+    fn a_mysql_list_matches_within_three_units_in_the_last_place() {
+        let list = |values: &[Value]| Value::Array(values.iter().cloned().collect());
+        for sent in [225.09164428710938_f64, -225.09164428710938, 3.0e-7, 6.02214076e23] {
+            let off = |units: u64| Value::Float(f64::from_bits(sent.to_bits() + units));
+            let expected = list(&[Value::Float(sent), Value::Int(2)]);
+            for units in 1..=3 {
+                assert!(mysql_list_match(&list(&[off(units), Value::Int(2)]), &expected), "{sent} {units}");
+                assert!(mysql_list_match(&expected, &list(&[off(units), Value::Int(2)])), "{sent} {units}");
+                // Test for FAILURE: a single value and the other engines' lists stay exact.
+                assert!(!float_match(&off(units), &Value::Float(sent)), "{sent} {units}");
+                assert!(!float_match(&list(&[off(units), Value::Int(2)]), &expected), "{sent} {units}");
+            }
+            // Test for FAILURE: a fourth unit, another length, an integer next to a float.
+            assert!(!mysql_list_match(&list(&[off(4), Value::Int(2)]), &expected), "{sent}");
+            assert!(!mysql_list_match(&list(&[off(1)]), &expected), "{sent}");
+            assert!(!mysql_list_match(&list(&[off(1), Value::Int(3)]), &expected), "{sent}");
+            assert!(!mysql_list_match(&off(1), &Value::Float(sent)), "{sent}");
+        }
+        let (smallest, zero) = (Value::Float(f64::from_bits(1)), Value::Float(0.0));
+        assert!(!mysql_list_match(&list(&[Value::Float(-f64::from_bits(1))]), &list(&[smallest])));
+        assert!(!mysql_list_match(&list(&[Value::Float(f64::INFINITY)]), &list(&[Value::Float(f64::MAX)])));
+        assert!(mysql_list_match(&list(std::slice::from_ref(&zero)), &list(std::slice::from_ref(&zero))));
     }
 
     /// What a real MariaDB FLOAT column returns, read as the adapter reads it.
