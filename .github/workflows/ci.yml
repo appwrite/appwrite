@@ -320,6 +320,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --format github .github
 
+      - name: Check workflow expressions
+        if: ${{ !cancelled() }}
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color -shellcheck= -pyflakes=
+
   static-rules:
     name: Checks / Rules
     needs: changes
@@ -1425,6 +1431,97 @@ jobs:
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
       _APP_RUST_MODULES: ready
+      _APP_RUST_FALLBACK_RETIRED: >-
+        POST /v1/databases,
+        PUT /v1/databases/:databaseId,
+        DELETE /v1/databases/:databaseId,
+        POST /v1/databases/:databaseId/collections,
+        PUT /v1/databases/:databaseId/collections/:collectionId,
+        DELETE /v1/databases/:databaseId/collections/:collectionId,
+        POST /v1/databases/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/indexes/:key,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/attributes/:key,
+        POST /v1/tablesdb,
+        PUT /v1/tablesdb/:databaseId,
+        DELETE /v1/tablesdb/:databaseId,
+        POST /v1/tablesdb/:databaseId/tables,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/indexes,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/indexes/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/string,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/string/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/varchar,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/varchar/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/text,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/text/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/mediumtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/longtext,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/longtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/string,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/string/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/varchar/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/text,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/text/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/mediumtext/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/longtext/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/integer,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/integer/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/bigint,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/bigint/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/float,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/float/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/boolean,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/boolean/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/datetime,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/datetime/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/integer,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/integer/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/bigint/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/float,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/float/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/email,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/email/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/enum,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/enum/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/ip,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/ip/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/url,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/url/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/relationship,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/relationship/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/email,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/email/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/enum,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/enum/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/ip,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/ip/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/url,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/url/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/point,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/point/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/line,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/line/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/polygon,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/polygon/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/point,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/point/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/line,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/line/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/polygon/:key,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
@@ -1449,6 +1546,7 @@ jobs:
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
 
       - name: Start Appwrite
+        id: start
         timeout-minutes: 10
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -1524,7 +1622,11 @@ jobs:
           # The header records the gateway hop even when the wildcard hands the request to PHP.
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
             "POST /v1/storage/buckets/unknown/files" \
-            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown" \
+            "POST /v1/messaging/topics" "PATCH /v1/messaging/topics/unknown" "DELETE /v1/messaging/topics/unknown" \
+            "POST /v1/messaging/messages/email" "PATCH /v1/messaging/messages/email/unknown" \
+            "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
+            "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
+            "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -1562,6 +1664,16 @@ jobs:
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          schema+='|CreateCollectionInline\w+|UpdateCollectionKeepsOmittedFlags|DisableCollection'
+          schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
+          schema+='|Delete(?:IndexedColumn|ColumnOfProcessingIndex|FailedIndex|StringType(?:Attributes|Columns))'
+          schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
+          schema+='|(?:Create|Update)(?:Varchar|Text|Mediumtext|Longtext)(?:Attribute|Column)(?:Failures)?'
+          schema+='|UpdateBigIntFromEveryCreationPath|UpdateIntegerAttributeWidensRange|AttributeBooleanDefault|InvalidDocumentStructure|BigIntColumnBoundOutOfRangeStatesTheInt64Range'
+          schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides|TakenKey)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
+          schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
+          schema+='|UpdateSpatialAttributes|SpatialAttributesMixedCollection|SpatialColCreateOnExistingData(?:WithDefaults)?'
+          schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
           transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
@@ -1873,6 +1985,40 @@ jobs:
             echo "::error::the suites did not reach the Rust API"
             exit 1
           fi
+
+      - name: Verify every ready route answered on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          docker compose logs --no-log-prefix traefik | awk -F'"' -v routes="${_APP_RUST_FALLBACK_RETIRED}" '
+            BEGIN {
+              total = split(routes, listed, /, */)
+              if (!total) {
+                print "::error::No routes to check"
+                exit missing = 1
+              }
+              for (i = 1; i <= total; i++) requests[listed[i]] = 0
+            }
+            /"appwrite_rust_http@docker"/ && $3 ~ /^ 2/ {
+              split($2, request, " ")
+              sub(/[?].*/, "", request[2])
+              size = split(request[2], sent, "/")
+              for (route in requests) {
+                split(route, expected, " ")
+                if (expected[1] != request[1] || split(expected[2], part, "/") != size) continue
+                for (i = 1; i <= size && (part[i] ~ /^:/ || part[i] == sent[i]); i++);
+                if (i > size) requests[route]++
+              }
+            }
+            END {
+              for (route in requests) {
+                print requests[route], route
+                if (!requests[route]) {
+                  print "::error::No successful request to " route " on Rust"
+                  missing = 1
+                }
+              }
+              exit missing
+            }'
 
       # A request Rust refuses as unported is served by PHP (the fallback) and the suites pass all
       # the same, so every refusal the Rust API logged fails here unless it is expected below.
