@@ -55,6 +55,8 @@ pub use task_schedule_alerts;
 pub use task_schedule_executions;
 #[cfg(feature = "task-schedule-functions")]
 pub use task_schedule_functions;
+#[cfg(feature = "task-schedule-messages")]
+pub use task_schedule_messages;
 #[cfg(feature = "task-stats-resources")]
 pub use task_stats_resources;
 

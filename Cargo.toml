@@ -15,6 +15,7 @@ exclude = [
     "apps/task-schedule-alerts",
     "apps/task-schedule-executions",
     "apps/task-schedule-functions",
+    "apps/task-schedule-messages",
     "apps/task-stats-resources",
 ]
 

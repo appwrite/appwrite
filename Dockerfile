@@ -68,6 +68,8 @@ COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
 COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
 COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
 COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-schedule-messages/Cargo.toml ./apps/task-schedule-messages/
+COPY apps/task-schedule-messages/src/lib.rs ./apps/task-schedule-messages/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
@@ -95,6 +97,8 @@ COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
 COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
 COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
 COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
+COPY apps/task-schedule-messages/Cargo.toml ./apps/task-schedule-messages/
+COPY apps/task-schedule-messages/src/lib.rs ./apps/task-schedule-messages/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 

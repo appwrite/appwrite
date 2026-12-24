@@ -68,6 +68,7 @@ jobs:
           - task-schedule-alerts
           - task-schedule-executions
           - task-schedule-functions
+          - task-schedule-messages
           - task-stats-resources
           - worker-executions
           - worker-functions
@@ -156,6 +157,7 @@ jobs:
           - task-schedule-alerts
           - task-schedule-executions
           - task-schedule-functions
+          - task-schedule-messages
           - task-stats-resources
           - worker-executions
           - worker-functions
