@@ -32,6 +32,12 @@ fn public_imports_resolve() {
     use appwrite::sites as _;
     #[cfg(feature = "storage")]
     use appwrite::storage as _;
+    #[cfg(feature = "task-schedule-alerts")]
+    use appwrite::task_schedule_alerts as _;
+    #[cfg(feature = "task-schedule-executions")]
+    use appwrite::task_schedule_executions as _;
+    #[cfg(feature = "task-schedule-functions")]
+    use appwrite::task_schedule_functions as _;
     #[cfg(feature = "task-stats-resources")]
     use appwrite::task_stats_resources as _;
     #[cfg(feature = "teams")]

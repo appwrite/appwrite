@@ -61,7 +61,13 @@ FROM extension-toolchain AS spec-exporter
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
@@ -82,7 +88,13 @@ FROM extension-toolchain AS extension-build
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 

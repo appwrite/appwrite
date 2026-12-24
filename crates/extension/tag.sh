@@ -32,7 +32,9 @@ fi
     echo "$base"
     if [ -n "$recipe" ]; then
         echo "$recipe"
-        $sum apps/task-stats-resources/Cargo.toml apps/task-stats-resources/src/lib.rs
+        for app in task-schedule-alerts task-schedule-executions task-schedule-functions task-stats-resources; do
+            $sum "apps/$app/Cargo.toml" "apps/$app/src/lib.rs"
+        done
     fi
     find Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates -type f | LC_ALL=C sort | while read -r file; do
         $sum "$file"
