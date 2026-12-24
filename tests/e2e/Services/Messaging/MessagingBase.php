@@ -2489,12 +2489,15 @@ trait MessagingBase
         $response = $this->client->call(Client::METHOD_GET, $subscriberPath, $headers);
         $this->assertSame(200, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_DELETE, $subscriberPath, \array_merge([
+        // One of several concurrent requests removes the subscriber, the others no longer find it
+        $request = [Client::METHOD_DELETE, $subscriberPath, \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
-
-        $this->assertEquals(204, $response['headers']['status-code']);
+        ], $this->getHeaders()), []];
+        $responses = $this->client->callConcurrently(\array_fill(0, 8, $request));
+        $statuses = \array_map(fn (array $response): int => $response['headers']['status-code'], $responses);
+        \sort($statuses);
+        $this->assertSame([204, ...\array_fill(0, 7, 404)], $statuses);
 
         $topic = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $topics['public']['$id'], [
             'content-type' => 'application/json',
