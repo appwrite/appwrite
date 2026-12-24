@@ -155,7 +155,13 @@ class Template extends View
      */
     public static function mergeURL(string $url, array $params): string
     {
-        $parsed = self::parseURL($url) ?: [];
+        $parsed = self::parseURL($url);
+        if ($parsed === false) {
+            // parse_url() refuses a deep link without a host (myapp:///verify), so parse it with one and drop it
+            [$scheme, $rest] = \array_pad(\explode('://', $url, 2), 2, '');
+            $parsed = \strcspn($rest, '/?#') === 0 ? self::parseURL($scheme . '://host' . $rest) ?: [] : [];
+            unset($parsed['host']);
+        }
         $parsed['query'] = self::mergeQuery($parsed['query'] ?? '', $params);
 
         // Hash routers (https://example.com/#/recovery) read params from the fragment's own query
