@@ -91,7 +91,7 @@ class Create extends CollectionAction
         $database = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
 
         if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
-            throw new Exception(Exception::DATABASE_NOT_FOUND);
+            throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
         }
 
         $collectionId = $collectionId === 'unique()' ? Id::unique() : $collectionId;
@@ -121,10 +121,13 @@ class Create extends CollectionAction
             ]));
 
         } catch (DuplicateException) {
-            throw new Exception($this->getDuplicateException());
+            throw new Exception($this->getDuplicateException(), params: [$collectionId]);
         } catch (NotFoundException) {
-            throw new Exception(Exception::DATABASE_NOT_FOUND);
+            throw new Exception(Exception::DATABASE_NOT_FOUND, params: [$databaseId]);
         }
+
+        $databaseKey = 'database_' . $database->getSequence();
+        $collectionKey = $databaseKey . '_collection_' . $collection->getSequence();
 
         $collections = (Config::getParam('collections', [])['vectorsdb'] ?? [])['collections'] ?? [];
         $attributes = [
@@ -153,12 +156,19 @@ class Create extends CollectionAction
                 }
             }
             $dbForDatabases->createCollection(Collection::create(
-                id: 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence(),
+                id: $collectionKey,
                 attributes: $attributes,
                 indexes: $indexes,
                 permissions: $permissions,
                 documentSecurity: $documentSecurity,
             ));
+        } catch (\Throwable $e) {
+            // The collection stays: one that already existed belongs to another document
+            $dbForProject->deleteDocument($databaseKey, $collection->getId());
+            throw $this->failure($e, $collectionId);
+        }
+
+        try {
             $attributeDocuments = \array_map(function (Attribute $attribute) use ($database, $collection, $databaseId, $collectionId) {
                 return new Document([
                     '$id' => Id::custom($database->getSequence() . '_' . $collection->getSequence() . '_' . $attribute->key),
@@ -203,14 +213,9 @@ class Create extends CollectionAction
             if (!empty($indexDocuments)) {
                 $dbForProject->createDocuments('indexes', $indexDocuments);
             }
-        } catch (DuplicateException) {
-            throw new Exception($this->getDuplicateException());
-        } catch (IndexException) {
-            throw new Exception($this->getInvalidIndexException());
-        } catch (LimitException $e) {
-            // Carries the limit the collection's attributes hit, which for a vector
-            // collection is the row width its dimension decides.
-            throw new Exception($this->getColumnLimitException(), $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->cleanup($dbForProject, $dbForDatabases, $databaseKey, $collectionKey, $collection->getId());
+            throw $this->failure($e, $collectionId);
         }
 
         $queueForEvents
@@ -221,5 +226,17 @@ class Create extends CollectionAction
         $response
             ->setStatusCode(SwooleResponse::STATUS_CODE_CREATED)
             ->dynamic($collection, $this->getResponseModel());
+    }
+
+    private function failure(\Throwable $error, string $collectionId): \Throwable
+    {
+        return match (true) {
+            $error instanceof DuplicateException => new Exception($this->getDuplicateException(), params: [$collectionId]),
+            $error instanceof IndexException => new Exception($this->getInvalidIndexException()),
+            // Carries the limit the collection's attributes hit, which for a vector
+            // collection is the row width its dimension decides.
+            $error instanceof LimitException => new Exception($this->getColumnLimitException(), $error->getMessage()),
+            default => $error,
+        };
     }
 }
