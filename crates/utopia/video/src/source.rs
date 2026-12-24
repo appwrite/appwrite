@@ -42,12 +42,21 @@ pub(crate) fn reachable(path: &str) -> Result<&str> {
 }
 
 /// How a source is named in a message. A URL loses its query string, which for a
-/// presigned link is the credential that lets anyone read the object.
-pub(crate) fn name(path: &str) -> &str {
+/// presigned link is the credential that lets anyone read the object, and the user
+/// and password it may carry.
+pub(crate) fn name(path: &str) -> String {
     if !remote(path) {
-        return path;
+        return path.to_owned();
     }
-    path.split_once('?').map_or(path, |(name, _)| name)
+    anonymous(path.split_once('?').map_or(path, |(name, _)| name))
+}
+
+/// `text` without the `user:password@` of a URL in it.
+pub(crate) fn anonymous(text: &str) -> String {
+    let Some((scheme, rest)) = text.split_once("://") else { return text.to_owned() };
+    let host = rest.split('/').next().unwrap_or(rest);
+    let from = host.rfind('@').map_or(0, |at| at + 1);
+    format!("{scheme}://{}", &rest[from..])
 }
 
 #[cfg(test)]
@@ -87,8 +96,9 @@ mod tests {
     }
 
     #[test]
-    fn a_url_is_named_without_its_query_string() {
+    fn a_url_is_named_without_its_credentials() {
         assert_eq!(name("https://example.com/a.mp4?signature=secret"), "https://example.com/a.mp4");
+        assert_eq!(name("https://user:secret@example.com/a@b.mp4"), "https://example.com/a@b.mp4");
         assert_eq!(name("/tmp/what?.mp4"), "/tmp/what?.mp4");
     }
 }

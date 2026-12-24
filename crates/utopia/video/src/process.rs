@@ -233,14 +233,14 @@ fn failed(command: &[String], message: String, output: &str, code: i32) -> Error
 }
 
 /// The command as a failure may report it: without its request headers, and with
-/// each URL losing the query string that is a presigned link's credential.
+/// each URL losing its user, password and query string, a presigned link's credential.
 fn masked(command: &[String]) -> Vec<String> {
     let mut secret = false;
     command
         .iter()
         .map(|argument| {
             let hide = std::mem::replace(&mut secret, argument == HEADERS);
-            if hide { MASK.to_owned() } else { source::name(argument).to_owned() }
+            if hide { MASK.to_owned() } else { source::name(argument) }
         })
         .collect()
 }
@@ -254,6 +254,8 @@ fn redacted(command: &[String], output: &str) -> String {
         .into_iter()
         .flat_map(|headers| headers.lines())
         .filter_map(|header| header.split_once(' ').map(|(name, _)| format!("{name} ")))
+        // ffmpeg makes this one itself, from the user and password in a URL.
+        .chain(["Authorization: ".to_owned()])
         .collect();
     output
         .split_inclusive(['\n', '\r'])
@@ -267,13 +269,15 @@ fn redacted(command: &[String], output: &str) -> String {
         .collect()
 }
 
-/// `word` without the query string, when it is a URL or the path of one.
+/// `word` without the credentials of a URL: a user and password, and the query
+/// string, which the path of one loses too.
 fn unsigned(word: &str) -> String {
+    let word = source::anonymous(word);
     match word.split_once('?') {
         Some((path, query)) if path.contains('/') => {
             format!("{path}{}", &query[query.trim_end().len()..])
         }
-        _ => word.to_owned(),
+        _ => word,
     }
 }
 
@@ -384,6 +388,7 @@ mod tests {
                 "request: GET /a.mp4 HTTP/1.1\r\nX-Key: ***\r\n",
             ),
             ("argument 'Authorization: Bearer secret\r\n'.", "argument 'Authorization: ***\r\n'."),
+            ("Opening 'https://user:secret@s3/a.mp4' for reading", "Opening 'https://s3/a.mp4' for reading"),
             ("what? 1/2 done", "what? 1/2 done"),
         ] {
             assert_eq!(redacted(&command, said), reported);

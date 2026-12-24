@@ -317,7 +317,7 @@ impl Media {
         &self.info
     }
 
-    pub(crate) fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> String {
         source::name(&self.path)
     }
 }
