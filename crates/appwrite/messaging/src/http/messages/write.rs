@@ -4,7 +4,7 @@
 use php_std::datetime::{DateTime, TzInfo};
 use serde_json::json;
 use utopia_database::value::Array;
-use utopia_database::{Database, Document, Kind as Failure, Query, Value, datetime};
+use utopia_database::{Database, Document, Kind as Failure, PermissionType, Query, Value, datetime};
 use utopia_http::Response;
 
 use appwrite_core::database::documents::{self, Attributes, sequence_text};
@@ -145,7 +145,7 @@ impl NewMessage {
             Query::equal("providerType", [self.kind.as_str()]),
             Query::limit(count as i64),
         ];
-        if db.find("targets", queries).await?.len() != count {
+        if db.find("targets", queries, PermissionType::Read).await?.len() != count {
             return Err(Error::new(self.kind.wrong_target()));
         }
         Ok(())
