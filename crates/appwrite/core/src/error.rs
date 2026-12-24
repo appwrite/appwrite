@@ -68,6 +68,7 @@ error_types! {
     GeneralInvalidEmail => ("general_invalid_email", 400, "Value must be a valid email address."),
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
+    GeneralFeatureUnsupported => ("general_feature_unsupported", 400, "This feature is not supported with your current configuration."),
     GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
     GeneralServiceUnavailable => ("general_service_unavailable", 503, "The request could not be completed and was not applied. This is usually transient. Please try again."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
@@ -150,9 +151,35 @@ error_types! {
     ColumnIndexNotFound => ("column_index_not_found", 404, "Index with the requested key '%s' could not be found."),
     AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
     AttributeTypeInvalid => ("attribute_type_invalid", 400, "The attribute '%s' type is invalid."),
+    ColumnTypeInvalid => ("column_type_invalid", 400, "The column '%s' type is invalid."),
+    AttributeDefaultUnsupported => ("attribute_default_unsupported", 400, "Default values cannot be set for array or required attributes."),
+    ColumnDefaultUnsupported => ("column_default_unsupported", 400, "Default values cannot be set for array or required columns."),
+    AttributeAlreadyExists => ("attribute_already_exists", 409, "Attribute with the requested key '%s' already exists. Attribute keys must be unique, try again with a different key."),
+    ColumnAlreadyExists => ("column_already_exists", 409, "Column with the requested key '%s' already exists. Column keys must be unique, try again with a different key."),
+    AttributeValueInvalid => ("attribute_value_invalid", 400, "The attribute value is invalid. Please check the type, range and value of the attribute."),
+    ColumnValueInvalid => ("column_value_invalid", 400, "The column value is invalid. Please check the type, range and value of the column."),
+    AttributeInvalidResize => ("attribute_invalid_resize", 400, "Existing data is too large for new size, truncate your existing data then try again."),
+    ColumnInvalidResize => ("column_invalid_resize", 400, "Existing data is too large for new size, truncate your existing data then try again."),
     ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
     AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),
+    AttributeTypeNotSupported => ("ATTRIBUTE_TYPE_NOT_SUPPORTED", 400, "Attribute type '%s' is not supported."),
     ColumnLimitExceeded => ("column_limit_exceeded", 400, "The maximum number or size of columns for table '%s' has been reached."),
+    ColumnTypeNotSupported => ("COLUMN_TYPE_NOT_SUPPORTED", 400, "Column type '%s' is not supported."),
+    DatabaseAlreadyExists => ("database_already_exists", 409, "Database with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    CollectionAlreadyExists => ("collection_already_exists", 409, "A collection with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    TableAlreadyExists => ("table_already_exists", 409, "A table with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    IndexInvalid => ("index_invalid", 400, "Index invalid."),
+    ColumnIndexInvalid => ("column_index_invalid", 400, "Index invalid."),
+    IndexAlreadyExists => ("index_already_exists", 409, "Index with the requested key '%s' already exists. Try again with a different key."),
+    ColumnIndexAlreadyExists => ("column_index_already_exists", 409, "Index with the requested key '%s' already exists. Try again with a different key."),
+    IndexLimitExceeded => ("index_limit_exceeded", 400, "The maximum number of indexes for collection '%s' has been reached."),
+    ColumnIndexLimitExceeded => ("column_index_limit_exceeded", 400, "The maximum number of indexes for table '%s' has been reached."),
+    IndexDependency => ("index_dependency", 409, "Attribute '%s' cannot be renamed or deleted. Please remove the associated index first."),
+    ColumnIndexDependency => ("column_index_dependency", 409, "Column '%s' cannot be renamed or deleted. Please remove the associated index first."),
+    AttributeNotAvailable => ("attribute_not_available", 400, "The requested attribute '%s' is not yet available. Please try again later."),
+    ColumnNotAvailable => ("column_not_available", 400, "The requested column '%s' is not yet available. Please try again later."),
+    AttributeUnknown => ("attribute_unknown", 400, "The attribute '%s' required for the index could not be found. Please confirm all your attributes are in the available state."),
+    ColumnUnknown => ("column_unknown", 400, "The column '%s' required for the index could not be found. Please confirm all your columns are in the available state."),
     RelationshipValueInvalid => ("relationship_value_invalid", 400, "The relationship value is invalid."),
     ProviderIncorrectType => ("provider_incorrect_type", 400, "Provider with the requested ID is of the incorrect type."),
     ProviderAlreadyExists => ("provider_already_exists", 409, "Provider with the requested ID already exists."),
@@ -439,7 +466,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Database exceptions as the API reports them: the error hook's mapping
-/// (`general.php`: authorization, timeout, structure) and the ones actions
+/// (`general.php`: authorization, timeout, cache, structure) and the ones actions
 /// catch (duplicates, invalid queries, null cursor order values).
 impl From<utopia_database::Error> for Error {
     #[track_caller]
@@ -475,6 +502,10 @@ impl From<utopia_database::Error> for Error {
         match err.kind() {
             Kind::Authorization => Error::new(ErrorType::UserUnauthorized),
             Kind::Timeout => Error::new(ErrorType::DatabaseTimeout),
+            Kind::CacheUnavailable => {
+                tracing::error!(error = %err, "database error");
+                Error::new(ErrorType::GeneralCacheUnavailable)
+            }
             Kind::Structure => Error::with_message(ErrorType::GeneralArgumentInvalid, err.message().to_owned()),
             Kind::Query => Error::with_message(ErrorType::GeneralQueryInvalid, err.message().to_owned()),
             Kind::Order => Error::with_message(
@@ -583,6 +614,19 @@ mod tests {
         assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
         assert_eq!(error.public_message(), "Server Error");
         assert_eq!(Error::from(lost).database_failure(), None);
+    }
+
+    /// A write whose cache purge could not be confirmed answers `general_cache_unavailable`, 503,
+    /// with the type's own message; an unconfirmed commit stays one.
+    #[test]
+    fn a_cache_failure_is_general_cache_unavailable() {
+        let failed = utopia_database::Error::new(utopia_database::Kind::CacheUnavailable, "Failed to flush the cache");
+        let error = Error::from(failed.clone());
+        assert_eq!((error.kind, error.status()), (ErrorType::GeneralCacheUnavailable, 503));
+        assert_eq!(error.public_message(), ErrorType::GeneralCacheUnavailable.description());
+        assert_eq!(error.database_failure(), None);
+        let unconfirmed = utopia_database::Error::unconfirmed("Failed to commit").with_previous(failed);
+        assert_eq!(Error::from(unconfirmed).database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
     }
 
     #[test]

@@ -98,6 +98,16 @@ pub(crate) struct Committed;
 #[derive(Debug, Clone)]
 pub struct Forwarded(pub String);
 
+/// Left in the extensions of the answer to a declined request PHP never answered, for the
+/// slow-request log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undelivered {
+    /// Why this process declined it.
+    pub reason: String,
+    /// What kept PHP's answer away: what stopped the connection ([`kind`]), or `unconfirmed`.
+    pub kind: &'static str,
+}
+
 /// What became of a declined request (`fallback.requests`'s `outcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -230,6 +240,7 @@ impl Fallback {
                 };
                 tracing::error!(kind, reason, route, "fallback to PHP failed");
                 self.count(Outcome::Failed, &reason, route, retried);
+                declined.extensions_mut().insert(Undelivered { reason: reason.to_owned(), kind });
                 let lost = match failure {
                     Failure::Unconfirmed => Some(Lost::Unconfirmed),
                     // What had no second try (a request that cannot be built) fails the same way again.
