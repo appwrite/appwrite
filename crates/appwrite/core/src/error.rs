@@ -437,7 +437,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Database exceptions as the API reports them: the error hook's mapping
-/// (`general.php`: authorization, timeout, structure) and the ones actions
+/// (`general.php`: authorization, timeout, cache, structure) and the ones actions
 /// catch (duplicates, invalid queries, null cursor order values).
 impl From<utopia_database::Error> for Error {
     #[track_caller]
@@ -473,6 +473,10 @@ impl From<utopia_database::Error> for Error {
         match err.kind() {
             Kind::Authorization => Error::new(ErrorType::UserUnauthorized),
             Kind::Timeout => Error::new(ErrorType::DatabaseTimeout),
+            Kind::CacheUnavailable => {
+                tracing::error!(error = %err, "database error");
+                Error::new(ErrorType::GeneralCacheUnavailable)
+            }
             Kind::Structure => Error::with_message(ErrorType::GeneralArgumentInvalid, err.message().to_owned()),
             Kind::Query => Error::with_message(ErrorType::GeneralQueryInvalid, err.message().to_owned()),
             Kind::Order => Error::with_message(
@@ -581,6 +585,19 @@ mod tests {
         assert_eq!((error.kind.name(), error.status()), ("general_unknown", 500));
         assert_eq!(error.public_message(), "Server Error");
         assert_eq!(Error::from(lost).database_failure(), None);
+    }
+
+    /// A write whose cache purge could not be confirmed answers `general_cache_unavailable`, 503,
+    /// with the type's own message; an unconfirmed commit stays one.
+    #[test]
+    fn a_cache_failure_is_general_cache_unavailable() {
+        let failed = utopia_database::Error::new(utopia_database::Kind::CacheUnavailable, "Failed to flush the cache");
+        let error = Error::from(failed.clone());
+        assert_eq!((error.kind, error.status()), (ErrorType::GeneralCacheUnavailable, 503));
+        assert_eq!(error.public_message(), ErrorType::GeneralCacheUnavailable.description());
+        assert_eq!(error.database_failure(), None);
+        let unconfirmed = utopia_database::Error::unconfirmed("Failed to commit").with_previous(failed);
+        assert_eq!(Error::from(unconfirmed).database_failure(), Some(DatabaseFailure::CommitUnconfirmed));
     }
 
     #[test]
