@@ -1648,6 +1648,33 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
             --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run advisor reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Advisor
+
+      - name: Run alerts reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts
+
+      - name: Run migration reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations
+
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10

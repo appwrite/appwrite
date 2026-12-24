@@ -39,7 +39,7 @@ pub const ROUTE: Route = route!(
     summary: "List migrations",
     description: "/docs/references/migrations/list-migrations.md",
     auth: &["Key", "Admin"], params: Params, responses: &[ok!("migrationList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

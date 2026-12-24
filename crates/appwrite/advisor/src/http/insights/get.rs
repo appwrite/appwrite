@@ -11,7 +11,7 @@ pub const ROUTE: Route = route!(
     scopes: &["insights.read"], groups: GROUPS, labels: INSIGHTS,
     summary: "Get insight", description: "Get an insight by its unique ID, scoped to its parent report.\n",
     group: "insights", auth: AUTH, params: Params, responses: &[ok!("insight")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

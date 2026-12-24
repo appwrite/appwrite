@@ -14,7 +14,7 @@ pub const ROUTE: Route = route!(
     description: "Get a monitor by its unique ID, with its state as of its last evaluation.",
     auth: &["Admin", "Key"],
     params: Params, responses: &[(200, "monitor")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

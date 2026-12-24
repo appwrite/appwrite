@@ -14,7 +14,7 @@ pub const ROUTE: Route = route!(
     description: "Get an alert by its unique ID: the monitor that raised it, when it fired and resolved, and the readings while it fired.",
     auth: &["Admin", "Key"],
     params: Params, responses: &[(200, "alert")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
