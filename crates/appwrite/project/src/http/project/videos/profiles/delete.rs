@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "/docs/references/project/delete-video-profile.md",
     group: "profiles", auth: &["Admin","Key"], content_type: "",
     params: Params, responses: &[(204, "none")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

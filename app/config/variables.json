@@ -2433,7 +2433,7 @@
             },
             {
                 "name": "_APP_RUST_MODULES",
-                "description": "Which modules the Rust API serves: `all` (the default) or `retired`, the modules with no PHP code left. With `retired`, Rust declines every other module and its fallback sends those requests to PHP.",
+                "description": "Which modules the Rust API serves: `all` (the default) or `retired`, the modules with no PHP code left. With `retired`, Rust declines every other module and its fallback sends those requests to PHP. In development, `ready` also serves the routes whose Rust version is not in use yet.",
                 "introduction": "",
                 "default": "all",
                 "required": false,
