@@ -324,6 +324,10 @@ pub(crate) async fn save(
     }
     let updated = match updated {
         Ok(updated) => updated,
+        // An upsert can write in more than one transaction.
+        Err(error) if operation != Operation::Upsert && write::lost_lock(&error) => {
+            return Err(Error::contention(&error));
+        }
         Err(error) => {
             let refusals = Refusals {
                 api,

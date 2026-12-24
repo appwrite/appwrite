@@ -145,6 +145,9 @@ pub(crate) async fn delete(
         if error.is_a(Kind::Restricted) {
             return Err(Error::new(pick(ErrorType::DocumentDeleteRestricted, ErrorType::RowDeleteRestricted)));
         }
+        if write::lost_lock(&error) {
+            return Err(Error::contention(&error));
+        }
         return Err(error.into());
     }
 

@@ -15,7 +15,7 @@ use utopia_http::Response;
 use crate::VERSION;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{Hooks, State};
+use crate::platform::{DatabaseFailure, Hooks, State};
 use crate::response::ErrorModel;
 
 /// The response of an error the request failed with.
