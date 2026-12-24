@@ -1,13 +1,14 @@
 //! The bounds of integer, big integer and float columns: `Attributes/{Integer,BigInt,Float}/Create.php`
 //! and the ranges of `Attributes/Action.php`'s `updateAttribute()`.
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::formats::{BIGINT_RANGE, FLOAT_RANGE, INT_RANGE};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, Result};
 use php_std::types::ArrayKey;
 use php_std::value::Number;
 use utopia_database::attribute::Format;
-use utopia_database::value::{Array, to_plain};
+use utopia_database::value::{Array, to_long, to_plain};
 use utopia_database::{Document, Value};
 use utopia_http::Response;
 use utopia_validators::object::{self, Type, Validator};
@@ -119,7 +120,7 @@ pub(super) fn range(
     let stored = |name: &str, edge: Number| match options.get_str(name) {
         None | Some(Value::Null) => edge,
         Some(bound) if kind == Kind::Float => Number::Float(to_plain(bound).to_double()),
-        Some(bound) => Number::Int(to_plain(bound).to_long()),
+        Some(bound) => Number::Int(to_long(bound)),
     };
     let edges = kind.edges();
     let min = min.unwrap_or_else(|| stored("min", edges.0));
@@ -128,7 +129,7 @@ pub(super) fn range(
     // Widened, never narrowed: that would truncate stored values.
     let widens = kind == Kind::Integer && !column.get("array").is_some_and(Value::truthy);
     let size = integer_size(min, max);
-    let has = column.get("size").map_or(4, |size| to_plain(size).to_long());
+    let has = column.get("size").map_or(4, to_long);
     Ok(Some(Range { format: format(kind, min, max)?, size: (widens && size > has).then_some(size) }))
 }
 
