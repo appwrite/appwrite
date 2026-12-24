@@ -30,9 +30,6 @@ params! { spec GetPlatformParams {
 params! { spec GetMockPhoneParams {
     param!("number", Field::NormalizedPhone, "Phone number associated with the mock phone. Must be a valid E.164 formatted phone number."),
 } }
-params! { spec GetVideoProfileParams {
-    param!("profileId", Field::Uid, "Video profile unique ID."),
-} }
 
 pub mod auth_methods;
 pub mod delete;

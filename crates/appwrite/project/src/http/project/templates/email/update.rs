@@ -1,4 +1,4 @@
-use crate::http::project::inputs::{Locale, Template, UpdatedText};
+use crate::http::project::inputs::{Locale, Template, UpdatedEmail, UpdatedText};
 use crate::http::project::*;
 use crate::model::{EmailTemplate, template_key};
 use appwrite_core::database::documents::Attributes;
@@ -10,12 +10,12 @@ use utopia_database::Document;
 params! { Params {
     template_id: param!("templateId", Template, "Custom email template type. Can be one of: verification, magicSession, recovery, invitation, mfaChallenge, sessionAlert, otpSession, otpVerification, otpRecovery"),
     locale: param!("locale", Locale, "Custom email template locale. If left empty, the fallback locale (en) will be used."),
-    subject: param!("subject", UpdatedText::Subject, "Subject of the email template. Can be up to 255 characters."),
-    message: param!("message", UpdatedText::Message, "Plain or HTML body of the email template message. Can be up to 10MB of content."),
-    sender_name: param!("senderName", UpdatedText::EmailName, "Name of the email sender."),
-    sender_email: param!("senderEmail", UpdatedText::Email, "Email of the sender. Pass an empty string to clear a previously set value."),
-    reply_to_email: param!("replyToEmail", UpdatedText::Email, "Reply to email. Pass an empty string to clear a previously set value."),
-    reply_to_name: param!("replyToName", UpdatedText::EmailName, "Reply to name."),
+    subject: param!("subject", UpdatedText(255, 1), "Subject of the email template. Can be up to 255 characters."),
+    message: param!("message", UpdatedText(10_485_760, 1), "Plain or HTML body of the email template message. Can be up to 10MB of content."),
+    sender_name: param!("senderName", UpdatedText(255, 0), "Name of the email sender."),
+    sender_email: param!("senderEmail", UpdatedEmail, "Email of the sender. Pass an empty string to clear a previously set value."),
+    reply_to_email: param!("replyToEmail", UpdatedEmail, "Reply to email. Pass an empty string to clear a previously set value."),
+    reply_to_name: param!("replyToName", UpdatedText(255, 0), "Reply to name."),
 } }
 
 pub const ROUTE: Route = route!(
