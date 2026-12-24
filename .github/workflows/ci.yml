@@ -1425,6 +1425,25 @@ jobs:
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
       _APP_RUST_MODULES: ready
+      _APP_RUST_FALLBACK_RETIRED: >-
+        POST /v1/databases,
+        PUT /v1/databases/:databaseId,
+        DELETE /v1/databases/:databaseId,
+        POST /v1/databases/:databaseId/collections,
+        PUT /v1/databases/:databaseId/collections/:collectionId,
+        DELETE /v1/databases/:databaseId/collections/:collectionId,
+        POST /v1/databases/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/indexes/:key,
+        DELETE /v1/databases/:databaseId/collections/:collectionId/attributes/:key,
+        POST /v1/tablesdb,
+        PUT /v1/tablesdb/:databaseId,
+        DELETE /v1/tablesdb/:databaseId,
+        POST /v1/tablesdb/:databaseId/tables,
+        PUT /v1/tablesdb/:databaseId/tables/:tableId,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/indexes,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/indexes/:key,
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
@@ -1563,6 +1582,10 @@ jobs:
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
           schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
+          schema+='|CreateCollectionInline\w+|UpdateCollectionKeepsOmittedFlags|DisableCollection'
+          schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
+          schema+='|Delete(?:IndexedColumn|ColumnOfProcessingIndex|FailedIndex|StringType(?:Attributes|Columns))'
+          schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
           transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
