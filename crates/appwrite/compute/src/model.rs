@@ -505,14 +505,14 @@ mod tests {
             .unwrap()
             .iter()
             .map(|(name, property)| {
-                let flag = |keyword: &str| property[keyword] == true;
-                let default = if flag("x-default-now") {
+                let flag = |option: &str| property["x-appwrite"][option] == true;
+                let default = if flag("defaultNow") {
                     serde_json::Value::String("DateTime::now()".to_owned())
                 } else {
                     property["default"].clone()
                 };
                 let required = required.iter().any(|key| key == name);
-                (name.clone(), default, required, property.get("items").is_some(), flag("x-sensitive"))
+                (name.clone(), default, required, property.get("items").is_some(), flag("sensitive"))
             })
             .collect()
     }

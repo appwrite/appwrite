@@ -199,7 +199,7 @@
                     "description": "What the monitor checks: `usage` compares a usage metric with a threshold.",
                     "type": "string",
                     "enum": ["usage"],
-                    "x-enum-name": "MonitorType",
+                    "title": "MonitorType",
                     "default": "usage",
                     "examples": ["usage"]
                 },
@@ -207,7 +207,7 @@
                     "description": "Type of the resource the monitor watches, from its rules: the project, or one database, bucket, function or site.",
                     "type": "string",
                     "enum": ["project", "database", "bucket", "function", "site"],
-                    "x-enum-name": "MonitorResourceType",
+                    "title": "MonitorResourceType",
                     "default": "project",
                     "examples": ["database"]
                 },
@@ -256,7 +256,7 @@
                     "description": "How urgent the monitor's alerts are: `info`, `warning`, `error` or `critical`. Critical alerts may be delivered with higher urgency by the notification channels that support it.",
                     "type": "string",
                     "enum": ["info", "warning", "error", "critical"],
-                    "x-enum-name": "MonitorSeverity",
+                    "title": "MonitorSeverity",
                     "default": "warning",
                     "examples": ["warning"]
                 },
@@ -264,7 +264,7 @@
                     "description": "Whether the monitor is firing, as of its last evaluation.",
                     "type": "string",
                     "enum": ["ok", "firing"],
-                    "x-enum-name": "MonitorStatus",
+                    "title": "MonitorStatus",
                     "default": "ok",
                     "examples": ["ok"]
                 },
@@ -361,7 +361,7 @@
                     "description": "Whether the alert is still firing or has resolved.",
                     "type": "string",
                     "enum": ["firing", "resolved"],
-                    "x-enum-name": "AlertStatus",
+                    "title": "AlertStatus",
                     "default": "firing",
                     "examples": ["firing"]
                 },
@@ -431,7 +431,7 @@
                     "description": "The monitor's severity when the alert fired: `info`, `warning`, `error` or `critical`.",
                     "type": "string",
                     "enum": ["info", "warning", "error", "critical"],
-                    "x-enum-name": "MonitorSeverity",
+                    "title": "MonitorSeverity",
                     "default": "warning",
                     "examples": ["warning"]
                 },
@@ -477,7 +477,7 @@
                         "videos",
                         "videos.storage"
                     ],
-                    "x-enum-name": "AlertMetric",
+                    "title": "AlertMetric",
                     "default": "network.requests",
                     "examples": ["network.outbound"]
                 },
@@ -485,7 +485,7 @@
                     "description": "How the metric was compared with the threshold.",
                     "type": "string",
                     "enum": ["greaterThan", "greaterThanEqual", "lessThan", "lessThanEqual"],
-                    "x-enum-name": "AlertComparator",
+                    "title": "AlertComparator",
                     "default": "greaterThan",
                     "examples": ["greaterThan"]
                 },
@@ -511,7 +511,7 @@
                     "description": "Type of the monitor that raised the alert.",
                     "type": "string",
                     "enum": ["usage"],
-                    "x-enum-name": "MonitorType",
+                    "title": "MonitorType",
                     "default": "usage",
                     "examples": ["usage"]
                 },
@@ -519,7 +519,7 @@
                     "description": "Type of the resource the alert fired on: the project, or one database, bucket, function or site.",
                     "type": "string",
                     "enum": ["project", "database", "bucket", "function", "site"],
-                    "x-enum-name": "MonitorResourceType",
+                    "title": "MonitorResourceType",
                     "default": "project",
                     "examples": ["database"]
                 },
@@ -750,7 +750,9 @@
                     "type": ["string", "null"],
                     "format": "date-time",
                     "examples": ["2020-10-15T06:38:00.000+00:00"],
-                    "x-default-now": true
+                    "x-appwrite": {
+                        "defaultNow": true
+                    }
                 },
                 "deliveredAt": {
                     "description": "The time when the message was delivered.",

@@ -54,7 +54,7 @@
                     "description": "Database status. Possible values: `provisioning`, `ready` or `failed`",
                     "type": ["string", "null"],
                     "enum": ["provisioning", "ready", "failed", null],
-                    "x-enum-name": "DatabaseStatus",
+                    "title": "DatabaseStatus",
                     "default": "ready",
                     "examples": ["ready"]
                 }

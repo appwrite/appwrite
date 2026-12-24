@@ -97,17 +97,18 @@ final class ModelTest extends TestCase
         yield 'untyped list' => ['{"type": "array"}', ['type' => Model::TYPE_ARRAY, 'array' => false]];
         yield 'typed list' => ['{"type": "array", "items": {"type": "string"}}', ['type' => Model::TYPE_STRING, 'array' => true]];
         yield 'enum' => [
-            '{"type": ["string", "null"], "enum": ["a", "b", null], "x-enum-name": "Letter"}',
+            '{"type": ["string", "null"], "enum": ["a", "b", null], "title": "Letter"}',
             ['type' => Model::TYPE_ENUM, 'enum' => ['a', 'b'], 'enumSDKName' => 'Letter'],
         ];
         yield 'model' => ['{"$ref": "platform.json#/$defs/target"}', ['type' => 'target']];
         yield 'nullable model' => ['{"anyOf": [{"$ref": "#/$defs/target"}, {"type": "null"}]}', ['type' => 'target']];
+        yield 'nullable union' => ['{"oneOf": [{"$ref": "#/$defs/a"}, {"$ref": "#/$defs/b"}, {"type": "null"}]}', ['type' => ['a', 'b']]];
         yield 'models' => [
             '{"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/a"}, {"$ref": "#/$defs/b"}]}}',
             ['type' => ['a', 'b'], 'array' => true],
         ];
         yield 'extensions' => [
-            '{"type": "string", "readOnly": true, "x-sensitive": true, "x-credential": true, "x-hidden": true}',
+            '{"type": "string", "readOnly": true, "x-appwrite": {"sensitive": true, "credential": true, "hidden": true}}',
             ['readOnly' => true, 'sensitive' => true, 'credential' => true, 'hidden' => true],
         ];
     }
@@ -152,7 +153,7 @@ final class ModelTest extends TestCase
                         "title": "Now",
                         "type": "object",
                         "properties": {
-                            "scheduledAt": {"type": "string", "format": "date-time", "x-default-now": true}
+                            "scheduledAt": {"type": "string", "format": "date-time", "x-appwrite": {"defaultNow": true}}
                         }
                     }
                 }
@@ -193,9 +194,9 @@ final class ModelTest extends TestCase
                 });
 
                 foreach ($schema['properties'] ?? [] as $key => $property) {
-                    $isRule = isset($property['type']) || isset($property['$ref']) || isset($property['anyOf']);
+                    $isRule = isset($property['type']) || isset($property['$ref']) || isset($property['oneOf']) || isset($property['anyOf']);
                     $nullable = \in_array('null', (array) ($property['type'] ?? []), true)
-                        || \in_array(['type' => 'null'], $property['anyOf'] ?? [], true);
+                        || \in_array(['type' => 'null'], $property['oneOf'] ?? $property['anyOf'] ?? [], true);
                     if ($isRule && !$nullable && !\in_array($key, $schema['required'] ?? [], true)) {
                         $broken[] = "{$type}.{$key} is optional but not nullable";
                     }

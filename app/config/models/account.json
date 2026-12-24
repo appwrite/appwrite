@@ -37,18 +37,22 @@
                     "format": "password",
                     "default": "",
                     "examples": ["$argon2id$v=19$m=2048,t=4,p=3$aUZjLnliVWRINmFNTWMudg$5S+x+7uA31xFnrHFT47yFwcJeaP0w92L/4LdgrVRXxE"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "hash": {
                     "description": "Password hashing algorithm.",
                     "type": ["string", "null"],
                     "default": "",
                     "examples": ["argon2"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "hashOptions": {
                     "description": "Password hashing algorithm configuration.",
-                    "anyOf": [
+                    "oneOf": [
                         {
                             "$ref": "#/$defs/algoArgon2"
                         },
@@ -76,7 +80,9 @@
                     ],
                     "default": [],
                     "examples": [{}],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "registration": {
                     "description": "User registration date in ISO 8601 format.",
@@ -645,7 +651,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "providerAccessTokenExpiry": {
                     "description": "The date of when the access token expires in ISO 8601 format.",
@@ -660,7 +668,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "ip": {
                     "description": "IP in use when the session was created.",
@@ -775,7 +785,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["5e5bb8c16897e"],
-                    "x-sensitive": true
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
                 },
                 "mfaUpdatedAt": {
                     "description": "Most recent date in ISO 8601 format when the session successfully passed MFA challenge.",
@@ -870,7 +882,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["5e5bb8c16897e"],
-                    "x-sensitive": true
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "expire", "activeSessionId", "sessions", "secret"]
@@ -929,7 +943,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "providerAccessTokenExpiry": {
                     "description": "The date of when the access token expires in ISO 8601 format.",
@@ -944,7 +960,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["MTQ0NjJkZmQ5OTM2NDE1ZTZjNGZmZjI3"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 },
                 "providerIdToken": {
                     "description": "Identity Provider ID token (JWT) from the most recent native sign-in. Empty for identities created through the browser OAuth2 flow.",
@@ -954,7 +972,9 @@
                     "examples": [
                         "eyJhbGciOiJSUzI1NiIsImtpZCI6IjBhYzNmMWQwNWExYjhlN2YifQ.eyJzdWIiOiIxMTAxNjk0ODQ0NzQzODYyNzYzMzQifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
                     ],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 }
             },
             "required": [
@@ -999,7 +1019,9 @@
                     "type": "string",
                     "format": "password",
                     "default": "",
-                    "x-sensitive": true
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
                 },
                 "expire": {
                     "description": "Token expiration date in ISO 8601 format.",
@@ -1311,7 +1333,9 @@
                     "format": "password",
                     "default": "",
                     "examples": ["446372"],
-                    "x-credential": true
+                    "x-appwrite": {
+                        "credential": true
+                    }
                 }
             },
             "required": ["$id", "$createdAt", "userId", "expire", "code"]

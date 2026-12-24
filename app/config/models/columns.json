@@ -27,7 +27,7 @@
                     "description": "Column status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
                     "type": "string",
                     "enum": ["available", "processing", "deleting", "stuck", "failed"],
-                    "x-enum-name": "ColumnStatus",
+                    "title": "ColumnStatus",
                     "default": "",
                     "examples": ["available"]
                 },

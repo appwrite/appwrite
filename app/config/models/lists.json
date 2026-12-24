@@ -886,7 +886,9 @@
         "authProviderList": {
             "title": "Auth Providers List",
             "type": "object",
-            "x-public": false,
+            "x-appwrite": {
+                "public": false
+            },
             "properties": {
                 "total": {
                     "description": "Total number of platforms that matched your query.",
@@ -1013,7 +1015,9 @@
         "metricList": {
             "title": "Metric List",
             "type": "object",
-            "x-public": false,
+            "x-appwrite": {
+                "public": false
+            },
             "properties": {
                 "total": {
                     "description": "Total number of metrics that matched your query.",
@@ -1161,7 +1165,9 @@
         "stageList": {
             "title": "Stages List",
             "type": "object",
-            "x-public": false,
+            "x-appwrite": {
+                "public": false
+            },
             "properties": {
                 "stages": {
                     "description": "List of stages.",

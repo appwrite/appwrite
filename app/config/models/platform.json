@@ -44,7 +44,9 @@
         "errorDev": {
             "title": "Error",
             "type": "object",
-            "x-public": false,
+            "x-appwrite": {
+                "public": false
+            },
             "properties": {
                 "message": {
                     "description": "Error message.",
@@ -776,7 +778,7 @@
                         "passkey",
                         "qr"
                     ],
-                    "x-enum-name": "ProjectAuthMethodId",
+                    "title": "ProjectAuthMethodId",
                     "default": "",
                     "examples": ["email-password"]
                 },
@@ -816,7 +818,7 @@
                         "messaging",
                         "advisor"
                     ],
-                    "x-enum-name": "ProjectServiceId",
+                    "title": "ProjectServiceId",
                     "default": "",
                     "examples": ["sites"]
                 },
@@ -837,7 +839,7 @@
                     "description": "Protocol ID.",
                     "type": "string",
                     "enum": ["rest", "graphql", "websocket"],
-                    "x-enum-name": "ProjectProtocolId",
+                    "title": "ProjectProtocolId",
                     "default": "",
                     "examples": ["graphql"]
                 },
@@ -1565,7 +1567,9 @@
                     "type": "string",
                     "default": "",
                     "examples": ["com.company.appname"],
-                    "x-hidden": true
+                    "x-appwrite": {
+                        "hidden": true
+                    }
                 },
                 "type": {
                     "enum": [
@@ -1908,7 +1912,7 @@
                     "description": "Service status. Possible values are: `pass`, `fail`",
                     "type": "string",
                     "enum": ["pass", "fail"],
-                    "x-enum-name": "HealthCheckStatus",
+                    "title": "HealthCheckStatus",
                     "default": "",
                     "examples": ["pass"]
                 }
@@ -4104,7 +4108,7 @@
                     "description": "Strength the review runs and is billed at: the repository's when it was queued. Possible values: basic, normal, expert.",
                     "type": "string",
                     "enum": ["basic", "normal", "expert"],
-                    "x-enum-name": "ReviewStrength",
+                    "title": "ReviewStrength",
                     "default": "normal",
                     "examples": ["normal"]
                 },
@@ -4903,7 +4907,7 @@
                     "description": "How hard pull requests are reviewed. Possible values: basic, normal, expert.",
                     "type": "string",
                     "enum": ["basic", "normal", "expert"],
-                    "x-enum-name": "ReviewStrength",
+                    "title": "ReviewStrength",
                     "default": "normal",
                     "examples": ["normal"]
                 }

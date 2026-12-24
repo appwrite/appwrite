@@ -35,7 +35,7 @@
                     "description": "Platform type. Possible values are: windows, apple, android, linux, web.",
                     "type": "string",
                     "enum": ["windows", "apple", "android", "linux", "web"],
-                    "x-enum-name": "PlatformType",
+                    "title": "PlatformType",
                     "default": "",
                     "examples": ["web"]
                 }

@@ -2066,13 +2066,17 @@
                     "description": "Resource logs. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
                     "type": "string",
                     "default": "",
-                    "x-sensitive": true
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
                 },
                 "errors": {
                     "description": "Resource errors. Includes the last 4,000 characters. This will return an empty string unless the response is returned using an API key or as part of a webhook payload.",
                     "type": "string",
                     "default": "",
-                    "x-sensitive": true
+                    "x-appwrite": {
+                        "sensitive": true
+                    }
                 },
                 "duration": {
                     "description": "Total time the resource(function/site) took to respond, in seconds.",
@@ -2085,7 +2089,9 @@
                     "type": ["string", "null"],
                     "format": "date-time",
                     "examples": ["2020-10-15T06:38:00.000+00:00"],
-                    "x-default-now": true
+                    "x-appwrite": {
+                        "defaultNow": true
+                    }
                 }
             },
             "required": [

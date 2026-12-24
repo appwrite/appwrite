@@ -27,7 +27,7 @@
                     "description": "Attribute status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
                     "type": "string",
                     "enum": ["available", "processing", "deleting", "stuck", "failed"],
-                    "x-enum-name": "AttributeStatus",
+                    "title": "AttributeStatus",
                     "default": "",
                     "examples": ["available"]
                 },

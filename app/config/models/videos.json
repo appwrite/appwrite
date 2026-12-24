@@ -154,7 +154,7 @@
                     "description": "Thumbnail timeline job status: one of `pending`, `started`, `ready`, `skipped` (source has no video track) or `error`.",
                     "type": "string",
                     "enum": ["pending", "started", "ready", "skipped", "error"],
-                    "x-enum-name": "VideoTimelineStatus",
+                    "title": "VideoTimelineStatus",
                     "default": "pending",
                     "examples": ["ready"]
                 },
@@ -227,7 +227,7 @@
                     "items": {
                         "type": "string",
                         "enum": ["hls", "dash", "cmaf"],
-                        "x-enum-name": "VideoOutput"
+                        "title": "VideoOutput"
                     },
                     "default": [],
                     "examples": [
@@ -271,7 +271,7 @@
                     "description": "Video encode codec: one of `h264`, `hevc`, or `vp9`.",
                     "type": "string",
                     "enum": ["h264", "hevc", "vp9"],
-                    "x-enum-name": "VideoCodecId",
+                    "title": "VideoCodecId",
                     "default": "h264",
                     "examples": ["h264"]
                 },
@@ -392,7 +392,7 @@
                     "description": "Transcoding status: one of `pending`, `started`, `ended`, `ready`, `error` or `aborted`.",
                     "type": "string",
                     "enum": ["pending", "started", "ended", "ready", "error", "aborted"],
-                    "x-enum-name": "VideoRenditionStatus",
+                    "title": "VideoRenditionStatus",
                     "default": "pending",
                     "examples": ["ready"]
                 },
@@ -414,7 +414,7 @@
                     "description": "Streaming output format: `hls`, `dash`, or `cmaf`.",
                     "type": "string",
                     "enum": ["hls", "dash", "cmaf"],
-                    "x-enum-name": "VideoOutput",
+                    "title": "VideoOutput",
                     "default": "hls",
                     "examples": ["hls"]
                 },
@@ -422,7 +422,7 @@
                     "description": "Video encode codec snapshotted from the profile at create time: one of `h264`, `hevc`, or `vp9`.",
                     "type": "string",
                     "enum": ["h264", "hevc", "vp9"],
-                    "x-enum-name": "VideoCodecId",
+                    "title": "VideoCodecId",
                     "default": "h264",
                     "examples": ["h264"]
                 },
@@ -531,7 +531,7 @@
                     "description": "Packaging status: one of `pending`, `started`, `ready`, `error` or `aborted`.",
                     "type": "string",
                     "enum": ["pending", "started", "ready", "error", "aborted"],
-                    "x-enum-name": "VideoCaptionStatus",
+                    "title": "VideoCaptionStatus",
                     "default": "pending",
                     "examples": ["ready"]
                 },

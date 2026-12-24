@@ -33,19 +33,10 @@ class Model
     ];
 
     /**
-     * JSON Schema keywords copied to a rule option. JSON Schema has no keyword for what `x-` describes.
+     * JSON Schema keywords that are also rule options. Options without a keyword are under `x-appwrite`,
+     * as they are in the generated specs.
      */
-    private const array KEYWORDS = [
-        'description' => 'description',
-        'default' => 'default',
-        'readOnly' => 'readOnly',
-        'x-credential' => 'credential',
-        'x-default-now' => 'defaultNow',
-        'x-filters' => 'filters',
-        'x-hidden' => 'hidden',
-        'x-omit-when-null' => 'omitWhenNull',
-        'x-sensitive' => 'sensitive',
-    ];
+    private const array KEYWORDS = ['description', 'default', 'readOnly'];
 
     /**
      * @var array<string, array<string, mixed>>|null
@@ -325,7 +316,7 @@ class Model
         $rules = [];
         $conditions = [];
         foreach (\get_object_vars($def->properties ?? new \stdClass()) as $key => $property) {
-            $isRule = isset($property->type) || isset($property->{'$ref'}) || isset($property->anyOf);
+            $isRule = isset($property->type) || isset($property->{'$ref'}) || isset($property->oneOf) || isset($property->anyOf);
             if ($isRule) {
                 $rules[$key] = self::decodeRule($property, isset($required[$key]));
             }
@@ -338,7 +329,7 @@ class Model
 
         $entry = [
             'name' => $def->title,
-            'public' => $def->{'x-public'} ?? true,
+            'public' => $def->{'x-appwrite'}->public ?? true,
             'any' => $def->additionalProperties ?? false,
             'none' => $def->type === 'null',
             'conditions' => $conditions,
@@ -356,10 +347,10 @@ class Model
      */
     private static function decodeRule(\stdClass $property, bool $required): array
     {
-        $rule = ['required' => $required];
-        foreach (self::KEYWORDS as $keyword => $option) {
+        $rule = ['required' => $required, ...\get_object_vars($property->{'x-appwrite'} ?? new \stdClass())];
+        foreach (self::KEYWORDS as $keyword) {
             if (\property_exists($property, $keyword)) {
-                $rule[$option] = self::decodeValue($property->{$keyword});
+                $rule[$keyword] = self::decodeValue($property->{$keyword});
             }
         }
         if (isset($property->examples)) {
@@ -379,8 +370,8 @@ class Model
         if (isset($value->enum)) {
             $rule['enum'] = \array_values(\array_filter($value->enum, static fn (mixed $item): bool => $item !== null));
         }
-        if (isset($value->{'x-enum-name'})) {
-            $rule['enumSDKName'] = $value->{'x-enum-name'};
+        if (isset($value->title)) {
+            $rule['enumSDKName'] = $value->title;
         }
 
         return $rule;
@@ -397,9 +388,10 @@ class Model
             return self::referencedType($value->{'$ref'});
         }
 
-        if (isset($value->anyOf)) {
+        $options = $value->oneOf ?? $value->anyOf ?? [];
+        if ($options !== []) {
             $types = [];
-            foreach ($value->anyOf as $option) {
+            foreach ($options as $option) {
                 if (isset($option->{'$ref'})) {
                     $types[] = self::referencedType($option->{'$ref'});
                 }
