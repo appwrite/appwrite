@@ -422,3 +422,109 @@ fn one_of(context: &mut Context, name: &str, switches: &[Switch]) -> Result<Swit
     let switch = switches.iter().find(|switch| switch.id == id).cloned();
     switch.ok_or_else(|| Error::invalid_param(name, &validator.description()))
 }
+
+pub(super) struct Disabled;
+
+impl Parameter for Disabled {
+    fn metadata(&self) -> Value {
+        Field::Disabled.metadata()
+    }
+}
+
+impl Input for Disabled {
+    type Output = bool;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(php::truthy(&context.required(name, &Boolean::default())?))
+    }
+}
+
+/// A switch that keeps its stored value when left out.
+pub(super) struct OptionalFlag;
+
+impl Parameter for OptionalFlag {
+    fn metadata(&self) -> Value {
+        Field::OptionalFlag.metadata()
+    }
+}
+
+impl Input for OptionalFlag {
+    type Output = Option<bool>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(context.optional(name, Value::Null, &Boolean::default())?.as_bool())
+    }
+}
+
+/// A required whole number, where null switches the limit off.
+pub(super) struct NullableSize(pub i64, pub i64);
+
+impl Parameter for NullableSize {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Range", "default":null, "nullable":true, "min":self.0, "max":self.1})
+    }
+}
+
+impl Input for NullableSize {
+    type Output = Option<i64>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.required(name, &Nullable(Range::new(self.0, self.1)))?;
+        Ok(Range::value(&value))
+    }
+}
+
+/// A whole number that keeps its stored value when left out.
+pub(super) struct OptionalSize(pub i64, pub i64);
+
+impl Parameter for OptionalSize {
+    fn metadata(&self) -> Value {
+        json!({"validator":"Range", "default":null, "optional":true, "min":self.0, "max":self.1})
+    }
+}
+
+impl Input for OptionalSize {
+    type Output = Option<i64>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Value::Null, &Range::new(self.0, self.1))?;
+        Ok(Range::value(&value))
+    }
+}
+
+/// Null keeps the stored list, an empty one clears it.
+pub(super) struct DenyList;
+
+impl Parameter for DenyList {
+    fn metadata(&self) -> Value {
+        Field::DenyList.metadata()
+    }
+}
+
+impl Input for DenyList {
+    type Output = Option<Vec<String>>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let list = ArrayList::new(Text::new(256), 100);
+        let value = context.optional(name, Value::Null, &Nullable(list))?;
+        let entries = value.as_array();
+        Ok(entries.map(|entries| entries.iter().filter_map(php::to_string).collect()))
+    }
+}
+
+/// The text is checked in the action. Empty unsets it.
+pub(super) struct RelyingParty;
+
+impl Parameter for RelyingParty {
+    fn metadata(&self) -> Value {
+        Field::RelyingParty.metadata()
+    }
+}
+
+impl Input for RelyingParty {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Text::with_min(253, 0))
+    }
+}

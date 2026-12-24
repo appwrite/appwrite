@@ -1,5 +1,5 @@
 use crate::http::project::inputs::{Enabled, Service};
-use crate::http::project::switch::switch;
+use crate::http::project::stored;
 use crate::http::project::*;
 use crate::model::Project;
 use crate::unported::project_format;
@@ -29,7 +29,10 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { service, enabled } = params;
 
-    let project = switch(ctx, "services", &service.key, enabled).await?;
+    let project = stored::change(ctx, "services", |entries| {
+        entries.set(service.key.as_str().into(), enabled.into());
+    })
+    .await?;
     ctx.event_param("serviceId", &service.id);
 
     Ok(ctx.ok(&Project::new(&project, ctx.switches(), ctx.render())))

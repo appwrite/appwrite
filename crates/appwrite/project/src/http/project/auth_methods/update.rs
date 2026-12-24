@@ -1,5 +1,5 @@
 use crate::http::project::inputs::{AuthMethod, Enabled};
-use crate::http::project::switch::switch;
+use crate::http::project::stored;
 use crate::http::project::*;
 use crate::model::Project;
 use crate::unported::project_format;
@@ -29,7 +29,10 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { method, enabled } = params;
 
-    let project = switch(ctx, "auths", &method.key, enabled).await?;
+    let project = stored::change(ctx, "auths", |entries| {
+        entries.set(method.key.as_str().into(), enabled.into());
+    })
+    .await?;
     ctx.event_param("methodId", &method.id);
 
     Ok(ctx.ok(&Project::new(&project, ctx.switches(), ctx.render())))
