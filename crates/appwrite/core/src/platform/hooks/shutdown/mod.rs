@@ -331,7 +331,8 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 
 impl Job {
     /// Runs onboarding and the cache write, then the rest in a background
-    /// task; `response_size` is the bytes sent (`getSize()`).
+    /// task a stopping process waits for ([`crate::jobs`]); `response_size`
+    /// is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
         // A shadow process schedules nothing: a dry run's job is recorded ([`Job::capture`]).
         if self.state.is_shadow() {
@@ -345,7 +346,8 @@ impl Job {
             // (an overwrite's) must not be undone by a write still pending.
             self.cache_write().await;
         }
-        utopia_async::spawn(self.run());
+        let jobs = self.state.jobs.clone();
+        jobs.spawn(self.run());
     }
 
     /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is

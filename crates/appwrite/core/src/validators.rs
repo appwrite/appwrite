@@ -19,14 +19,44 @@ pub struct CustomId;
 
 impl Validator for CustomId {
     fn description(&self) -> String {
-        Key::new(false, MAX_UID).description()
+        ProjectCustomId(MAX_UID).description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        ProjectCustomId(MAX_UID).is_valid(value)
+    }
+}
+
+/// `CustomId(false, $dbForProject->getMaxUidLength())`: a [`CustomId`] as long as the project's
+/// database allows.
+#[derive(Debug, Clone, Copy)]
+pub struct ProjectCustomId(pub i64);
+
+impl Validator for ProjectCustomId {
+    fn description(&self) -> String {
+        Key::new(false, self.0).description()
     }
 
     fn is_valid(&self, value: &Value) -> bool {
         match value {
-            Value::String(s) => s == "unique()" || Key::new(false, MAX_UID).accepts(s.as_bytes()),
+            Value::String(s) => s == "unique()" || Key::new(false, self.0).accepts(s.as_bytes()),
             _ => false,
         }
+    }
+}
+
+/// `RoleId`: a [`CustomId`] a role can name, as a user's and a team's must. A role leaves out the
+/// identifier `0`, which PHP takes as empty.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RoleId;
+
+impl Validator for RoleId {
+    fn description(&self) -> String {
+        CustomId.description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value != "0" && CustomId.is_valid(value)
     }
 }
 
@@ -354,6 +384,10 @@ mod tests {
         assert!(CustomId.is_valid(&json!("unique()")));
         assert!(CustomId.is_valid(&json!("user1")));
         assert!(!CustomId.is_valid(&json!("_x")));
+        assert!(CustomId.is_valid(&json!("0")));
+        for (id, valid) in [("0", false), ("", false), ("_x", false), ("00", true), ("0a", true), ("unique()", true)] {
+            assert_eq!(RoleId.is_valid(&json!(id)), valid, "{id}");
+        }
         assert!(KeywordId("recent()").is_valid(&json!("recent()")));
         assert_eq!(
             KeywordId("recent()").description(),

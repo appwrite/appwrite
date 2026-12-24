@@ -22,7 +22,6 @@ use Appwrite\Platform\Modules\Project;
 use Appwrite\Platform\Modules\Projects;
 use Appwrite\Platform\Modules\Proxy;
 use Appwrite\Platform\Modules\Reviews;
-use Appwrite\Platform\Modules\S3;
 use Appwrite\Platform\Modules\Sites;
 use Appwrite\Platform\Modules\Tokens;
 use Appwrite\Platform\Modules\Usage;
@@ -50,7 +49,6 @@ class Appwrite extends Platform
         $this->addModule(new Sites\Module());
         $this->addModule(new Console\Module());
         $this->addModule(new Proxy\Module());
-        $this->addModule(new S3\Module());
         $this->addModule(new Tokens\Module());
         $this->addModule(new Usage\Module());
         $this->addModule(new VCS\Module());

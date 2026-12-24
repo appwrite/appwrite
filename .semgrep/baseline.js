@@ -3,6 +3,7 @@
 //
 //   node .semgrep/baseline.js check semgrep.json    # summary; exits 1 on any new ERROR
 //   node .semgrep/baseline.js update semgrep.json   # rewrite .semgrep/baseline.json from a full scan
+//   node .semgrep/baseline.js sarif semgrep.json semgrep.sarif   # drop baselined findings from the SARIF
 
 const fs = require('fs');
 const nodePath = require('path');
@@ -125,16 +126,51 @@ function check(path, root = process.cwd()) {
     return errors > 0 ? 1 : 0;
 }
 
+function positionOf(rule, path, start, end) {
+    return [rule, path, start?.line, start?.col, end?.line, end?.col].join('\u0000');
+}
+
+// Code scanning opens an alert for every SARIF result, so known findings are removed before the upload.
+function sarif(path, sarifPath, root = process.cwd()) {
+    const { known } = partition(readResults(path), load(), root);
+    const positions = new Set(known.map((result) => positionOf(result.check_id, result.path, result.start, result.end)));
+    const data = JSON.parse(fs.readFileSync(sarifPath, 'utf8'));
+    let dropped = 0;
+    for (const run of data.runs || []) {
+        const results = run.results || [];
+        run.results = results.filter((result) => {
+            const location = result.locations?.[0]?.physicalLocation;
+            const region = location?.region;
+            return !positions.has(positionOf(
+                result.ruleId,
+                location?.artifactLocation?.uri,
+                { line: region?.startLine, col: region?.startColumn },
+                { line: region?.endLine, col: region?.endColumn },
+            ));
+        });
+        dropped += results.length - run.results.length;
+    }
+    if (dropped !== known.length) {
+        console.error(`Matched ${dropped} of ${known.length} baselined findings in ${sarifPath}.`);
+        return 1;
+    }
+    fs.writeFileSync(sarifPath, JSON.stringify(data));
+    console.log(`Dropped ${dropped} baselined findings from ${sarifPath}.`);
+    return 0;
+}
+
 module.exports = { load, partition, ruleOf, BASELINE };
 
 if (require.main === module) {
-    const [command, path = 'semgrep.json'] = process.argv.slice(2);
+    const [command, path = 'semgrep.json', sarifPath = 'semgrep.sarif'] = process.argv.slice(2);
     if (command === 'check') {
         process.exitCode = check(path);
     } else if (command === 'update') {
         update(path);
+    } else if (command === 'sarif') {
+        process.exitCode = sarif(path, sarifPath);
     } else {
-        console.error('Usage: node .semgrep/baseline.js <check|update> [semgrep.json]');
+        console.error('Usage: node .semgrep/baseline.js <check|update|sarif> [semgrep.json] [semgrep.sarif]');
         process.exitCode = 2;
     }
 }

@@ -36,6 +36,7 @@ services:
       appwrite:
         ipv4_address: 172.16.238.250
       browser:
+      fixtures:
     entrypoint:
       - php
       - -e
@@ -760,6 +761,7 @@ services:
         || PathPrefix(`/v1/console/templates/email/`)
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
+        || PathPrefix(`/v1/s3`)
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule

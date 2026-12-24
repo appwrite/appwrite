@@ -13,7 +13,7 @@ pub const ROUTE: Route = route!(
     name: "deleteProvider",
     scopes: PROVIDERS_WRITE,
     event: "providers.[providerId].delete",
-    audit: ("provider.delete", "provider/{request.$providerId}"),
+    audit: ("provider.delete", "provider/{request.providerId}"),
     resource: "providers",
     summary: "Delete provider",
     description: "/docs/references/messaging/delete-provider.md",

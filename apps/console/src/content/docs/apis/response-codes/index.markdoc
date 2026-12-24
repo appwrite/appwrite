@@ -201,6 +201,8 @@ Errors found when using Appwrite Functions.
 | 404  | repository_not_found | Repository with the requested ID could not be found. Check to see if the ID is correct, or create the repository. |
 | 404  | function_not_found | Function with the requested ID could not be found. |
 | 404  | function_runtime_unsupported | The requested runtime is either inactive or unsupported. Please check the value of the `_APP_FUNCTIONS_RUNTIMES` environment variable. |
+| 400  | function_runtime_deprecated | The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites. |
+| 400  | function_runtime_frozen | The runtime version has reached its end of life and is frozen, so new builds on it are refused. Switch the function or site to a supported version to build again. |
 | 404  | function_runtime_unsupported | Entrypoint for your Appwrite Function is missing. Please specify it when making deployment or update the entrypoint under your function's "Settings" > "Configuration" > "Entrypoint". |
 | 404  | build_not_found | Build with the requested ID could not be found. |
 | 404  | deployment_not_found | Deployment with the requested ID could not be found. |

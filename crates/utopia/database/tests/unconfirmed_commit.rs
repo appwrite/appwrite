@@ -1,7 +1,8 @@
 //! A commit whose result is unknown is reported instead of repeated: a proxy
 //! between the adapter and the server ends the connection once the server has
 //! answered COMMIT. A commit the server refuses for a deadlock runs again, and so does one
-//! that was never sent.
+//! that was never sent. A document created alone is returned with the sequence its insert drew,
+//! also when nothing can be read after the commit.
 //!
 //! Needs the servers `sql_find` uses; one that is not up skips its test, except in CI's
 //! `database-crate` job.
@@ -14,7 +15,10 @@ use std::sync::{Arc, Mutex};
 
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
-use utopia_database::{Attribute, Authorization, Collection, Database, Document, Kind, Value};
+use utopia_database::database::Hook;
+use utopia_database::hook::Permissions;
+use utopia_database::value::list;
+use utopia_database::{Attribute, Authorization, Collection, Database, Document, Kind, Permission, Role, Value};
 
 /// What the proxy does with the next COMMIT.
 const FORWARD: u8 = 0;
@@ -24,6 +28,9 @@ const CUT: u8 = 1;
 const DEADLOCK: u8 = 2;
 /// Ends the connection at the next SELECT instead, without handing it on.
 const LOSE: u8 = 3;
+/// Hands it on, and from then on ends a connection at any SELECT ([`SILENT`]).
+const COMMIT_THEN_SILENT: u8 = 4;
+const SILENT: u8 = 5;
 
 struct Proxy {
     port: u16,
@@ -56,11 +63,16 @@ fn relay(engine: Engine, client: TcpStream, server: TcpStream, next: Arc<AtomicU
         while let Ok(length @ 1..) = from.read(&mut buffer) {
             let mut sent = &buffer[..length];
             let reads = sent.windows(6).any(|bytes| bytes == b"SELECT");
-            if reads && next.compare_exchange(LOSE, FORWARD, SeqCst, SeqCst).is_ok() {
+            let silent = next.load(SeqCst) == SILENT;
+            if reads && (silent || next.compare_exchange(LOSE, FORWARD, SeqCst, SeqCst).is_ok()) {
                 break;
             }
             if sent.windows(6).any(|bytes| bytes == b"COMMIT") {
-                let action = next.swap(FORWARD, SeqCst);
+                let mut action = next.swap(FORWARD, SeqCst);
+                if action == COMMIT_THEN_SILENT {
+                    next.store(SILENT, SeqCst);
+                    action = FORWARD;
+                }
                 pending.store(action, SeqCst);
                 if action == DEADLOCK {
                     sent = match engine {
@@ -196,6 +208,54 @@ async fn check(engine: Engine, server: u16) {
     assert_eq!(count(&database).await, Value::Int(4), "{engine:?}");
 
     direct.delete(Some(&name)).await.unwrap();
+}
+
+async fn create(database: &Database, id: &str) -> utopia_database::Result<Document> {
+    let mut created = Vec::new();
+    let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+        created.push(document);
+        Ok(())
+    };
+    let readers = ["one", "two"].map(|user| Value::from(Permission::read(&Role::user(user, "")).as_str()));
+    let document = Document::from_pairs([("$id", Value::from(id)), ("$permissions", list(readers))])?;
+    database.create_documents("notes", vec![document], 1, Some(&mut collect)).await?;
+    Ok(created.remove(0))
+}
+
+async fn check_sequence(engine: Engine, server: u16) {
+    let name = format!("created_sequence_{engine:?}").to_lowercase();
+    let Some(direct) = open(engine, server, &name).await else { return };
+    let _ = direct.delete(Some(&name)).await;
+    direct.create(None).await.unwrap();
+    let notes = Collection::create("notes", "notes", vec![], vec![], None, true, Default::default());
+    direct.create_collection(notes.unwrap()).await.unwrap();
+
+    let proxy = Proxy::to(engine, server);
+    let database = open(engine, proxy.port, &name).await.unwrap();
+    database.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
+    database.get_collection("notes").await.unwrap();
+
+    for (id, action) in [("retried", DEADLOCK), ("unread", COMMIT_THEN_SILENT)] {
+        proxy.next.store(action, SeqCst);
+        let created = create(&database, id).await;
+        proxy.next.store(FORWARD, SeqCst);
+        let created = created.unwrap_or_else(|error| panic!("{engine:?} {id}: {error:?}"));
+        let stored = direct.get_document("notes", id, Vec::new(), false).await.unwrap();
+        let (created, stored) = (created.sequence().unwrap(), stored.sequence().unwrap());
+        assert!(created.strict_eq(stored), "{engine:?} {id}: {created:?} for {stored:?}");
+    }
+
+    direct.delete(Some(&name)).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn a_created_document_has_the_sequence_of_its_insert_on_mysql() {
+    check_sequence(Engine::MySql, 16307).await;
+}
+
+#[utopia_async::test]
+async fn a_created_document_has_the_sequence_of_its_insert_on_mariadb() {
+    check_sequence(Engine::MariaDb, 16306).await;
 }
 
 #[utopia_async::test]
