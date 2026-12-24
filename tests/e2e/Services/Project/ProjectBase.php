@@ -4412,6 +4412,45 @@ trait ProjectBase
         }
     }
 
+    public function testSecretRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        $phone = $this->uniquePhoneNumber();
+        foreach ([
+            ['/project/keys', 'keys', '$id', ['keyId' => Id::unique(), 'name' => 'Routes', 'scopes' => ['users.read']], ['name' => 'Routes updated', 'scopes' => ['users.read']]],
+            ['/project/variables', 'variables', '$id', ['variableId' => Id::unique(), 'key' => 'ROUTES', 'value' => 'first'], ['key' => 'ROUTES', 'value' => 'second']],
+            ['/project/mock-phones', 'mockNumbers', 'number', ['number' => $phone, 'otp' => '123456'], ['otp' => '654321']],
+        ] as [$path, $list, $idAttribute, $create, $update]) {
+            $created = $client->call(Client::METHOD_POST, $path, $headers, $create);
+            $this->assertSame(201, $created['headers']['status-code'], $path);
+            $id = $created['body'][$idAttribute];
+
+            $updated = $client->call(Client::METHOD_PUT, $path . '/' . $id, $headers, $update);
+            $this->assertSame(200, $updated['headers']['status-code'], $path);
+
+            $read = $client->call(Client::METHOD_GET, $path . '/' . $id, $headers);
+            $this->assertSame(200, $read['headers']['status-code'], $path);
+
+            $all = $client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $all['headers']['status-code'], $path);
+            $this->assertContains($id, \array_column($all['body'][$list], $idAttribute), $path);
+
+            $deleted = $client->call(Client::METHOD_DELETE, $path . '/' . $id, $headers);
+            $this->assertSame(204, $deleted['headers']['status-code'], $path);
+        }
+
+        $ephemeral = $client->call(Client::METHOD_POST, '/project/keys/ephemeral', $headers, [
+            'scopes' => ['users.read'],
+            'duration' => 900,
+        ]);
+        $this->assertSame(201, $ephemeral['headers']['status-code']);
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
