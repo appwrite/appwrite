@@ -1,4 +1,2 @@
 # Some are UTF-16, or about line breaks.
 tests/attacks/* -text
-# Strings of other projects, one a line.
-tests/suites/*.json -text linguist-generated

@@ -1,15 +1,14 @@
-//! What the test suites of other sanitizers put into them, put into this one.
+//! What the test suites of other sanitizers and HTML parsers put into them, put into this one.
 //!
-//! Each file of `suites/` holds the strings one suite feeds its library. `suites/README.md` says
-//! where they are from. Most are HTML, or only CSS or an address, so each becomes every document it
-//! could reach a drawing as.
+//! `suites.json` holds the strings of theirs that take our code or its judge somewhere no other does,
+//! out of 29,488. `suites.txt` says whose they are. Most are HTML, or only CSS or an address, so each
+//! becomes every document it could reach a drawing as.
 
 mod oracle;
 
 use std::cell::RefCell;
-use std::fs;
+use std::collections::HashMap;
 use std::panic::catch_unwind;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use html5ever::driver::ParseOpts;
@@ -18,12 +17,11 @@ use html5ever::{QualName, local_name, ns, parse_fragment};
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use utopia_svg::Sanitizer;
 
-/// Judges what the suite `name` holds, and that not all of it is refused.
-fn run(name: &str) {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/suites").join(name).with_extension("json");
-    let payloads: Vec<String> = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+#[test]
+fn nothing_of_other_suites_gets_through() {
+    let suites: HashMap<String, Vec<String>> = serde_json::from_str(include_str!("suites.json")).unwrap();
     let mut accepted = 0;
-    for payload in &payloads {
+    for (suite, payload) in suites.iter().flat_map(|(suite, payloads)| payloads.iter().map(move |p| (suite, p))) {
         for svg in documents(payload) {
             let result = catch_unwind(|| {
                 if let Ok(clean) = Sanitizer::new().links(true).stylesheets(false).sanitize(svg.as_bytes()) {
@@ -31,10 +29,10 @@ fn run(name: &str) {
                 }
                 oracle::judge(svg.as_bytes()).is_ok()
             });
-            accepted += usize::from(result.unwrap_or_else(|_| panic!("{name}: {svg:?} from {payload:?}")));
+            accepted += usize::from(result.unwrap_or_else(|_| panic!("{suite}: {svg:?} from {payload:?}")));
         }
     }
-    assert!(accepted > payloads.len() * 2, "only {accepted} documents of {} payloads were accepted", payloads.len());
+    assert!(accepted > 1000, "only {accepted} documents were accepted");
 }
 
 /// Every document `payload` could be in.
@@ -127,42 +125,4 @@ fn escape(text: &str) -> String {
         }
     }
     out
-}
-
-macro_rules! suites {
-    ($($test:ident: $name:literal,)*) => {
-        $(#[test]
-        fn $test() {
-            run($name);
-        })*
-
-        #[test]
-        fn every_suite_is_run() {
-            let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/suites");
-            let files = fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().path());
-            let suites = files.filter(|path| path.extension().is_some_and(|extension| extension == "json")).count();
-            assert_eq!(suites, [$($name),*].len());
-        }
-    };
-}
-
-suites! {
-    ammonia: "ammonia",
-    bleach: "bleach",
-    bluemonday: "bluemonday",
-    dom_sanitizer: "dom-sanitizer",
-    dompurify: "dompurify",
-    html5lib_tests: "html5lib-tests",
-    htmlsanitizer: "htmlsanitizer",
-    java_html_sanitizer: "java-html-sanitizer",
-    jsoup: "jsoup",
-    loofah: "loofah",
-    lxml_html_clean: "lxml-html-clean",
-    nh3: "nh3",
-    php_svg_optimizer: "php-svg-optimizer",
-    rails_html_sanitizer: "rails-html-sanitizer",
-    sanitize_html: "sanitize-html",
-    sanitize: "sanitize",
-    svg_hush: "svg-hush",
-    wpt: "wpt",
 }
