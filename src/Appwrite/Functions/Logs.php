@@ -2,8 +2,27 @@
 
 namespace Appwrite\Functions;
 
+use Utopia\Database\Document;
+
 final class Logs
 {
+    /**
+     * The execution as its log entry is queued, with every text valid UTF-8.
+     *
+     * @return array<string, mixed>
+     */
+    public static function entry(Document $execution): array
+    {
+        $entry = $execution->getArrayCopy();
+        \array_walk_recursive($entry, static function (mixed &$value): void {
+            if (\is_string($value)) {
+                $value = self::scrub($value);
+            }
+        });
+
+        return $entry;
+    }
+
     /**
      * Logs are text, but a function can write any bytes. Invalid ones are replaced, then the
      * last characters within the limit are kept behind a warning. Anything but text is left out.
@@ -14,11 +33,7 @@ final class Logs
             return '';
         }
 
-        $substitute = \mb_substitute_character();
-        \mb_substitute_character(0xFFFD);
-        $text = \mb_scrub($text, 'UTF-8');
-        \mb_substitute_character($substitute);
-
+        $text = self::scrub($text);
         if (\strlen($text) <= $limit) {
             return $text;
         }
@@ -31,5 +46,18 @@ final class Logs
         }
 
         return $warning . \substr($text, $start);
+    }
+
+    /**
+     * Each invalid part becomes U+FFFD, as in the Rust port.
+     */
+    private static function scrub(string $text): string
+    {
+        $substitute = \mb_substitute_character();
+        \mb_substitute_character(0xFFFD);
+        $text = \mb_scrub($text, 'UTF-8');
+        \mb_substitute_character($substitute);
+
+        return $text;
     }
 }

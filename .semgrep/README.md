@@ -4,7 +4,7 @@ In-repo Semgrep rules for Appwrite PHP coding standards: route declarations (sco
 
 These run in CI (`Checks / Rules` in `.github/workflows/ci.yml`, and the scheduled `Scan Rules` job in `.github/workflows/security-scan.yml`). They do not replace PHPStan or Trivy.
 
-CI fails on **new ERROR** findings only. New WARNING findings are review signal: they are posted as a single sticky PR comment (`<!-- semgrep-rules-comment -->`) that is updated in place on each run. Findings already recorded in [`baseline.json`](baseline.json) neither fail the job nor appear in detail on the comment. Every finding, baselined or not, is still written to SARIF.
+CI fails on **new ERROR** findings only. New WARNING findings are review signal: they are posted as a single sticky PR comment (`<!-- semgrep-rules-comment -->`) that is updated in place on each run. Findings already recorded in [`baseline.json`](baseline.json) neither fail the job nor appear in detail on the comment. Baselined findings are also removed from the SARIF before it is uploaded (`node .semgrep/baseline.js sarif semgrep.json semgrep.sarif`), so code scanning opens alerts only for findings outside the baseline.
 
 Rules are written as classes with allowlists, not per-file lists. When a class would flood the current tree it ships as WARNING with the existing sites in the baseline, rather than path-excluding the offending files.
 

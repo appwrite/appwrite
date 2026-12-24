@@ -132,7 +132,7 @@ pub(crate) async fn delete(
         delete,
         |_| None,
         Some(document.id()),
-        |_| {},
+        |_, _| {},
     )
     .await;
     databases_db.remove_hook(&hook);

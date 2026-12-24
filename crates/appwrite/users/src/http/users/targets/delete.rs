@@ -30,7 +30,7 @@ pub const ROUTE: Route = route!(
     params: Params,
     responses: &[(204, "none")],
     event: "users.[userId].targets.[targetId].delete",
-    audit: audit("target.delete", "target/{request.$targetId}"),
+    audit: audit("target.delete", "target/{request.targetId}"),
     dry_run: true,
     serve: Rust(action)
 );
