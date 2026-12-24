@@ -54,12 +54,6 @@ pub(super) enum Field {
     OptionalFlag,
     RelyingParty,
     DenyList,
-    History,
-    PasswordLength,
-    Rotation,
-    SessionDuration,
-    SessionLimit,
-    UserLimit,
     Disabled,
     Codec,
     MethodId,
@@ -182,12 +176,6 @@ impl Parameter for Field {
             Self::DenyList => {
                 json!({"validator":"Text","default":null,"optional":true,"nullable":true,"arrayMax":100,"max":256})
             }
-            Self::History => json!({"validator":"Range","default":null,"nullable":true,"min":1,"max":20}),
-            Self::PasswordLength => json!({"validator":"Range","default":null,"optional":true,"min":8,"max":256}),
-            Self::Rotation => json!({"validator":"Range","default":null,"optional":true,"min":86400,"max":315360000}),
-            Self::SessionDuration => json!({"validator":"Range","default":null,"min":60,"max":31536000}),
-            Self::SessionLimit => json!({"validator":"Range","default":null,"min":1,"max":100}),
-            Self::UserLimit => json!({"validator":"Range","default":null,"nullable":true,"min":0,"max":10000}),
             Self::Disabled => json!({"validator":"Boolean","default":false,"loose":false}),
             Self::Codec => {
                 json!({"validator":"WhiteList","default":"h264","optional":true,"values":["h264","hevc","vp9"],"strict":true,"enum":{"name":"VideoCodecId"}})
