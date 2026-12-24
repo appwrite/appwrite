@@ -420,7 +420,7 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
 $container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
 
 
-$container->set('locks', fn (Group $pools) => Locks::using($pools), ['pools']);
+$container->set('locks', fn (Group $pools) => new Locks($pools), ['pools']);
 
 $container->set('uploads', fn (Group $pools) => new Uploads(fn (callable $callback): mixed => $pools->get('lock')->use($callback)), ['pools']);
 

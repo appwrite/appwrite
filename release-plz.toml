@@ -164,3 +164,7 @@ git_tag_name = "rs/user-agent/{{ version }}"
 [[package]]
 name = "utopia-validators"
 git_tag_name = "rs/validators/{{ version }}"
+
+[[package]]
+name = "utopia-vcs"
+git_tag_name = "rs/vcs/{{ version }}"

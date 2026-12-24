@@ -12,12 +12,14 @@ use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Locking\Locks;
 use Appwrite\Platform\Modules\Functions\Workers\Jobs;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Vcs\Factory as VcsFactory;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Locking\FakeLocks;
 use Tests\Unit\Usage\CapturingPublisher;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -73,12 +75,7 @@ final class JobsTest extends TestCase
     public function testCallbackForDeletedProjectIsAcknowledged(string $callback, array $data): void
     {
         $dbForPlatform = $this->database('_console', []);
-        $locked = 0;
-        $locks = function (string $key, int $ttl, callable $apply) use (&$locked): mixed {
-            $locked++;
-
-            return $apply();
-        };
+        $locks = new FakeLocks();
         $deviceForBuilds = $this->createMock(Device::class);
         $deviceForBuilds->method('getType')->willReturn(DeviceType::S3);
         $deviceForBuilds->expects($this->never())->method('deletePath');
@@ -95,7 +92,7 @@ final class JobsTest extends TestCase
             realtime: $realtime,
         );
 
-        $this->assertSame(0, $locked);
+        $this->assertSame(0, $locks->taken);
         $this->assertSame('gone', $this->span->get('project.id'));
         $this->assertSame('dep-1', $this->span->get('deployment.id'));
         $this->assertSame('deleted', $this->span->get('skipped'));
@@ -136,7 +133,7 @@ final class JobsTest extends TestCase
             dbForProject: $dbForProject,
             dbForPlatform: $this->database('_console', []),
             deviceForBuilds: $deviceForBuilds,
-            locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+            locks: new FakeLocks(),
             realtime: $realtime,
         );
 
@@ -194,7 +191,7 @@ final class JobsTest extends TestCase
                     dbForProject: $dbForProject,
                     dbForPlatform: $this->database('_console', []),
                     deviceForBuilds: $deviceForBuilds,
-                    locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+                    locks: new FakeLocks(),
                     realtime: $this->createStub(Realtime::class),
                 );
             } catch (PermanentFailure) {
@@ -237,7 +234,7 @@ final class JobsTest extends TestCase
                 dbForProject: $dbForProject,
                 dbForPlatform: $this->database('_console', []),
                 deviceForBuilds: $deviceForBuilds,
-                locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+                locks: new FakeLocks(),
                 realtime: $this->createStub(Realtime::class),
                 publisherForUsage: new UsagePublisher($publisher, new Queue('v1-usage')),
                 usage: new UsageContext(),
@@ -315,7 +312,7 @@ final class JobsTest extends TestCase
         Database $dbForProject,
         Database $dbForPlatform,
         Device $deviceForBuilds,
-        callable $locks,
+        Locks $locks,
         Realtime $realtime,
         ?UsagePublisher $publisherForUsage = null,
         ?UsageContext $usage = null,

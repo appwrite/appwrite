@@ -11,6 +11,7 @@ use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
 use Appwrite\Platform\Tasks\Schedule;
 use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine as Co;
+use Tests\Unit\Locking\FakeLocks;
 use Utopia\Database\Database;
 use Utopia\Pools\Group;
 use Utopia\Telemetry\Adapter\None as NoTelemetry;
@@ -43,7 +44,7 @@ final class ScheduleTest extends TestCase
                 $this->createStub(Database::class),
                 fn (): Database => $this->createStub(Database::class),
                 new NoTelemetry(),
-                fn (): array => [],
+                new FakeLocks(),
                 $this->createStub(DeletePublisher::class),
                 $this->createStub(Group::class),
                 $this->createStub(AlertPublisher::class),
