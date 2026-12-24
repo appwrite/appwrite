@@ -9,8 +9,8 @@ use std::sync::Arc;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks, Platform};
 use serde_json::json;
 use support::{
-    Commands, Log, exhausted_redis, fake_redis, platform_with, pools, refused, remove_databases, seed, send_json,
-    stack, user,
+    Commands, Log, exhausted_redis, fake_redis, get, platform_with, pools, refused, remove_databases, seed, send_json,
+    session, stack, user,
 };
 use utopia_cache::Memory;
 use utopia_database::Value;
@@ -71,6 +71,13 @@ async fn a_labelled_route_logs_what_it_refuses() {
         assert!(!logged.to_lowercase().contains("private"), "{logged}");
     }
     remove_databases("refusals");
+}
+
+/// The line of a sign-in whose stored password cannot be checked.
+fn broken_as(kind: &str, check: &str) -> String {
+    format!(
+        "method=\"POST\" route=\"/v1/account/sessions/email\" project=\"p1\" request_mode=\"default\" status=500 error=\"general_unknown\" password_kind=\"{kind}\" password_check=\"{check}\""
+    )
 }
 
 #[utopia_async::test]
@@ -139,7 +146,7 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
         );
     }
 
-    // A check that fails refuses like a wrong password, and the log says so.
+    // A check that fails is a server error, and the log says so.
     let fields = [
         ("email", Value::from("broken@example.com")),
         ("password", Value::from("private")),
@@ -150,8 +157,8 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
     ];
     user(&stack.db, "broken", &fields).await;
     let (answer, logged) = sign_in("broken", "password123").await;
-    assert_eq!(refused(&answer), (401, "user_invalid_credentials"));
-    assert_eq!(lines(&logged, "request refused "), [format!("{} password_check=\"failed\"", refused_as("sha"))]);
+    assert_eq!(refused(&answer), (500, "general_unknown"));
+    assert_eq!(lines(&logged, "request refused "), [broken_as("sha", "failed")]);
     assert!(!logged.contains("private"), "{logged}");
 
     user(&stack.db, "none", &[("email", Value::from("none@example.com")), ("status", Value::Bool(true))]).await;
@@ -165,34 +172,65 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
 }
 
 #[utopia_async::test]
-async fn a_refused_password_that_is_not_there_or_does_not_decrypt_is_logged_apart() {
+async fn a_stored_password_that_cannot_be_checked_is_a_server_error_where_one_is_checked() {
     let (log, _guard) = Log::capture();
     let stack = stack("password_unread", "{}").await;
-    // Stored before the attribute is encrypted, so this password does not decrypt.
-    for (id, stored) in [("missing", Value::Null), ("unreadable", Value::from("private"))] {
+    let encrypted = |tag: &str, version: &str| {
+        let fields = json!({"data": "cHJpdmF0ZQ==", "method": "aes-128-gcm", "iv": "303132333435363738396162", "tag": tag, "version": version});
+        Value::from(fields.to_string().as_str())
+    };
+    let tag = "00".repeat(16);
+    let refusal = (401, "user_invalid_credentials");
+    let failure = (500, "general_unknown");
+    let cases = [
+        ("missing", Value::Null, "missing", failure),
+        ("plain", Value::from("private"), "unreadable", failure),
+        ("empty", Value::from(""), "unreadable", failure),
+        ("altered", encrypted(&tag, "1"), "unreadable", refusal),
+        ("unknown", encrypted(&tag, "9"), "unreadable", refusal),
+    ];
+    // Stored before the attribute is encrypted, so each is stored as it is here.
+    for (id, stored, ..) in &cases {
         let fields = [
             ("email", Value::from(format!("{id}@example.com").as_str())),
-            ("password", stored),
+            ("password", stored.clone()),
             ("hash", Value::from("argon2")),
             ("passwordUpdate", Value::from("2024-01-01T00:00:00.000+00:00")),
             ("status", Value::Bool(true)),
         ];
-        user(&stack.db, id, &fields).await;
+        let sequence = user(&stack.db, id, &fields).await;
+        let signed_in = session(&format!("s-{id}"), id, &sequence, &[]);
+        stack.db.create_document("sessions", signed_in).await.unwrap();
     }
-    let encrypted = utopia_database::attribute::Update { filters: Some(vec!["encrypt".into()]), ..Default::default() };
-    stack.db.update_attribute("users", "password", encrypted).await.unwrap();
+    let filter = utopia_database::attribute::Update { filters: Some(vec!["encrypt".into()]), ..Default::default() };
+    stack.db.update_attribute("users", "password", filter).await.unwrap();
 
-    for id in ["missing", "unreadable"] {
+    for (id, _, check, expected) in cases {
         log.take();
-        let body = json!({"email": format!("{id}@example.com"), "password": "password123"});
+        let email = format!("{id}@example.com");
+        let body = json!({"email": email, "password": "password123"});
         let answer = stack.send("POST", "/v1/account/sessions/email", &[], body).await;
         let logged = log.take();
-        assert_eq!(refused(&answer), (401, "user_invalid_credentials"), "{id}");
-        let expected = format!(
-            "method=\"POST\" route=\"/v1/account/sessions/email\" project=\"p1\" request_mode=\"default\" status=401 error=\"user_invalid_credentials\" password_kind=\"argon2\" password_check=\"{id}\""
-        );
-        assert_eq!(lines(&logged, "request refused "), [expected]);
-        assert!(!logged.contains("private"), "{logged}");
+        assert_eq!(refused(&answer), expected, "{id}");
+        let line = match expected.0 {
+            500 => broken_as("argon2", check),
+            _ => broken_as("argon2", check)
+                .replace("status=500 error=\"general_unknown\"", "status=401 error=\"user_invalid_credentials\""),
+        };
+        assert_eq!(lines(&logged, "request refused "), [line], "{id}");
+
+        let cookie = format!("a_session_p1={}", appwrite_core::auth::proofs::session_store(id, "secret").unwrap());
+        let me = [("cookie", cookie.as_str())];
+        for (route, body) in [
+            ("/v1/account/password", json!({"password": "battery staple", "oldPassword": "password123"})),
+            ("/v1/account/email", json!({"email": format!("new-{email}"), "password": "password123"})),
+            ("/v1/account/phone", json!({"phone": "+15550000009", "password": "password123"})),
+        ] {
+            assert_eq!(refused(&stack.send("PATCH", route, &me, body).await), expected, "{id} {route}");
+        }
+        assert_eq!(get(&stack.platform, "/v1/account", &me).await.status, 200, "{id}: the account still reads");
+        let logged = logged + &log.take();
+        assert!(!logged.contains("private") && !logged.contains("cHJpdmF0ZQ"), "{logged}");
     }
     remove_databases("password_unread");
 }
