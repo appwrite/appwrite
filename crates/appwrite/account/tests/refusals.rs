@@ -9,8 +9,8 @@ use std::sync::Arc;
 use appwrite_core::platform::{BoxFuture, Context, DefaultHooks, Hooks, Platform};
 use serde_json::json;
 use support::{
-    Commands, Log, exhausted_redis, fake_redis, get, platform_with, pools, refused, remove_databases, seed, send_json,
-    session, stack, user,
+    Answer, Commands, Log, Stack, exhausted_redis, fake_redis, get, platform_with, pools, refused, remove_databases,
+    seed, send_json, session, stack, user,
 };
 use utopia_cache::Memory;
 use utopia_database::Value;
@@ -78,6 +78,25 @@ fn broken_as(kind: &str, check: &str) -> String {
     format!(
         "method=\"POST\" route=\"/v1/account/sessions/email\" project=\"p1\" request_mode=\"default\" status=500 error=\"general_unknown\" password_kind=\"{kind}\" password_check=\"{check}\""
     )
+}
+
+/// The cookie of `user`'s session.
+fn signed_in(user: &str) -> String {
+    format!("a_session_p1={}", appwrite_core::auth::proofs::session_store(user, "secret").unwrap())
+}
+
+/// What each change that asks for the current password answers `user`.
+async fn changes(stack: &Stack, user: &str) -> Vec<(&'static str, Answer)> {
+    let cookie = signed_in(user);
+    let mut answers = Vec::new();
+    for (route, body) in [
+        ("/v1/account/password", json!({"password": "battery staple", "oldPassword": "password123"})),
+        ("/v1/account/email", json!({"email": format!("new-{user}@example.com"), "password": "password123"})),
+        ("/v1/account/phone", json!({"phone": "+15550000009", "password": "password123"})),
+    ] {
+        answers.push((route, stack.send("PATCH", route, &[("cookie", cookie.as_str())], body).await));
+    }
+    answers
 }
 
 #[utopia_async::test]
@@ -155,10 +174,15 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
         ("passwordUpdate", Value::from("2024-01-01T00:00:00.000+00:00")),
         ("status", Value::Bool(true)),
     ];
-    user(&stack.db, "broken", &fields).await;
+    let sequence = user(&stack.db, "broken", &fields).await;
     let (answer, logged) = sign_in("broken", "password123").await;
     assert_eq!(refused(&answer), (500, "general_unknown"));
     assert_eq!(lines(&logged, "request refused "), [broken_as("sha", "failed")]);
+    stack.db.create_document("sessions", session("s-broken", "broken", &sequence, &[])).await.unwrap();
+    for (route, answer) in changes(&stack, "broken").await {
+        assert_eq!(refused(&answer), (500, "general_unknown"), "{route}");
+    }
+    let logged = logged + &log.take();
     assert!(!logged.contains("private"), "{logged}");
 
     user(&stack.db, "none", &[("email", Value::from("none@example.com")), ("status", Value::Bool(true))]).await;
@@ -199,16 +223,14 @@ async fn a_stored_password_that_cannot_be_checked_is_a_server_error_where_one_is
             ("status", Value::Bool(true)),
         ];
         let sequence = user(&stack.db, id, &fields).await;
-        let signed_in = session(&format!("s-{id}"), id, &sequence, &[]);
-        stack.db.create_document("sessions", signed_in).await.unwrap();
+        stack.db.create_document("sessions", session(&format!("s-{id}"), id, &sequence, &[])).await.unwrap();
     }
     let filter = utopia_database::attribute::Update { filters: Some(vec!["encrypt".into()]), ..Default::default() };
     stack.db.update_attribute("users", "password", filter).await.unwrap();
 
     for (id, _, check, expected) in cases {
         log.take();
-        let email = format!("{id}@example.com");
-        let body = json!({"email": email, "password": "password123"});
+        let body = json!({"email": format!("{id}@example.com"), "password": "password123"});
         let answer = stack.send("POST", "/v1/account/sessions/email", &[], body).await;
         let logged = log.take();
         assert_eq!(refused(&answer), expected, "{id}");
@@ -219,16 +241,12 @@ async fn a_stored_password_that_cannot_be_checked_is_a_server_error_where_one_is
         };
         assert_eq!(lines(&logged, "request refused "), [line], "{id}");
 
-        let cookie = format!("a_session_p1={}", appwrite_core::auth::proofs::session_store(id, "secret").unwrap());
-        let me = [("cookie", cookie.as_str())];
-        for (route, body) in [
-            ("/v1/account/password", json!({"password": "battery staple", "oldPassword": "password123"})),
-            ("/v1/account/email", json!({"email": format!("new-{email}"), "password": "password123"})),
-            ("/v1/account/phone", json!({"phone": "+15550000009", "password": "password123"})),
-        ] {
-            assert_eq!(refused(&stack.send("PATCH", route, &me, body).await), expected, "{id} {route}");
+        for (route, answer) in changes(&stack, id).await {
+            assert_eq!(refused(&answer), expected, "{id} {route}");
         }
-        assert_eq!(get(&stack.platform, "/v1/account", &me).await.status, 200, "{id}: the account still reads");
+        let cookie = signed_in(id);
+        let read = get(&stack.platform, "/v1/account", &[("cookie", cookie.as_str())]).await;
+        assert_eq!(read.status, 200, "{id}: the account still reads");
         let logged = logged + &log.take();
         assert!(!logged.contains("private") && !logged.contains("cHJpdmF0ZQ"), "{logged}");
     }
