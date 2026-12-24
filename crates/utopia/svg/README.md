@@ -57,7 +57,7 @@ assert_eq!(
 
 ## Put a drawing into a page
 
-A drawing that is a file of its own, or in an `<img>`, only styles itself. In the markup of a page its `<style>` would apply to that page too: turn stylesheets off for that. Its `id`s are then the page's as well, which this library does not change.
+A drawing that is a file of its own, or in an `<img>`, only styles itself. In the markup of a page its `<style>` would apply to that page too: turn stylesheets off for that. Its `id`s are then the page's as well, and a `var(--name)` in it takes the page's value: this library changes neither.
 
 ```rust
 use utopia_svg::Sanitizer;
