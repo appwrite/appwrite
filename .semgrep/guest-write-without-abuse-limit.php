@@ -75,7 +75,10 @@ class GuestWriteCallbackFixture extends Action
             ->inject('response')
             ->callback($this->action(...));
     }
+}
 
+class GuestWriteCallbackWriteFixture extends Action
+{
     public function callbackWrite(): void
     {
         // ruleid: php.appwrite.guest-write-without-abuse-limit
@@ -113,6 +116,24 @@ class GuestWriteCallbackFixture extends Action
             ->inject('request')
             ->inject('response')
             ->callback($this->open(...));
+    }
+}
+
+class GuestWriteSplitInjectFixture extends Action
+{
+    public function __construct()
+    {
+        $this->inject('dbForProject');
+
+        // ruleid: php.appwrite.guest-write-without-abuse-limit
+        $this
+            ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
+            ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')
+            ->groups(['account'])
+            ->label('scope', 'public')
+            ->inject('request')
+            ->inject('response')
+            ->callback($this->action(...));
     }
 }
 

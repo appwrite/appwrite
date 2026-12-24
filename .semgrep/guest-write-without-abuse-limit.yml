@@ -57,5 +57,28 @@ rules:
                   - pattern: $ROUTE->callback(...)
                   - pattern: $ROUTE->action(...)
               - pattern-not-regex: ->callback\(\$this->action\(\.\.\.\)\)
-      # OAuth2 form_post callbacks whose action() is injected only the request and response, so can only redirect.
-      - pattern-not-regex: (?s)\$this(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?setHttpPath\(\s*['"]/v1/account/sessions/oauth2/callback/(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?->callback\(\$this->action\(\.\.\.\)\)
+      # OAuth2 form_post callbacks whose action() is injected only the request and response, so can only
+      # redirect: nothing else injected in the route chain or in a separate statement of the class.
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $ROUTE->callback(...)
+                  - pattern: $ROUTE->action(...)
+              - pattern-not-regex: (?s)\$this(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?setHttpPath\(\s*['"]/v1/account/sessions/oauth2/callback/(?:(?!->inject\(\s*['"](?!request['"]|response['"]))[^;])*?->callback\(\$this->action\(\.\.\.\)\)
+          - patterns:
+              - pattern-either:
+                  - pattern: $ROUTE->callback(...)
+                  - pattern: $ROUTE->action(...)
+              - pattern-inside: |
+                  class $CLASS extends $PARENT {
+                    ...
+                    function $FN(...) {
+                      ...
+                      <... $OBJ->inject($DEP) ...>;
+                      ...
+                    }
+                    ...
+                  }
+              - metavariable-regex:
+                  metavariable: $DEP
+                  regex: ^['"](?!request['"]$|response['"]$)
