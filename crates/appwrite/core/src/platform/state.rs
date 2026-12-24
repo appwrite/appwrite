@@ -396,7 +396,7 @@ impl State {
             project_scopes: crate::console::load(&config.asset("app/config/scopes/project.json")).await,
             locale_codes: crate::locale::catalog::load(&config.asset("app/config/locale/codes.json")).await,
             video_codecs: crate::videos::enabled_codecs(&config.asset("app/config/videos-codecs.json")).await,
-            switches: crate::switches::Switches::load(&config).await,
+            switches: crate::switches::Switches::load(&config, &*hooks).await,
             translations,
             dictionary,
             geo,

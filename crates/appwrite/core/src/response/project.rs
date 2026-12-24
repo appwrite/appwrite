@@ -1,14 +1,14 @@
-//! Public fields of the Project model.
-use appwrite_core::database::documents::Attributes;
-use appwrite_core::response::{PreferencesModel, Render, dt};
-use appwrite_core::switches::{Switch, Switches};
+//! The Project model.
+use crate::database::documents::Attributes;
+use crate::response::{PreferencesModel, Render, dt};
+use crate::switches::{Switch, Switches};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use utopia_database::Document;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Project {
+pub(crate) struct ProjectModel {
     #[serde(rename = "$id")]
     id: String,
     #[serde(rename = "$createdAt")]
@@ -41,8 +41,6 @@ pub(crate) struct Project {
     blocks: Vec<Value>,
     console_accessed_at: String,
     waf_enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    dev_keys: Option<[(); 0]>,
 }
 
 #[derive(Serialize)]
@@ -52,7 +50,7 @@ struct Enabled {
     enabled: Value,
 }
 
-impl Project {
+impl ProjectModel {
     /// Formats before 1.9.5 have another shape, which PHP serves.
     pub fn new(row: &Document, switches: &Switches, render: Render) -> Self {
         let smtp = row.json("smtp").unwrap_or_default();
@@ -92,7 +90,6 @@ impl Project {
             blocks: Vec::new(),
             console_accessed_at: dt(&row.datetime("accessedAt")),
             waf_enabled: false,
-            dev_keys: render.before(2, 3, 0).then_some([]),
         }
     }
 }

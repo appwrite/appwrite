@@ -1,5 +1,4 @@
 use crate::http::project::*;
-use crate::model::Project;
 use crate::unported::project_format;
 use appwrite_core::Result;
 use appwrite_core::platform::{ActionContext, Reply};
@@ -17,7 +16,7 @@ pub const ROUTE: Route = route!(
 );
 
 async fn action(ctx: &mut ActionContext<'_>) -> Result<Reply> {
-    let project = Project::new(&ctx.project().document, ctx.switches(), ctx.render());
+    let project = ctx.project_answer(&ctx.project().document)?;
 
     Ok(ctx.ok(&project))
 }

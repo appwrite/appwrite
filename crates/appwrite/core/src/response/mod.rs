@@ -6,6 +6,7 @@
 //! built.
 
 mod models;
+pub(crate) mod project;
 pub mod rules;
 
 pub use models::*;

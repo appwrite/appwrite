@@ -1,6 +1,5 @@
 use crate::http::project::inputs::Labels as ProjectLabels;
 use crate::http::project::*;
-use crate::model::Project;
 use crate::unported::project_format;
 use appwrite_core::Result;
 use appwrite_core::database::documents;
@@ -30,5 +29,5 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     updates.put("labels", documents::strings(&params.labels));
     let project = ctx.update_project(updates).await?;
 
-    Ok(ctx.ok(&Project::new(&project, ctx.switches(), ctx.render())))
+    Ok(ctx.ok(&ctx.project_answer(&project)?))
 }

@@ -441,8 +441,22 @@ impl<'a> ActionContext<'a> {
         crate::console::email::texts(&self.0.state, template_id, locale, true).await
     }
 
-    pub fn switches(&self) -> &crate::switches::Switches {
-        &self.0.state.switches
+    /// The answer of every route that shows the project, `row` being it as stored. Formats before 1.9.5
+    /// have another shape, which PHP serves.
+    pub fn project_answer(&self, row: &Document) -> Result<serde_json::Map<String, Value>> {
+        let render = self.render();
+        let model = crate::response::project::ProjectModel::new(row, &self.0.state.switches, render);
+        let Value::Object(mut answer) =
+            serde_json::to_value(&model).map_err(|error| crate::Error::internal(error.to_string()))?
+        else {
+            return Err(crate::Error::internal("The project is not an object"));
+        };
+        self.0.state.hooks.project_model(self.0, row, &mut answer);
+        if render.before(2, 3, 0) {
+            answer.insert("devKeys".to_owned(), Value::Array(Vec::new()));
+        }
+
+        Ok(answer)
     }
 
     pub fn video_codec_enabled(&self, codec: &str) -> bool {
