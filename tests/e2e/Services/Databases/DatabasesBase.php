@@ -3170,6 +3170,56 @@ trait DatabasesBase
         $this->assertEquals($attribute['body']['elements'], ['goalkeeper', 'defender', 'midfielder', 'forward', 'coach']);
     }
 
+    public function testUpdateAttributeEnumComparesDefaultExactly(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $players = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Players',
+        ]);
+
+        $this->assertEquals(201, $players['headers']['status-code']);
+        $playersId = $players['body']['$id'];
+
+        $number = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $playersId, 'enum'), $headers, [
+            'key' => 'number',
+            'elements' => ['01', '02'],
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $number['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $playersId, 'number');
+
+        $number = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $playersId, 'enum', 'number'), $headers, [
+            'elements' => ['01', '02'],
+            'required' => false,
+            'default' => '1',
+        ]);
+
+        $this->assertEquals(400, $number['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_VALUE_INVALID : Exception::ATTRIBUTE_VALUE_INVALID, $number['body']['type']);
+
+        $number = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $playersId, 'enum', 'number'), $headers, [
+            'elements' => ['01', '02'],
+            'required' => false,
+            'default' => '01',
+        ]);
+
+        $this->assertEquals(200, $number['headers']['status-code']);
+        $this->assertSame('01', $number['body']['default']);
+    }
+
     public function testUpdateAttributeRejectsMismatchedType(): void
     {
         if (!$this->getSupportForAttributes()) {
@@ -3374,6 +3424,61 @@ trait DatabasesBase
         $this->assertEquals('plain', $response['body']['default']);
     }
 
+    public function testUpdateRelationshipAttributeTakenKey(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Books',
+        ]);
+
+        $this->assertEquals(201, $books['headers']['status-code']);
+        $booksId = $books['body']['$id'];
+
+        $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Authors',
+        ]);
+
+        $this->assertEquals(201, $authors['headers']['status-code']);
+
+        $title = $this->createAttribute($databaseId, $booksId, 'boolean', [
+            'key' => 'title',
+            'required' => false,
+        ]);
+
+        $this->assertEquals(202, $title['headers']['status-code']);
+
+        $author = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authors['body']['$id'],
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'author',
+        ]);
+
+        $this->assertEquals(202, $author['headers']['status-code']);
+
+        $this->waitForAttribute($databaseId, $booksId, 'title');
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+
+        $author = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $booksId, 'relationship', 'author'), $headers, [
+            'newKey' => 'title',
+        ]);
+
+        $this->assertEquals(409, $author['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $author['body']['type']);
+        $this->assertStringContainsString("'title'", $author['body']['message']);
+    }
+
     public function testCreateRelationshipAttributeDefaultTwoWayKeyConflict(): void
     {
         if (!$this->getSupportForRelationships()) {
@@ -3445,6 +3550,24 @@ trait DatabasesBase
 
         $this->assertEquals(409, $editor['headers']['status-code']);
         $this->assertStringContainsString("'name'", $editor['body']['message']);
+
+        $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
+
+        $this->assertEquals(404, $editor['headers']['status-code']);
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+            'twoWay' => true,
+            'twoWayKey' => \str_repeat('a', 255),
+        ]);
+
+        $this->assertEquals(400, $editor['headers']['status-code']);
+        // MongoDB takes keys that are only too long once the attribute's ID is built from them.
+        $invalidStructure = $this->getRecordResource() === 'rows' ? Exception::ROW_INVALID_STRUCTURE : Exception::DOCUMENT_INVALID_STRUCTURE;
+        $this->assertSame(getenv('_APP_DB_ADAPTER') === 'mongodb' ? $invalidStructure : Exception::GENERAL_ARGUMENT_INVALID, $editor['body']['type']);
+        $this->assertStringContainsString('chars', $editor['body']['message']);
 
         $editor = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $booksId, '', 'editor'), $headers);
 
