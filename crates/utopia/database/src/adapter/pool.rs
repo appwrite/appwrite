@@ -902,7 +902,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         Fut: Future<Output = Result<R>> + Send,
         R: Send,
     {
-        let awaits_commit = self.pin().is_some() && (TRANSACTIONAL.contains(&method) || READ_METHODS.contains(&method));
+        let awaits_commit = self.pin().is_some() && TRANSACTIONAL.contains(&method);
         let result = self.route(method, decides_write, f).await;
         // A read stores nothing, whichever pool it goes to.
         if Self::is_write(method, decides_write)
