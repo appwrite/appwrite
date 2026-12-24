@@ -22,6 +22,9 @@ const MAX_DEPTH: usize = 256;
 const MAX_USE_DEPTH: usize = 15;
 /// `$useThreshold`: how many `<use>` elements the element one repeats may hold, theirs included.
 const MAX_USES: u64 = 1000;
+/// How many elements, attributes and texts a document may hold. PHP has no such limit, but each of
+/// them takes far more memory than the few bytes it is written in.
+const MAX_NODES: usize = 50_000;
 
 /// `$sanitizer->minify(true); $sanitizer->sanitize($data)`: `None` when the document does not
 /// parse or is no drawing.
@@ -104,13 +107,15 @@ impl Whitespace {
 /// The elements that stay, in document order: a parent comes before its children.
 struct Tree {
     elements: Vec<Element>,
+    /// The elements, attributes and texts read so far, dropped ones too.
+    nodes: usize,
 }
 
 impl Tree {
     fn parse(source: &str) -> Option<Tree> {
         let mut reader = Reader::from_str(source);
         reader.config_mut().check_comments = true;
-        let mut tree = Tree { elements: Vec::new() };
+        let mut tree = Tree { elements: Vec::new(), nodes: 0 };
         // The open elements; `None` for one that is dropped with everything in it.
         let mut open: Vec<Option<usize>> = Vec::new();
         // The namespace prefixes each open element declares.
@@ -127,7 +132,7 @@ impl Tree {
                     let continued = matches!(event, Event::GeneralRef(_));
                     if whitespace.preserved || whitespace.leads || whitespace.trails || alone || continued {
                         whitespace.hold(true);
-                        tree.text(&open, blank);
+                        tree.text(&open, blank)?;
                     }
                 }
                 match &event {
@@ -173,7 +178,7 @@ impl Tree {
                     };
                     match (open.is_empty(), is_blank(text.as_bytes())) {
                         (false, true) => blank = Some(text),
-                        (false, false) => tree.text(&open, text),
+                        (false, false) => tree.text(&open, text)?,
                         (true, true) => {}
                         (true, false) => return None,
                     }
@@ -182,14 +187,14 @@ impl Tree {
                     if open.is_empty() {
                         return None;
                     }
-                    tree.text(&open, std::str::from_utf8(&text).ok()?);
+                    tree.text(&open, std::str::from_utf8(&text).ok()?)?;
                 }
                 Event::GeneralRef(name) => {
                     let c = reference(std::str::from_utf8(&name).ok()?)?;
                     if open.is_empty() {
                         return None;
                     }
-                    tree.text(&open, c.encode_utf8(&mut [0; 4]));
+                    tree.text(&open, c.encode_utf8(&mut [0; 4]))?;
                 }
                 // PHP removes the document type before it parses, so an entity one declares is
                 // undefined, and comments and processing instructions after.
@@ -199,19 +204,27 @@ impl Tree {
         }
     }
 
+    /// Counts one more element, attribute or text: `None` when that is one too many.
+    fn grow(&mut self) -> Option<()> {
+        self.nodes += 1;
+        (self.nodes <= MAX_NODES).then_some(())
+    }
+
     /// Adds the element `start` opens under the innermost open one: `Some(None)` when it is
-    /// dropped, `None` when it is not well formed.
+    /// dropped, `None` when it is not well formed or one too many.
     fn element(
         &mut self,
         start: &BytesStart<'_>,
         open: &[Option<usize>],
         prefixes: &mut Vec<Vec<String>>,
     ) -> Option<Option<usize>> {
+        self.grow()?;
         let name = std::str::from_utf8(start.name().0).ok()?.to_owned();
         let mut read: Vec<(String, String)> = Vec::new();
         let mut declared = Vec::new();
         // The iterator refuses a name given twice.
         for attribute in start.attributes() {
+            self.grow()?;
             let attribute = attribute.ok()?;
             let key = std::str::from_utf8(attribute.key.0).ok()?;
             if !is_name(key) {
@@ -288,10 +301,12 @@ impl Tree {
         Some(Some(index))
     }
 
-    fn text(&mut self, open: &[Option<usize>], text: &str) {
+    fn text(&mut self, open: &[Option<usize>], text: &str) -> Option<()> {
+        self.grow()?;
         if let Some(Some(parent)) = open.last() {
             self.elements[*parent].children.push(Node::Text(text.to_owned()));
         }
+        Some(())
     }
 
     /// The `<use>` elements to drop: those that repeat themselves, or so much that drawing them
@@ -530,6 +545,7 @@ fn minified(text: &str) -> String {
     }
     out
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,6 +653,19 @@ mod tests {
         let clean = sanitize(br#"<!DOCTYPE svg [<!ENTITY x "<script>y</script>">]><svg><rect/></svg>"#);
         assert_eq!(clean.as_deref(), Some("<?xml version=\"1.0\" encoding=\"UTF-8\"?> <svg><rect></rect></svg> "));
         assert_eq!(sanitize(br#"<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>"#), None);
+    }
+
+    #[test]
+    fn a_drawing_of_too_many_nodes_is_refused() {
+        let attributes = |count: usize| (0..count).map(|index| format!(" a{index}=''")).collect::<String>();
+        // The root is a node too.
+        for node in ["<a/>", "<script/>", "&amp;", "<![CDATA[x]]>"] {
+            let drawing = |count: usize| format!("<svg>{}</svg>", node.repeat(count));
+            assert!(sanitize(drawing(MAX_NODES - 1).as_bytes()).is_some(), "{node}");
+            assert_eq!(sanitize(drawing(MAX_NODES).as_bytes()), None, "{node}");
+        }
+        assert!(sanitize(format!("<svg{}/>", attributes(MAX_NODES - 1)).as_bytes()).is_some());
+        assert_eq!(sanitize(format!("<svg{}/>", attributes(MAX_NODES)).as_bytes()), None);
     }
 
     #[test]
