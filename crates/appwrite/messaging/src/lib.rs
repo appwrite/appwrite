@@ -33,6 +33,7 @@ macro_rules! route {
         scopes: $scopes:expr,
         $(event: $event:literal, audit: ($audit:literal, $resource_id:literal),)?
         resource: $resource:literal,
+        $(log_refusals: $log_refusals:literal,)?
         summary: $summary:literal,
         description: $description:literal,
         group: $group:literal,
@@ -53,7 +54,11 @@ macro_rules! route {
             $(event: Some($event),
             audit: Some(appwrite_core::platform::Audit { event: $audit, resource: $resource_id }),)?
             groups: $crate::GROUPS,
-            labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
+            labels: $crate::Labels {
+                resource_type: Some($resource),
+                $(log_refusals: $log_refusals,)?
+                ..$crate::Labels::NONE
+            },
             summary: $summary,
             description: $description,
             group: $group,

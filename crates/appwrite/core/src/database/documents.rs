@@ -1052,7 +1052,15 @@ impl User {
     /// owner of an address claiming an account that was registered with it and
     /// never verified, so nobody else keeps access. `proven` is the channel of
     /// the proven address: `email` (`MESSAGE_TYPE_EMAIL`) or `sms`.
-    pub async fn revoke_credentials(&mut self, db: &Database, console: bool, proven: &str) -> Result<()> {
+    ///
+    /// Fails with the database's own error, by which an enclosing transaction tells a deadlock
+    /// and runs again.
+    pub async fn revoke_credentials(
+        &mut self,
+        db: &Database,
+        console: bool,
+        proven: &str,
+    ) -> utopia_database::Result<()> {
         let user = self;
         if user.sequence.is_empty() || user.status == Some(false) {
             return Ok(());
@@ -1124,8 +1132,7 @@ impl User {
                         utopia_database::Query::not_equal("providerType", proven.as_str()),
                     ],
                 ))
-                .await
-                .map_err(|e| utopia_database::Error::new(utopia_database::Kind::Exception, e.message.into_owned()))?;
+                .await?;
                 db.update_document("users", &id, attributes).await?;
                 Ok(())
             }

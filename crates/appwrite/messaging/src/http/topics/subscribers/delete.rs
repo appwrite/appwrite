@@ -24,6 +24,7 @@ pub const ROUTE: Route = route!(
     event: "topics.[topicId].subscribers.[subscriberId].delete",
     audit: ("subscriber.delete", "subscriber/{request.subscriberId}"),
     resource: "subscribers",
+    log_refusals: true,
     summary: "Delete subscriber",
     description: "/docs/references/messaging/delete-subscriber.md",
     group: "subscribers",

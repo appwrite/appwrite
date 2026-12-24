@@ -80,7 +80,6 @@ class Get extends Action
             ->inject('project')
             ->inject('platform')
             ->inject('user')
-            ->inject('vcsConfigured')
             ->inject('vcsFactory')
             ->callback($this->action(...));
     }
@@ -92,10 +91,9 @@ class Get extends Action
         Document $project,
         array $platform,
         User $user,
-        callable $vcsConfigured,
         VcsFactory $vcsFactory,
     ) {
-        if (!$vcsConfigured('origin')) {
+        if (!$vcsFactory->isConfigured('origin')) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'This endpoint is not implemented on this server. Please configure VCS (Version Control System) variables in .env file.');
         }
 

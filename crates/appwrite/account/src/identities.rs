@@ -153,9 +153,7 @@ pub(crate) async fn claim(context: &mut ActionContext<'_>, user: &mut User) -> R
                 }
                 let mut claimed = false;
                 if held.email_verification != Some(true) {
-                    held.revoke_credentials(&db, console, "email")
-                        .await
-                        .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
+                    held.revoke_credentials(&db, console, "email").await?;
                     let mut verified = Document::default();
                     verified.put("emailVerification", Value::Bool(true));
                     db.update_document("users", &id, verified).await?;

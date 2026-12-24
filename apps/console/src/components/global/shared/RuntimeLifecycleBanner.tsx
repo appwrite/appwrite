@@ -187,7 +187,7 @@ export function RuntimeLifecycleBanner(props: Props) {
               {sentences.join(' ')}{' '}
               {props.resource === 'sites' ? (
                 <Link
-                  to="/projects/$projectId/sites/$siteId/settings"
+                  to="/projects/$projectId/sites/$siteId/settings/runtime"
                   params={{ projectId, siteId: props.siteId }}
                   className="font-medium underline hover:no-underline inline"
                 >
@@ -195,7 +195,7 @@ export function RuntimeLifecycleBanner(props: Props) {
                 </Link>
               ) : (
                 <Link
-                  to="/projects/$projectId/functions/$functionId/settings"
+                  to="/projects/$projectId/functions/$functionId/settings/runtime"
                   params={{ projectId, functionId: props.functionId }}
                   className="font-medium underline hover:no-underline inline"
                 >

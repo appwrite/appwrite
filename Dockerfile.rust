@@ -52,7 +52,13 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
@@ -77,6 +83,7 @@ COPY --from=builder /opt/heif-libs/ /
 # Utopia crates embed their own data (domain lists, the Public Suffix List).
 COPY docs/references /usr/src/code/docs/references
 COPY app/config/alerts.json app/config/auth-methods.json app/config/function-frameworks.json /usr/src/code/app/config/
+COPY app/config/variables.json /usr/src/code/app/config/
 COPY app/config/runtime-stages.json app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json /usr/src/code/app/config/
 COPY app/config/locale/codes.json app/config/locale/languages.json app/config/locale/templates.json /usr/src/code/app/config/locale/
 COPY app/config/scopes/project.json app/config/scopes/organization.json /usr/src/code/app/config/scopes/

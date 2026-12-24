@@ -1185,6 +1185,20 @@ impl Routes {
     fn disabled(&self, route: &Route) -> bool {
         self.disabled.contains(&(route.method().clone(), route.path()))
     }
+
+    /// Whether a registered `path` is one PHP serves ([`Routes::leave_to_php`]), if it is registered.
+    fn php_serves(&self, method: &Method, path: &str) -> Option<bool> {
+        let id = *self.router.routes(method.as_str())?.get(path.trim_start_matches('/'))?;
+        self.router.get(id).map(|route| Arc::ptr_eq(route, &self.wildcard))
+    }
+
+    /// Has the wildcard answer `path`, so that no Rust route takes it for one of its params:
+    /// `/v1/sites/frameworks` is not the site `frameworks`.
+    fn leave_to_php(&mut self, method: &Method, path: &str) {
+        if !path.contains(':') && self.php_serves(method, path).is_none() {
+            self.router.add(method.clone(), path, self.wildcard.clone());
+        }
+    }
 }
 
 /// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED` or `_APP_RUST_FALLBACK_RETIRED`) names
@@ -1213,7 +1227,8 @@ impl Platform {
         Self { state, routes: Arc::new(routes) }
     }
 
-    /// Registers only the Rust handlers of a module.
+    /// Registers the Rust handlers of a module and leaves the paths it declares for PHP to the
+    /// wildcard.
     ///
     /// # Panics
     ///
@@ -1236,7 +1251,16 @@ impl Platform {
             let route = Arc::new(route);
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.paths.push((route.method().clone(), path));
+                // An edition may serve what CE leaves to PHP.
+                let php = routes.php_serves(route.method(), path) == Some(true);
+                routes.router.set_allow_override(php);
                 routes.router.add(route.method().clone(), path, route.clone());
+                routes.router.set_allow_override(false);
+            }
+        }
+        for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+            for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
+                routes.leave_to_php(route.method(), path);
             }
         }
         tracing::info!(module = module.name(), "module registered");
