@@ -110,6 +110,8 @@ COPY --from=builder /usr/local/bin/appwrite-rust /usr/local/bin/appwrite-rust
 ENV _APP_RUST_ASSETS=/usr/src/code \
     _APP_RUST_PORT=8080
 
+RUN ["/usr/local/bin/appwrite-rust", "assets"]
+
 EXPOSE 8080
 
 HEALTHCHECK --interval=5s --timeout=3s --retries=12 CMD ["/usr/local/bin/appwrite-rust", "health"]
