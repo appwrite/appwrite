@@ -1,0 +1,336 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "locale": {
+            "title": "Locale",
+            "type": "object",
+            "properties": {
+                "ip": {
+                    "description": "User IP address.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["127.0.0.1"]
+                },
+                "countryCode": {
+                    "description": "Country code in [ISO 3166-1](http://en.wikipedia.org/wiki/ISO_3166-1) two-character format",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                },
+                "country": {
+                    "description": "Country name. This field support localization.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["United States"]
+                },
+                "continentCode": {
+                    "description": "Continent code. A two character continent code \"AF\" for Africa, \"AN\" for Antarctica, \"AS\" for Asia, \"EU\" for Europe, \"NA\" for North America, \"OC\" for Oceania, and \"SA\" for South America.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["NA"]
+                },
+                "continent": {
+                    "description": "Continent name. This field support localization.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["North America"]
+                },
+                "eu": {
+                    "description": "True if country is part of the European Union.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "currency": {
+                    "description": "Currency code in [ISO 4217-1](http://en.wikipedia.org/wiki/ISO_4217) three-character format",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["USD"]
+                }
+            },
+            "required": ["ip", "countryCode", "country", "continentCode", "continent", "eu", "currency"]
+        },
+        "localeCode": {
+            "title": "LocaleCode",
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Locale codes in [ISO 639-1](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes)",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["en-us"]
+                },
+                "name": {
+                    "description": "Locale name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                }
+            },
+            "required": ["code", "name"]
+        },
+        "localeCodeList": {
+            "title": "Locale codes list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of localeCodes that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "localeCodes": {
+                    "description": "List of localeCodes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/localeCode"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "localeCodes"]
+        },
+        "country": {
+            "title": "Country",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Country name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["United States"]
+                },
+                "code": {
+                    "description": "Country two-character ISO 3166-1 alpha code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                }
+            },
+            "required": ["name", "code"]
+        },
+        "countryList": {
+            "title": "Countries List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of countries that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "countries": {
+                    "description": "List of countries.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/country"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "countries"]
+        },
+        "continent": {
+            "title": "Continent",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Continent name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Europe"]
+                },
+                "code": {
+                    "description": "Continent two letter code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["EU"]
+                }
+            },
+            "required": ["name", "code"]
+        },
+        "continentList": {
+            "title": "Continents List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of continents that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "continents": {
+                    "description": "List of continents.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/continent"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "continents"]
+        },
+        "language": {
+            "title": "Language",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Language name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Italian"]
+                },
+                "code": {
+                    "description": "Language two-character ISO 639-1 code, or three-character ISO 639-2 code for languages without one, such as `sgn` for sign languages.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["it"]
+                },
+                "nativeName": {
+                    "description": "Language native name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Italiano"]
+                }
+            },
+            "required": ["name", "code", "nativeName"]
+        },
+        "languageList": {
+            "title": "Languages List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of languages that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "languages": {
+                    "description": "List of languages.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/language"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "languages"]
+        },
+        "currency": {
+            "title": "Currency",
+            "type": "object",
+            "properties": {
+                "symbol": {
+                    "description": "Currency symbol.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["$"]
+                },
+                "name": {
+                    "description": "Currency name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US dollar"]
+                },
+                "symbolNative": {
+                    "description": "Currency native symbol.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["$"]
+                },
+                "decimalDigits": {
+                    "description": "Number of decimal digits.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [2]
+                },
+                "rounding": {
+                    "description": "Currency digit rounding.",
+                    "type": "number",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "code": {
+                    "description": "Currency code in [ISO 4217-1](http://en.wikipedia.org/wiki/ISO_4217) three-character format.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["USD"]
+                },
+                "namePlural": {
+                    "description": "Currency plural name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US dollars"]
+                }
+            },
+            "required": ["symbol", "name", "symbolNative", "decimalDigits", "rounding", "code", "namePlural"]
+        },
+        "currencyList": {
+            "title": "Currencies List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of currencies that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "currencies": {
+                    "description": "List of currencies.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/currency"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "currencies"]
+        },
+        "phone": {
+            "title": "Phone",
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Phone code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["+1"]
+                },
+                "countryCode": {
+                    "description": "Country two-character ISO 3166-1 alpha code.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["US"]
+                },
+                "countryName": {
+                    "description": "Country name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["United States"]
+                }
+            },
+            "required": ["code", "countryCode", "countryName"]
+        },
+        "phoneList": {
+            "title": "Phones List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of phones that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "phones": {
+                    "description": "List of phones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/phone"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "phones"]
+        }
+    }
+}

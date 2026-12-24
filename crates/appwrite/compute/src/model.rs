@@ -493,10 +493,10 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// The rules of a model schema in `app/config/models/compute.json`:
+    /// The rules of a model schema in `app/config/models/<service>.json`:
     /// `(key, default, required, array, sensitive)`.
-    fn schema_rules(model_key: &str) -> Vec<(String, serde_json::Value, bool, bool, bool)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/compute.json");
+    fn schema_rules(service: &str, model_key: &str) -> Vec<(String, serde_json::Value, bool, bool, bool)> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../app/config/models/{service}.json"));
         let schemas: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let schema = &schemas["$defs"][model_key];
         let required = schema["required"].as_array().unwrap();
@@ -532,20 +532,20 @@ mod tests {
     /// Each model's rules are the schema's, in its order, with its defaults and flags.
     #[test]
     fn the_models_are_php_s() {
-        for (model_key, model) in [
-            ("function", &FUNCTION),
-            ("site", &SITE),
-            ("deployment", &DEPLOYMENT),
-            ("execution", &EXECUTION),
-            ("variable", &VARIABLE),
-            ("headers", &HEADERS),
+        for (service, model_key, model) in [
+            ("functions", "function", &FUNCTION),
+            ("sites", "site", &SITE),
+            ("functions", "deployment", &DEPLOYMENT),
+            ("functions", "execution", &EXECUTION),
+            ("functions", "variable", &VARIABLE),
+            ("functions", "headers", &HEADERS),
         ] {
             let rust: Vec<(String, serde_json::Value, bool, bool, bool)> = model
                 .rules
                 .iter()
                 .map(|r| (r.key.to_owned(), schema_default(r.default), r.required, r.array, r.sensitive))
                 .collect();
-            assert_eq!(rust, schema_rules(model_key), "{model_key}");
+            assert_eq!(rust, schema_rules(service, model_key), "{model_key}");
         }
     }
 

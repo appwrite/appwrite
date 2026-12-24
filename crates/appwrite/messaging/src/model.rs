@@ -422,15 +422,16 @@ mod tests {
             ("users", Value::Array(Array::new())),
             ("targets", Value::Array(Array::new())),
         ]);
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models/messaging.json");
-        let schemas: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        for (model_key, encoded) in [
-            ("provider", encode(&Provider::from(&empty))),
-            ("topic", encode(&Topic::from(&empty))),
-            ("subscriber", encode(&Subscriber::from(&empty))),
-            ("target", encode(&TargetModel { target: &Target::default() })),
-            ("message", encode(&Message::from(&message).model(false).unwrap())),
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/models");
+        for (service, model_key, encoded) in [
+            ("messaging", "provider", encode(&Provider::from(&empty))),
+            ("messaging", "topic", encode(&Topic::from(&empty))),
+            ("messaging", "subscriber", encode(&Subscriber::from(&empty))),
+            ("users", "target", encode(&TargetModel { target: &Target::default() })),
+            ("messaging", "message", encode(&Message::from(&message).model(false).unwrap())),
         ] {
+            let schemas = std::fs::read_to_string(models.join(format!("{service}.json"))).unwrap();
+            let schemas: Json = serde_json::from_str(&schemas).unwrap();
             let keys: Vec<_> = schemas["$defs"][model_key]["properties"].as_object().unwrap().keys().collect();
             let rendered: Map<String, Json> = serde_json::from_str(&encoded).unwrap();
             assert_eq!(rendered.keys().collect::<Vec<_>>(), keys, "{model_key}");
