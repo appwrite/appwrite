@@ -33,7 +33,7 @@ pub const ROUTE: Route = route!(
     responses: &[ok!("provider")],
     sdk_current: "updateFCMProvider",
     sdk_aliases: &[("updateFcmProvider", "1.8.0")],
-    serve: Rust(action)
+    serve: Ready(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

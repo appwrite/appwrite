@@ -35,7 +35,7 @@ pub const ROUTE: Route = route!(
     responses: &[ok!("message")],
     sdk_current: "updateSMS",
     sdk_aliases: &[("updateSms", "1.8.0")],
-    serve: Rust(action)
+    serve: Ready(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

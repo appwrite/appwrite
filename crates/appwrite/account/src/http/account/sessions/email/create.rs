@@ -12,7 +12,7 @@ use appwrite_core::platform::{ActionContext, Authentication, Labels, Limit, Part
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, Issued, PROVIDER_EMAIL, owner_permissions, user_role};
-use crate::changes::lock_user;
+use crate::changes::{lock_user, unchecked, unread};
 use crate::http::inputs::{EmailInput, PasswordInput, SessionDuration};
 use crate::{GROUPS_AUTH_SESSION, SESSIONS_WRITE, audit};
 
@@ -83,16 +83,17 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .hash_options
         .clone()
         .unwrap_or_else(|| proofs::hash_options(proof.as_ref()).try_to_json().unwrap_or(json!({})));
-    let stored = user.password.clone().unwrap_or_default();
-    let verified = proofs::check_password(kind, options, password.clone(), stored).await?;
-    if user.password.is_none() {
+    let Some(stored) = user.password.clone() else {
         // A stored password that does not decrypt is read as `false`.
         let unreadable = matches!(profile.get("password"), Some(Value::Bool(false)));
         context.log_password_check(if unreadable { "unreadable" } else { "missing" });
-    } else if verified.is_none() {
+        return Err(if unreadable { unread(&context.db()?, &user.id).await? } else { unchecked() });
+    };
+    let Some(verified) = proofs::check_password(kind, options, password.clone(), stored).await? else {
         context.log_password_check("failed");
-    }
-    if verified != Some(true) {
+        return Err(unchecked());
+    };
+    if !verified {
         return Err(Error::new(ErrorType::UserInvalidCredentials));
     }
     if user.status == Some(false) {
