@@ -4322,6 +4322,24 @@ trait ProjectBase
         $this->deletePlatform($platformId);
     }
 
+    public function testWebPlatformBlankHostname(): void
+    {
+        $response = $this->createWebPlatform(Id::unique(), 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Blank hostname', 'blank.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        $response = $this->updateWebPlatform($platformId, 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+        $this->assertSame('blank.example.com', $this->getPlatform($platformId)['body']['hostname']);
+
+        $this->deletePlatform($platformId);
+    }
+
     public function testPlatformRoutes(): void
     {
         $headers = \array_merge([

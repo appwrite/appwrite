@@ -3,6 +3,7 @@ use appwrite_core::database::{documents, unique_id};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 use utopia_database::{Database, Document, Kind, Value};
+use utopia_validators::object::{Text, Validator};
 
 use crate::model::PlatformRow;
 
@@ -106,6 +107,17 @@ pub(super) async fn delete(ctx: &mut ActionContext<'_>, id: &str) -> Result<()> 
     ctx.event_param("platformId", platform.id());
 
     Ok(())
+}
+
+/// The validator of the parameter accepts a hostname of spaces only.
+pub(super) fn refuse_blank_hostname(hostname: &str) -> Result<()> {
+    let validator = Text::new(253).non_blank();
+    if hostname.is_empty() || validator.is_valid(&hostname.into()) {
+        return Ok(());
+    }
+    let message = format!("Param \"hostname\" is invalid: {}", validator.description());
+
+    Err(Error::with_message(ErrorType::GeneralBadRequest, message))
 }
 
 fn refusal(error: utopia_database::Error) -> Error {

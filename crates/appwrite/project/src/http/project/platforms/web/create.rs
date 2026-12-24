@@ -55,6 +55,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { platform_id, name, hostname, key, r#type } = params;
 
     let r#type = current_type(r#type)?;
+    store::refuse_blank_hostname(&hostname)?;
     if is_empty(&key) && r#type.is_empty() && hostname.is_empty() {
         return Err(Error::missing_param("hostname"));
     }
