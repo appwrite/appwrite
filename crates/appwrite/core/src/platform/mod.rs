@@ -104,11 +104,25 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
-/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
+/// Only Rust handlers can enter the HTTP router. Every variant describes SDK operations.
 #[derive(Clone, Copy)]
 pub enum Serve {
     Php,
+    /// PHP serves the route, and the Rust handler is complete: only a development process with
+    /// [`crate::config::Config::ready_routes`] serves it.
+    Ready(Action),
     Rust(Action),
+}
+
+impl Serve {
+    /// The handler of [`crate::action!`] as one PHP still serves.
+    #[doc(hidden)]
+    pub const fn ready(self) -> Self {
+        match self {
+            Serve::Rust(action) => Serve::Ready(action),
+            serve => serve,
+        }
+    }
 }
 
 /// A route and its labels (`Utopia\Platform\Action`). Declare it with [`crate::route!`].
@@ -502,6 +516,11 @@ impl Route {
         matches!(self.action, Serve::Rust(_))
     }
 
+    /// Whether the route has a Rust handler while PHP serves it ([`Serve::Ready`]).
+    pub fn is_ready(&self) -> bool {
+        matches!(self.action, Serve::Ready(_))
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -597,6 +616,9 @@ macro_rules! route {
         )
     };
     (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Ready($action:path) $(,)?) => {
+        $crate::action!($action $(, $params)?).ready()
+    };
     (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
     (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     (@or [$default:expr]) => { $default };
@@ -1278,7 +1300,11 @@ impl Platform {
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.rust_routes() {
+        let config = &self.state.config;
+        let ready = config.development && config.ready_routes;
+        let (served, php): (Vec<_>, Vec<_>) =
+            module.routes().into_iter().partition(|route| route.is_rust() || (ready && route.is_ready()));
+        for route in served {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method(), path = route.path(), "route switched off");
@@ -1304,7 +1330,7 @@ impl Platform {
                 routes.router.set_allow_override(false);
             }
         }
-        for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+        for route in php {
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.leave_to_php(route.method(), path);
             }
