@@ -321,6 +321,11 @@ final class ProjectsCustomServerTest extends Scope
 
     private const int TIMEOUT = 300;
 
+    /**
+     * @var array<string, string> each container's restart count when the test first asked for it
+     */
+    private array $restarts = [];
+
     public function testActiveProjectGetsMaintenance(): void
     {
         $this->assertMaintained(Cohort::Active);
@@ -349,6 +354,7 @@ final class ProjectsCustomServerTest extends Scope
         }
 
         $this->assertGreaterThan($covered, $this->maintenanceClaim()['coveredUntil']);
+        $this->containerHostname(self::SCHEDULER);
         $this->containerHostname(self::RUST_SCHEDULER);
     }
 
@@ -370,6 +376,8 @@ final class ProjectsCustomServerTest extends Scope
             $this->assertStringStartsWith($rust . ':', $claim['token'], 'the Rust scheduler holds the claim');
             $this->assertGreaterThan($covered, $claim['coveredUntil'], 'and goes on from the stored watermark');
         }, (Cycle::LEASE + 60) * 1_000, 1_000);
+        $this->containerHostname(self::SCHEDULER);
+        $this->containerHostname(self::RUST_SCHEDULER);
     }
 
     /**
@@ -389,7 +397,8 @@ final class ProjectsCustomServerTest extends Scope
     }
 
     /**
-     * The hostname a scheduler's claim token starts with, of a container that is up and never crashed.
+     * The hostname a scheduler's claim token starts with, of a container that is up and has not restarted since
+     * the test first asked. A restart before the test, while the database was starting, is not the test's matter.
      */
     private function containerHostname(string $container): string
     {
@@ -403,7 +412,8 @@ final class ProjectsCustomServerTest extends Scope
 
         $this->assertSame(0, Console::execute($command, '', $stdout, $stderr), $stderr);
         [$running, $restarts, $hostname] = \explode(' ', \trim($stdout));
-        $this->assertSame(['true', '0'], [$running, $restarts], $container . ' runs without restarting');
+        $this->restarts[$container] ??= $restarts;
+        $this->assertSame(['true', $this->restarts[$container]], [$running, $restarts], $container . ' runs without restarting');
 
         return $hostname;
     }
