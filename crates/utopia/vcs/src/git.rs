@@ -69,3 +69,8 @@ pub(crate) fn confined_path(filepath: &str) -> Result<String> {
     }
     Ok(segments.join("/"))
 }
+
+/// A path or ref for a URL: each segment is encoded, so a space, `#` or `?` in one stays part of it.
+pub(crate) fn encode_path(path: &str) -> String {
+    path.split('/').map(crate::php::rawurlencode).collect::<Vec<_>>().join("/")
+}

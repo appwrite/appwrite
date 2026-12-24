@@ -9,7 +9,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state, unsupported};
 use crate::error::{Error, Result};
-use crate::git::{self, normalize_repository_path};
+use crate::git::{self, encode_path, normalize_repository_path};
 use crate::github::{concat_if_both, contents_listing, joined};
 use crate::gitlab::return_array;
 use crate::php::{self, at, each, empty, object, or, path, s};
@@ -377,8 +377,13 @@ impl Gitea {
     ) -> Result<Value> {
         let remote = self.smart_http_remote(owner, repository_name)?;
         let client = smart_http::http_client_with_tls(self.is_self_signed());
+        // A push would create a missing branch, with this file alone.
+        let refs = smart_http::discover_refs(&client, &remote, "git-receive-pack").await?.refs;
+        if !refs.contains_key(&format!("refs/heads/{branch}")) {
+            return Err(Error::exception(format!("Failed to create file {filepath}: branch {branch} not found"), 0));
+        }
         let file = FileEntry {
-            path: filepath.split('/').map(str::to_owned).collect(),
+            path: filepath.split('/').filter(|segment| !matches!(*segment, "" | ".")).map(str::to_owned).collect(),
             mode: 0o100644,
             content: content.to_vec(),
         };
@@ -1059,7 +1064,7 @@ impl Adapter for Gitea {
         let path = normalize_repository_path(path);
         let mut url = format!("/repos/{owner}/{repository_name}/contents");
         if php::filled(&path) {
-            url.push_str(&format!("/{path}"));
+            url.push_str(&format!("/{}", encode_path(&path)));
         }
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
@@ -1078,7 +1083,8 @@ impl Adapter for Gitea {
         path: &str,
         reference: &str,
     ) -> Result<Value> {
-        let mut url = format!("/repos/{owner}/{repository_name}/contents/{}", normalize_repository_path(path));
+        let mut url =
+            format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(&normalize_repository_path(path)));
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
         }
@@ -1228,9 +1234,16 @@ impl Git for Gitea {
                 }
             }
             let response = self
-                .call(Call::new(Method::Put, format!("/repos/{owner}/{repository_name}/contents/{filepath}")).params(
-                    object([("content", s(php_std::encoding::base64_encode(content))), ("message", s(message))]),
-                ))
+                .call(
+                    Call::new(
+                        Method::Put,
+                        format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(filepath)),
+                    )
+                    .params(object([
+                        ("content", s(php_std::encoding::base64_encode(content))),
+                        ("message", s(message)),
+                    ])),
+                )
                 .await?;
             if response.status >= 400 {
                 return Err(Error::exception(
@@ -1246,7 +1259,10 @@ impl Git for Gitea {
             php::set(&mut payload, "branch", s(branch));
         }
         let response = self
-            .call(Call::post(format!("/repos/{owner}/{repository_name}/contents/{filepath}")).params(payload))
+            .call(
+                Call::post(format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(filepath)))
+                    .params(payload),
+            )
             .await?;
         if response.status >= 400 {
             return Err(Error::exception(

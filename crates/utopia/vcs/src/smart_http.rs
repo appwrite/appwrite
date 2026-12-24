@@ -6,6 +6,7 @@
 //! `distroless/static` with zero subprocesses.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
 use std::io::Write;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,10 +16,14 @@ use flate2::write::ZlibEncoder;
 use flate2::{Compression, Decompress, FlushDecompress, Status};
 use sha1::{Digest, Sha1};
 use thiserror::Error;
-use utopia_client::{Client, Method};
+use utopia_client::{Client, Method, RequestBuilder};
 
 /// Zero SHA-1 OID used by Git Smart HTTP for absent refs (empty repo / new branch or tag).
 pub const ZERO_OID: [u8; 20] = [0u8; 20];
+
+/// The most bytes a remote's response, or the objects unpacked from it, may take. A remote without
+/// partial clones sends every file of the branch.
+const MAX_PACK_SIZE: usize = 512 * 1024 * 1024;
 
 /// Git object types as encoded in packfile v2 headers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +92,13 @@ pub fn is_valid_directory(value: &str) -> bool {
     true
 }
 
+/// Whether a tree entry may have this name: Git refuses to check out the others.
+fn is_valid_segment(segment: &str) -> bool {
+    !matches!(segment, "" | "." | "..")
+        && !segment.eq_ignore_ascii_case(".git")
+        && !segment.bytes().any(|b| b == b'/' || b == 0)
+}
+
 /// Normalizes a validated repository-relative root directory (`ltrim(ltrim(rtrim($dir, '/'), '.'), '/')`).
 pub fn normalize_root_directory(raw: &str) -> Result<String, GitError> {
     if !is_valid_directory(raw) {
@@ -101,7 +113,8 @@ pub fn normalize_root_directory(raw: &str) -> Result<String, GitError> {
 /// A file entry to merge into a Git tree (regular file, executable, or safe symlink).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEntry {
-    /// Repository-relative path segments (never empty, no `.`, `..`, or `.git`).
+    /// Repository-relative path segments. One that is empty, `.`, `..` or `.git`, or holds a `/` or
+    /// a NUL byte, is refused by [`merge_files_into_tree`].
     pub path: Vec<String>,
     /// Git mode: `0o100644` (regular), `0o100755` (executable), or `0o120000` (symlink).
     pub mode: u32,
@@ -110,7 +123,7 @@ pub struct FileEntry {
 }
 
 /// Credentials & headers for a Git Smart HTTP remote.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SmartHttpRemote {
     /// Base repository URL without trailing slash or inline userinfo.
     pub url: String,
@@ -118,6 +131,13 @@ pub struct SmartHttpRemote {
     pub headers: Vec<(String, String)>,
     /// Sensitive strings scrubbed from error messages before surfacing.
     pub secrets: Vec<String>,
+}
+
+impl fmt::Debug for SmartHttpRemote {
+    /// The headers and secrets are credentials: neither is printed.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SmartHttpRemote").field("url", &self.url).finish_non_exhaustive()
+    }
 }
 
 impl SmartHttpRemote {
@@ -151,9 +171,8 @@ impl SmartHttpRemote {
         };
         let (clean_url, basic) = split_url_userinfo(&normalized);
         if let Some((user, pass)) = basic {
-            if !pass.is_empty() {
-                secrets.push(pass.clone());
-            }
+            // A token may stand alone, as the user.
+            secrets.push(if pass.is_empty() { user.clone() } else { pass.clone() });
             let encoded = STANDARD.encode(format!("{user}:{pass}"));
             secrets.push(encoded.clone());
             headers.push(("Authorization".to_owned(), format!("Basic {encoded}")));
@@ -349,11 +368,15 @@ pub fn merge_files_into_tree(
         None => MergeNode::Dir(BTreeMap::new()),
     };
 
-    let prefix: Vec<String> = root_directory.split('/').filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    let prefix: Vec<String> =
+        root_directory.split('/').filter(|s| !matches!(*s, "" | ".")).map(str::to_owned).collect();
 
     for file in files {
         let mut full_path = prefix.clone();
         full_path.extend(file.path.iter().cloned());
+        if let Some(segment) = full_path.iter().find(|segment| !is_valid_segment(segment)) {
+            return Err(GitError::InvalidPath(format!("Invalid path segment: {segment:?}")));
+        }
         insert_file(&mut root, &full_path, file.mode, file.content.clone(), existing_objects)?;
     }
 
@@ -521,125 +544,122 @@ pub fn decode_packfile(pack: &[u8]) -> Result<ObjectMap, GitError> {
     }
 
     let mut pos = 12usize;
-    let mut by_offset: HashMap<usize, RawObject> = HashMap::new();
-    let mut by_oid: ObjectMap = HashMap::new();
+    let mut unpacked = 0usize;
+    let mut offsets: HashMap<usize, [u8; 20]> = HashMap::new();
+    let mut objects: ObjectMap = HashMap::new();
     let mut pending_ref_deltas: Vec<([u8; 20], Vec<u8>)> = Vec::new();
 
     for _ in 0..count {
         let entry_offset = pos;
-        if pos >= body.len() {
-            return Err(GitError::Corrupt("Unexpected EOF in packfile".to_owned()));
-        }
-        let first = body[pos];
-        pos += 1;
-        let obj_type = (first >> 4) & 0x07;
-        let mut size = (first & 0x0f) as usize;
-        let mut shift = 4usize;
-        let mut cont = (first & 0x80) != 0;
-        while cont {
-            if pos >= body.len() {
-                return Err(GitError::Corrupt("Truncated packfile object size".to_owned()));
-            }
-            let b = body[pos];
-            pos += 1;
-            size |= ((b & 0x7f) as usize) << shift;
+        let mut byte = next_byte(body, &mut pos)?;
+        let obj_type = (byte >> 4) & 0x07;
+        let mut size = (byte & 0x0f) as usize;
+        let mut shift = 4;
+        while (byte & 0x80) != 0 {
+            byte = next_byte(body, &mut pos)?;
+            size |= size_bits(byte, shift)?;
             shift += 7;
-            cont = (b & 0x80) != 0;
         }
 
-        match obj_type {
-            1..=4 => {
+        let base = match obj_type {
+            1..=4 => None,
+            6 => {
+                let mut byte = next_byte(body, &mut pos)?;
+                let mut distance = (byte & 0x7f) as usize;
+                while (byte & 0x80) != 0 {
+                    byte = next_byte(body, &mut pos)?;
+                    distance = distance
+                        .checked_add(1)
+                        .and_then(|d| d.checked_mul(128))
+                        .ok_or_else(|| GitError::Corrupt("OFS_DELTA overflow".to_owned()))?
+                        | (byte & 0x7f) as usize;
+                }
+                let oid = entry_offset.checked_sub(distance).and_then(|offset| offsets.get(&offset));
+                Some(*oid.ok_or_else(|| GitError::Corrupt("Missing OFS_DELTA base object".to_owned()))?)
+            }
+            7 => {
+                let oid = body.get(pos..pos + 20).and_then(|oid| oid.try_into().ok());
+                pos += 20;
+                Some(oid.ok_or_else(|| GitError::Corrupt("Truncated REF_DELTA base OID".to_owned()))?)
+            }
+            other => return Err(GitError::Corrupt(format!("Unknown packfile object type {other}"))),
+        };
+
+        reserve(&mut unpacked, size)?;
+        let (data, consumed) = zlib_decompress_one(&body[pos..], size)?;
+        pos += consumed;
+        let object = match base {
+            None => {
                 let kind = match obj_type {
                     1 => ObjectKind::Commit,
                     2 => ObjectKind::Tree,
                     3 => ObjectKind::Blob,
                     _ => ObjectKind::Tag,
                 };
-                let (data, consumed) = zlib_decompress_one(&body[pos..], size)?;
-                pos += consumed;
-                let oid = hash_object(kind, &data);
-                by_offset.insert(entry_offset, (kind, data.clone()));
-                by_oid.insert(oid, (kind, data));
+                (kind, data)
             }
-            6 => {
-                if pos >= body.len() {
-                    return Err(GitError::Corrupt("Truncated OFS_DELTA offset".to_owned()));
+            Some(oid) => match objects.get(&oid) {
+                Some((kind, base)) => (*kind, apply_git_delta(base, &data, &mut unpacked)?),
+                None => {
+                    pending_ref_deltas.push((oid, data));
+                    continue;
                 }
-                let mut b = body[pos];
-                pos += 1;
-                let mut neg_offset = (b & 0x7f) as usize;
-                while (b & 0x80) != 0 {
-                    if pos >= body.len() {
-                        return Err(GitError::Corrupt("Truncated OFS_DELTA offset".to_owned()));
-                    }
-                    b = body[pos];
-                    pos += 1;
-                    neg_offset = ((neg_offset + 1) << 7) | ((b & 0x7f) as usize);
-                }
-                let base_offset = entry_offset
-                    .checked_sub(neg_offset)
-                    .ok_or_else(|| GitError::Corrupt("OFS_DELTA underflow".to_owned()))?;
-                let (delta, consumed) = zlib_decompress_one(&body[pos..], size)?;
-                pos += consumed;
-                let (kind, base_data) = by_offset
-                    .get(&base_offset)
-                    .ok_or_else(|| GitError::Corrupt("Missing OFS_DELTA base object".to_owned()))?;
-                let kind = *kind;
-                let data = apply_git_delta(base_data, &delta)?;
-                let oid = hash_object(kind, &data);
-                by_offset.insert(entry_offset, (kind, data.clone()));
-                by_oid.insert(oid, (kind, data));
-            }
-            7 => {
-                if pos + 20 > body.len() {
-                    return Err(GitError::Corrupt("Truncated REF_DELTA base OID".to_owned()));
-                }
-                let mut base_oid = [0u8; 20];
-                base_oid.copy_from_slice(&body[pos..pos + 20]);
-                pos += 20;
-                let (delta, consumed) = zlib_decompress_one(&body[pos..], size)?;
-                pos += consumed;
-                if let Some((kind, base_data)) = by_oid.get(&base_oid) {
-                    let kind = *kind;
-                    let data = apply_git_delta(base_data, &delta)?;
-                    let oid = hash_object(kind, &data);
-                    by_offset.insert(entry_offset, (kind, data.clone()));
-                    by_oid.insert(oid, (kind, data));
-                } else {
-                    pending_ref_deltas.push((base_oid, delta));
-                }
-            }
-            other => return Err(GitError::Corrupt(format!("Unknown packfile object type {other}"))),
-        }
+            },
+        };
+        let oid = hash_object(object.0, &object.1);
+        offsets.insert(entry_offset, oid);
+        objects.insert(oid, object);
     }
 
-    let mut progress = true;
-    while !pending_ref_deltas.is_empty() && progress {
-        progress = false;
+    while !pending_ref_deltas.is_empty() {
+        let before = pending_ref_deltas.len();
         let mut remaining = Vec::new();
         for (base_oid, delta) in pending_ref_deltas {
-            if let Some((kind, base_data)) = by_oid.get(&base_oid) {
-                let kind = *kind;
-                let data = apply_git_delta(base_data, &delta)?;
-                let oid = hash_object(kind, &data);
-                by_oid.insert(oid, (kind, data));
-                progress = true;
+            if let Some((kind, base)) = objects.get(&base_oid) {
+                let object = (*kind, apply_git_delta(base, &delta, &mut unpacked)?);
+                objects.insert(hash_object(object.0, &object.1), object);
             } else {
                 remaining.push((base_oid, delta));
             }
         }
+        if remaining.len() == before {
+            return Err(GitError::Corrupt("Unresolved REF_DELTA in packfile".to_owned()));
+        }
         pending_ref_deltas = remaining;
     }
-    if !pending_ref_deltas.is_empty() {
-        return Err(GitError::Corrupt("Unresolved REF_DELTA in packfile".to_owned()));
-    }
 
-    Ok(by_oid)
+    Ok(objects)
 }
 
+/// The byte at `pos`, which moves past it.
+fn next_byte(data: &[u8], pos: &mut usize) -> Result<u8, GitError> {
+    let byte = data.get(*pos).ok_or_else(|| GitError::Corrupt("Unexpected EOF in packfile".to_owned()))?;
+    *pos += 1;
+    Ok(*byte)
+}
+
+/// The seven bits a byte adds to a size. No object is large enough to need the ones refused.
+fn size_bits(byte: u8, shift: u32) -> Result<usize, GitError> {
+    if shift >= usize::BITS - 7 {
+        return Err(GitError::Corrupt("Packfile object size overflow".to_owned()));
+    }
+    Ok(((byte & 0x7f) as usize) << shift)
+}
+
+/// Counts `size` more bytes about to be unpacked.
+fn reserve(unpacked: &mut usize, size: usize) -> Result<(), GitError> {
+    *unpacked = unpacked.saturating_add(size);
+    if *unpacked > MAX_PACK_SIZE {
+        return Err(GitError::Corrupt(format!("Packfile unpacks to more than {MAX_PACK_SIZE} bytes")));
+    }
+    Ok(())
+}
+
+/// Inflates the zlib stream `input` starts with, and how many bytes it took. The stream must hold
+/// the size its header declared.
 fn zlib_decompress_one(input: &[u8], expected_size: usize) -> Result<(Vec<u8>, usize), GitError> {
     let mut decomp = Decompress::new(true);
-    let mut out = Vec::with_capacity(expected_size);
+    let mut out = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
         let before_in = decomp.total_in() as usize;
@@ -649,92 +669,68 @@ fn zlib_decompress_one(input: &[u8], expected_size: usize) -> Result<(Vec<u8>, u
             .map_err(|e| GitError::Corrupt(format!("zlib decode failed: {e}")))?;
         let produced = (decomp.total_out() as usize) - before_out;
         out.extend_from_slice(&chunk[..produced]);
-        match status {
-            Status::StreamEnd => return Ok((out, decomp.total_in() as usize)),
-            Status::Ok | Status::BufError => {
-                if (decomp.total_in() as usize) >= input.len() && produced == 0 {
-                    return Err(GitError::Corrupt("Truncated zlib stream in packfile".to_owned()));
-                }
-            }
+        let ended = matches!(status, Status::StreamEnd);
+        if out.len() > expected_size || (ended && out.len() != expected_size) {
+            return Err(GitError::Corrupt("Packfile object size mismatch".to_owned()));
+        }
+        if ended {
+            return Ok((out, decomp.total_in() as usize));
+        }
+        if (decomp.total_in() as usize) >= input.len() && produced == 0 {
+            return Err(GitError::Corrupt("Truncated zlib stream in packfile".to_owned()));
         }
     }
 }
 
-fn apply_git_delta(base: &[u8], delta: &[u8]) -> Result<Vec<u8>, GitError> {
+fn apply_git_delta(base: &[u8], delta: &[u8], unpacked: &mut usize) -> Result<Vec<u8>, GitError> {
     let mut i = 0usize;
-    let read_varint = |i: &mut usize| -> Result<usize, GitError> {
-        let mut val = 0usize;
-        let mut shift = 0usize;
+    let read_size = |i: &mut usize| -> Result<usize, GitError> {
+        let mut size = 0usize;
+        let mut shift = 0;
         loop {
-            if *i >= delta.len() {
-                return Err(GitError::Corrupt("Truncated delta varint".to_owned()));
-            }
-            let b = delta[*i];
-            *i += 1;
-            val |= ((b & 0x7f) as usize) << shift;
-            if (b & 0x80) == 0 {
-                return Ok(val);
+            let byte = next_byte(delta, i)?;
+            size |= size_bits(byte, shift)?;
+            if (byte & 0x80) == 0 {
+                return Ok(size);
             }
             shift += 7;
         }
     };
-    let expected_base = read_varint(&mut i)?;
-    if expected_base != base.len() {
+    if read_size(&mut i)? != base.len() {
         return Err(GitError::Corrupt("Delta base size mismatch".to_owned()));
     }
-    let result_size = read_varint(&mut i)?;
-    let mut out = Vec::with_capacity(result_size);
+    let result_size = read_size(&mut i)?;
+    reserve(unpacked, result_size)?;
+    let mut out = Vec::new();
     while i < delta.len() {
-        let cmd = delta[i];
-        i += 1;
-        if (cmd & 0x80) != 0 {
-            let mut cp_off = 0usize;
-            let mut cp_size = 0usize;
-            if (cmd & 0x01) != 0 {
-                cp_off |= delta[i] as usize;
-                i += 1;
+        let cmd = next_byte(delta, &mut i)?;
+        let copied = if (cmd & 0x80) != 0 {
+            let mut offset = 0usize;
+            let mut size = 0usize;
+            for bit in 0..4 {
+                if (cmd & (1 << bit)) != 0 {
+                    offset |= (next_byte(delta, &mut i)? as usize) << (8 * bit);
+                }
             }
-            if (cmd & 0x02) != 0 {
-                cp_off |= (delta[i] as usize) << 8;
-                i += 1;
+            for bit in 0..3 {
+                if (cmd & (0x10 << bit)) != 0 {
+                    size |= (next_byte(delta, &mut i)? as usize) << (8 * bit);
+                }
             }
-            if (cmd & 0x04) != 0 {
-                cp_off |= (delta[i] as usize) << 16;
-                i += 1;
+            if size == 0 {
+                size = 0x10000;
             }
-            if (cmd & 0x08) != 0 {
-                cp_off |= (delta[i] as usize) << 24;
-                i += 1;
-            }
-            if (cmd & 0x10) != 0 {
-                cp_size |= delta[i] as usize;
-                i += 1;
-            }
-            if (cmd & 0x20) != 0 {
-                cp_size |= (delta[i] as usize) << 8;
-                i += 1;
-            }
-            if (cmd & 0x40) != 0 {
-                cp_size |= (delta[i] as usize) << 16;
-                i += 1;
-            }
-            if cp_size == 0 {
-                cp_size = 0x10000;
-            }
-            let end = cp_off
-                .checked_add(cp_size)
-                .filter(|&e| e <= base.len())
-                .ok_or_else(|| GitError::Corrupt("Delta copy out of bounds".to_owned()))?;
-            out.extend_from_slice(&base[cp_off..end]);
+            base.get(offset..offset + size)
         } else if cmd > 0 {
-            let len = cmd as usize;
-            if i + len > delta.len() {
-                return Err(GitError::Corrupt("Delta insert out of bounds".to_owned()));
-            }
-            out.extend_from_slice(&delta[i..i + len]);
-            i += len;
+            let start = i;
+            i += cmd as usize;
+            delta.get(start..i)
         } else {
             return Err(GitError::Corrupt("Invalid delta opcode 0".to_owned()));
+        };
+        out.extend_from_slice(copied.ok_or_else(|| GitError::Corrupt("Delta out of bounds".to_owned()))?);
+        if out.len() > result_size {
+            break;
         }
     }
     if out.len() != result_size {
@@ -756,7 +752,8 @@ pub struct DiscoveredRefs {
 ///
 /// When `fallback_base_branch` is provided and `branch` does not yet exist on the remote, the new
 /// commit inherits `fallback_base_branch`'s tree and parent commit (creating `branch` from it).
-/// Returns the new commit SHA (40 lowercase hex chars).
+/// Returns the new commit SHA (40 lowercase hex chars), or the branch's own when it already holds
+/// the files, so pushing again after a lost response adds no second commit.
 #[expect(clippy::too_many_arguments, reason = "the arguments of the PHP method")]
 pub async fn push_files(
     client: &Client,
@@ -798,6 +795,9 @@ pub async fn push_files(
 
     let (new_tree_oid, mut new_objects) =
         merge_files_into_tree(existing_tree_oid, &existing_objects, &root_dir, files)?;
+    if old_oid != ZERO_OID && existing_tree_oid == Some(new_tree_oid) {
+        return Ok(hex::encode(old_oid));
+    }
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let parent = (base_oid != ZERO_OID).then_some(base_oid);
@@ -869,24 +869,48 @@ pub async fn create_tag(
     Ok(hex::encode(target_oid))
 }
 
-async fn discover_refs(client: &Client, remote: &SmartHttpRemote, service: &str) -> Result<DiscoveredRefs, GitError> {
+/// Sends a request, giving up on a response over [`MAX_PACK_SIZE`]. `action` starts the message of
+/// a failure to get one.
+async fn send(remote: &SmartHttpRemote, request: RequestBuilder<'_>, action: &str) -> Result<(u16, Vec<u8>), GitError> {
+    let mut request = request.header("user-agent", "git/2.47.0");
+    for (name, value) in &remote.headers {
+        request = request.header(name.as_str(), value.as_str());
+    }
+    let mut body = Vec::new();
+    let response = request
+        .stream(|chunk| {
+            if body.len() + chunk.len() > MAX_PACK_SIZE {
+                return Err(format!("the response is over {MAX_PACK_SIZE} bytes").into());
+            }
+            body.extend_from_slice(&chunk);
+            Ok(())
+        })
+        .await
+        .map_err(|e| GitError::Remote(remote.scrub(format!("{action}: {e}"))))?;
+    Ok((response.status().as_u16(), body))
+}
+
+/// The reason a remote gives in an `ERR` packet.
+fn remote_error(line: &[u8]) -> Option<String> {
+    line.strip_prefix(b"ERR ").map(|message| String::from_utf8_lossy(message).trim().to_owned())
+}
+
+pub(crate) async fn discover_refs(
+    client: &Client,
+    remote: &SmartHttpRemote,
+    service: &str,
+) -> Result<DiscoveredRefs, GitError> {
     let base = remote.url.trim_end_matches('/');
     let url = format!("{base}/info/refs?service={service}");
-    let mut req = client.request(Method::GET, &url).header("user-agent", "git/2.47.0");
-    for (k, v) in &remote.headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
-    let resp =
-        req.send().await.map_err(|e| GitError::Remote(remote.scrub(format!("Unable to contact git remote: {e}"))))?;
-    let status = resp.status().as_u16();
+    let (status, body) = send(remote, client.request(Method::GET, &url), "Unable to contact git remote").await?;
     if status == 401 || status == 403 || status == 404 {
         return Err(GitError::Remote(remote.scrub(format!("Git remote returned HTTP {status}"))));
     }
-    if !resp.status().is_success() {
+    if !(200..300).contains(&status) {
         return Err(GitError::Remote(remote.scrub(format!("Git info/refs ({service}) failed with HTTP {status}"))));
     }
 
-    let lines = parse_pkt_lines(resp.body().as_ref())?;
+    let lines = parse_pkt_lines(&body)?;
     let mut refs = HashMap::new();
     let mut capabilities = Vec::new();
     let mut first_ref = true;
@@ -894,6 +918,9 @@ async fn discover_refs(client: &Client, remote: &SmartHttpRemote, service: &str)
     for line in lines.into_iter().flatten() {
         if line.starts_with(b"# service=") {
             continue;
+        }
+        if let Some(message) = remote_error(line) {
+            return Err(GitError::Remote(remote.scrub(format!("Unable to read git refs: {message}"))));
         }
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let (ref_part, caps_part) = match line.iter().position(|&b| b == 0) {
@@ -940,27 +967,21 @@ async fn fetch_shallow_pack(
     body.extend_from_slice(b"0000");
     body.extend_from_slice(&pkt_line(b"done\n"));
 
-    let mut req = client
+    let request = client
         .request(Method::POST, &url)
-        .header("user-agent", "git/2.47.0")
         .header("content-type", "application/x-git-upload-pack-request")
         .header("accept", "application/x-git-upload-pack-result")
         .body(body);
-    for (k, v) in &remote.headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| GitError::Remote(remote.scrub(format!("Unable to fetch repository tree: {e}"))))?;
-    if !resp.status().is_success() {
-        return Err(GitError::Remote(
-            remote.scrub(format!("git-upload-pack failed with HTTP {}", resp.status().as_u16())),
-        ));
+    let (status, body) = send(remote, request, "Unable to fetch repository tree").await?;
+    if !(200..300).contains(&status) {
+        return Err(GitError::Remote(format!("git-upload-pack failed with HTTP {status}")));
     }
 
     let mut pack = Vec::new();
-    for line in parse_pkt_lines(resp.body().as_ref())?.into_iter().flatten() {
+    for line in parse_pkt_lines(&body)?.into_iter().flatten() {
+        if let Some(message) = remote_error(line) {
+            return Err(GitError::Remote(remote.scrub(format!("git-upload-pack error: {message}"))));
+        }
         if line.starts_with(b"NAK") || line.starts_with(b"shallow ") || line.starts_with(b"unshallow ") {
             continue;
         }
@@ -988,6 +1009,10 @@ async fn receive_pack(
     new_oid: [u8; 20],
     pack: &[u8],
 ) -> Result<(), GitError> {
+    // A space, a line break or a NUL byte would end the name early in the command below.
+    if ref_name.bytes().any(|b| b <= b' ' || b == 0x7f) {
+        return Err(GitError::InvalidPath(format!("Invalid ref name: {ref_name:?}")));
+    }
     let base = remote.url.trim_end_matches('/');
     let url = format!("{base}/git-receive-pack");
 
@@ -997,25 +1022,18 @@ async fn receive_pack(
     body.extend_from_slice(b"0000");
     body.extend_from_slice(pack);
 
-    let mut req = client
+    let request = client
         .request(Method::POST, &url)
-        .header("user-agent", "git/2.47.0")
         .header("content-type", "application/x-git-receive-pack-request")
         .header("accept", "application/x-git-receive-pack-result")
         .body(body);
-    for (k, v) in &remote.headers {
-        req = req.header(k.as_str(), v.as_str());
-    }
-    let resp =
-        req.send().await.map_err(|e| GitError::Remote(remote.scrub(format!("Unable to push code repository: {e}"))))?;
-    if !resp.status().is_success() {
-        return Err(GitError::Remote(
-            remote.scrub(format!("Unable to push code repository: HTTP {}", resp.status().as_u16())),
-        ));
+    let (status, body) = send(remote, request, "Unable to push code repository").await?;
+    if !(200..300).contains(&status) {
+        return Err(GitError::Remote(format!("Unable to push code repository: HTTP {status}")));
     }
 
     let mut report_stream = Vec::new();
-    let outer = parse_pkt_lines(resp.body().as_ref())?;
+    let outer = parse_pkt_lines(&body)?;
     let mut saw_sideband = false;
     for line in outer.into_iter().flatten() {
         match line.first().copied() {
@@ -1039,7 +1057,7 @@ async fn receive_pack(
             .map(|b| String::from_utf8_lossy(b).trim().to_owned())
             .collect::<Vec<_>>()
     } else {
-        parse_pkt_lines(resp.body().as_ref())?
+        parse_pkt_lines(&body)?
             .into_iter()
             .flatten()
             .map(|b| String::from_utf8_lossy(b).trim().to_owned())
@@ -1085,10 +1103,9 @@ fn split_url_userinfo(url: &str) -> (String, Option<(String, String)>) {
     };
     let userinfo = &authority[..at];
     let host = &authority[at + 1..];
-    let (user, pass) = match userinfo.split_once(':') {
-        Some((u, p)) => (u.to_owned(), p.to_owned()),
-        None => (userinfo.to_owned(), String::new()),
-    };
+    let decode = |part: &str| String::from_utf8_lossy(&php_std::encoding::rawurldecode(part.as_bytes())).into_owned();
+    let (user, pass) = userinfo.split_once(':').unwrap_or((userinfo, ""));
+    let (user, pass) = (decode(user), decode(pass));
     (format!("{scheme}{host}{path}"), Some((user, pass)))
 }
 

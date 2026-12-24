@@ -348,71 +348,6 @@ fn body(response: &Response) -> Value {
     }
 }
 
-/// The base64 body of a PEM block, without armor lines and white space.
-fn pem_body(pem: &[u8]) -> Vec<u8> {
-    let mut body = Vec::new();
-    for line in pem.split(|b| *b == b'\n') {
-        let line = php_std::string::trim(line, TRIM);
-        if line.is_empty() || line.starts_with(b"-----") {
-            continue;
-        }
-        body.extend_from_slice(line);
-    }
-    body.retain(|b| !matches!(b, b' ' | b'\t' | b'\r'));
-    body
-}
-
-/// `strtr($key, '-_', '+/')`.
-fn unurl(key: &[u8]) -> Vec<u8> {
-    key.iter()
-        .map(|b| match b {
-            b'-' => b'+',
-            b'_' => b'/',
-            other => *other,
-        })
-        .collect()
-}
-
-/// The libsodium Ed25519 secret key a configured private key stands for.
-fn ed25519_secret_key(private_key: &str) -> Result<Vec<u8>> {
-    let key = php_std::string::trim(private_key.as_bytes(), TRIM);
-    let source = if php::contains(key, b"-----BEGIN") { pem_body(key) } else { unurl(key) };
-    let decoded = php_std::encoding::base64_decode(&source, true)
-        .ok_or_else(|| Error::exception("Failed to decode the Entire private key.", 0))?;
-    if decoded.len() == 64 {
-        return Ok(decoded);
-    }
-    let seed = if decoded.len() == 32 {
-        decoded
-    } else {
-        let marker = b"\x04\x22\x04\x20";
-        let seed = decoded
-            .windows(4)
-            .position(|w| w == marker)
-            .map(|at| decoded[at + 4..(at + 36).min(decoded.len())].to_vec())
-            .unwrap_or_default();
-        if seed.len() != 32 {
-            return Err(Error::exception("The Entire private key is not an Ed25519 PKCS#8 key.", 0));
-        }
-        seed
-    };
-    jwt::ed25519_secret_key(&seed).ok_or_else(|| Error::exception("The Entire private key is not an Ed25519 key.", 0))
-}
-
-/// The raw Ed25519 public key a verification key stands for: SPKI PEM, or
-/// base64/base64url raw bytes.
-fn ed25519_public_key(signature_key: &[u8]) -> Option<Vec<u8>> {
-    let key = php_std::string::trim(signature_key, TRIM);
-    if php::contains(key, b"-----BEGIN") {
-        let der = php_std::encoding::base64_decode(&pem_body(key), true)?;
-        let marker = b"\x03\x21\x00";
-        let at = der.windows(3).position(|w| w == marker)?;
-        let public = der[at + 3..(at + 35).min(der.len())].to_vec();
-        return (public.len() == 32).then_some(public);
-    }
-    php_std::encoding::base64_decode(&unurl(key), true).filter(|d| d.len() == 32)
-}
-
 /// A JWT split into its decoded header and claims, raw signature and
 /// signing input. Nothing is verified.
 struct Jwt {
@@ -624,7 +559,7 @@ impl Entire {
     /// The EdDSA plugin JWT the core takes; `core` names another core's STS
     /// as its audience (the configured core when empty).
     fn plugin_jwt(&self, private_key: &str, plugin: &str, core: &str) -> Result<String> {
-        let secret = ed25519_secret_key(private_key)?;
+        let secret = jwt::ed25519_private_key(private_key, "Entire")?;
         let iat = time::now() - PLUGIN_JWT_SKEW;
         let header = object([("alg", s("EdDSA")), ("typ", s("JWT"))]);
         let core = if core.is_empty() { self.core_endpoint.as_str() } else { core };
@@ -848,7 +783,7 @@ impl Entire {
             if text(&key, "kid") != kid {
                 continue;
             }
-            if let Some(public) = ed25519_public_key(text(&key, "x").as_bytes()) {
+            if let Some(public) = jwt::ed25519_public_key(text(&key, "x").as_bytes()) {
                 return Ok(public);
             }
         }
@@ -1732,7 +1667,7 @@ impl Adapter for Entire {
     /// (base64url SHA-256), checked against an issuer's Ed25519 key (SPKI
     /// PEM, or base64/base64url raw bytes).
     fn validate_webhook_event(&self, payload: &[u8], signature: &[u8], signature_key: &[u8]) -> bool {
-        let Some(public) = ed25519_public_key(signature_key) else { return false };
+        let Some(public) = jwt::ed25519_public_key(signature_key) else { return false };
         let Ok(token) = decode_jwt(&bearer_token(signature)) else { return false };
         if !php::is_str(&at(&token.header, "alg"), "EdDSA") {
             return false;

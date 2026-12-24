@@ -9,7 +9,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state};
 use crate::error::{Error, Result};
-use crate::git::{self, normalize_repository_path};
+use crate::git::{self, encode_path, normalize_repository_path};
 use crate::php::{self, at, each, empty, object, or, path, s};
 use crate::smart_http::SmartHttpRemote;
 use crate::transport::{Call, Method, Transport};
@@ -45,12 +45,19 @@ pub const EVENT_PULL_REQUEST_REVIEW_COMMENT: &str = "pull_request_review_comment
 /// installation's repositories itself.
 ///
 /// PHP: the array `createAccessToken()` returns, `{token, expiresAt}`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AccessToken {
     /// The token.
     pub token: String,
     /// When it expires (ISO 8601, as GitHub gives it).
     pub expires_at: String,
+}
+
+impl std::fmt::Debug for AccessToken {
+    /// Without the token.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccessToken").field("expires_at", &self.expires_at).finish_non_exhaustive()
+    }
 }
 
 /// The GitHub adapter: a GitHub App installation authenticates with an
@@ -1187,10 +1194,10 @@ impl Adapter for GitHub {
         let path = normalize_repository_path(path);
         let mut url = format!("/repos/{owner}/{repository_name}/contents");
         if php::filled(&path) {
-            url.push_str(&format!("/{path}"));
+            url.push_str(&format!("/{}", encode_path(&path)));
         }
         if php::filled(reference) {
-            url.push_str(&format!("?ref={reference}"));
+            url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
         }
         let response = self.get(url).await?;
         if response.status == 404 {
@@ -1207,9 +1214,10 @@ impl Adapter for GitHub {
         path: &str,
         reference: &str,
     ) -> Result<Value> {
-        let mut url = format!("/repos/{owner}/{repository_name}/contents/{}", normalize_repository_path(path));
+        let mut url =
+            format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(&normalize_repository_path(path)));
         if php::filled(reference) {
-            url.push_str(&format!("?ref={reference}"));
+            url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
         }
         let response = self.get(url).await?;
         if response.status != 200 {
@@ -1251,7 +1259,8 @@ impl Adapter for GitHub {
     }
 
     async fn latest_commit(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/commits/{branch}?per_page=1")).await?;
+        let response =
+            self.get(format!("/repos/{owner}/{repository_name}/commits/{}?per_page=1", encode_path(branch))).await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound(format!("Branch not found: {branch}")));
         }
@@ -1327,7 +1336,7 @@ impl Git for GitHub {
         let response = self
             .transport
             .call(
-                Call::new(Method::Put, format!("/repos/{owner}/{repository_name}/contents/{filepath}"))
+                Call::new(Method::Put, format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(filepath)))
                     .auth(self.bearer())
                     .params(payload),
             )
