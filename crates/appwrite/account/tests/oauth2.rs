@@ -230,6 +230,18 @@ async fn the_session_limit_applies_to_a_sign_in() {
     assert_eq!(query(location(&answer))["userId"], json!("u1"), "{}", answer.body);
     assert_eq!(sessions(&stack, "u1").await.len(), 2);
 
+    // More sessions than one query can name.
+    let user = stack.db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+    let sequence = user.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let many = (0..600).map(|number| support::session(&format!("many{number}"), "u1", &sequence, &[])).collect();
+    assert_eq!(stack.db.create_documents("sessions", many, 1_000, None).await.unwrap(), 600);
+    assert_eq!(sign_in(&stack.platform, SESSION, &[]).await.status, 301);
+    let mut tries = 0;
+    while sessions(&stack, "u1").await.len() > 1 {
+        tries += 1;
+        assert!(tries < 50, "sessions beyond the limit are left");
+    }
+
     let mut last = String::new();
     for _ in 0..2 {
         let answer = sign_in(&stack.platform, SESSION, &[]).await;
@@ -261,6 +273,20 @@ async fn the_session_limit_applies_to_a_sign_in() {
     }
     let user = stack.db.find_one("users", vec![Query::equal("email", ["useroauth@localhost.test"])]).await.unwrap();
     assert_eq!(sessions(&stack, user.id()).await.len(), 10, "the default limit");
+    // Sign-ins at the same moment share a cleanup, and the last of them still ends at the limit.
+    let before = sessions(&stack, user.id()).await;
+    let tasks: Vec<_> = (0..12)
+        .map(|_| {
+            let platform = stack.platform.clone();
+            utopia_async::spawn(async move { sign_in(&platform, SESSION, &[]).await.status })
+        })
+        .collect();
+    for task in tasks {
+        assert_eq!(task.await.unwrap(), 301);
+    }
+    let left = sessions(&stack, user.id()).await;
+    assert_eq!(left.len(), 10, "{left:?}");
+    assert!(left.iter().all(|session| !before.contains(session)), "the oldest sessions go first");
     remove_databases("oauth2_session_default");
 }
 
