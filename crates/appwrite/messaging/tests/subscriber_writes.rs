@@ -4,7 +4,7 @@
 
 mod support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use appwrite_core::platform::{DefaultHooks, Platform};
 use serde_json::{Value as Json, json};
@@ -15,6 +15,20 @@ use support::{
 use utopia_database::{Document, Value};
 
 const NEWS: &str = "/v1/messaging/topics/t1/subscribers";
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 struct Stack {
     test: &'static str,
@@ -142,6 +156,53 @@ async fn an_add_is_refused_as_php_refuses_it() {
     let own = stack.add("t1", "unique()", "tg3", ADA).await;
     assert_eq!(own.status, 201, "{}", own.body);
     assert_ne!(own.body["$id"], "unique()");
+}
+
+#[utopia_async::test]
+async fn a_refused_write_is_logged_by_its_type_alone() {
+    let stack = Stack::new("logged").await;
+    let reader = key(&["subscribers.read"]);
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    assert_eq!(stack.add("t1", "new", "tg3", stack.caller()).await.status, 201);
+    assert_eq!(stack.remove("new").await.status, 204);
+    let (unscoped, broken) = (("x-appwrite-key", reader.as_str()), ("x-appwrite-jwt", "a.b.c"));
+    let adds = [
+        ("t1", "tg1", stack.caller(), 409, "subscriber_already_exists"),
+        ("nope", "tg3", stack.caller(), 404, "topic_not_found"),
+        ("t1", "not/an/id", stack.caller(), 400, "general_argument_invalid"),
+        // Refused before the action.
+        ("t1", "tg3", unscoped, 401, "general_unauthorized_scope"),
+        ("t1", "tg3", broken, 401, "user_jwt_invalid"),
+    ];
+    let removals = [
+        (stack.caller(), 404, "subscriber_not_found"),
+        (unscoped, 401, "general_unauthorized_scope"),
+        (broken, 401, "user_jwt_invalid"),
+    ];
+    let line = |method: &str, path: &str, status: u16, error: &str| {
+        let route = format!("/v1/messaging/topics/:topicId/subscribers{path}");
+        format!(
+            "method=\"{method}\" route=\"{route}\" project=\"p1\" request_mode=\"default\" status={status} error=\"{error}\""
+        )
+    };
+    let mut expected = Vec::new();
+    for (topic, target, caller, status, error) in adds {
+        assert_eq!(stack.add(topic, "again", target, caller).await.refusal(), (status, error));
+        expected.push(line("POST", "", status, error));
+    }
+    for (caller, status, error) in removals {
+        assert_eq!(stack.remove_as("gone", caller).await.refusal(), (status, error));
+        expected.push(line("DELETE", "/:subscriberId", status, error));
+    }
+
+    let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let refused: Vec<_> =
+        logged.lines().filter_map(|line| line.split_once("request refused ")).map(|(_, l)| l).collect();
+    assert_eq!(refused, expected);
 }
 
 #[utopia_async::test]

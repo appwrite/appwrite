@@ -22,9 +22,9 @@ const GUEST_SCOPES: &[&str] = &[
     "vectorsdb.documents.write",
     "rows.read",
     "rows.write",
-    "embeddings.write",
     "files.read",
     "files.write",
+    "videos.read",
     "locale.read",
     "avatars.read",
     "executions.write",
@@ -63,11 +63,13 @@ const MEMBER_SCOPES: &[&str] = &[
     "targets.write",
     "subscribers.write",
     "subscribers.read",
-    "rules.read",
+    "videos.read",
+    "videos.write",
 ];
 
 const ADMIN_SCOPES: &[&str] = &[
     "global",
+    "public",
     "graphql",
     "sessions.write",
     "teams.read",
@@ -113,6 +115,8 @@ const ADMIN_SCOPES: &[&str] = &[
     "mocks.write",
     "project.policies.read",
     "project.policies.write",
+    "project.videos.profiles.read",
+    "project.videos.profiles.write",
     "project.oauth2.read",
     "project.oauth2.write",
     "templates.read",
@@ -124,6 +128,12 @@ const ADMIN_SCOPES: &[&str] = &[
     "organization.projects.keys.write",
     "webhooks.read",
     "webhooks.write",
+    "monitors.read",
+    "monitors.write",
+    "escalations.read",
+    "escalations.write",
+    "alerts.read",
+    "alerts.write",
     "project.read",
     "project.write",
     "usage.read",
@@ -165,7 +175,10 @@ const ADMIN_SCOPES: &[&str] = &[
     "insights.write",
     "reports.read",
     "reports.write",
+    "videos.read",
+    "videos.write",
     "reviews.read",
+    "reviews.write",
 ];
 
 const KEY_SCOPES: &[&str] = &["global", "health.read", "graphql"];
@@ -208,4 +221,47 @@ pub fn is_privileged(roles: &[String]) -> bool {
 /// `User::isKey`.
 pub fn is_key(roles: &[String]) -> bool {
     roles.iter().any(|r| r == KEYS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The texts a PHP array literal holds, one or more a line.
+    fn texts(php: &str) -> Vec<&str> {
+        php.lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .flat_map(|line| line.split('\'').skip(1).step_by(2))
+            .collect()
+    }
+
+    /// The scopes of the list or the `array_merge()` of lists `php` starts with.
+    fn listed<'a>(config: &'a str, php: &'a str) -> Vec<&'a str> {
+        if let Some(list) = php.strip_prefix('[') {
+            return texts(list.split_once(']').unwrap().0);
+        }
+        let merged = php.strip_prefix("\\array_merge(").unwrap_or_else(|| panic!("no list of scopes: {php}"));
+        let names = merged.split_once(')').unwrap().0.split(',').map(str::trim);
+        names
+            .flat_map(|name| {
+                let list = config.split_once(&format!("{name} = [")).unwrap_or_else(|| panic!("no list {name}")).1;
+                texts(list.split_once("];").unwrap().0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_roles_are_php_s() {
+        let config = include_str!("../../../../../app/config/roles.php");
+        let entries = config.split_once("return [").unwrap().1.split("User::ROLE_").skip(1);
+        let mut names = Vec::new();
+        for entry in entries {
+            let name = entry.split_once(' ').unwrap().0.to_lowercase();
+            let label = entry.split_once("'label' => '").unwrap().1.split_once('\'').unwrap().0;
+            assert_eq!(super::label(&name), Some(label), "{name}");
+            assert_eq!(scopes(&name), listed(config, entry.split_once("'scopes' => ").unwrap().1), "{name}");
+            names.push(name);
+        }
+        assert_eq!(names, [GUESTS, USERS, ADMIN, DEVELOPER, OWNER, KEYS]);
+    }
 }

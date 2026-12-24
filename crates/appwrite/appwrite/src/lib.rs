@@ -49,6 +49,12 @@ pub use appwrite_vcs as vcs;
 pub use appwrite_worker as worker;
 #[cfg(feature = "php-std")]
 pub use php_std;
+#[cfg(feature = "task-schedule-alerts")]
+pub use task_schedule_alerts;
+#[cfg(feature = "task-schedule-executions")]
+pub use task_schedule_executions;
+#[cfg(feature = "task-schedule-functions")]
+pub use task_schedule_functions;
 #[cfg(feature = "task-stats-resources")]
 pub use task_stats_resources;
 

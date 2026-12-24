@@ -134,7 +134,6 @@ pub(crate) async fn reset(
     use appwrite_core::auth::proofs;
     use appwrite_core::validators::personal_data_ok;
     use appwrite_core::{Error, ErrorType};
-    use utopia_database::Kind;
     use utopia_database::datetime::Timestamp;
 
     let user = User::from(&profile);
@@ -196,10 +195,7 @@ pub(crate) async fn reset(
             let mut claimed = false;
             if !locked.boolean("emailVerification").unwrap_or(false) && !guarded {
                 let mut revoked = user.clone();
-                unchecked
-                    .skip(revoked.revoke_credentials(&db, console, "email"))
-                    .await
-                    .map_err(|e| utopia_database::Error::new(Kind::Exception, e.message.into_owned()))?;
+                unchecked.skip(revoked.revoke_credentials(&db, console, "email")).await?;
                 claimed = true;
             }
             crate::changes::delete_recovery_tokens(&db, &user.sequence).await?;
