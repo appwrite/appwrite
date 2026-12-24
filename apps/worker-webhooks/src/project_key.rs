@@ -36,13 +36,14 @@ pub fn row_id(project: &str, version: u64) -> String {
 
 /// The fields of `stored` when it is a project-key value: a JSON object with a `key`, as PHP's
 /// `encrypt` filter tells them apart (legacy values carry `method` and `version`, never `key`).
-/// Such a value is never plaintext: it decrypts or fails, however incomplete.
+/// Such a value is never plaintext: it decrypts or fails, however incomplete. One cut off before
+/// its end is no JSON and may have lost its `key`: it has no fields, which [`Sealed::parse`] refuses.
 pub fn fields(stored: &str) -> Option<Map<String, Value>> {
     if !stored.trim_start().starts_with('{') {
         return None;
     }
-    let Ok(Value::Object(fields)) = serde_json::from_str::<Value>(stored) else {
-        return None;
+    let Ok(fields) = serde_json::from_str::<Map<String, Value>>(stored) else {
+        return Some(Map::new());
     };
     fields.contains_key("key").then_some(fields)
 }
@@ -69,6 +70,9 @@ impl Sealed {
     /// Fails when the value names no key or version, names another project's key than
     /// `project`'s, the project storing it, or carries other fields or malformed ones.
     pub fn parse(fields: &Map<String, Value>, project: &str, name: &str) -> Result<Self, String> {
+        if fields.is_empty() {
+            return Err(format!("Encrypted value of {name} is malformed."));
+        }
         let Some(key) = fields.get("key").and_then(Value::as_str) else {
             return Err(format!("Encrypted value of {name} does not name a project key."));
         };
@@ -309,6 +313,18 @@ mod tests {
         ] {
             let fields = fields(truncated).expect("names a project key");
             assert!(Sealed::parse(&fields, "42", "webhooks.httpPass").unwrap_err().contains("malformed"));
+        }
+    }
+
+    #[test]
+    fn a_value_cut_off_is_an_error_not_plaintext() {
+        let project_key = stored(b"hunter2");
+        let server_key = r#"{"data":"x","method":"aes-128-gcm","iv":"00","tag":"00","version":"1"}"#;
+        for whole in [project_key.as_str(), server_key] {
+            for length in 1..whole.len() {
+                let error = open(&whole[..length], Some(&row(1)), "42", "httpPass").unwrap_err();
+                assert_eq!(error, "Encrypted value of webhooks.httpPass is malformed.");
+            }
         }
     }
 }
