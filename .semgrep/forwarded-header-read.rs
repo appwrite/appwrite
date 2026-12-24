@@ -26,6 +26,27 @@ fn reads(context: &mut Context, request: &Request) {
     let forwarded = builder.header("x-forwarded-for", chain);
 }
 
+fn relays(request: &Request, mut forwarded: Builder) -> Builder {
+    // ok: rust.appwrite.forwarded-header-read
+    let client = request.header_line("x-forwarded-for");
+    let socket = request.remote_addr().map(|address| address.to_string());
+    let chain = match (client, socket) {
+        (Some(client), Some(socket)) => Some(format!("{client}, {socket}")),
+        (client, socket) => client.or(socket),
+    };
+    if let Some(chain) = chain {
+        forwarded = forwarded.header("x-forwarded-for", header_value(&chain)?);
+    }
+    forwarded
+}
+
+fn trusts(request: &Request) -> Option<String> {
+    // ruleid: rust.appwrite.forwarded-header-read
+    let client = request.header_line("x-forwarded-for");
+    let socket = request.remote_addr().map(|address| address.to_string());
+    client.or(socket)
+}
+
 #[cfg(test)]
 mod tests {
     fn relays() {
