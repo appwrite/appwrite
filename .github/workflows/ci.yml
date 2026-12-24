@@ -1529,6 +1529,15 @@ jobs:
             "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
             "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
             "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "POST /v1/messaging/providers/appwrite" "PATCH /v1/messaging/providers/appwrite/unknown" \
+            "POST /v1/messaging/providers/apns" "PATCH /v1/messaging/providers/apns/unknown" \
+            "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
+            "POST /v1/messaging/providers/fcm" "PATCH /v1/messaging/providers/fcm/unknown" \
+            "POST /v1/messaging/providers/mailgun" "PATCH /v1/messaging/providers/mailgun/unknown" \
+            "POST /v1/messaging/providers/resend" "PATCH /v1/messaging/providers/resend/unknown" \
+            "POST /v1/messaging/providers/sendgrid" "PATCH /v1/messaging/providers/sendgrid/unknown" \
+            "POST /v1/messaging/providers/ses" "PATCH /v1/messaging/providers/ses/unknown" \
+            "POST /v1/messaging/providers/smtp" "PATCH /v1/messaging/providers/smtp/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
