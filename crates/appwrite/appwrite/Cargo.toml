@@ -10,6 +10,8 @@ publish = false
 [features]
 default = ["core"]
 account = ["dep:appwrite-account"]
+advisor = ["dep:appwrite-advisor"]
+alerts = ["dep:appwrite-alerts"]
 avatars = ["dep:appwrite-avatars"]
 console = ["dep:appwrite-console"]
 core = ["dep:appwrite-core"]
@@ -18,6 +20,7 @@ functions = ["dep:appwrite-functions"]
 health = ["dep:appwrite-health"]
 locale = ["dep:appwrite-locale"]
 messaging = ["dep:appwrite-messaging"]
+migrations = ["dep:appwrite-migrations"]
 notifications = ["dep:appwrite-notifications"]
 ping = ["dep:appwrite-ping"]
 presences = ["dep:appwrite-presences"]
@@ -97,6 +100,8 @@ utopia-storage-telemetry = ["utopia-storage", "utopia-storage/telemetry"]
 
 [dependencies]
 appwrite-account = { workspace = true, optional = true }
+appwrite-advisor = { workspace = true, optional = true }
+appwrite-alerts = { workspace = true, optional = true }
 appwrite-avatars = { workspace = true, optional = true }
 appwrite-console = { workspace = true, optional = true }
 appwrite-core = { workspace = true, optional = true }
@@ -105,6 +110,7 @@ appwrite-functions = { workspace = true, optional = true }
 appwrite-health = { workspace = true, optional = true }
 appwrite-locale = { workspace = true, optional = true }
 appwrite-messaging = { workspace = true, optional = true }
+appwrite-migrations = { workspace = true, optional = true }
 appwrite-notifications = { workspace = true, optional = true }
 appwrite-ping = { workspace = true, optional = true }
 appwrite-presences = { workspace = true, optional = true }

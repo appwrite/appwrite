@@ -229,6 +229,12 @@ impl<'a> ActionContext<'a> {
         crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration)
     }
 
+    /// The `team` resource: the `$id` and `$sequence` of the organization the request acts on.
+    pub async fn team(&self) -> Result<Option<(String, String)>> {
+        let db = self.0.platform_db()?;
+        super::hooks::resources::team::load_team(&db, self.0).await
+    }
+
     pub fn project(&self) -> &Project {
         &self.0.project
     }
