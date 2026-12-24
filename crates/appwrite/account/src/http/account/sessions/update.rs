@@ -86,6 +86,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     }
 
     let db = context.db()?;
+    context.commit();
     let stored = db.update_document("sessions", &session.id, stored).await?;
     db.purge_cached_document("users", &user.id).await?;
 
@@ -121,6 +122,7 @@ async fn refresh(
     refresh_token: &str,
     stored: &mut Document,
 ) -> Result<()> {
+    context.commit();
     adapter.refresh_tokens(refresh_token).await.map_err(Error::from)?;
     let access = adapter.access_token("").await.map_err(Error::from)?;
     let refresh = adapter.refresh_token("").await.map_err(Error::from)?;

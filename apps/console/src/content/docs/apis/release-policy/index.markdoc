@@ -128,7 +128,7 @@ If a runtime version has an actively exploited critical vulnerability that has n
 
 Runtime versions that are past their end of life when this policy takes effect, or reach it within six months, follow the same stages, counted from their end of life or from the date Appwrite announces their retirement, whichever is later.
 
-Self-hosted Appwrite follows the same dates, but a stage takes effect only when you upgrade to an Appwrite release made after that date.
+These stages apply to Appwrite Cloud. By default, self-hosted Appwrite never deprecates, freezes, or migrates runtimes: you choose which runtime versions are enabled, and can opt in to the same stages.
 
 In most cases, the end-of-life date of a language version or operating system is known well in advance.
 The links below give the end-of-life schedule of each language that Appwrite supports as a managed runtime.

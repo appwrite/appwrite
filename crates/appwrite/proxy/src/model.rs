@@ -2,8 +2,8 @@
 //! deployment and certificate identifiers stay on the platform documents.
 use appwrite_core::Result;
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::response::Render;
-use serde::Serialize;
+use appwrite_core::response::{Extension, ModelAttribute, Render};
+use serde::{Serialize, Serializer};
 use utopia_database::{Database, Document, Value};
 
 /// Keep the stored document until ownership has been checked and the certificate loaded.
@@ -17,8 +17,8 @@ impl From<&Document> for RuleRow {
 
 #[derive(Serialize)]
 pub(crate) struct RuleList {
-    pub rules: Vec<RenderedRule>,
     pub total: i64,
+    pub rules: Vec<RenderedRule>,
 }
 
 #[derive(Serialize)]
@@ -46,6 +46,8 @@ pub(crate) struct Rule {
     expire_at: String,
     certificate_status: String,
     records: Option<Vec<Record>>,
+    #[serde(flatten, serialize_with = "entries")]
+    attributes: Extension,
 }
 
 #[derive(Serialize)]
@@ -73,6 +75,8 @@ pub(crate) struct LegacyRule {
     expire_at: String,
     certificate_status: String,
     records: Option<Vec<Record>>,
+    #[serde(flatten, serialize_with = "entries")]
+    attributes: Extension,
     resource_type: String,
     resource_id: String,
 }
@@ -102,6 +106,11 @@ struct Region {
     name: String,
     status: String,
     current: Vec<String>,
+}
+
+/// The attributes an edition adds, in their order.
+fn entries<S: Serializer>(attributes: &Extension, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_map(attributes.iter().map(|(key, value)| (key, value)))
 }
 
 fn date(row: &Document, key: &str) -> String {
@@ -162,23 +171,25 @@ impl Rule {
             expire_at: self.expire_at,
             certificate_status: self.certificate_status,
             records: self.records,
+            attributes: self.attributes,
             resource_type: self.deployment_resource_type.unwrap_or_default(),
             resource_id: self.deployment_resource_id,
         })
     }
 
     /// Called only after checking the project that owns the rule.
-    pub(crate) async fn with_certificate(db: &Database, row: &Document) -> Result<Self> {
+    /// `attributes` are the ones an edition adds after CE's.
+    pub(crate) async fn with_certificate(db: &Database, row: &Document, attributes: &[ModelAttribute]) -> Result<Self> {
         let certificate_id = row.string_or_empty("certificateId");
         let certificate = if certificate_id.is_empty() {
             Document::default()
         } else {
             db.authorization().skip(db.get_document("certificates", &certificate_id, Vec::new(), false)).await?
         };
-        Self::read(row, &certificate)
+        Self::read(row, &certificate, attributes)
     }
 
-    fn read(row: &Document, certificate: &Document) -> Result<Self> {
+    fn read(row: &Document, certificate: &Document, attributes: &[ModelAttribute]) -> Result<Self> {
         let status = match row.string("status") {
             Some(value) if value != "created" => value,
             _ => "unverified".to_owned(),
@@ -215,6 +226,35 @@ impl Rule {
             expire_at: date(certificate, "expireDate"),
             certificate_status: certificate.string_or_empty("status"),
             records,
+            attributes: attributes
+                .iter()
+                .map(|field| (field.key, row.json(field.key).unwrap_or_else(|| field.default.clone())))
+                .collect(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// An edition's attributes come last, as the document holds them or as their default, and
+    /// change nothing before them.
+    #[test]
+    fn an_edition_adds_its_attributes() {
+        let edition = [ModelAttribute { key: "tier", default: json!("basic") }];
+
+        for (stored, answer) in [(Value::from("gold"), "gold"), (Value::Null, "basic"), (Value::from(""), "")] {
+            let row = Document::from_pairs([("$id", Value::from("r1")), ("tier", stored)]).unwrap();
+            let read = |attributes: &[ModelAttribute]| {
+                let rule = Rule::read(&row, &Document::default(), attributes).unwrap();
+                serde_json::to_string(&rule).unwrap()
+            };
+
+            let plain = read(&[]);
+            assert!(plain.ends_with(r#""records":null}"#), "{plain}");
+            assert_eq!(read(&edition), format!(r#"{},"tier":"{answer}"}}"#, plain.strip_suffix('}').unwrap()));
+        }
     }
 }

@@ -4,6 +4,7 @@
 
 use std::convert::Infallible;
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -425,10 +426,40 @@ where
                 http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
             }
             drop(active);
+            let slow_answer = response.extensions_mut().remove::<super::lifecycle::MaybeSlow>();
+            if let Some(answer) = slow_answer.filter(|_| served.forwarded.is_none()) {
+                let timed_out = response
+                    .extensions()
+                    .get::<telemetry::ErrorKind>()
+                    .is_some_and(|error| error.0 == crate::ErrorType::DatabaseTimeout.name());
+                let (connected, longest) = (telemetry::connected(&pools), telemetry::longest_call(&pools));
+                let limit = answer.state.config.statement_timeout;
+                if telemetry::slow(served.duration, connected, longest, timed_out, limit) {
+                    let hooks = answer.state.hooks.clone();
+                    let answer = super::SlowAnswer {
+                        state: answer.state,
+                        project: answer.project,
+                        plan: answer.plan,
+                        route: served.route.unwrap_or(""),
+                        status: served.status,
+                        total: served.duration,
+                        connected,
+                        wait: served.pool_wait,
+                    };
+                    // The answer is made: a hook that panics is reported and the answer sent.
+                    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| hooks.slow_answer(answer))) {
+                        let error = super::lifecycle::panicked(panic.as_ref()).message;
+                        tracing::error!(%error, "A hook for a slow answer panicked");
+                    }
+                }
+            }
             let matched = matched.unwrap_or_default();
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
             telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
+            if matched.log_refusals {
+                telemetry::log_refused(&served, &matched.project, matched.mode, error);
+            }
             Ok(response)
         })
     }
@@ -713,6 +744,51 @@ mod tests {
         assert_eq!(outcomes(&telemetry), ["forwarded"]);
     }
 
+    /// A stop waits longer than the server's default 30 seconds, as PHP may still be serving a
+    /// request. Then the server returns, and its binary flushes what it holds.
+    #[utopia_async::test(threads = 2)]
+    async fn a_stopping_server_waits_for_the_answer_of_a_slow_php() {
+        use std::io::{Read, Write};
+        use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
+
+        let php = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", php.local_addr().unwrap());
+        let (received, stop) = utopia_async::sync::oneshot::channel();
+        let php = std::thread::spawn(move || {
+            let (mut stream, _) = php.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            received.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(31));
+            let sent = Instant::now();
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 3\r\nconnection: close\r\n\r\nphp");
+            sent
+        });
+        let telemetry = MemoryTelemetry::new();
+        let service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "disabled" });
+        let listener = utopia_async::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut client = utopia_async::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut answer = String::new();
+        let request = async {
+            let request =
+                "POST /v1/users HTTP/1.1\r\nhost: localhost\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
+            client.write_all(request.as_bytes()).await.unwrap();
+            client.read_to_string(&mut answer).await.unwrap();
+        };
+        let server = async {
+            let options = crate::process::options(false);
+            utopia_http::serve_listener(listener, service, options, async { stop.await.unwrap() }).await.unwrap();
+            Instant::now()
+        };
+        let ((), returned) = utopia_async::join!(request, server);
+        let sent = php.join().unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\n") && answer.ends_with("\r\n\r\nphp"), "{answer}");
+        // The process ends once the server returns: not before PHP answered, and soon after.
+        assert!(returned >= sent, "the server returned {:?} before PHP answered", sent - returned);
+        assert!(returned - sent < Duration::from_secs(5), "the server returned {:?} after PHP", returned - sent);
+        assert_eq!(outcomes(&telemetry), ["forwarded"]);
+    }
+
     #[utopia_async::test]
     async fn php_serves_a_declined_request_of_any_method() {
         let (endpoint, sent) = php();
@@ -800,6 +876,70 @@ mod tests {
         }
         assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 4);
         assert_eq!(outcomes(&telemetry), ["forwarded"; 4]);
+    }
+
+    /// A PHP API that reads each request and then closes the connection, or holds it open.
+    fn silent(hold: bool) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = sent.clone();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let _ = stream.read(&mut [0u8; 4096]);
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if hold {
+                    held.push(stream);
+                }
+            }
+        });
+        (endpoint, sent)
+    }
+
+    /// Only a request PHP may have received has an unknown outcome, and it is never sent again.
+    #[utopia_async::test]
+    async fn an_unconfirmed_handover_is_answered_as_the_edition_says() {
+        use http_body_util::BodyExt;
+
+        let refused = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", listener.local_addr().unwrap())
+        };
+        let never = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (broken, broken_sent) = silent(false);
+        let (slow, slow_sent) = silent(true);
+        for (endpoint, sent, unknown, held) in [
+            (refused, never.clone(), false, false),
+            ("http://php.invalid".to_owned(), never, false, false),
+            (broken, broken_sent, true, false),
+            (slow, slow_sent, true, true),
+        ] {
+            let telemetry = MemoryTelemetry::new();
+            let mut fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None)).answering(
+                |method, route| {
+                    (method == "POST" && route == "/v1/users")
+                        .then(|| Response::json_bytes(http::StatusCode::INTERNAL_SERVER_ERROR, "\"unknown\""))
+                },
+            );
+            // Only here: a slow name lookup must not count as a request that was sent.
+            if held {
+                fallback = fallback.waiting(std::time::Duration::from_millis(500));
+            }
+            let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
+            let request = Request::new("POST", "/v1/users", [("host", "localhost")], bytes::Bytes::from_static(b"{}"));
+            let response = service.call(request).await.unwrap();
+            let answered = (response.status_code(), Fallback::declined(&response));
+            assert_eq!(answered, if unknown { (500, false) } else { (405, true) }, "{endpoint}");
+            let body = response.into_http().into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(body.as_ref(), if unknown { &b"\"unknown\""[..] } else { b"{}" }, "{endpoint}");
+            assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), usize::from(unknown), "{endpoint}");
+            // A route the edition has no answer for keeps the refusal.
+            assert_eq!(answer(&mut service, "PUT", &[]).await, (405, true), "{endpoint}");
+            assert_eq!(outcomes(&telemetry), ["failed"; 2]);
+        }
     }
 
     #[utopia_async::test]

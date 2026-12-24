@@ -38,12 +38,33 @@ impl ActionContext<'_> {
         }
     }
 
+    /// The work a stopping process finishes ([`crate::jobs`]).
+    pub fn jobs(&self) -> &crate::jobs::Jobs {
+        &self.0.state.jobs
+    }
+
+    /// `databases.transactions.commits`.
+    pub fn transaction_commits(&self) -> &crate::telemetry::TransactionCommits {
+        &self.0.state.transaction_commits
+    }
+
     pub fn route_path(&self) -> &'static str {
         self.0.route.path()
     }
 
     pub fn count_unported(&self, reason: impl Reason) {
         unported::count(&self.0.state, reason, self.route_path());
+    }
+
+    /// Counts a list of a slow table by what became of its turn (`document.list.turns`).
+    pub fn count_list_turn(&self, outcome: &'static str) {
+        self.0.state.telemetry.counter("document.list.turns", Some("{request}"), None).add(
+            1,
+            &[
+                ("http.route", utopia_telemetry::Value::from(self.route_path())),
+                ("outcome", utopia_telemetry::Value::from(outcome)),
+            ],
+        );
     }
 
     pub fn list_cache_status(&mut self, header: &'static str, hit: bool) {

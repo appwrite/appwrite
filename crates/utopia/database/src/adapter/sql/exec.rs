@@ -384,7 +384,7 @@ impl Sql {
         // the statement lock, before another insert can change it.
         if self.engine == Engine::Sqlite
             && matches!(prepared.event, Some(Event::DocumentsCreate))
-            && crate::database::readback::capturing()
+            && crate::database::readback::reports_inserted()
             && prepared.rows.affected == 1
             && let Ok(Value::Int(id)) = connection.last_insert_id().await
         {

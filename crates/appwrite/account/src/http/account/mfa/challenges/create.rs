@@ -137,6 +137,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     };
 
     let db = context.db()?;
+    context.commit();
     let stored = match address {
         None => db.create_document("challenges", challenge).await?,
         // Stored under the user lock an address update takes, so a code never goes to an

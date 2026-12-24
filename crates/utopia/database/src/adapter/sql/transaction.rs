@@ -5,7 +5,7 @@
 //! `SQLite`'s overrides.
 
 use super::{Engine, Sql};
-use crate::adapter::Adapter;
+use crate::adapter::{Adapter, rolled_back};
 use crate::error::{Error, Result};
 
 /// `new TransactionException($prefix.$e->getMessage(), $e->getCode(), $e)`.
@@ -16,16 +16,6 @@ fn transaction_error(prefix: &str, e: Error) -> Error {
         error = error.with_string_code(&state);
     }
     error.with_previous(e)
-}
-
-/// Whether `error`, or a cause of it, is the engine's answer that it rolled
-/// the transaction back: SQLSTATE class 40 (a deadlock, a serialization
-/// failure), except `40003`, which leaves the result open.
-pub(crate) fn rolled_back(error: &Error) -> bool {
-    std::iter::successors(Some(error), |e| e.previous()).any(|cause| {
-        cause.kind() == crate::Kind::Driver
-            && cause.state().is_some_and(|state| state.starts_with("40") && state != "40003")
-    })
 }
 
 impl Sql {

@@ -17,10 +17,13 @@ use utopia_query::schema::ColumnType;
 
 use super::QUERY_MAX_VALUES;
 
-/// The attributes a list endpoint may filter and order on: `(key, type,
-/// array)`, as the collection config declares them.
+/// An attribute a list endpoint may filter and order on: `(key, type, array)`, as the
+/// collection config declares it.
+pub type Field = (&'static str, ColumnType, bool);
+
+/// The attributes a list endpoint may filter and order on.
 pub struct Schema {
-    pub attributes: &'static [(&'static str, ColumnType, bool)],
+    pub attributes: &'static [Field],
 }
 
 const STRING: ColumnType = ColumnType::String;
@@ -385,13 +388,18 @@ fn attribute(key: &str, kind: ColumnType, array: bool) -> Attribute {
 impl Schema {
     /// `new Queries\Base($collection, $allowedAttributes)`.
     pub fn validator(&self) -> Queries {
-        Queries::new(self.validators(), 0)
+        self.validator_with(&[])
+    }
+
+    /// [`Schema::validator`] that also accepts `fields`, which an edition adds.
+    pub fn validator_with(&self, fields: &[Field]) -> Queries {
+        Queries::new(self.validators(fields), 0)
     }
 
     /// The validator of a `Queries\Base` whose `isSelectQueryAllowed()`: `select` queries may
     /// name any of `selectable` (the collection's attributes), the internal ones and `$tenant`.
     pub fn validator_selecting(&self, selectable: &[&str]) -> Queries {
-        let mut validators = self.validators();
+        let mut validators = self.validators(&[]);
         let mut attributes: Vec<Attribute> = selectable.iter().map(|key| attribute(key, STRING, false)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
         attributes.push(attribute("$tenant", STRING, false));
@@ -399,9 +407,9 @@ impl Schema {
         Queries::new(validators, 0)
     }
 
-    fn validators(&self) -> Vec<Arc<dyn QueryValidator>> {
+    fn validators(&self, fields: &[Field]) -> Vec<Arc<dyn QueryValidator>> {
         let mut attributes: Vec<Attribute> =
-            self.attributes.iter().map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
+            self.attributes.iter().chain(fields).map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
         list_validators(&attributes, INTEGER)
     }
@@ -453,6 +461,22 @@ pub const LANGUAGES: StaticSchema = StaticSchema {
 pub const LOCALE_CODES: StaticSchema = StaticSchema {
     collection: "localeCodes",
     attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],
+};
+
+pub const RUNTIMES: StaticSchema = StaticSchema {
+    collection: "runtimes",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 128),
+            Attribute::string("version", 128),
+            Attribute::string("base", 256),
+            Attribute::string("image", 256),
+            Attribute::string("logo", 128),
+            Attribute::string("supports", 128).array(true),
+            Attribute::string("stage", 32),
+        ]
+    },
 };
 
 // The shared static query validator supplies the ID. Provider parameters are not filterable.
@@ -583,6 +607,25 @@ mod tests {
         };
         let config: Vec<String> = projects.into_iter().chain(common).filter(|k| k != "files").collect();
         assert_eq!(PROJECT_COLLECTIONS, config);
+    }
+
+    /// A list accepts a field an edition adds in a filter and an order, and refuses it without one.
+    #[test]
+    fn an_edition_adds_its_filters() {
+        let accepts = |fields: &[Field], query: &str| {
+            RULES.validator_with(fields).is_valid(&utopia_database::value::list([Value::from(query)]))
+        };
+        let filter = r#"{"method":"equal","attribute":"protocol","values":["http"]}"#;
+        let order = r#"{"method":"orderDesc","attribute":"protocol"}"#;
+        let select = r#"{"method":"select","values":["protocol"]}"#;
+        let edition = [("protocol", STRING, false)];
+
+        for query in [filter, order] {
+            assert!(!accepts(&[], query), "{query}");
+            assert!(accepts(&edition, query), "{query}");
+        }
+        assert!(!accepts(&edition, select));
+        assert!(accepts(&[], r#"{"method":"equal","attribute":"domain","values":["example.com"]}"#));
     }
 
     /// The attributes of `Queries\<class>`: those of `collection` in `common.json` that its

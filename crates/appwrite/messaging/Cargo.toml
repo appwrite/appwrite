@@ -14,6 +14,7 @@ bytes.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
 

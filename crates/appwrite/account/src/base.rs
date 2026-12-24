@@ -278,6 +278,7 @@ pub(crate) async fn create_session(
     };
     let db = context.db()?;
     let console = context.project().is_console();
+    context.commit();
     let claim = Box::pin(db.with_transaction(|| {
         let db = db.clone();
         let session = session.clone();
@@ -381,6 +382,7 @@ pub(crate) async fn store_user(context: &mut ActionContext<'_>, user: Document) 
     let db = context.db()?;
     let skipped = appwrite_core::database::filters::names(appwrite_core::database::filters::USERS_SUBQUERIES);
     let unchecked = db.authorization();
+    context.commit();
     match unchecked.skip(db.skip_filters(Some(skipped.as_slice()), db.create_document("users", user))).await {
         Ok(created) => Ok(created),
         Err(e) if e.is_a(Kind::Duplicate) => Err(Error::new(ErrorType::UserAlreadyExists)),
@@ -418,6 +420,7 @@ pub(crate) async fn store_email_token(
 ) -> Result<(Document, bool)> {
     let db = context.db()?;
     let unchecked = db.authorization();
+    context.commit();
     let created = unchecked
         .skip(Box::pin(db.with_transaction(|| {
             let db = db.clone();

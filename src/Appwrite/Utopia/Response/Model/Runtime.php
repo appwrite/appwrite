@@ -59,6 +59,47 @@ class Runtime extends Model
                 'example' => 'amd64',
                 'array' => true,
             ])
+            ->addRule('stage', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Lifecycle stage of the runtime version: supported, deprecated, frozen, migrated or removed. More stages may be added.',
+                'default' => 'supported',
+                'example' => 'supported',
+            ])
+            ->addRule('deprecatedAt', [
+                'type' => self::TYPE_DATETIME,
+                'description' => 'Date the runtime version is deprecated: it can no longer be picked for new functions and sites, or switched to, in ISO 8601 format. Null when not scheduled.',
+                'default' => null,
+                'required' => false,
+                'example' => self::TYPE_DATETIME_EXAMPLE,
+            ])
+            ->addRule('frozenAt', [
+                'type' => self::TYPE_DATETIME,
+                'description' => 'Date the runtime version is frozen: new builds on it are refused, in ISO 8601 format. Null when not scheduled.',
+                'default' => null,
+                'required' => false,
+                'example' => self::TYPE_DATETIME_EXAMPLE,
+            ])
+            ->addRule('migratedAt', [
+                'type' => self::TYPE_DATETIME,
+                'description' => 'Date the runtime version is migrated: Appwrite moves the functions and sites still on it to its replacement, in ISO 8601 format. Null when not scheduled.',
+                'default' => null,
+                'required' => false,
+                'example' => self::TYPE_DATETIME_EXAMPLE,
+            ])
+            ->addRule('removedAt', [
+                'type' => self::TYPE_DATETIME,
+                'description' => 'Date the runtime version is removed from this server, in ISO 8601 format. Null when not scheduled.',
+                'default' => null,
+                'required' => false,
+                'example' => self::TYPE_DATETIME_EXAMPLE,
+            ])
+            ->addRule('replacement', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Runtime version that functions and sites on this version are migrated to. Null when not scheduled.',
+                'default' => null,
+                'required' => false,
+                'example' => 'node-26',
+            ])
         ;
     }
 
