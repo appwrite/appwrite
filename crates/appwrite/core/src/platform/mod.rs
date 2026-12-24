@@ -90,8 +90,8 @@ pub enum DatabaseFailure {
     PoolExhausted,
     /// A commit was sent but its result could not be confirmed.
     CommitUnconfirmed,
-    /// The database gave up a write over a lock another writer held and rolled it back whole,
-    /// so nothing of it was applied.
+    /// The database gave up a write over a lock another writer held and rolled its transaction
+    /// back.
     Contention,
 }
 

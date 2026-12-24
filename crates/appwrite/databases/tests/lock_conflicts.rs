@@ -1,6 +1,6 @@
 //! A single write that the database gives up over a lock another writer holds stores nothing,
-//! and an edition answers it with its own type for that, whatever the request's flag for an
-//! applied write says. On the engines Cloud runs, with a real lock held by another connection.
+//! and an edition answers it with its own type for a request that applied nothing. On the
+//! engines Cloud runs, with a real lock held by another connection.
 //!
 //! Needs `tests/compat/database/services.sh up`; without a server its engine is skipped, except
 //! in CI's `database-crate` job.
@@ -118,6 +118,9 @@ async fn check(engine: Engine, port: u16) {
         ("POST", documents.to_owned(), json!({"documentId": "held", "data": {"title": "Held", "pages": 1}})),
         ("PATCH", format!("{documents}/b1"), json!({"data": {"title": "Changed"}})),
         ("PATCH", format!("{rows}/b1"), json!({"data": {"title": "Changed"}})),
+        ("PUT", format!("{documents}/b1"), json!({"data": {"title": "Changed", "pages": 1}})),
+        ("PUT", format!("{rows}/b1"), json!({"data": {"title": "Changed", "pages": 1}})),
+        ("PUT", format!("{documents}/held"), json!({"data": {"title": "Held", "pages": 1}})),
         ("PATCH", format!("{documents}/b1/pages/increment"), json!({"value": 2})),
         ("PATCH", format!("{rows}/b1/pages/decrement"), json!({"value": 2})),
         ("DELETE", format!("{documents}/b1"), json!({})),

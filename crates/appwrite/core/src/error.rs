@@ -338,9 +338,10 @@ impl Error {
         Self::with_code(ErrorType::GeneralUnknown, message, 500)
     }
 
-    /// A single write the database rolled back over a lock another writer held
-    /// ([`CONTENTION`]), logged under its own message: nothing of the write was applied. Only for
-    /// a failure of the request's one write, as an earlier write of the request would stand.
+    /// A write the database rolled back over a lock another writer held ([`CONTENTION`]),
+    /// logged under its own message. Whether something of the request was stored before is
+    /// [`utopia_database::adapter::pool::may_have_applied`]'s to say: a transaction that was
+    /// rolled back leaves it as it was.
     #[track_caller]
     pub fn contention(error: &utopia_database::Error) -> Self {
         tracing::warn!(error = %error, "database write contention");

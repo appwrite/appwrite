@@ -15,7 +15,7 @@ use utopia_http::Response;
 use crate::VERSION;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{DatabaseFailure, Hooks, State};
+use crate::platform::{Hooks, State};
 use crate::response::ErrorModel;
 
 /// The response of an error the request failed with.
@@ -68,9 +68,6 @@ fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
     let Some(failure) = error.database_failure() else {
         return error;
     };
-    // A write rolled back over a lock applied nothing, whatever the request's flag says: the flag
-    // is set as soon as a write gets a connection.
-    let may_have_applied = may_have_applied && failure != DatabaseFailure::Contention;
     match hooks.database_failure(failure, may_have_applied) {
         Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
         None => error,
@@ -228,16 +225,22 @@ mod tests {
         );
     }
 
-    /// A write rolled back over a lock applied nothing: an edition answers it with its type for
-    /// that, also when the request is marked as one that may have applied a write.
+    /// A write rolled back over a lock leaves the request's flag as it was: an edition answers it
+    /// as not applied, and as unknown once something of the request was committed before.
     #[test]
-    fn an_edition_answers_a_write_rolled_back_over_a_lock_as_not_applied() {
+    fn an_edition_answers_a_write_rolled_back_over_a_lock_by_what_was_applied_before() {
         let lost = || Error::with_code(ErrorType::Custom(&CONTENTION), "Deadlock detected", 500);
         let ce = edition(&DefaultHooks, lost(), true);
         assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
-        for may_have_applied in [false, true] {
-            let own = edition(&Refusing, lost(), may_have_applied);
-            assert_eq!((own.kind.name(), own.status(), own.public_message()), ("database_unavailable", 503, "Retry."));
-        }
+        let rolled_back = edition(&Refusing, lost(), false);
+        assert_eq!(
+            (rolled_back.kind.name(), rolled_back.status(), rolled_back.public_message()),
+            ("database_unavailable", 503, "Retry.")
+        );
+        let after_a_commit = edition(&Refusing, lost(), true);
+        assert_eq!(
+            (after_a_commit.kind.name(), after_a_commit.status(), after_a_commit.public_message()),
+            ("database_outcome_unknown", 503, "Read back.")
+        );
     }
 }

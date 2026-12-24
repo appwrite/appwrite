@@ -807,8 +807,7 @@ pub(crate) fn validate_timestamps(api: Api, data: &Array, db: &Database) -> Resu
 }
 
 /// Whether a single write failed because the database gave it up over a lock another writer
-/// held ([`Kind::Contention`]). The library runs such a write in one transaction and rolls it
-/// back before it reports this, so nothing of the write is stored.
+/// held ([`Kind::Contention`]): the library reports it once the transaction is rolled back.
 pub(crate) fn lost_lock(error: &utopia_database::Error) -> bool {
     error.is_a(Kind::Contention)
 }
