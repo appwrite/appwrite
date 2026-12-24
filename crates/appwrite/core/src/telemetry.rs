@@ -107,8 +107,18 @@ pub struct Matched {
     pub mode: &'static str,
     /// The route logs the refusals it answers ([`log_refused`]).
     pub log_refusals: bool,
-    /// The kind of the stored password, on a password sign-in that checked one.
-    pub password_kind: Option<&'static str>,
+    /// The stored password, on a password sign-in that looked for one.
+    pub password: Option<PasswordCheck>,
+}
+
+/// What a password sign-in logs of the stored password it checked.
+#[derive(Clone, Copy)]
+pub struct PasswordCheck {
+    /// A name of [`crate::auth::proofs::hash_kind`], never the row's own text.
+    pub kind: &'static str,
+    /// Why the password was refused without being compared: `missing` for a row that stores
+    /// none, `unreadable` for one that does not decrypt, `failed` for a check that failed.
+    pub check: Option<&'static str>,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -421,14 +431,14 @@ impl Refusals {
 
 /// Logs a 4xx or 5xx this process answered itself, by its error type (`unknown` for a response
 /// that carries none): never the error's message or anything of the request but its project. A
-/// password sign-in adds the kind of the stored password. At most [`REFUSED_LOGS`] a second for
+/// password sign-in adds the kind of the stored password, and whether its check failed. At most [`REFUSED_LOGS`] a second for
 /// each type; the next refusal in a later second logs how many were dropped, and how long ago.
 pub fn log_refused(
     served: &Served<'_>,
     project: &str,
     request_mode: &str,
     error: Option<ErrorKind>,
-    password_kind: Option<&'static str>,
+    password: Option<PasswordCheck>,
 ) {
     if served.status < 400 || served.forwarded.is_some() {
         return;
@@ -451,7 +461,8 @@ pub fn log_refused(
         request_mode,
         status = served.status,
         error,
-        password_kind,
+        password_kind = password.map(|check| check.kind),
+        password_check = password.and_then(|check| check.check),
         "request refused"
     );
 }

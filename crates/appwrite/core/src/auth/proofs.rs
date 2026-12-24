@@ -76,13 +76,24 @@ pub async fn verify_password(
     password: String,
     stored: String,
 ) -> Result<bool> {
+    Ok(check_password(kind, options, password, stored).await?.unwrap_or(false))
+}
+
+/// [`verify_password`], `None` when the check itself failed: the row's options or costs cannot
+/// hash a password.
+pub async fn check_password(
+    kind: String,
+    options: serde_json::Value,
+    password: String,
+    stored: String,
+) -> Result<Option<bool>> {
     let options = match php_std::Value::from_json(&options) {
         php_std::Value::Array(options) => options,
         _ => php_std::Array::new(),
     };
     let hash =
         utopia_auth::proofs::Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
-    utopia_async::spawn_blocking(move || hash.verify(password.as_bytes(), stored.as_bytes()).unwrap_or(false))
+    utopia_async::spawn_blocking(move || hash.verify(password.as_bytes(), stored.as_bytes()).ok())
         .await
         .map_err(|e| Error::internal(e.to_string()))
 }

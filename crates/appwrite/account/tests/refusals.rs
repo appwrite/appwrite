@@ -115,10 +115,10 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
         ("phpass", "$P$BKA8rJIYfvNA3WIIj4ePEJqwsTXrqf.", json!({"iteration_count_log2": 8, "portable_hashes": true})),
     ] {
         let fields = [
-            ("email", Value::from(format!("{kind}@example.com").to_lowercase())),
+            ("email", Value::from(format!("{kind}@example.com").to_lowercase().as_str())),
             ("password", Value::from(hash)),
             ("hash", Value::from(kind)),
-            ("hashOptions", Value::from(options.to_string())),
+            ("hashOptions", Value::from(options.to_string().as_str())),
             ("passwordUpdate", Value::from("2024-01-01T00:00:00.000+00:00")),
             ("status", Value::Bool(true)),
         ];
@@ -139,11 +139,60 @@ async fn a_refused_password_logs_the_kind_of_the_stored_one() {
         );
     }
 
+    // A check that fails refuses like a wrong password, and the log says so.
+    let fields = [
+        ("email", Value::from("broken@example.com")),
+        ("password", Value::from("private")),
+        ("hash", Value::from("sha")),
+        ("hashOptions", Value::from(r#"{"version": 512}"#)),
+        ("passwordUpdate", Value::from("2024-01-01T00:00:00.000+00:00")),
+        ("status", Value::Bool(true)),
+    ];
+    user(&stack.db, "broken", &fields).await;
+    let (answer, logged) = sign_in("broken", "password123").await;
+    assert_eq!(refused(&answer), (401, "user_invalid_credentials"));
+    assert_eq!(lines(&logged, "request refused "), [format!("{} password_check=\"failed\"", refused_as("sha"))]);
+    assert!(!logged.contains("private"), "{logged}");
+
     user(&stack.db, "none", &[("email", Value::from("none@example.com")), ("status", Value::Bool(true))]).await;
     for (id, kind) in [("none", "none"), ("nobody", "no_user")] {
         let (answer, logged) = sign_in(id, "password123").await;
         assert_eq!(refused(&answer), (401, "user_invalid_credentials"), "{kind}");
         assert_eq!(lines(&logged, "request refused "), [refused_as(kind)]);
     }
+
     remove_databases("password_kinds");
+}
+
+#[utopia_async::test]
+async fn a_refused_password_that_is_not_there_or_does_not_decrypt_is_logged_apart() {
+    let (log, _guard) = Log::capture();
+    let stack = stack("password_unread", "{}").await;
+    // Stored before the attribute is encrypted, so this password does not decrypt.
+    for (id, stored) in [("missing", Value::Null), ("unreadable", Value::from("private"))] {
+        let fields = [
+            ("email", Value::from(format!("{id}@example.com").as_str())),
+            ("password", stored),
+            ("hash", Value::from("argon2")),
+            ("passwordUpdate", Value::from("2024-01-01T00:00:00.000+00:00")),
+            ("status", Value::Bool(true)),
+        ];
+        user(&stack.db, id, &fields).await;
+    }
+    let encrypted = utopia_database::attribute::Update { filters: Some(vec!["encrypt".into()]), ..Default::default() };
+    stack.db.update_attribute("users", "password", encrypted).await.unwrap();
+
+    for id in ["missing", "unreadable"] {
+        log.take();
+        let body = json!({"email": format!("{id}@example.com"), "password": "password123"});
+        let answer = stack.send("POST", "/v1/account/sessions/email", &[], body).await;
+        let logged = log.take();
+        assert_eq!(refused(&answer), (401, "user_invalid_credentials"), "{id}");
+        let expected = format!(
+            "method=\"POST\" route=\"/v1/account/sessions/email\" project=\"p1\" request_mode=\"default\" status=401 error=\"user_invalid_credentials\" password_kind=\"argon2\" password_check=\"{id}\""
+        );
+        assert_eq!(lines(&logged, "request refused "), [expected]);
+        assert!(!logged.contains("private"), "{logged}");
+    }
+    remove_databases("password_unread");
 }

@@ -256,11 +256,6 @@ struct Failed(u16);
 #[derive(Clone, Copy)]
 pub(super) struct SignInProvider(pub &'static str);
 
-/// The kind of the stored password a sign-in checked: a name of
-/// [`crate::auth::proofs::hash_kind`], never the row's own text.
-#[derive(Clone, Copy)]
-pub(super) struct PasswordKind(pub &'static str);
-
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
@@ -331,7 +326,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
         log_refusals: context.route.labels().log_refusals && !state.is_shadow(),
-        password_kind: context.extensions.remove::<PasswordKind>().map(|kind| kind.0),
+        password: context.extensions.remove::<crate::telemetry::PasswordCheck>(),
     };
     let stage = if result.is_err() && state.http.list_timeouts_enabled() {
         context.extensions.remove::<crate::telemetry::ListTimeoutStage>()

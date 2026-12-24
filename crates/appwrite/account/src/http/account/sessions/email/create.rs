@@ -84,7 +84,15 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
         .clone()
         .unwrap_or_else(|| proofs::hash_options(proof.as_ref()).try_to_json().unwrap_or(json!({})));
     let stored = user.password.clone().unwrap_or_default();
-    if !proofs::verify_password(kind, options, password.clone(), stored).await? {
+    let verified = proofs::check_password(kind, options, password.clone(), stored).await?;
+    if user.password.is_none() {
+        // A stored password that does not decrypt is read as `false`.
+        let unreadable = matches!(profile.get("password"), Some(Value::Bool(false)));
+        context.log_password_check(if unreadable { "unreadable" } else { "missing" });
+    } else if verified.is_none() {
+        context.log_password_check("failed");
+    }
+    if verified != Some(true) {
         return Err(Error::new(ErrorType::UserInvalidCredentials));
     }
     if user.status == Some(false) {
