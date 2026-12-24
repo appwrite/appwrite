@@ -4322,6 +4322,39 @@ trait ProjectBase
         $this->deletePlatform($platformId);
     }
 
+    public function testPlatformRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            'web' => ['hostname' => 'routes.example.com'],
+            'apple' => ['bundleIdentifier' => 'com.example.routes'],
+            'android' => ['applicationId' => 'com.example.routes'],
+            'windows' => ['packageIdentifierName' => 'com.example.routes'],
+            'linux' => ['packageName' => 'com.example.routes'],
+        ] as $type => $identifier) {
+            $created = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, [
+                'platformId' => Id::unique(),
+                'name' => 'Routes',
+            ] + $identifier);
+            $this->assertSame(201, $created['headers']['status-code'], $type);
+            $platformId = $created['body']['$id'];
+
+            $updated = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, [
+                'name' => 'Routes updated',
+            ] + $identifier);
+            $this->assertSame(200, $updated['headers']['status-code'], $type);
+            $this->assertSame('Routes updated', $updated['body']['name'], $type);
+
+            $deleted = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(204, $deleted['headers']['status-code'], $type);
+        }
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
