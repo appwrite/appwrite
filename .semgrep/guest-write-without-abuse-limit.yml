@@ -5,8 +5,8 @@ rules:
       ROLE_GUESTS scope has no ->label('abuse', [...]). Without one the
       shared api hook applies no limit. Declare Limit::attempts(...) or
       Limit::failures(...), or narrow the scope. Allowlisted: mock routes, receivers
-      that verify a signature (/v1/vcs/*/events, JobsSecret::verify), list
-      endpoints sent as POST, and the redirect-only OAuth2 callback.
+      that verify a signature (/v1/vcs/*/events, JobsSecret::verify), and
+      the redirect-only OAuth2 callback.
     languages: [php]
     severity: WARNING
     metadata:
@@ -34,8 +34,7 @@ rules:
       - pattern-not-regex: ->label\(\s*['"]abuse['"]
       - pattern-not-regex: ->groups\(\s*\[[^\]]*['"]mock['"]
       - pattern-not-regex: setHttpPath\(\s*['"]/v1/vcs/[a-z]+/events['"]
-      # A route whose callback is an action() that throws on a failed jobs signature, or the
-      # action() of a list endpoint (a read sent as POST).
+      # A route whose callback is an action() that throws on a failed jobs signature.
       - pattern-either:
           - patterns:
               - pattern-either:
@@ -51,10 +50,6 @@ rules:
                       }
                       ...
                     }
-                    ...
-                  }
-              - pattern-not-inside: |
-                  class $CLASS extends XList {
                     ...
                   }
           - patterns:

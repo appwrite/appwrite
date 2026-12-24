@@ -189,7 +189,7 @@ class GuestWriteQueryFixture extends XList
 {
     public function __construct()
     {
-        // ok: php.appwrite.guest-write-without-abuse-limit
+        // ruleid: php.appwrite.guest-write-without-abuse-limit
         $this
             ->setHttpMethod(self::HTTP_REQUEST_METHOD_POST)
             ->setHttpPath('/v1/things/query')
