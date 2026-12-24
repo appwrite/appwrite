@@ -3,10 +3,10 @@
 //! Matches `Appwrite\Event\Realtime::trigger()` + `Appwrite\Messaging\Adapter\Realtime::send()`
 //! for deployment update events targeting `subscribers = ['console']`.
 
-use appwrite_core::event::generate_events;
+use appwrite_core::event::{RealtimeTarget, generate_events, realtime_message};
 use redis::aio::ConnectionManager;
-use serde_json::{Value, json};
-use utopia_database::datetime;
+use serde_json::Value;
+use serde_json::value::to_raw_value;
 
 use crate::payload::{ProjectPayload, ResourcePayload};
 
@@ -33,50 +33,41 @@ impl RealtimePublisher {
             return;
         }
         let Ok(resource_key) = resource.resource_key() else { return };
-        let Some(message) =
-            build_console_realtime_message(project, resource, resource_key, deployment_id, deployment_json)
-        else {
-            return;
-        };
-        let Ok(encoded) = serde_json::to_string(&message) else { return };
-        let _ = redis::cmd("PUBLISH").arg("realtime").arg(encoded).query_async::<i64>(&mut conn).await;
+        let Some(message) = message(project, resource, resource_key, deployment_id, deployment_json) else { return };
+        let _ = redis::cmd("PUBLISH").arg("realtime").arg(message).query_async::<i64>(&mut conn).await;
     }
 }
 
-pub fn build_console_realtime_message(
+/// The event as the Console's subscribers receive it.
+fn message(
     project: &ProjectPayload,
     resource: &ResourcePayload,
     resource_key: &str,
     deployment_id: &str,
-    deployment_json: &Value,
-) -> Option<Value> {
-    let pattern = format!("{}.[{resource_key}].deployments.[deploymentId].update", resource.collection);
+    deployment: &Value,
+) -> Option<Vec<u8>> {
+    let collection = &resource.collection;
+    let pattern = format!("{collection}.[{resource_key}].deployments.[deploymentId].update");
     let params =
         vec![(resource_key.to_owned(), resource.id.clone()), ("deploymentId".to_owned(), deployment_id.to_owned())];
     let events = generate_events(&pattern, &params).ok()?;
-    let channels = vec![
-        "console".to_owned(),
-        format!("{}.{}", resource.collection, resource.id),
-        format!("{}.{}.deployments", resource.collection, resource.id),
-        format!("{}.{}.deployments.{deployment_id}", resource.collection, resource.id),
-    ];
-
-    Some(json!({
-        "project": "console",
-        "roles": project.read_permissions,
-        "permissionsChanged": false,
-        "userId": Value::Null,
-        "data": {
-            "events": events,
-            "channels": channels,
-            "timestamp": datetime::format_tz(Some(&datetime::now())).unwrap_or_default(),
-            "payload": deployment_json,
-        }
-    }))
+    let target = RealtimeTarget {
+        channels: vec![
+            "console".to_owned(),
+            format!("{collection}.{}", resource.id),
+            format!("{collection}.{}.deployments", resource.id),
+            format!("{collection}.{}.deployments.{deployment_id}", resource.id),
+        ],
+        roles: project.read_permissions.clone(),
+        permissions_changed: false,
+    };
+    realtime_message("console", &target, None, &events, &to_raw_value(deployment).ok()?)
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -84,14 +75,9 @@ mod tests {
         let project =
             ProjectPayload { id: "proj-1".into(), read_permissions: vec!["team:t1".into()], ..Default::default() };
         let resource = ResourcePayload { id: "fn-1".into(), collection: "functions".into(), ..Default::default() };
-        let msg = build_console_realtime_message(
-            &project,
-            &resource,
-            "functionId",
-            "dep-1",
-            &json!({"$id": "dep-1", "status": "processing"}),
-        )
-        .unwrap();
+        let msg = message(&project, &resource, "functionId", "dep-1", &json!({"$id": "dep-1", "status": "processing"}))
+            .unwrap();
+        let msg: Value = serde_json::from_slice(&msg).unwrap();
 
         assert_eq!(msg["project"], "console");
         assert_eq!(msg["roles"], json!(["team:t1"]));

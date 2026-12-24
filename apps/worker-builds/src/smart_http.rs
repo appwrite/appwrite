@@ -148,22 +148,6 @@ fn encode_git_ref_path(reference: &str) -> String {
     out
 }
 
-/// Pushes template files under `root_directory` onto `branch` via [`utopia_vcs::smart_http::push_files`].
-#[allow(clippy::too_many_arguments)]
-pub async fn push_template_commit(
-    client: &Client,
-    remote: &SmartHttpRemote,
-    branch: &str,
-    root_directory: &str,
-    template_files: &[TemplateFile],
-    commit_message: &str,
-    author_name: &str,
-    author_email: &str,
-) -> Result<String, GitError> {
-    push_files(client, remote, branch, None, root_directory, template_files, commit_message, author_name, author_email)
-        .await
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -362,18 +346,10 @@ mod tests {
             TemplateFile { path: vec!["README.md".into()], mode: 0o100644, content: b"keep me\n".to_vec() },
             TemplateFile { path: vec!["app".into(), "old.txt".into()], mode: 0o100644, content: b"v1\n".to_vec() },
         ];
-        let sha1 = push_template_commit(
-            &client,
-            &remote,
-            "main",
-            "",
-            &initial,
-            "Initial commit",
-            "Appwrite",
-            "team@appwrite.io",
-        )
-        .await
-        .unwrap();
+        let sha1 =
+            push_files(&client, &remote, "main", None, "", &initial, "Initial commit", "Appwrite", "team@appwrite.io")
+                .await
+                .unwrap();
         assert_eq!(sha1.len(), 40);
 
         // 2. Push a template into `functions/starter` on the populated branch, preserving README.md and app/old.txt!
@@ -385,10 +361,11 @@ mod tests {
             },
             TemplateFile { path: vec!["run.sh".into()], mode: 0o100755, content: b"#!/bin/sh\n".to_vec() },
         ];
-        let sha2 = push_template_commit(
+        let sha2 = push_files(
             &client,
             &remote,
             "main",
+            None,
             "functions/starter",
             &tpl,
             "Create starter function",

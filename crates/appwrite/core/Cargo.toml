@@ -58,6 +58,7 @@ utopia-lock.workspace = true
 utopia-query.workspace = true
 utopia-mongo.workspace = true
 utopia-span.workspace = true
+utopia-storage = { workspace = true, features = ["s3"] }
 utopia-system.workspace = true
 utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-user-agent.workspace = true

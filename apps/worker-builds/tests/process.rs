@@ -8,6 +8,7 @@ use std::time::Duration;
 use appwrite_core::database::project::Project;
 use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::runtimes::Stages;
+use appwrite_core::storage::{Credentials, Settings};
 use appwrite_runtimes::RuntimeRegistry;
 use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
@@ -30,6 +31,7 @@ use worker_builds::jobs::JobsClient;
 use worker_builds::payload::{BuildPayload, Variables};
 use worker_builds::realtime::RealtimePublisher;
 use worker_builds::smart_http;
+use worker_builds::storage::Storage;
 use worker_builds::worker::BuildsContext;
 
 /// What the provider and the jobs-service answer.
@@ -234,15 +236,22 @@ async fn world(scenario: Scenario) -> World {
         ("_APP_JOBS_HOST", url.as_str()),
         ("_APP_JOBS_ENDPOINT", "http://appwrite"),
         ("_APP_VCS_GITEA_ENDPOINT", url.as_str()),
-        ("_APP_STORAGE_DEVICE", "s3"),
-        ("_APP_STORAGE_S3_ACCESS_KEY", "key"),
-        ("_APP_STORAGE_S3_SECRET", "secret"),
-        ("_APP_STORAGE_S3_BUCKET", "bucket"),
-        ("_APP_STORAGE_S3_ENDPOINT", url.as_str()),
-        ("_APP_STORAGE_S3_PATH_STYLE", "enabled"),
     ])])
     .unwrap();
+    let storage = Settings {
+        device: "s3".into(),
+        s3: Credentials {
+            access_key: "key".into(),
+            secret: "secret".into(),
+            bucket: "bucket".into(),
+            ..Credentials::default()
+        },
+        s3_endpoint: url.clone(),
+        s3_path_style: "enabled".into(),
+        ..Settings::default()
+    };
     let ctx = BuildsContext {
+        storage: Storage::new(&storage).unwrap(),
         jobs: JobsClient::new(url, String::new()),
         config,
         databases: Arc::new(Databases::new(

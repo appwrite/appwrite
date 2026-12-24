@@ -5,7 +5,6 @@
 //! the double-counting bug in PHP's `Builds.php` `finally` block).
 
 use serde_json::{Value, json};
-use utopia_queue::Publisher;
 
 use crate::payload::{ProjectPayload, ResourcePayload, SpecInfo};
 
@@ -77,22 +76,6 @@ pub fn build_failed_usage_payload(
         "metrics": metrics,
         "reduce": [],
     })
-}
-
-#[allow(clippy::too_many_arguments)]
-pub async fn publish_failed_usage(
-    publisher: &Publisher,
-    queue_name: &str,
-    project: &ProjectPayload,
-    resource: &ResourcePayload,
-    spec: SpecInfo,
-    build_started_at: &str,
-    build_duration_secs: i64,
-    build_size: i64,
-) -> Result<(), String> {
-    let payload =
-        build_failed_usage_payload(project, resource, spec, build_started_at, build_duration_secs, build_size);
-    publisher.publish(queue_name, &payload).await.map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

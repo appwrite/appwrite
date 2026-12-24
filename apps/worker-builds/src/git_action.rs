@@ -4,28 +4,44 @@
 use std::time::Duration;
 
 use appwrite_core::database::documents::Attributes;
+use serde_json::json;
 use utopia_database::{Database, Document, Query, Value};
 
-use crate::comment::Comment;
+use crate::comment::{Comment, CommentBuild};
 use crate::config::Config;
 use crate::payload::{DeploymentPayload, PlatformPayload, ProjectPayload, ResourcePayload};
 use crate::vcs::ProviderAdapter;
 
-/// Reports a deployment status (`failed`) to the VCS provider.
-#[allow(clippy::too_many_arguments)]
-pub async fn report_failure(
-    vcs: &ProviderAdapter,
-    db_for_platform: &Database,
-    config: &Config,
-    platform: &PlatformPayload,
-    project: &ProjectPayload,
-    resource: &ResourcePayload,
-    deployment: &DeploymentPayload,
-    commit_hash: &str,
-    owner: &str,
-    repository_name: &str,
-    build_duration: i64,
-) -> Result<(), String> {
+/// A failed deployment, and the commit and repository it is reported on.
+pub struct FailedDeployment<'a> {
+    pub vcs: &'a ProviderAdapter,
+    pub db_for_platform: &'a Database,
+    pub config: &'a Config,
+    pub platform: &'a PlatformPayload,
+    pub project: &'a ProjectPayload,
+    pub resource: &'a ResourcePayload,
+    pub deployment: &'a DeploymentPayload,
+    pub commit_hash: &'a str,
+    pub owner: &'a str,
+    pub repository_name: &'a str,
+    pub build_duration: i64,
+}
+
+/// Reports a failed deployment to the VCS provider.
+pub async fn report_failure(failed: FailedDeployment<'_>) -> Result<(), String> {
+    let FailedDeployment {
+        vcs,
+        db_for_platform,
+        config,
+        platform,
+        project,
+        resource,
+        deployment,
+        commit_hash,
+        owner,
+        repository_name,
+        build_duration,
+    } = failed;
     if resource.provider_silent_mode {
         return Ok(());
     }
@@ -129,18 +145,22 @@ pub async fn report_failure(
     }
 
     let result = async {
-        let existing = vcs.get_comment(owner, repository_name, comment_id).await.map_err(|e| e.to_string())?;
+        let existing = vcs.comment(owner, repository_name, comment_id).await.map_err(|e| e.to_string())?;
         let mut comment = Comment::new(platform.clone(), config.protocol(), vcs.supports_comment_images());
         comment.parse(&existing);
-        comment.add_build(
-            project,
-            resource,
-            if is_site { "site" } else { "function" },
-            "failed",
-            &deployment.id,
-            &preview_url,
-            commit_hash,
-        );
+        comment.add_build(&CommentBuild {
+            project_name: project.name.clone(),
+            project_id: project.id.clone(),
+            region: if project.region.is_empty() { "default".to_owned() } else { project.region.clone() },
+            resource_name: resource.name.clone(),
+            resource_id: resource.id.clone(),
+            resource_type: if is_site { "site" } else { "function" }.to_owned(),
+            build_status: "failed".to_owned(),
+            deployment_id: deployment.id.clone(),
+            action: json!({ "type": "logs" }),
+            preview_url: preview_url.clone(),
+            commit_hash: commit_hash.to_owned(),
+        });
         vcs.update_comment(owner, repository_name, comment_id, &comment.generate()).await.map_err(|e| e.to_string())?;
         Ok(())
     }

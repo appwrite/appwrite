@@ -316,6 +316,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-span",
+ "utopia-storage",
  "utopia-system",
  "utopia-telemetry",
  "utopia-user-agent",

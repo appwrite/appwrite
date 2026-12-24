@@ -8,13 +8,13 @@ use utopia_validators::{Range, Text};
 #[derive(utopia_config::Config, Debug, Clone)]
 pub struct Config {
     #[config]
+    pub worker: appwrite_worker::Config,
+    #[config]
     pub queue: Queue,
     #[config]
     pub redis: Redis,
     #[config]
     pub jobs: Jobs,
-    #[config]
-    pub storage: Storage,
     #[config]
     pub vcs: Vcs,
 
@@ -57,28 +57,13 @@ pub struct Config {
     /// Database cache key prefix ([`Config::core`] has the default).
     #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace")]
     pub cache_namespace: Option<String>,
-
-    /// OTLP HTTP metrics endpoint. Without it metrics are not exported.
-    #[key(env = "_APP_TELEMETRY_ENDPOINT_METRICS", path = "telemetry.metrics")]
-    pub metrics: Option<String>,
-
-    /// Pod hostname for `service.instance.id`.
-    #[key(env = "HOSTNAME")]
-    pub hostname: Option<String>,
-
-    /// Region tag attached to spans.
-    #[key(env = "_APP_REGION", path = "region")]
-    pub region: Option<String>,
-
-    /// Edition (`cloud` or `self-hosted`). On `cloud`, S3 sidecar packing (`skip` compression +
-    /// `ArchiveArtifact` + `npm_config_audit=false`) is used.
-    #[key(env = "_APP_EDITION", path = "edition", default = "self-hosted")]
-    pub edition: String,
 }
 
 impl Config {
+    /// On Cloud, builds are packed by the S3 sidecar (`skip` compression, `ArchiveArtifact` and
+    /// `npm_config_audit=false`).
     pub fn is_cloud(&self) -> bool {
-        self.edition.eq_ignore_ascii_case("cloud")
+        self.worker.edition.eq_ignore_ascii_case("cloud")
     }
 
     pub fn protocol(&self) -> &'static str {
@@ -180,67 +165,6 @@ pub struct Jobs {
     /// Internal Appwrite API base URL reached by the build sidecar & callbacks.
     #[key(env = "_APP_JOBS_ENDPOINT", path = "jobs.endpoint")]
     pub endpoint: Option<String>,
-}
-
-/// Storage configuration matching `getDevice()` and `Deployments::objectUrl()`.
-#[derive(utopia_config::Config, Debug, Clone)]
-pub struct Storage {
-    #[key(env = "_APP_STORAGE_DEVICE", path = "storage.device", default = "local")]
-    pub device: String,
-    #[key(env = "_APP_CONNECTIONS_STORAGE", path = "storage.dsn", default = "")]
-    pub connection: Secret<String>,
-    /// The device of function and site code, sources and builds alike, when it has one of its own.
-    #[key(env = "_APP_CONNECTIONS_STORAGE_CODE", path = "storage.code_dsn", default = "")]
-    pub code_connection: Secret<String>,
-    /// Where code is also looked up while it moves to another bucket. This worker only writes, and a
-    /// build is given one bucket, so it is checked but never opened.
-    #[key(env = "_APP_CONNECTIONS_STORAGE_CODE_FALLBACK", path = "storage.code_fallback_dsn", default = "")]
-    pub code_fallback: Secret<String>,
-    #[key(env = "_APP_STORAGE_S3_ACCESS_KEY", path = "storage.s3.access_key", default = "")]
-    pub s3_access_key: Secret<String>,
-    #[key(env = "_APP_STORAGE_S3_SECRET", path = "storage.s3.secret", default = "")]
-    pub s3_secret: Secret<String>,
-    #[key(env = "_APP_STORAGE_S3_REGION", path = "storage.s3.region", default = "us-east-1")]
-    pub s3_region: String,
-    #[key(env = "_APP_STORAGE_S3_BUCKET", path = "storage.s3.bucket", default = "")]
-    pub s3_bucket: String,
-    #[key(env = "_APP_STORAGE_S3_ENDPOINT", path = "storage.s3.endpoint", default = "")]
-    pub s3_endpoint: String,
-    /// `enabled` or `disabled`; anything else infers it from the endpoint and bucket.
-    #[key(env = "_APP_STORAGE_S3_PATH_STYLE", path = "storage.s3.path_style", default = "")]
-    pub s3_path_style: String,
-    #[key(env = "_APP_STORAGE_DO_SPACES_ACCESS_KEY", default = "")]
-    pub do_access_key: Secret<String>,
-    #[key(env = "_APP_STORAGE_DO_SPACES_SECRET", default = "")]
-    pub do_secret: Secret<String>,
-    #[key(env = "_APP_STORAGE_DO_SPACES_REGION", default = "")]
-    pub do_region: String,
-    #[key(env = "_APP_STORAGE_DO_SPACES_BUCKET", default = "")]
-    pub do_bucket: String,
-    #[key(env = "_APP_STORAGE_BACKBLAZE_ACCESS_KEY", default = "")]
-    pub backblaze_access_key: Secret<String>,
-    #[key(env = "_APP_STORAGE_BACKBLAZE_SECRET", default = "")]
-    pub backblaze_secret: Secret<String>,
-    #[key(env = "_APP_STORAGE_BACKBLAZE_REGION", default = "")]
-    pub backblaze_region: String,
-    #[key(env = "_APP_STORAGE_BACKBLAZE_BUCKET", default = "")]
-    pub backblaze_bucket: String,
-    #[key(env = "_APP_STORAGE_LINODE_ACCESS_KEY", default = "")]
-    pub linode_access_key: Secret<String>,
-    #[key(env = "_APP_STORAGE_LINODE_SECRET", default = "")]
-    pub linode_secret: Secret<String>,
-    #[key(env = "_APP_STORAGE_LINODE_REGION", default = "")]
-    pub linode_region: String,
-    #[key(env = "_APP_STORAGE_LINODE_BUCKET", default = "")]
-    pub linode_bucket: String,
-    #[key(env = "_APP_STORAGE_WASABI_ACCESS_KEY", default = "")]
-    pub wasabi_access_key: Secret<String>,
-    #[key(env = "_APP_STORAGE_WASABI_SECRET", default = "")]
-    pub wasabi_secret: Secret<String>,
-    #[key(env = "_APP_STORAGE_WASABI_REGION", default = "")]
-    pub wasabi_region: String,
-    #[key(env = "_APP_STORAGE_WASABI_BUCKET", default = "")]
-    pub wasabi_bucket: String,
 }
 
 /// VCS provider credentials matching `app/config/vcs.php`.

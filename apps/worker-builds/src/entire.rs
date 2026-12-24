@@ -9,7 +9,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use futures_util::stream::{self, StreamExt};
 use php_std::Value;
-use utopia_vcs::Adapter;
+use utopia_vcs::{Adapter, Entire};
 
 use crate::smart_http::{GitError, is_valid_directory, normalize_root_directory};
 
@@ -19,8 +19,8 @@ const MAX_CONCURRENT_FETCHES: usize = 16;
 /// Downloads all files under `root_directory` at `reference` from an Entire repository via its
 /// HTTP tree/raw API and packs them as a flat `.tar.gz` archive (excluding `.git`), matching the
 /// output of `Deployments::createFromDirectory()`.
-pub async fn pack_repository_tar_gz<A: Adapter + Sync>(
-    adapter: &A,
+pub async fn pack_repository_tar_gz(
+    adapter: &Entire,
     owner: &str,
     repository: &str,
     reference: &str,

@@ -2,10 +2,11 @@
 //! `gitlab`, `bitbucket`, `gitea`, `origin`, `entire`), plus template ref resolution and
 //! `SmartHttpRemote` credential wiring for pure-Rust Smart HTTP pushes.
 
-use std::collections::BTreeMap;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use php_std::Value;
+use php_std::glob::fnmatch;
 use utopia_cache::Cache;
 use utopia_vcs::{Adapter, Bitbucket, Entire, Error as VcsError, Git, GitHub, GitLab, Gitea, Origin};
 
@@ -166,7 +167,7 @@ pub async fn resolve_template_ref(
             },
             _ => None,
         })
-        .filter(|tag| glob_match(reference_value, tag))
+        .filter(|tag| fnmatch(reference_value.as_bytes(), tag.as_bytes()).unwrap_or(false))
         .collect();
 
     matched.sort_by(|a, b| compare_version_tags(a, b));
@@ -175,33 +176,6 @@ pub async fn resolve_template_ref(
 
 fn is_tag_glob(s: &str) -> bool {
     s.contains('*') || s.contains('?') || s.contains('[')
-}
-
-fn glob_match(pattern: &str, text: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    let (mut pi, mut ti) = (0usize, 0usize);
-    let (mut star, mut match_idx) = (None, 0usize);
-    while ti < t.len() {
-        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
-            pi += 1;
-            ti += 1;
-        } else if pi < p.len() && p[pi] == '*' {
-            star = Some(pi);
-            match_idx = ti;
-            pi += 1;
-        } else if let Some(s) = star {
-            pi = s + 1;
-            match_idx += 1;
-            ti = match_idx;
-        } else {
-            return false;
-        }
-    }
-    while pi < p.len() && p[pi] == '*' {
-        pi += 1;
-    }
-    pi == p.len()
 }
 
 fn compare_version_tags(a: &str, b: &str) -> std::cmp::Ordering {
@@ -215,115 +189,34 @@ fn compare_version_tags(a: &str, b: &str) -> std::cmp::Ordering {
     parse(a).cmp(&parse(b)).then_with(|| a.cmp(b))
 }
 
+impl Deref for ProviderAdapter {
+    type Target = dyn Git;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::GitHub(a) => a.as_ref(),
+            Self::GitLab(a) => a.as_ref(),
+            Self::Bitbucket(a) => a.as_ref(),
+            Self::Gitea(a) => a.as_ref(),
+            Self::Origin(a) => a.as_ref(),
+            Self::Entire(a) => a.as_ref(),
+        }
+    }
+}
+
 impl ProviderAdapter {
-    pub fn supports_repository_archives(&self) -> bool {
-        match self {
-            Self::GitHub(a) => a.supports_repository_archives(),
-            Self::GitLab(a) => a.supports_repository_archives(),
-            Self::Bitbucket(a) => a.supports_repository_archives(),
-            Self::Gitea(a) => a.supports_repository_archives(),
-            Self::Origin(a) => a.supports_repository_archives(),
-            Self::Entire(a) => a.supports_repository_archives(),
-        }
-    }
-
-    pub fn supports_repository_clone_url(&self) -> bool {
-        match self {
-            Self::GitHub(a) => a.supports_repository_clone_url(),
-            Self::GitLab(a) => a.supports_repository_clone_url(),
-            Self::Bitbucket(a) => a.supports_repository_clone_url(),
-            Self::Gitea(a) => a.supports_repository_clone_url(),
-            Self::Origin(a) => a.supports_repository_clone_url(),
-            Self::Entire(a) => a.supports_repository_clone_url(),
-        }
-    }
-
-    pub fn supports_comment_images(&self) -> bool {
-        match self {
-            Self::GitHub(a) => a.supports_comment_images(),
-            Self::GitLab(a) => a.supports_comment_images(),
-            Self::Bitbucket(a) => a.supports_comment_images(),
-            Self::Gitea(a) => a.supports_comment_images(),
-            Self::Origin(a) => a.supports_comment_images(),
-            Self::Entire(a) => a.supports_comment_images(),
-        }
-    }
-
     /// The current owner and name of a repository, or [`VcsError::RepositoryNotFound`] once it moved,
     /// was deleted, or left the installation's selection.
-    pub async fn repository(&self, installation_id: &str, id: &str) -> Result<(String, String), VcsError> {
-        let number = Some(id.parse().unwrap_or(0));
-        Ok(match self {
-            Self::GitHub(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
-            Self::GitLab(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
-            // The ID is `workspace/slug`; the owner name would be the account's first workspace.
-            Self::Bitbucket(a) => {
-                let name = a.repository_name(id).await?;
-                let id = php_std::encoding::rawurldecode(id.as_bytes());
-                let id = String::from_utf8_lossy(&id);
-                (id.split('/').next().unwrap_or_default().to_owned(), name)
-            }
-            Self::Gitea(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
-            Self::Origin(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
-            Self::Entire(a) => (a.owner_name(installation_id, number).await?, a.repository_name(id).await?),
-        })
-    }
-
-    pub fn commit_url(&self, owner: &str, repo: &str, sha: &str) -> String {
-        match self {
-            Self::GitHub(a) => a.commit_url(owner, repo, sha),
-            Self::GitLab(a) => a.commit_url(owner, repo, sha),
-            Self::Bitbucket(a) => a.commit_url(owner, repo, sha),
-            Self::Gitea(a) => a.commit_url(owner, repo, sha),
-            Self::Origin(a) => a.commit_url(owner, repo, sha),
-            Self::Entire(a) => a.commit_url(owner, repo, sha),
+    pub async fn owner_and_name(&self, installation_id: &str, id: &str) -> Result<(String, String), VcsError> {
+        // The ID is `workspace/slug`; the owner name would be the account's first workspace.
+        if let Self::Bitbucket(a) = self {
+            let name = a.repository_name(id).await?;
+            let id = php_std::encoding::rawurldecode(id.as_bytes());
+            let id = String::from_utf8_lossy(&id);
+            return Ok((id.split('/').next().unwrap_or_default().to_owned(), name));
         }
-    }
-
-    pub async fn presigned_archive_url(&self, owner: &str, repo: &str, reference: &str) -> Result<String, VcsError> {
-        match self {
-            Self::GitHub(a) => a.repository_presigned_url(owner, repo, reference, "tarball").await,
-            Self::GitLab(a) => a.repository_presigned_url(owner, repo, reference, "tarball").await,
-            Self::Bitbucket(a) => a.repository_presigned_url(owner, repo, reference, "tarball").await,
-            Self::Gitea(a) => a.repository_presigned_url(owner, repo, reference, "tarball").await,
-            Self::Origin(a) => a.repository_presigned_url(owner, repo, reference, "tarball").await,
-            Self::Entire(a) => a.repository_presigned_url(owner, repo, reference, "tarball").await,
-        }
-    }
-
-    pub fn presigned_archive_headers(&self) -> BTreeMap<String, String> {
-        let pairs = match self {
-            Self::GitHub(a) => a.repository_presigned_url_headers(),
-            Self::GitLab(a) => a.repository_presigned_url_headers(),
-            Self::Bitbucket(a) => a.repository_presigned_url_headers(),
-            Self::Gitea(a) => a.repository_presigned_url_headers(),
-            Self::Origin(a) => a.repository_presigned_url_headers(),
-            Self::Entire(a) => a.repository_presigned_url_headers(),
-        };
-        pairs.into_iter().collect()
-    }
-
-    pub async fn clone_url(&self, owner: &str, repo: &str) -> Result<String, VcsError> {
-        match self {
-            Self::GitHub(a) => a.repository_clone_url(owner, repo).await,
-            Self::GitLab(a) => a.repository_clone_url(owner, repo).await,
-            Self::Bitbucket(a) => a.repository_clone_url(owner, repo).await,
-            Self::Gitea(a) => a.repository_clone_url(owner, repo).await,
-            Self::Origin(a) => a.repository_clone_url(owner, repo).await,
-            Self::Entire(a) => a.repository_clone_url(owner, repo).await,
-        }
-    }
-
-    pub fn clone_headers(&self) -> BTreeMap<String, String> {
-        let pairs = match self {
-            Self::GitHub(a) => a.repository_clone_headers(),
-            Self::GitLab(a) => a.repository_clone_headers(),
-            Self::Bitbucket(a) => a.repository_clone_headers(),
-            Self::Gitea(a) => a.repository_clone_headers(),
-            Self::Origin(a) => a.repository_clone_headers(),
-            Self::Entire(a) => a.repository_clone_headers(),
-        };
-        pairs.into_iter().collect()
+        let owner = self.owner_name(installation_id, Some(id.parse().unwrap_or(0))).await?;
+        Ok((owner, self.repository_name(id).await?))
     }
 
     /// The authenticated remote a template is pushed to.
@@ -335,193 +228,6 @@ impl ProviderAdapter {
             Self::Gitea(a) => a.smart_http_remote(owner, repo),
             Self::Origin(a) => a.smart_http_remote(owner, repo).await,
             Self::Entire(a) => a.smart_http_remote(owner, repo).await,
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn update_check(
-        &self,
-        owner: &str,
-        repo: &str,
-        sha: &str,
-        state: &str,
-        name: &str,
-        title: &str,
-        summary: &str,
-        details_url: &str,
-        suite: &str,
-        key: &str,
-        suite_key: &str,
-    ) -> Result<(), VcsError> {
-        match self {
-            Self::GitHub(a) => {
-                a.update_check(owner, repo, sha, state, name, title, summary, details_url, suite, key, suite_key).await
-            }
-            Self::GitLab(a) => {
-                a.update_check(owner, repo, sha, state, name, title, summary, details_url, suite, key, suite_key).await
-            }
-            Self::Bitbucket(a) => {
-                a.update_check(owner, repo, sha, state, name, title, summary, details_url, suite, key, suite_key).await
-            }
-            Self::Gitea(a) => {
-                a.update_check(owner, repo, sha, state, name, title, summary, details_url, suite, key, suite_key).await
-            }
-            Self::Origin(a) => {
-                a.update_check(owner, repo, sha, state, name, title, summary, details_url, suite, key, suite_key).await
-            }
-            Self::Entire(a) => {
-                a.update_check(owner, repo, sha, state, name, title, summary, details_url, suite, key, suite_key).await
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub async fn update_deployment(
-        &self,
-        owner: &str,
-        repo: &str,
-        sha: &str,
-        key: &str,
-        name: &str,
-        state: &str,
-        environment: &str,
-        url: &str,
-        logs_url: &str,
-        kind: &str,
-        group_key: &str,
-        group_name: &str,
-    ) -> Result<(), VcsError> {
-        match self {
-            Self::GitHub(a) => {
-                a.update_deployment(
-                    owner,
-                    repo,
-                    sha,
-                    key,
-                    name,
-                    state,
-                    environment,
-                    url,
-                    logs_url,
-                    kind,
-                    group_key,
-                    group_name,
-                )
-                .await
-            }
-            Self::GitLab(a) => {
-                a.update_deployment(
-                    owner,
-                    repo,
-                    sha,
-                    key,
-                    name,
-                    state,
-                    environment,
-                    url,
-                    logs_url,
-                    kind,
-                    group_key,
-                    group_name,
-                )
-                .await
-            }
-            Self::Bitbucket(a) => {
-                a.update_deployment(
-                    owner,
-                    repo,
-                    sha,
-                    key,
-                    name,
-                    state,
-                    environment,
-                    url,
-                    logs_url,
-                    kind,
-                    group_key,
-                    group_name,
-                )
-                .await
-            }
-            Self::Gitea(a) => {
-                a.update_deployment(
-                    owner,
-                    repo,
-                    sha,
-                    key,
-                    name,
-                    state,
-                    environment,
-                    url,
-                    logs_url,
-                    kind,
-                    group_key,
-                    group_name,
-                )
-                .await
-            }
-            Self::Origin(a) => {
-                a.update_deployment(
-                    owner,
-                    repo,
-                    sha,
-                    key,
-                    name,
-                    state,
-                    environment,
-                    url,
-                    logs_url,
-                    kind,
-                    group_key,
-                    group_name,
-                )
-                .await
-            }
-            Self::Entire(a) => {
-                a.update_deployment(
-                    owner,
-                    repo,
-                    sha,
-                    key,
-                    name,
-                    state,
-                    environment,
-                    url,
-                    logs_url,
-                    kind,
-                    group_key,
-                    group_name,
-                )
-                .await
-            }
-        }
-    }
-
-    pub async fn get_comment(&self, owner: &str, repo: &str, comment_id: &str) -> Result<String, VcsError> {
-        match self {
-            Self::GitHub(a) => a.comment(owner, repo, comment_id).await,
-            Self::GitLab(a) => a.comment(owner, repo, comment_id).await,
-            Self::Bitbucket(a) => a.comment(owner, repo, comment_id).await,
-            Self::Gitea(a) => a.comment(owner, repo, comment_id).await,
-            Self::Origin(a) => a.comment(owner, repo, comment_id).await,
-            Self::Entire(a) => a.comment(owner, repo, comment_id).await,
-        }
-    }
-
-    pub async fn update_comment(
-        &self,
-        owner: &str,
-        repo: &str,
-        comment_id: &str,
-        body: &str,
-    ) -> Result<String, VcsError> {
-        match self {
-            Self::GitHub(a) => a.update_comment(owner, repo, comment_id, body).await,
-            Self::GitLab(a) => a.update_comment(owner, repo, comment_id, body).await,
-            Self::Bitbucket(a) => a.update_comment(owner, repo, comment_id, body).await,
-            Self::Gitea(a) => a.update_comment(owner, repo, comment_id, body).await,
-            Self::Origin(a) => a.update_comment(owner, repo, comment_id, body).await,
-            Self::Entire(a) => a.update_comment(owner, repo, comment_id, body).await,
         }
     }
 }
@@ -603,15 +309,13 @@ mod tests {
         bitbucket.initialize("", "", None, Some("token"), None).await.unwrap();
         let adapter = ProviderAdapter::Bitbucket(Box::new(bitbucket));
         for id in ["team/web", "team%2Fweb"] {
-            assert_eq!(adapter.repository("", id).await.unwrap(), ("team".to_owned(), "web".to_owned()));
+            assert_eq!(adapter.owner_and_name("", id).await.unwrap(), ("team".to_owned(), "web".to_owned()));
         }
-        assert!(matches!(adapter.repository("", "team/gone").await, Err(VcsError::RepositoryNotFound(_))));
+        assert!(matches!(adapter.owner_and_name("", "team/gone").await, Err(VcsError::RepositoryNotFound(_))));
     }
 
     #[test]
-    fn glob_match_resolves_template_tag_patterns() {
-        assert!(glob_match("0.*", "0.14.2"));
-        assert!(!glob_match("0.*", "1.0.0"));
+    fn template_tags_are_ordered_by_version() {
         assert_eq!(compare_version_tags("0.9.0", "0.12.0"), std::cmp::Ordering::Less);
     }
 }

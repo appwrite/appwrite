@@ -16,14 +16,12 @@ publish = false
 [dependencies]
 appwrite-core = { path = "../../crates/appwrite/core" }
 appwrite-runtimes = { path = "../../crates/appwrite/runtimes" }
+appwrite-worker = { path = "../../crates/appwrite/worker" }
 base64 = "0.22"
 bytes = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
 hex = "0.4"
-opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std" }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 rustls = { version = "0.23.22", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
@@ -31,14 +29,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
-thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 utopia-cache = { path = "../../crates/utopia/cache" }
 utopia-client = { path = "../../crates/utopia/client" }
 utopia-config = { path = "../../crates/utopia/config" }
 utopia-database = { path = "../../crates/utopia/database", features = ["mysql", "pool"] }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
-utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-span = { path = "../../crates/utopia/span", default-features = false }
 utopia-storage = { path = "../../crates/utopia/storage", default-features = false, features = ["s3"] }

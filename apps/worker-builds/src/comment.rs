@@ -2,10 +2,11 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use php_std::encoding::urlencode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::payload::{PlatformPayload, ProjectPayload, ResourcePayload};
+use crate::payload::PlatformPayload;
 
 const STATE_PREFIX: &str = "[appwrite]: #";
 
@@ -70,35 +71,8 @@ impl Comment {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn add_build(
-        &mut self,
-        project: &ProjectPayload,
-        resource: &ResourcePayload,
-        resource_type: &str,
-        status: &str,
-        deployment_id: &str,
-        preview_url: &str,
-        commit_hash: &str,
-    ) {
-        let id = format!("{}_{}", project.id, resource.id);
-        let region = if project.region.is_empty() { "default" } else { &project.region };
-        self.builds.insert(
-            id,
-            json!({
-                "projectName": project.name,
-                "projectId": project.id,
-                "region": region,
-                "resourceName": resource.name,
-                "resourceId": resource.id,
-                "resourceType": resource_type,
-                "buildStatus": status,
-                "deploymentId": deployment_id,
-                "action": { "type": "logs" },
-                "previewUrl": preview_url,
-                "commitHash": commit_hash,
-            }),
-        );
+    pub fn add_build(&mut self, build: &CommentBuild) {
+        self.builds.insert(format!("{}_{}", build.project_id, build.resource_id), json!(build));
     }
 
     pub fn generate(&self) -> String {
@@ -164,7 +138,7 @@ impl Comment {
                             "{}://{}/v1/avatars/qr?text={}",
                             self.protocol,
                             self.platform.console_hostname,
-                            urlencode(&r.preview_url),
+                            urlencode(r.preview_url.as_bytes()),
                         );
                         cells.push(format!("[Preview URL]({})", r.preview_url));
                         let qr_cell = if self.with_images {
@@ -257,18 +231,6 @@ impl Comment {
     }
 }
 
-fn urlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for byte in s.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(byte as char),
-            b' ' => out.push('+'),
-            b => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,17 +242,21 @@ mod tests {
             console_url: "https://cloud.appwrite.io/console".into(),
             ..Default::default()
         };
-        let project =
-            ProjectPayload { id: "proj-1".into(), name: "Acme".into(), region: "fra".into(), ..Default::default() };
-        let resource = ResourcePayload {
-            id: "fn-1".into(),
-            collection: "functions".into(),
-            name: "Hello".into(),
+        let build = CommentBuild {
+            project_name: "Acme".into(),
+            project_id: "proj-1".into(),
+            region: "fra".into(),
+            resource_name: "Hello".into(),
+            resource_id: "fn-1".into(),
+            resource_type: "function".into(),
+            build_status: "failed".into(),
+            deployment_id: "dep-1".into(),
+            commit_hash: "abcdef123456".into(),
             ..Default::default()
         };
 
         let mut c = Comment::new(platform.clone(), "https", true);
-        c.add_build(&project, &resource, "function", "failed", "dep-1", "", "abcdef123456");
+        c.add_build(&build);
         let md = c.generate();
         assert!(md.starts_with("[appwrite]: #"));
         assert!(md.contains("Project **Acme** · `proj-1`"));
