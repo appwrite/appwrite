@@ -25,7 +25,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     scopes: &["rows.write", "documents.write"],
     audit: Some(Audit { event: "rows.update", resource: "database/{request.databaseId}/table/{request.tableId}" }),
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/table/{request.tableId}", ..LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/table/{request.tableId}", before_auth: Some(crate::write::bulk_before_auth), ..LABELS },
     summary: "Update rows",
     description: "/docs/references/tablesdb/update-rows.md",
     group: "rows",

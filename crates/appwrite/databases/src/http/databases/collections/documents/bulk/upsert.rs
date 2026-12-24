@@ -24,7 +24,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     scopes: &["documents.write"],
     audit: Some(Audit { event: "document.create", resource: "database/{request.databaseId}/collection/{request.collectionId}" }),
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", before_auth: Some(crate::write::bulk_before_auth), ..LABELS },
     summary: "Upsert documents",
     description: "/docs/references/databases/upsert-documents.md",
     group: "documents",

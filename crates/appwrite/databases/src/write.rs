@@ -159,6 +159,30 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     Err(appwrite_core::unported::refuse(context, reason))
 }
 
+/// [`before_auth`] of the bulk writes: Cloud serves those outside a transaction and without
+/// operators. A value sent as a JSON string could hide an operator, so PHP reads it.
+pub(crate) fn bulk_before_auth(context: &mut Context) -> Result<()> {
+    if context.state.config.edition != "cloud" || context.state.is_shadow() {
+        return Ok(());
+    }
+    let request = &context.request;
+    let body = request.payload_params();
+    let documents = |value: &Json| value.as_array().is_some_and(|items| items.iter().all(Json::is_object));
+    let reason = if body.contains_key("transactionId") || request.query("transactionId").is_some() {
+        Unported::Transaction
+    } else if (body.is_empty() && !request.body().is_empty())
+        || body.get("data").is_some_and(|value| !value.is_object())
+        || ["documents", "rows"].iter().any(|key| body.get(*key).is_some_and(|value| !documents(value)))
+    {
+        Unported::WriteShape
+    } else if ["data", "documents", "rows"].iter().any(|key| body.get(*key).is_some_and(has_operator)) {
+        Unported::Operator
+    } else {
+        return Ok(());
+    };
+    Err(appwrite_core::unported::refuse(context, reason))
+}
+
 /// Save even a failed lookup so validation, limits and edition hooks still take precedence
 /// over a missing parent, and the action never retries against a different schema.
 #[derive(Clone)]
