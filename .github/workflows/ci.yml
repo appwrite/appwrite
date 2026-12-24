@@ -1359,6 +1359,7 @@ jobs:
             app/config/avatars
             app/config/scopes
             app/config/locale
+            app/config/templates
             app/config/storage/logos
             docs/references
 
