@@ -50,6 +50,7 @@ pub const ROUTE: Route = route!(
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { platform_id, name, hostname, key } = params;
+    store::refuse_blank_hostname(&hostname)?;
 
     let db = ctx.platform_db()?;
     let platform = store::find(ctx, &db, &platform_id).await?;
