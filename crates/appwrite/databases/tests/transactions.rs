@@ -2562,8 +2562,11 @@ async fn stuck(
     let redis = support::recording_redis(Default::default(), sent.clone());
     let hooks = Arc::new(StuckEdition(broker.clone()));
     let cache = Arc::new(Memory::new());
-    let configure = |config: &mut appwrite_core::config::Config| config.port = port;
-    let state = support::state_configured(&pools, cache, redis, None, "self-hosted", hooks, configure).await;
+    let configure = |config: &mut appwrite_core::config::Config| {
+        config.port = port;
+        config.create_readback_rate = 1.0;
+    };
+    let state = support::state_configured(&pools, cache, redis, None, "cloud", hooks, configure).await;
     let state = Arc::new(state.with_telemetry(telemetry));
     let platform = Platform::new(state.clone()).module(&appwrite_databases::Databases);
     let stack = Stack { platform, seeded, sent };
@@ -2586,8 +2589,20 @@ fn sent_events(telemetry: &MemoryTelemetry) -> Vec<(String, u64)> {
     points.into_iter().map(point).collect()
 }
 
+/// What the checks of committed rows found.
+fn checks(telemetry: &MemoryTelemetry) -> Vec<String> {
+    let points = telemetry.points(Kind::Counter, "databases.creates.readback").unwrap_or_default();
+    let word = |point: utopia_telemetry::Point| {
+        let word = point.attributes.into_iter().find(|(name, _)| name == "word").map(|(_, value)| value);
+        let Some(utopia_telemetry::Value::Str(word)) = word else { panic!("{word:?}") };
+        assert_eq!(point.value, utopia_telemetry::Number::Int(1));
+        word.to_string()
+    };
+    points.into_iter().filter(|point| point.value != utopia_telemetry::Number::Int(0)).map(word).collect()
+}
+
 /// An answer waits for its commit's events for a limited time, and a failure to publish them does
-/// not change it. What is still being sent counts as the process's work, and is measured to its end.
+/// not change it. The check of the row does not wait for them. What is still being sent counts as the process's work, and is measured to its end.
 #[utopia_async::test]
 async fn a_commit_answers_when_its_events_cannot_be_published() {
     for (test, fault, result) in [
@@ -2615,12 +2630,14 @@ async fn a_commit_answers_when_its_events_cannot_be_published() {
         let soon = || std::time::Instant::now() + Duration::from_secs(1);
         assert_eq!(jobs.finish(soon()).await, usize::from(waits), "{test}: still being sent");
         assert_eq!(sent_events(&telemetry).len(), usize::from(!waits), "{test}: measured at the end");
+        assert_eq!(checks(&telemetry), ["match"], "{test}: checked beside the sending");
         broker.released.store(true, SeqCst);
         assert_eq!(jobs.finish(soon()).await, 0, "{test}");
         let measured = sent_events(&telemetry);
         let [(ended, seconds)] = &measured[..] else { panic!("{test}: {measured:?}") };
         assert_eq!((ended.as_str(), *seconds >= 10), (result, waits), "{test}: {seconds} s");
         assert_eq!(broker.functions.load(SeqCst), messages, "{test}: sent once");
+        assert_eq!(checks(&telemetry), ["match"], "{test}: checked once");
         assert_eq!(stack.get(&target, &keyed).await.body["status"], "committed", "{test}");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "stored", "{test}");
         remove_databases(test);

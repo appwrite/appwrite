@@ -125,7 +125,6 @@ pub(crate) async fn update(
     // still be declined to PHP.
     let writing = AtomicBool::new(false);
     let mut replayed = None;
-    let mut readback = None;
     let commits = Commits::of(context);
     let claimed = if commit {
         // What is staged is read first: nothing is written until the commit is known to be served.
@@ -167,10 +166,10 @@ pub(crate) async fn update(
                 let outcome = replay::replay(&target, api, &plan, checked).await;
                 match outcome {
                     Ok(mut done) => {
-                        // Armed before anything else is awaited: the writes stand from here on.
+                        // Started before anything else is awaited: the writes stand from here on.
                         let created = operation.and_then(|operation| plan.created(operation));
                         let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
-                        readback = Some((check, slot, done.snapshot.take()));
+                        check.begin(context.jobs(), slot, done.snapshot.take());
                         replayed = Some((target, plan, done));
                     }
                     Err(failure) => {
@@ -247,11 +246,7 @@ pub(crate) async fn update(
         rolled_back
     };
 
-    let mut response = super::render(&claimed)?;
-    if let Some((check, slot, snapshot)) = readback {
-        check.schedule(&mut response, slot, snapshot);
-    }
-    Ok(response)
+    super::render(&claimed)
 }
 
 /// `queueCleanup()`: the worker removes what the transaction staged. Its `$sequence` goes as a string.
