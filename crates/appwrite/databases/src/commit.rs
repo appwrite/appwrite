@@ -746,3 +746,69 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
     }
     emissions
 }
+
+#[cfg(test)]
+#[path = "../../../utopia/database/tests/probe/mod.rs"]
+mod probe;
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use utopia_database::database::Hook;
+    use utopia_database::event::Domain;
+    use utopia_database::{Attribute, Collection, Error};
+
+    use super::*;
+
+    /// Refuses every purge of a document.
+    struct Refused(AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl utopia_database::hook::Lifecycle for Refused {
+        async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+            if matches!(event, Domain::DocumentPurged { .. }) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                return Err(Error::database("refused by the hook"));
+            }
+            Ok(())
+        }
+    }
+
+    /// A transaction that ran twice returns what its second run did, also when an error follows its
+    /// commit.
+    #[utopia_async::test]
+    async fn a_repeated_transaction_returns_its_last_result() {
+        let adapter = Arc::new(probe::Probe::new("repeated"));
+        let cache = utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
+        let db = Database::new(adapter.clone(), Arc::new(cache));
+        db.authorization().disable();
+        db.create(None).await.unwrap();
+        let attributes = vec![Attribute::integer("run")];
+        let runs = Collection::create("runs", "runs", attributes, vec![], None, false, Default::default());
+        db.create_collection(runs.unwrap()).await.unwrap();
+        let row = |run: i64| Document::from_pairs([("$id", Value::from("r1")), ("run", Value::Int(run))]).unwrap();
+        db.create_document("runs", row(0)).await.unwrap();
+        let refused = Arc::new(Refused(AtomicUsize::new(0)));
+        db.add_hook(Hook::lifecycle(refused.clone())).unwrap();
+
+        let runs = AtomicUsize::new(0);
+        let result = with_transaction(&db, || {
+            let run = runs.fetch_add(1, Ordering::SeqCst) as i64 + 1;
+            let (db, adapter) = (&db, &adapter);
+            async move {
+                db.update_document("runs", "r1", row(run)).await?;
+                if run == 1 {
+                    adapter.fail_commits(vec![Error::transaction("the connection was lost")]);
+                }
+                Ok(run)
+            }
+        })
+        .await;
+
+        assert_eq!(result.unwrap(), 2);
+        assert_eq!((runs.into_inner(), refused.0.load(Ordering::SeqCst)), (2, 1));
+        let stored = db.get_document("runs", "r1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored.get("run"), Some(&Value::Int(2)));
+    }
+}

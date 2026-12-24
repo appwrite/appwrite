@@ -2482,9 +2482,18 @@ async fn a_commit_publishes_its_events_before_it_answers() {
     remove_databases("tx-events-first");
 }
 
-/// A broker that takes every message but a function's: that one panics, or waits until `released`.
+/// What happens to a function's message.
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    Panics,
+    Refused,
+    /// It is taken once the broker is `released`.
+    Waits,
+}
+
+/// A broker that takes every message but a function's.
 struct Stuck {
-    panics: bool,
+    fault: Fault,
     released: AtomicBool,
     functions: AtomicUsize,
 }
@@ -2498,7 +2507,10 @@ impl appwrite_core::queue::Broker for Stuck {
         Box::pin(async move {
             if queue == "v1-functions" {
                 self.functions.fetch_add(1, SeqCst);
-                assert!(!self.panics, "the broker panicked");
+                assert!(self.fault != Fault::Panics, "the broker panicked");
+                if self.fault == Fault::Refused {
+                    return Err("refused by the broker".to_owned());
+                }
                 while !self.released.load(SeqCst) {
                     utopia_async::sleep(Duration::from_millis(10)).await;
                 }
@@ -2523,35 +2535,67 @@ impl appwrite_core::platform::Hooks for StuckEdition {
     }
 }
 
+/// A server whose functions listen to updates and whose broker is `Stuck`, with a staged update `t1`.
+async fn stuck(
+    test: &str,
+    fault: Fault,
+    port: u16,
+    telemetry: Arc<MemoryTelemetry>,
+) -> (Arc<appwrite_core::platform::State>, Arc<Stuck>, Stack) {
+    let pools = pools_of(test, 1).await;
+    let seeded = support::seed(&pools).await;
+    let events = vec![Attribute::string("events", 256).array(true)];
+    let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+    seeded.db.create_collection(functions.unwrap()).await.unwrap();
+    let listener = document(
+        "listener",
+        &["any"],
+        &[("events", support::strings(&["databases.*.collections.*.documents.*.update"]))],
+    );
+    seeded.db.create_document("functions", listener).await.unwrap();
+    let broker = Arc::new(Stuck { fault, released: AtomicBool::new(false), functions: AtomicUsize::new(0) });
+    let sent = support::Arguments::default();
+    let redis = support::recording_redis(Default::default(), sent.clone());
+    let hooks = Arc::new(StuckEdition(broker.clone()));
+    let cache = Arc::new(Memory::new());
+    let configure = |config: &mut appwrite_core::config::Config| config.port = port;
+    let state = support::state_configured(&pools, cache, redis, None, "self-hosted", hooks, configure).await;
+    let state = Arc::new(state.with_telemetry(telemetry));
+    let platform = Platform::new(state.clone()).module(&appwrite_databases::Databases);
+    let stack = Stack { platform, seeded, sent };
+    transaction_collections(&stack.seeded.db).await;
+    stage(&stack, "t1", "pending", &[], &[("update", Some("b1"), json!({"title": "stored"}))]).await;
+    (state, broker, stack)
+}
+
+/// The commits whose events were sent, by how it ended and for how many seconds.
+fn sent_events(telemetry: &MemoryTelemetry) -> Vec<(String, u64)> {
+    let points = telemetry.points(Kind::Histogram, "databases.transactions.events.duration").unwrap_or_default();
+    let point = |point: utopia_telemetry::Point| {
+        let utopia_telemetry::Number::Float(seconds) = point.value else { panic!("{:?}", point.value) };
+        let [(name, utopia_telemetry::Value::Str(result))] = &point.attributes[..] else {
+            panic!("{:?}", point.attributes)
+        };
+        assert_eq!(*name, "result");
+        (result.to_string(), seconds as u64)
+    };
+    points.into_iter().map(point).collect()
+}
+
 /// An answer waits for its commit's events for a limited time, and a failure to publish them does
-/// not change it. What is still being sent counts as the process's work.
+/// not change it. What is still being sent counts as the process's work, and is measured to its end.
 #[utopia_async::test]
 async fn a_commit_answers_when_its_events_cannot_be_published() {
-    for (test, panics) in [("tx-events-slow", false), ("tx-events-panic", true)] {
-        let pools = pools_of(test, 1).await;
-        let seeded = support::seed(&pools).await;
-        let events = vec![Attribute::string("events", 256).array(true)];
-        let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
-        seeded.db.create_collection(functions.unwrap()).await.unwrap();
-        let listener = document(
-            "listener",
-            &["any"],
-            &[("events", support::strings(&["databases.*.collections.*.documents.*.update"]))],
-        );
-        seeded.db.create_document("functions", listener).await.unwrap();
-        let broker = Arc::new(Stuck { panics, released: AtomicBool::new(false), functions: AtomicUsize::new(0) });
-        let sent = support::Arguments::default();
-        let redis = support::recording_redis(Default::default(), sent.clone());
-        let hooks = Arc::new(StuckEdition(broker.clone()));
-        let state =
-            support::state_configured(&pools, Arc::new(Memory::new()), redis, None, "self-hosted", hooks, |_| {}).await;
+    for (test, fault, result) in [
+        ("tx-events-slow", Fault::Waits, "late"),
+        ("tx-events-panic", Fault::Panics, "failed"),
+        ("tx-events-refused", Fault::Refused, "failed"),
+    ] {
+        let telemetry = Arc::new(MemoryTelemetry::new());
+        let (state, broker, stack) = stuck(test, fault, 0, telemetry.clone()).await;
         let jobs = state.jobs.clone();
-        let platform = Platform::new(Arc::new(state)).module(&appwrite_databases::Databases);
-        let stack = Stack { platform, seeded, sent };
-        transaction_collections(&stack.seeded.db).await;
         let key = key(&["documents.read", "documents.write"]);
         let keyed = [("x-appwrite-key", key.as_str())];
-        stage(&stack, "t1", "pending", &[], &[("update", Some("b1"), json!({"title": "stored"}))]).await;
 
         let target = format!("{}/t1", TRANSACTIONS[0]);
         let started = std::time::Instant::now();
@@ -2559,17 +2603,74 @@ async fn a_commit_answers_when_its_events_cannot_be_published() {
         let waited = started.elapsed().as_secs();
         assert_eq!((settled.status, &settled.body["status"]), (200, &json!("committed")), "{test}: {}", settled.raw);
         assert_eq!(broker.functions.load(SeqCst), 1, "{test}");
-        assert!(if panics { waited < 5 } else { (10..15).contains(&waited) }, "{test}: {waited} s");
+        let waits = fault == Fault::Waits;
+        assert!(if waits { (10..15).contains(&waited) } else { waited < 5 }, "{test}: {waited} s");
 
         let soon = || std::time::Instant::now() + Duration::from_secs(1);
-        assert_eq!(jobs.finish(soon()).await, usize::from(!panics), "{test}: still being sent");
+        assert_eq!(jobs.finish(soon()).await, usize::from(waits), "{test}: still being sent");
+        assert_eq!(sent_events(&telemetry).len(), usize::from(!waits), "{test}: measured at the end");
         broker.released.store(true, SeqCst);
         assert_eq!(jobs.finish(soon()).await, 0, "{test}");
+        let measured = sent_events(&telemetry);
+        let [(ended, seconds)] = &measured[..] else { panic!("{test}: {measured:?}") };
+        assert_eq!((ended.as_str(), *seconds >= 10), (result, waits), "{test}: {seconds} s");
         assert_eq!(broker.functions.load(SeqCst), 1, "{test}: sent once");
         assert_eq!(stack.get(&target, &keyed).await.body["status"], "committed", "{test}");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "stored", "{test}");
         remove_databases(test);
     }
+}
+
+/// A server told to stop while a commit sends its events finishes sending them and answers.
+#[utopia_async::test]
+async fn a_stopping_server_sends_a_commits_events_and_answers() {
+    use std::io::{Read, Write};
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let (state, broker, stack) = stuck("tx-events-stop", Fault::Waits, port, telemetry.clone()).await;
+    let stop = Arc::new(utopia_async::sync::Notify::new());
+    let (serving, stopping) = (state.clone(), stop.clone());
+    let service = stack.platform.clone().into_service();
+    let server = utopia_async::spawn(async move {
+        appwrite_core::process::serve_until(&serving, service, async move { stopping.notified().await }).await
+    });
+
+    let request = format!(
+        "PATCH {}/t1 HTTP/1.1\r\nhost: localhost\r\nx-appwrite-project: p1\r\nx-appwrite-key: {}\r\n\
+         content-type: application/json\r\ncontent-length: 15\r\nconnection: close\r\n\r\n{{\"commit\":true}}",
+        TRANSACTIONS[0],
+        key(&["documents.read", "documents.write"]),
+    );
+    let client = std::thread::spawn(move || {
+        let connect = || std::net::TcpStream::connect(("127.0.0.1", port)).ok();
+        let mut stream = (0..100)
+            .find_map(|_| connect().or_else(|| (std::thread::sleep(Duration::from_millis(20)), None).1))
+            .expect("the server listens");
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    });
+    for _ in 0..500 {
+        if broker.functions.load(SeqCst) == 1 {
+            break;
+        }
+        utopia_async::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(broker.functions.load(SeqCst), 1, "the events are being sent");
+
+    stop.notify_one();
+    utopia_async::sleep(Duration::from_secs(1)).await;
+    assert!(!client.is_finished() && !server.is_finished(), "the answer waits for the events");
+    broker.released.store(true, SeqCst);
+    utopia_async::timeout(Duration::from_secs(5), server).await.expect("the server stops").unwrap().unwrap();
+    let answer = client.join().unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("\"status\":\"committed\""), "{answer}");
+    assert_eq!(broker.functions.load(SeqCst), 1, "sent once");
+    assert_eq!(commit_states(&telemetry), ["claimed", "committed"]);
+    assert_eq!(sent_events(&telemetry).iter().map(|sent| sent.0.as_str()).collect::<Vec<_>>(), ["sent"]);
+    remove_databases("tx-events-stop");
 }
 
 /// An error raised after a commit changes no transaction's outcome, whether the staged operations
