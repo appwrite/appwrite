@@ -1483,6 +1483,26 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/boolean/:key,
         POST /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime,
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/datetime/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/email,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/email/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/enum,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/enum/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/ip,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/ip/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/url,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/url/:key,
+        POST /v1/databases/:databaseId/collections/:collectionId/attributes/relationship,
+        PATCH /v1/databases/:databaseId/collections/:collectionId/attributes/relationship/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/email,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/email/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/enum,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/enum/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/ip,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/ip/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/url,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/url/:key,
+        POST /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship,
+        PATCH /v1/tablesdb/:databaseId/tables/:tableId/columns/relationship/:key,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
@@ -1627,6 +1647,8 @@ jobs:
           schema+='|UniqueIndexOverDuplicateRowsEndsFailedWithTheReason|IndexLengthPastTheFieldSizeNamesBothSizes'
           schema+='|(?:Create|Update)(?:Varchar|Text|Mediumtext|Longtext)(?:Attribute|Column)(?:Failures)?'
           schema+='|UpdateBigIntFromEveryCreationPath|UpdateIntegerAttributeWidensRange|AttributeBooleanDefault|InvalidDocumentStructure|BigIntColumnBoundOutOfRangeStatesTheInt64Range'
+          schema+='|UpdateRelationshipAttribute(?:AliasPrecedence|WithoutOnDelete|OnDeleteReachesBothSides)|CreateRelationshipAttributeDefaultTwoWayKeyConflict'
+          schema+='|(?:OneToOne|OneToMany|ManyToOne|ManyToMany)Relationship'
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
