@@ -129,14 +129,14 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 
 | Pattern | Result |
 | --- | --- |
-| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers and `require_server(context)` actions allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
+| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers, `require_server(context)` actions, and the OAuth2 callback whose action only forwards to the redirect allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
 | Same route served by PHP, or whose `labels:` is a named constant | ok |
 | `set_status(false)`, `disable()` or `Databases::unchecked()` in a service crate, or `skip()` around `get_document` / `find` / `find_one` of a non-allowlisted name | **ERROR** `authorization-bypass` |
 | Same `skip()` inside `if context.is_key() \|\| context.is_privileged()`, of an allowlisted or variable collection, or `mod tests` | ok |
 | `secret`, `password`, `token`, `jwt`, `*_token`, … as a value or inline `{secret}` in `tracing::*!`, `println!`, `dbg!` | **ERROR** `credential-exposure` |
 | `serialize_entry("secret", &model.secret)` for every caller, or a credential rule in a `Model` outside `sensitive(…)` | **ERROR** `credential-exposure` |
 | The words in a log message, `token.id`, `has_secret = …`, `render.sensitive` / `hide_credentials` / `credential(…)` | ok |
-| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map | **ERROR** `forwarded-header-read` |
+| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map (a proxy relaying `X-Forwarded-For` with the socket address appended allowlisted) | **ERROR** `forwarded-header-read` |
 | `context.ip()`, `context.client_ip()`, `context.forwarded(…)` | ok |
 | `hyper_util` legacy client, `hyper::client::conn`, `reqwest`, `ureq`, `isahc`, `surf`, `curl`, … | **ERROR** `unshared-http-client` |
 | `utopia_client::Client` | ok |

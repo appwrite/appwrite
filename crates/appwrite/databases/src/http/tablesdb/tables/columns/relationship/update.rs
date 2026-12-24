@@ -1,18 +1,20 @@
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{OnDelete, UpdateDescription};
+use crate::http::schema::relationships::{Changes, update};
+use crate::http::schema::{AttributeKey, NewKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("tableId", ProjectUid, "Table ID."),
-    param!("key", Field::ProjectKey, "Column Key."),
-    param!("onDelete", Field::OnDelete { create: false, nullable: true }, "Delete constraint. Possible values are: cascade, restrict, setNull."),
-    param!("newKey", Field::NewKey, "New Column Key."),
-    param!("description", Field::UpdateDescription, "Optional description for the column."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    table_id: param!("tableId", ProjectUid, "Table ID."),
+    key: param!("key", AttributeKey, "Column Key."),
+    on_delete: param!("onDelete", OnDelete(true), "Delete constraint. Possible values are: cascade, restrict, setNull."),
+    new_key: param!("newKey", NewKey, "New Column Key."),
+    description: param!("description", UpdateDescription, "Optional description for the column."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -32,5 +34,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(200, "columnRelationship")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, table_id, key, on_delete, new_key, description } = params;
+    let changes = Changes { on_delete, new_key, description };
+    update(context, Api::Tables, &database_id, &table_id, &key, changes).await
+}
