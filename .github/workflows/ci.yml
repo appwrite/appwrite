@@ -1424,6 +1424,8 @@ jobs:
         engine: [postgresql, mariadb, mysql]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust
+      _APP_DOCUMENTSDB: enabled
+      _APP_VECTORSDB: enabled
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
