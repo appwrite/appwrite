@@ -717,7 +717,8 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         mut stop: Pin<&mut impl Future<Output = ()>>,
     ) -> Result<(), Error> {
         let mut pause = Duration::ZERO;
-        let mut unreachable_since = None;
+        // Time spent waiting between retries, so a wall clock that steps cannot stretch the limit.
+        let mut outage = Duration::ZERO;
         loop {
             // Stopping wins over a pause that has also run out.
             tokio::select! {
@@ -727,9 +728,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
 
             match self.turn(handler).await {
-                Ok(true) => unreachable_since = None,
+                Ok(true) => outage = Duration::ZERO,
                 Ok(false) => {
-                    unreachable_since = None;
+                    outage = Duration::ZERO;
                     pause = self.tick;
                     continue;
                 }
@@ -746,10 +747,10 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 {
                     self.metrics.error("store");
                     self.clear_pending();
-                    let now = self.now();
-                    if now - *unreachable_since.get_or_insert(now) > self.lease {
+                    if outage > self.lease {
                         return Err(Error::Redis(error));
                     }
+                    outage = outage.saturating_add(self.tick);
                     pause = self.tick;
                     continue;
                 }
