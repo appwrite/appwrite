@@ -118,18 +118,29 @@ fn every_users_action_is_exported() {
 }
 
 #[test]
-fn messaging_exports_every_action_and_serves_reads_and_subscriber_writes() {
+fn messaging_exports_every_action_and_serves_the_named_ones() {
     use appwrite_core::platform::Module;
     let exported = routes();
     let entries = exported["messaging"].as_array().expect("Messaging SDK declarations");
     let routes = appwrite_messaging::Messaging.routes();
     assert_eq!(entries.len(), 54);
     assert_eq!(routes.len(), entries.len());
-    assert_eq!(routes.iter().filter(|route| route.is_rust()).count(), 11);
+    let served: Vec<_> = routes.iter().filter(|route| route.is_rust()).map(|route| route.name()).collect();
+    let expected = [
+        "listProviders",
+        "getProvider",
+        "listTopics",
+        "getTopic",
+        "createSubscriber",
+        "listSubscribers",
+        "getSubscriber",
+        "deleteSubscriber",
+        "listMessages",
+        "listTargets",
+        "getMessage",
+    ];
+    assert_eq!(served, expected);
     for (route, entry) in routes.iter().zip(entries) {
-        let served =
-            route.method().as_str() == "GET" || matches!(route.name(), "createSubscriber" | "deleteSubscriber");
-        assert_eq!(route.is_rust(), served, "{}", route.name());
         assert_eq!(entry["name"], route.name());
         assert_eq!(entry["path"], route.path());
         if matches!(route.name(), "createEmail" | "createSMS" | "createPush") {
