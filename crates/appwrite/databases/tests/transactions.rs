@@ -2480,7 +2480,15 @@ async fn an_error_raised_after_a_commit_keeps_the_outcome() {
             stack.sent.lock().unwrap().clear();
         }
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["pages"], 412, "{test}");
-        assert_eq!(commit_states(&telemetry), ["claimed", "committed", "claimed", "committed"], "{test}");
+
+        stage(&stack, "refused", "pending", &[], &[("create", Some("b1"), json!({"$id": "b1", "title": "x"}))]).await;
+        let target = format!("{}/refused", TRANSACTIONS[0]);
+        let refusal = write(&stack, "PATCH", &target, &keyed, json!({"commit": true})).await;
+        assert_eq!((refusal.status, refusal.kind()), (409, "transaction_conflict"), "{test}: {}", refusal.raw);
+        // Stored and counted by the first try: the next one would come a second later.
+        let states = ["claimed", "committed", "claimed", "committed", "claimed", "failed"];
+        assert_eq!(commit_states(&telemetry), states, "{test}");
+        assert_eq!(stack.get(&target, &keyed).await.body["status"], "failed", "{test}");
         remove_databases(test);
     }
 }

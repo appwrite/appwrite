@@ -264,7 +264,7 @@ fn status(status: &str) -> Document {
 /// Marks a claimed transaction that wrote nothing `failed`. When that cannot be stored, it is tried
 /// again after the answer, which a stopping process waits for.
 async fn fail(context: &ActionContext<'_>, commits: &Commits, db: &Database, id: &str) {
-    if db.authorization().skip(db.update_document("transactions", id, status("failed"))).await.is_ok() {
+    if store_failed(db, id).await {
         commits.add(CommitState::Failed);
         return;
     }
@@ -275,13 +275,19 @@ async fn fail(context: &ActionContext<'_>, commits: &Commits, db: &Database, id:
     context.jobs().spawn(async move {
         for seconds in FAILED_RETRIES {
             utopia_async::sleep(Duration::from_secs(seconds)).await;
-            if db.authorization().skip(db.update_document("transactions", &id, status("failed"))).await.is_ok() {
+            if store_failed(&db, &id).await {
                 commits.add(CommitState::Failed);
                 return;
             }
         }
         tracing::error!("a transaction failed, but its status could not be stored");
     });
+}
+
+/// Whether `failed` is stored, which an error raised after its commit does not change.
+async fn store_failed(db: &Database, id: &str) -> bool {
+    let stored = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+    stored.map_or_else(|error| db.failed_after_commit(&error), |_| true)
 }
 
 /// `$claim()`: the transaction read again under a lock and marked `status`, so a concurrent
