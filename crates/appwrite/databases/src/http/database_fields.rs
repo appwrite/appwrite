@@ -300,6 +300,246 @@ macro_rules! update_database_params {
 
 pub(super) use {create_database_params, update_database_params};
 
+/// An optional boolean with a default that only `true` and `false` satisfy.
+pub(super) struct Enabled;
+
+impl Parameter for Enabled {
+    fn metadata(&self) -> Value {
+        Field::Enabled.metadata()
+    }
+}
+
+impl Input for Enabled {
+    type Output = bool;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        let value = context.optional(name, json!(true), &utopia_validators::object::Boolean::STRICT)?;
+        Ok(php_std::value::truthy(&value))
+    }
+}
+
+/// [`Enabled`] without a default: `None` keeps the stored value.
+pub(super) struct UpdateEnabled;
+
+impl Parameter for UpdateEnabled {
+    fn metadata(&self) -> Value {
+        Field::UpdateEnabled.metadata()
+    }
+}
+
+impl Input for UpdateEnabled {
+    type Output = Option<bool>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<bool>> {
+        use utopia_validators::object::{Boolean, Nullable};
+        let value = context.optional(name, Value::Null, &Nullable(Boolean::STRICT))?;
+        Ok((!value.is_null()).then(|| php_std::value::truthy(&value)))
+    }
+}
+
+pub(super) struct Description;
+
+impl Parameter for Description {
+    fn metadata(&self) -> Value {
+        Field::Description.metadata()
+    }
+}
+
+impl Input for Description {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        use utopia_validators::object::Text;
+        Ok(context.optional_str(name, "", &Text::with_min(1024, 0))?.unwrap_or_default())
+    }
+}
+
+pub(super) struct UpdateDescription;
+
+impl Parameter for UpdateDescription {
+    fn metadata(&self) -> Value {
+        Field::UpdateDescription.metadata()
+    }
+}
+
+impl Input for UpdateDescription {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        use utopia_validators::object::{Nullable, Text};
+        let value = context.optional(name, Value::Null, &Nullable(Text::with_min(1024, 0)))?;
+        Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// A name an update may leave out.
+pub(super) struct UpdateName;
+
+impl Parameter for UpdateName {
+    fn metadata(&self) -> Value {
+        Field::UpdateName { optional: true }.metadata()
+    }
+}
+
+impl Input for UpdateName {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        let value = context.optional(name, Value::Null, &utopia_validators::object::Text::new(128))?;
+        Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// The document or row security of a collection an update may leave as it is.
+pub(super) struct UpdateSecurity;
+
+impl Parameter for UpdateSecurity {
+    fn metadata(&self) -> Value {
+        Field::UpdateSecurity.metadata()
+    }
+}
+
+impl Input for UpdateSecurity {
+    type Output = Option<bool>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<bool>> {
+        use utopia_validators::object::{Boolean, Nullable};
+        let value = context.optional(name, Value::Null, &Nullable(Boolean::LOOSE))?;
+        Ok((!value.is_null()).then(|| Boolean::to_php_bool(&value)))
+    }
+}
+
+/// The permissions of a collection, aggregates (`write`) expanded into what they stand for
+/// (`Permission::aggregate()`); `None` when the request has none.
+pub(super) struct CollectionPermissions;
+
+impl Parameter for CollectionPermissions {
+    fn metadata(&self) -> Value {
+        Field::CollectionPermissions { nullable: true }.metadata()
+    }
+}
+
+impl Input for CollectionPermissions {
+    type Output = Option<Vec<String>>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let validator = utopia_validators::object::Nullable(PermissionsParam::all());
+        let permissions = context.optional(name, Value::Null, &validator)?;
+        let Some(permissions) = permissions.as_array() else { return Ok(None) };
+        let permissions: Vec<&str> = permissions.iter().filter_map(Value::as_str).collect();
+        Ok(Some(utopia_database::Permission::aggregate(&permissions, &PermissionType::ALL)?))
+    }
+}
+
+/// The columns or indexes to create a collection with, as sent.
+pub(super) struct SchemaDefinitions;
+
+impl Parameter for SchemaDefinitions {
+    fn metadata(&self) -> Value {
+        Field::SchemaDefinitions.metadata()
+    }
+}
+
+impl Input for SchemaDefinitions {
+    type Output = Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
+        use utopia_validators::object::{ArrayList, json::Object};
+        context.optional(name, json!([]), &ArrayList::new(Object::default(), LIMIT_ARRAY_PARAMS_SIZE))
+    }
+}
+
+/// The type of an index to create, under the SDK's name for it.
+pub(super) struct IndexKind(pub &'static str, pub &'static [IndexType]);
+
+impl Parameter for IndexKind {
+    fn metadata(&self) -> Value {
+        Field::IndexType(self.0, self.1).metadata()
+    }
+}
+
+impl Input for IndexKind {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let kinds: Vec<&str> = self.1.iter().map(|kind| kind.as_str()).collect();
+        context.required_str(name, &utopia_validators::object::WhiteList::new(&kinds))
+    }
+}
+
+/// `new Key(true, $dbForProject->getMaxUidLength())`, as an item's validator.
+struct ColumnKey(utopia_database::validator::key::Key);
+
+impl utopia_validators::object::Validator for ColumnKey {
+    fn description(&self) -> String {
+        self.0.description()
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        value.as_str().is_some_and(|key| self.0.accepts(key.as_bytes()))
+    }
+}
+
+/// The columns of an index to create.
+pub(super) struct IndexColumns(pub &'static str);
+
+impl Parameter for IndexColumns {
+    fn metadata(&self) -> Value {
+        Field::IndexAttributes { project: true, example: self.0 }.metadata()
+    }
+}
+
+impl Input for IndexColumns {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Vec<String>> {
+        let key = ColumnKey(utopia_database::validator::key::Key::new(true, context.db()?.max_uid_length()));
+        let validator = utopia_validators::object::ArrayList::new(key, LIMIT_ARRAY_PARAMS_SIZE);
+        let columns = context.required(name, &validator)?;
+        Ok(columns.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect())
+    }
+}
+
+/// The orders of an index to create, as sent.
+pub(super) struct IndexOrders;
+
+impl Parameter for IndexOrders {
+    fn metadata(&self) -> Value {
+        Field::IndexOrders.metadata()
+    }
+}
+
+impl Input for IndexOrders {
+    type Output = utopia_database::Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        use utopia_validators::object::{ArrayList, WhiteList};
+        let validator = ArrayList::new(WhiteList::new(&["ASC", "DESC"]), LIMIT_ARRAY_PARAMS_SIZE);
+        let orders = context.optional(name, json!([]), &validator)?;
+        Ok(utopia_database::value::from_plain(php_std::Value::from_json(&orders)))
+    }
+}
+
+/// The lengths of an index to create, as sent.
+pub(super) struct IndexLengths;
+
+impl Parameter for IndexLengths {
+    fn metadata(&self) -> Value {
+        Field::IndexLengths.metadata()
+    }
+}
+
+impl Input for IndexLengths {
+    type Output = utopia_database::Value;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        use utopia_validators::object::{ArrayList, Integer, Nullable};
+        let validator = ArrayList::new(Nullable(Integer::default()), LIMIT_ARRAY_PARAMS_SIZE);
+        let lengths = context.optional(name, json!([]), &validator)?;
+        Ok(utopia_database::value::from_plain(php_std::Value::from_json(&lengths)))
+    }
+}
+
 macro_rules! list_database_params {
     () => {
         appwrite_core::params! { spec Params {

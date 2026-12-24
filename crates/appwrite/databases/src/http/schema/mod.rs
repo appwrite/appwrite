@@ -1,6 +1,12 @@
 //! Schema reads use the project catalog, including for dedicated databases. Only the
 //! database lookup on child routes and the index cursor bypass authorization.
 
+pub(super) mod collections;
+pub(super) mod columns;
+pub(super) mod databases;
+mod definitions;
+pub(super) mod indexes;
+mod job;
 mod model;
 
 use super::database_fields::Field;
@@ -38,10 +44,15 @@ pub(super) fn database_route(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
+/// Whether the database exists and is of a type both APIs serve (`isDatabaseTypeMismatch()`).
+fn served(database: &Document) -> bool {
+    !database.is_empty() && ALLOWED_TYPES.contains(&database.string_or_empty("type").as_str())
+}
+
 async fn database(db: &Database, id: &str, parent: bool) -> Result<Document> {
     let read = db.get_document("databases", id, vec![], false);
     let doc = if parent { db.authorization().skip(read).await? } else { read.await? };
-    if doc.is_empty() || !ALLOWED_TYPES.contains(&doc.string_or_empty("type").as_str()) {
+    if !served(&doc) {
         return Err(Error::with_params(ErrorType::DatabaseNotFound, &[id]));
     }
     Ok(doc)
@@ -92,15 +103,10 @@ pub(super) async fn get_database(db: &Database, id: &str) -> Result<Response> {
 pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, key: &str) -> Result<Response> {
     let parent = database(db, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
-    let index = doc.documents("indexes")?.into_iter().find(|i| i.string_or_empty("key") == key).ok_or_else(|| {
-        Error::with_params(
-            match api {
-                Api::Collections => ErrorType::IndexNotFound,
-                Api::Tables => ErrorType::ColumnIndexNotFound,
-            },
-            &[key],
-        )
-    })?;
+    let mut indexes = doc.documents("indexes")?.into_iter();
+    let index = indexes
+        .find(|index| index.string_or_empty("key") == key)
+        .ok_or_else(|| Error::with_params(api.index_not_found(), &[key]))?;
     rules::json(&model::index(api, &index)?)
 }
 
@@ -145,13 +151,7 @@ pub(super) async fn get_attribute(
     let attribute_id = format!("{}_{}_{key}", sequence_text(&parent), sequence_text(&doc));
     let attribute = db.get_document("attributes", &attribute_id, vec![], false).await?;
     if attribute.is_empty() {
-        return Err(Error::with_params(
-            match api {
-                Api::Collections => ErrorType::AttributeNotFound,
-                Api::Tables => ErrorType::ColumnNotFound,
-            },
-            &[key],
-        ));
+        return Err(Error::with_params(api.column_not_found(), &[key]));
     }
     rules::json(&model::attribute(context, api, attribute)?)
 }

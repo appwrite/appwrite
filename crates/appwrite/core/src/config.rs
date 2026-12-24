@@ -432,6 +432,8 @@ pub struct Config {
     pub products: Vec<(&'static str, bool)>,
     /// `_APP_CERTIFICATES_QUEUE_NAME`.
     pub queue_certificates: String,
+    /// The databases worker's queue for a project without a database host.
+    pub queue_databases: String,
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
@@ -696,6 +698,7 @@ impl Config {
                 ("embeddings", env_or("_APP_EMBEDDING", "enabled") == "enabled"),
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
+            queue_databases: env_or("_APP_DATABASE_QUEUE_NAME", "v1-database").into_owned(),
             // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()

@@ -1,11 +1,18 @@
-use crate::LABELS;
-use crate::http::database_fields::update_database_params;
-use appwrite_core::platform::Group;
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-update_database_params!(ProjectUid, name_optional: true);
+use crate::LABELS;
+use crate::http::database_fields::{UpdateDescription, UpdateEnabled, UpdateName};
+use crate::http::schema;
+
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    name: param!("name", UpdateName, "Database name. Max length: 128 chars."),
+    enabled: param!("enabled", UpdateEnabled, "Is database enabled? When set to 'disabled', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled. By default, the current setting is kept."),
+    description: param!("description", UpdateDescription, "Optional description for the database."),
+} }
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::PUT, "/v1/tablesdb/:databaseId",
@@ -16,12 +23,18 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].update"),
     audit: Some(Audit { event: "database.update", resource: "database/{response.$id}" }),
     groups: &[Group::Api, Group::Database, Group::Schema],
-    labels: Labels { usage_resource: "database/{response.$id}", ..LABELS },
+    labels: Labels { usage_resource: "database/{response.$id}", before_auth: Some(schema::database_route), ..LABELS },
     summary: "Update database",
     description: "/docs/references/tablesdb/update.md",
     group: "tablesdb",
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(200, "database")],
-    serve: Php,
+    serve: Rust(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, name, enabled, description } = params;
+
+    schema::databases::update(context, &database_id, name, enabled, description).await
+}

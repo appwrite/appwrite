@@ -1,20 +1,25 @@
-use appwrite_core::platform::params::{Bool, ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::params::SdkOptions;
+use appwrite_core::platform::params::{Bool, ProjectUid};
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{
+    CollectionPermissions, UpdateDescription, UpdateEnabled, UpdateName, UpdateSecurity,
+};
+use crate::http::schema;
+use crate::http::schema::collections::Changes;
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID."),
-    param!("name", Field::UpdateName { optional: true }, "Collection name. Max length: 128 chars."),
-    param!("permissions", Field::CollectionPermissions { nullable: true }, "An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
-    param!("documentSecurity", Field::UpdateSecurity, "Enables configuring permissions for individual documents. A user needs one of document or collection level permissions to access a document. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
-    param!("enabled", Field::UpdateEnabled, "Is collection enabled? When set to 'disabled', users cannot access the collection but Server SDKs with and API key can still read and write to the collection. No data is lost when this is toggled."),
-    param!("purge", Bool(false), "When true, purge all cached list responses for this collection as part of the update. Use this to force readers to see fresh data immediately instead of waiting for the cache TTL to expire."),
-    param!("description", Field::UpdateDescription, "Optional description for the collection."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    name: param!("name", UpdateName, "Collection name. Max length: 128 chars."),
+    permissions: param!("permissions", CollectionPermissions, "An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    document_security: param!("documentSecurity", UpdateSecurity, "Enables configuring permissions for individual documents. A user needs one of document or collection level permissions to access a document. [Learn more about permissions](https://appwrite.io/docs/permissions)."),
+    enabled: param!("enabled", UpdateEnabled, "Is collection enabled? When set to 'disabled', users cannot access the collection but Server SDKs with and API key can still read and write to the collection. No data is lost when this is toggled."),
+    purge: param!("purge", Bool(false), "When true, purge all cached list responses for this collection as part of the update. Use this to force readers to see fresh data immediately instead of waiting for the cache TTL to expire."),
+    description: param!("description", UpdateDescription, "Optional description for the collection."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -35,5 +40,12 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "collection")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.updateTable" },
-    serve: Php,
+    serve: Rust(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, name, permissions, document_security, enabled, purge, description } =
+        params;
+    let changes = Changes { name, permissions, security: document_security, enabled, description, purge };
+    schema::collections::update(context, Api::Collections, &database_id, &collection_id, changes).await
+}
