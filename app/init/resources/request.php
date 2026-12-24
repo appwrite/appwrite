@@ -56,8 +56,6 @@ use Utopia\Auth\Proofs\Code;
 use Utopia\Auth\Proofs\Password;
 use Utopia\Auth\Proofs\Token;
 use Utopia\Auth\Store;
-use Utopia\Cache\Adapter\Filesystem;
-use Utopia\Cache\Adapter\Storage;
 use Utopia\Cache\Cache;
 use Utopia\Client\Pool as HttpClientPool;
 use Utopia\Config\Config;
@@ -1159,16 +1157,12 @@ return function (Container $context): void {
     $context->set('deviceForBuilds', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_BUILDS . '/app-' . $project->getId())), ['project', 'telemetry']);
     $context->set('deviceForVideos', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_VIDEOS . '/app-' . $project->getId())), ['project', 'telemetry']);
 
-    $context->set('responseCache', function (Document $project, HttpClientPool $cacheClient): ResponseCache {
-        $root = APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId();
-        $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '');
-
-        return new ResponseCache(
-            new Cache(new Filesystem($root)),
-            $connection === '' ? null : new Cache(new Storage(getDevice($root, $connection, $cacheClient))),
-            (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100'),
-        );
-    }, ['project', 'cacheClient']);
+    $context->set('responseCache', fn (Document $project, HttpClientPool $cacheClient) => new ResponseCache(
+        APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId(),
+        System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', ''),
+        (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100'),
+        $cacheClient,
+    ), ['project', 'cacheClient']);
 
     $context->set('embedder', fn () => new AppwriteAdapter(
         endpoint: System::getEnv('_APP_EMBEDDING_ENDPOINT', 'http://appwrite-embedding:3000/embed'),
