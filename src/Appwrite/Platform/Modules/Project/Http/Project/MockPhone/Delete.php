@@ -70,32 +70,36 @@ class Delete extends Action
         Authorization $authorization,
     ) {
         $number = Phone::normalize($number);
-        $auths = $project->getAttribute('auths', []);
+        $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $number): void {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $mockNumbers = $auths['mockNumbers'] ?? [];
+            $auths = $project->getAttribute('auths', []);
 
-        $mockNumberIndex = null;
-        foreach ($mockNumbers as $index => $mock) {
-            if ($mock['phone'] === $number) {
-                $mockNumberIndex = $index;
-                break;
+            $mockNumbers = $auths['mockNumbers'] ?? [];
+
+            $mockNumberIndex = null;
+            foreach ($mockNumbers as $index => $mock) {
+                if ($mock['phone'] === $number) {
+                    $mockNumberIndex = $index;
+                    break;
+                }
             }
-        }
 
-        if (\is_null($mockNumberIndex)) {
-            throw new Exception(Exception::MOCK_NUMBER_NOT_FOUND);
-        }
+            if (\is_null($mockNumberIndex)) {
+                throw new Exception(Exception::MOCK_NUMBER_NOT_FOUND);
+            }
 
-        unset($mockNumbers[$mockNumberIndex]);
-        $mockNumbers = array_values($mockNumbers);
+            unset($mockNumbers[$mockNumberIndex]);
+            $mockNumbers = array_values($mockNumbers);
 
-        $auths['mockNumbers'] = $mockNumbers;
+            $auths['mockNumbers'] = $mockNumbers;
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            $updates = new Document([
+                'auths' => $auths,
+            ]);
 
-        $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('number', $number);

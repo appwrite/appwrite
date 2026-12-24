@@ -6,18 +6,21 @@ use appwrite_core::unported::{Reason, refuse};
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Unported {
     ProjectFormat,
+    Scopes,
 }
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Self::ProjectFormat => "projectFormat",
+            Self::Scopes => "scopes",
         }
     }
 
     fn message(self) -> &'static str {
         match self {
             Self::ProjectFormat => "This response format of a project is not available here.",
+            Self::Scopes => "The scopes a project key may hold are not available here.",
         }
     }
 }

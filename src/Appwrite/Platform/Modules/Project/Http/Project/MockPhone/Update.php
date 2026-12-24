@@ -72,38 +72,44 @@ class Update extends Action
         Authorization $authorization,
     ) {
         $number = Phone::normalize($number);
-        $auths = $project->getAttribute('auths', []);
+        $mockNumber = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $number, $otp): array {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $mockNumbers = $auths['mockNumbers'] ?? [];
+            $auths = $project->getAttribute('auths', []);
 
-        $mockNumberIndex = null;
-        foreach ($mockNumbers as $index => $mock) {
-            if ($mock['phone'] === $number) {
-                $mockNumberIndex = $index;
-                break;
+            $mockNumbers = $auths['mockNumbers'] ?? [];
+
+            $mockNumberIndex = null;
+            foreach ($mockNumbers as $index => $mock) {
+                if ($mock['phone'] === $number) {
+                    $mockNumberIndex = $index;
+                    break;
+                }
             }
-        }
 
-        if (\is_null($mockNumberIndex)) {
-            throw new Exception(Exception::MOCK_NUMBER_NOT_FOUND);
-        }
+            if (\is_null($mockNumberIndex)) {
+                throw new Exception(Exception::MOCK_NUMBER_NOT_FOUND);
+            }
 
-        $mockNumbers[$mockNumberIndex]['otp'] = $otp;
-        $mockNumbers[$mockNumberIndex]['$updatedAt'] = DateTime::now();
+            $mockNumbers[$mockNumberIndex]['otp'] = $otp;
+            $mockNumbers[$mockNumberIndex]['$updatedAt'] = DateTime::now();
 
-        $auths['mockNumbers'] = $mockNumbers;
+            $auths['mockNumbers'] = $mockNumbers;
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            $updates = new Document([
+                'auths' => $auths,
+            ]);
 
-        $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+
+            return $mockNumbers[$mockNumberIndex];
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('number', $number);
 
         $response
             ->setStatusCode(Response::STATUS_CODE_OK)
-            ->dynamic(new Document($mockNumbers[$mockNumberIndex]), Response::MODEL_MOCK_NUMBER);
+            ->dynamic(new Document($mockNumber), Response::MODEL_MOCK_NUMBER);
     }
 }

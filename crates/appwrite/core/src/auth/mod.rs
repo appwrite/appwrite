@@ -21,6 +21,11 @@ pub const PURPOSE_CLAIM: &str = "purpose";
 /// Its value (`Key::PURPOSE`).
 pub const PURPOSE: &str = "key";
 
+/// The secret of a new stored project key.
+pub fn new_project_key_secret() -> String {
+    format!("standard_{}", hex::encode(utopia_auth::random_bytes(128)))
+}
+
 /// API key types (`API_KEY_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyType {
@@ -58,6 +63,8 @@ pub struct ApiKey {
     pub user_id: String,
     pub team_id: String,
     pub expired: bool,
+    /// When the key stops working, `None` when it never does.
+    pub expire: Option<Timestamp>,
     pub disabled_metrics: Vec<String>,
     /// The function or site an ephemeral key was minted for, or empty. It
     /// tells who is calling and grants nothing.
@@ -77,6 +84,19 @@ pub struct Owners<'a> {
 }
 
 impl ApiKey {
+    /// Whether a request with this key may create a project key with these scopes and expiry, or change
+    /// one into it. A key is a fixed grant, so nothing it makes reaches further than itself. Only an
+    /// organization's key gives scopes it does not hold: provisioning project keys is its purpose.
+    pub fn may_create_project_key(&self, scopes: &[String], expire: Option<Timestamp>) -> bool {
+        if let Some(own) = self.expire
+            && expire.is_none_or(|expire| expire > own)
+        {
+            return false;
+        }
+
+        self.kind == KeyType::Organization || scopes.iter().all(|scope| self.scopes.contains(scope))
+    }
+
     /// A key a user or a team owns, as `Key::decode` builds it.
     fn owned(kind: KeyType, role: &str, stored: &Key, project_id: String, user_id: String, team_id: String) -> Self {
         Self {
@@ -88,6 +108,7 @@ impl ApiKey {
             user_id,
             team_id,
             expired: stored.expire.is_some_and(|e| e < Timestamp::now()),
+            expire: stored.expire,
             disabled_metrics: Vec::new(),
             function_id: String::new(),
             site_id: String::new(),
@@ -165,6 +186,10 @@ impl ApiKey {
                     user_id: String::new(),
                     team_id: String::new(),
                     expired: false,
+                    expire: claims
+                        .get("exp")
+                        .and_then(Value::as_i64)
+                        .and_then(|at| Timestamp::parse(&format!("@{at}"))),
                     disabled_metrics,
                     function_id: claim_str("functionId"),
                     site_id: claim_str("siteId"),
@@ -190,6 +215,7 @@ impl ApiKey {
                     user_id: String::new(),
                     team_id: String::new(),
                     expired,
+                    expire: stored.expire,
                     disabled_metrics: Vec::new(),
                     function_id: String::new(),
                     site_id: String::new(),

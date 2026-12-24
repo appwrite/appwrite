@@ -222,6 +222,23 @@ impl<'a> ActionContext<'a> {
         self.0.state.shares.take(db, &self.0.project.id, self.0.route.path()).await
     }
 
+    /// A key that is not stored. It names the organization that owns the project now, so that a transfer
+    /// revokes it.
+    pub fn ephemeral_project_key(&self, scopes: &[String], duration: i64) -> String {
+        let project = self.project();
+        let claims = [
+            (crate::auth::PURPOSE_CLAIM, crate::auth::PURPOSE.into()),
+            ("projectId", project.id.as_str().into()),
+            ("projectSequence", project.sequence.as_str().into()),
+            ("teamInternalId", project.team_internal_id.as_str().into()),
+            ("scopes", scopes.into()),
+        ];
+        let claims = claims.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
+        let token = crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration);
+
+        format!("ephemeral_{token}")
+    }
+
     pub fn session_jwt(&self, user_id: &str, session_id: &str, duration: i64) -> String {
         let mut claims = serde_json::Map::new();
         claims.insert("projectId".into(), Value::String(self.project().id.clone()));

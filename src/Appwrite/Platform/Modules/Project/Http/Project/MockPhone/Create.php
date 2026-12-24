@@ -71,36 +71,42 @@ class Create extends Action
         Database $dbForPlatform,
         Authorization $authorization,
     ) {
-        $auths = $project->getAttribute('auths', []);
+        $mockNumber = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $number, $otp): array {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $mockNumbers = $auths['mockNumbers'] ?? [];
+            $auths = $project->getAttribute('auths', []);
 
-        if (\count($mockNumbers) >= APP_LIMIT_MOCK_PHONES) {
-            throw new Exception(Exception::MOCK_NUMBER_LIMIT_EXCEEDED);
-        }
+            $mockNumbers = $auths['mockNumbers'] ?? [];
 
-        foreach ($mockNumbers as $mockNumber) {
-            if ($mockNumber['phone'] === $number) {
-                throw new Exception(Exception::MOCK_NUMBER_ALREADY_EXISTS);
+            if (\count($mockNumbers) >= APP_LIMIT_MOCK_PHONES) {
+                throw new Exception(Exception::MOCK_NUMBER_LIMIT_EXCEEDED);
             }
-        }
 
-        // Set to now date
-        $mockNumber = [
-            'phone' => $number,
-            'otp' => $otp,
-            '$createdAt' => DateTime::now(),
-            '$updatedAt' => DateTime::now(),
-        ];
+            foreach ($mockNumbers as $mockNumber) {
+                if ($mockNumber['phone'] === $number) {
+                    throw new Exception(Exception::MOCK_NUMBER_ALREADY_EXISTS);
+                }
+            }
 
-        $mockNumbers[] = $mockNumber;
-        $auths['mockNumbers'] = $mockNumbers;
+            // Set to now date
+            $mockNumber = [
+                'phone' => $number,
+                'otp' => $otp,
+                '$createdAt' => DateTime::now(),
+                '$updatedAt' => DateTime::now(),
+            ];
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            $mockNumbers[] = $mockNumber;
+            $auths['mockNumbers'] = $mockNumbers;
 
-        $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            $updates = new Document([
+                'auths' => $auths,
+            ]);
+
+            $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+
+            return $mockNumber;
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('number', $number);

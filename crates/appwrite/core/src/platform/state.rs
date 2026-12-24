@@ -82,7 +82,7 @@ pub struct State {
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
     pub(crate) console_variables: Option<crate::console::variables::Settings>,
-    pub(crate) project_scopes: Option<Vec<crate::console::Scope>>,
+    pub project_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) locale_codes: Option<Vec<crate::locale::codes::Code>>,
     /// The video codecs this instance encodes.
     pub(crate) video_codecs: Vec<String>,

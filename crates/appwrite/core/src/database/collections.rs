@@ -195,6 +195,16 @@ pub const IDENTITIES: Schema = Schema {
     ],
 };
 
+/// `Queries\Keys`.
+pub const KEYS: Schema = Schema {
+    attributes: &[
+        ("expire", DATETIME, false),
+        ("accessedAt", DATETIME, false),
+        ("name", STRING, false),
+        ("scopes", STRING, true),
+    ],
+};
+
 /// `Queries\Passkeys` (the `authenticators` collection).
 pub const PASSKEYS: Schema = Schema { attributes: &[("name", STRING, false), ("accessedAt", DATETIME, false)] };
 
