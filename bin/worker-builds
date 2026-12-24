@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# For Cloud, which copies bin/ and still runs the PHP worker. Here apps/worker-builds consumes the queue.
+exec php /usr/src/code/app/worker.php builds "$@"

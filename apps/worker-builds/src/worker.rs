@@ -466,7 +466,11 @@ impl<'a> Build<'a> {
             return Err(BuildError::internal("Unexpected provider without archive or clone URL"));
         };
         let archive =
-            entire::pack_repository_tar_gz(entire, owner, name, reference, root_dir).await.map_err(map_git_error)?;
+            entire::pack_repository_tar_gz(entire, owner, name, reference, root_dir).await.map_err(|e| match e {
+                // As when a clone of the owner's repository fails.
+                GitError::Remote(message) => BuildError::user_facing("build_failed", message),
+                e => map_git_error(e),
+            })?;
         let (path, size) = self
             .ctx
             .storage
@@ -879,8 +883,7 @@ fn is_vcs_404(err: &VcsError) -> bool {
 fn map_git_error(err: GitError) -> BuildError {
     match err {
         GitError::InvalidPath(msg) => BuildError::user_facing("build_failed", msg),
-        GitError::Remote(msg) => BuildError::user_facing("build_failed", msg),
-        GitError::Corrupt(msg) => BuildError::internal(msg),
+        GitError::Remote(msg) | GitError::Corrupt(msg) => BuildError::internal(msg),
     }
 }
 
