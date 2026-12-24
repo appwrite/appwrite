@@ -14,7 +14,9 @@ use utopia_database::{Collection, Document, Value};
 async fn missing_object_returns_storage_file_not_found_with_single_get_and_no_head() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let methods: Arc<Mutex<Vec<String>>> = Arc::default();
+    let status_code = Arc::new(std::sync::atomic::AtomicU16::new(404));
     let seen = methods.clone();
+    let code_for_server = status_code.clone();
     // SAFETY: this is the only test in this process, before starting the servers.
     unsafe {
         std::env::set_var("_APP_STORAGE_DEVICE", "s3");
@@ -33,7 +35,23 @@ async fn missing_object_returns_storage_file_not_found_with_single_get_and_no_he
             if let Some(method) = request.split_whitespace().next() {
                 seen.lock().unwrap().push(method.to_owned());
             }
-            write!(socket, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            if code_for_server.load(std::sync::atomic::Ordering::Relaxed) == 403 {
+                let body = "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>";
+                write!(
+                    socket,
+                    "HTTP/1.1 403 Forbidden\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            } else {
+                let body = "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>";
+                write!(
+                    socket,
+                    "HTTP/1.1 404 Not Found\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
         }
     });
 
@@ -58,6 +76,22 @@ async fn missing_object_returns_storage_file_not_found_with_single_get_and_no_he
     db.update_document("bucket_1", "b", large).await.unwrap();
     let answer = raw(&platform, "GET", "/v1/storage/buckets/public/files/b/download", &[ADA]).await;
     assert_eq!((answer.status, answer.kind().as_str()), (404, "storage_file_not_found"));
+    assert_eq!(methods.lock().unwrap().as_slice(), &["GET"]);
+
+    // Valid byte range on a missing object still returns 404 storage_file_not_found with no HEAD.
+    for action in ["download", "view"] {
+        methods.lock().unwrap().clear();
+        let path = format!("/v1/storage/buckets/public/files/b/{action}");
+        let answer = raw(&platform, "GET", &path, &[ADA, ("range", "bytes=0-99")]).await;
+        assert_eq!((answer.status, answer.kind().as_str()), (404, "storage_file_not_found"), "{path}");
+        assert_eq!(methods.lock().unwrap().as_slice(), &["GET"]);
+    }
+
+    // Non-404 backend errors (e.g. 403 AccessDenied) must NOT collapse into 404 storage_file_not_found.
+    status_code.store(403, std::sync::atomic::Ordering::Relaxed);
+    methods.lock().unwrap().clear();
+    let answer = raw(&platform, "GET", "/v1/storage/buckets/public/files/a/download", &[ADA]).await;
+    assert_eq!(answer.status, 500, "403 AccessDenied must stay 500, not 404");
     assert_eq!(methods.lock().unwrap().as_slice(), &["GET"]);
 
     remove_databases("missing-object");

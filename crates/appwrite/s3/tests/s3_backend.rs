@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use appwrite_core::config::Config;
@@ -37,26 +38,39 @@ struct RecordedS3Request {
     headers: HashMap<String, String>,
 }
 
-fn mock_s3_server(recorded: Arc<Mutex<Vec<RecordedS3Request>>>) -> String {
+struct MockS3Controls {
+    objects: Mutex<HashMap<String, Vec<u8>>>,
+    next_upload: AtomicUsize,
+    fail_complete_200_error: AtomicBool,
+    delete_hold: Mutex<Option<(utopia_async::sync::oneshot::Sender<()>, mpsc::Receiver<()>)>>,
+}
+
+impl MockS3Controls {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            objects: Mutex::default(),
+            next_upload: AtomicUsize::new(1),
+            fail_complete_200_error: AtomicBool::new(false),
+            delete_hold: Mutex::default(),
+        })
+    }
+}
+
+fn mock_s3_server(recorded: Arc<Mutex<Vec<RecordedS3Request>>>, controls: Arc<MockS3Controls>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let objects: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::default();
 
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let (recorded, objects) = (recorded.clone(), objects.clone());
-            std::thread::spawn(move || handle_s3_conn(stream, recorded, objects));
+            let (recorded, controls) = (recorded.clone(), controls.clone());
+            std::thread::spawn(move || handle_s3_conn(stream, recorded, controls));
         }
     });
 
     format!("http://{addr}")
 }
 
-fn handle_s3_conn(
-    mut stream: TcpStream,
-    recorded: Arc<Mutex<Vec<RecordedS3Request>>>,
-    objects: Arc<Mutex<HashMap<String, Vec<u8>>>>,
-) {
+fn handle_s3_conn(mut stream: TcpStream, recorded: Arc<Mutex<Vec<RecordedS3Request>>>, controls: Arc<MockS3Controls>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut request_line = String::new();
@@ -67,7 +81,9 @@ fn handle_s3_conn(
     let mut parts = request_line.split_whitespace();
     let Some(method) = parts.next() else { return };
     let Some(path) = parts.next() else { return };
-    let path_only = path.split('?').next().unwrap_or(path).to_owned();
+    let (path_only, query_str) = path.split_once('?').unwrap_or((path, ""));
+    let path_only = path_only.to_owned();
+    let query_str = query_str.to_owned();
 
     let mut headers = HashMap::new();
     let mut content_length = 0usize;
@@ -98,33 +114,65 @@ fn handle_s3_conn(
     recorded.lock().unwrap().push(RecordedS3Request { method: method.to_owned(), headers: headers.clone() });
 
     let (status, resp_headers, resp_body): (&str, Vec<(&str, String)>, Vec<u8>) = match method {
+        "POST" if query_str.contains("uploads") => {
+            let id = format!("mp-{}", controls.next_upload.fetch_add(1, Ordering::Relaxed));
+            let xml = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><InitiateMultipartUploadResult><UploadId>{id}</UploadId></InitiateMultipartUploadResult>"
+            );
+            ("200 OK", vec![("Content-Type", "application/xml".into())], xml.into_bytes())
+        }
+        "POST" if query_str.contains("uploadId=") => {
+            if controls.fail_complete_200_error.load(Ordering::Relaxed) {
+                (
+                    "200 OK",
+                    vec![("Content-Type", "application/xml; charset=utf-8".into())],
+                    b"  \n<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>OperationAborted</Code><Message>simulated assembly error</Message></Error>"
+                        .to_vec(),
+                )
+            } else {
+                controls.objects.lock().unwrap().insert(path_only.clone(), b"assembled".to_vec());
+                (
+                    "200 OK",
+                    vec![("Content-Type", "application/xml".into())],
+                    b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><CompleteMultipartUploadResult><ETag>\"mp-ok\"</ETag></CompleteMultipartUploadResult>"
+                        .to_vec(),
+                )
+            }
+        }
+        "PUT" if query_str.contains("partNumber=") => ("200 OK", vec![("ETag", "\"part-1\"".into())], Vec::new()),
         "PUT" => {
             if let Some(copy_source) = headers.get("x-amz-copy-source") {
-                let src_path = format!("/{}", copy_source.trim_start_matches('/'));
-                let data = objects.lock().unwrap().get(&src_path).cloned();
+                let decoded = copy_source.replace("%2F", "/").replace("%2f", "/");
+                let src_path = format!("/{}", decoded.trim_start_matches('/'));
+                let data = controls.objects.lock().unwrap().get(&src_path).cloned();
                 match data {
                     Some(bytes) => {
-                        objects.lock().unwrap().insert(path_only.clone(), bytes);
-                        let xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><CopyObjectResult><ETag>\"copied\"</ETag></CopyObjectResult>".to_vec();
-                        ("200 OK", vec![("Content-Type", "application/xml".into())], xml)
+                        controls.objects.lock().unwrap().insert(path_only.clone(), bytes);
+                        let xml = b" \n<?xml version=\"1.0\" encoding=\"UTF-8\"?><CopyObjectResult><ETag>\"copied\"</ETag></CopyObjectResult>".to_vec();
+                        ("200 OK", vec![("Content-Type", "application/xml; charset=utf-8".into())], xml)
                     }
                     None => ("404 Not Found", vec![], b"<Error><Code>NoSuchKey</Code></Error>".to_vec()),
                 }
             } else {
-                objects.lock().unwrap().insert(path_only.clone(), body);
+                controls.objects.lock().unwrap().insert(path_only.clone(), body);
                 ("200 OK", vec![("ETag", "\"ok\"".into())], Vec::new())
             }
         }
-        "GET" => match objects.lock().unwrap().get(&path_only).cloned() {
+        "GET" => match controls.objects.lock().unwrap().get(&path_only).cloned() {
             Some(bytes) => ("200 OK", vec![("Content-Type", "application/octet-stream".into())], bytes),
             None => ("404 Not Found", vec![], b"<Error><Code>NoSuchKey</Code></Error>".to_vec()),
         },
-        "HEAD" => match objects.lock().unwrap().get(&path_only).map(Vec::len) {
+        "HEAD" => match controls.objects.lock().unwrap().get(&path_only).map(Vec::len) {
             Some(len) => ("200 OK", vec![("Content-Length", len.to_string())], Vec::new()),
             None => ("404 Not Found", vec![], Vec::new()),
         },
         "DELETE" => {
-            objects.lock().unwrap().remove(&path_only);
+            let hold = controls.delete_hold.lock().unwrap().take();
+            if let Some((entered_tx, release_rx)) = hold {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            }
+            controls.objects.lock().unwrap().remove(&path_only);
             ("204 No Content", vec![], Vec::new())
         }
         _ => ("405 Method Not Allowed", vec![], Vec::new()),
@@ -265,7 +313,8 @@ fn sign_and_build(method: &str, path: &str, body: &[u8], extra: &[(&str, &str)])
         canonical_headers.push_str(&format!("{k}:{}\n", v.trim()));
     }
 
-    let canonical = format!("{method}\n{path}\n\n{canonical_headers}\n{signed_headers_str}\n{hash}");
+    let (uri_path, query) = path.split_once('?').unwrap_or((path, ""));
+    let canonical = format!("{method}\n{uri_path}\n{query}\n{canonical_headers}\n{signed_headers_str}\n{hash}");
     let scope = format!("{short_date}/us-east-1/s3/aws4_request");
     let sts = format!(
         "AWS4-HMAC-SHA256\n{date}\n{scope}\n{}",
@@ -308,7 +357,8 @@ async fn send(platform: &Platform, req: utopia_http::Request) -> (u16, Vec<u8>) 
 #[utopia_async::test]
 async fn s3_backend_skips_read_lock_avoids_put_head_and_uses_server_side_copy() {
     let s3_log: Arc<Mutex<Vec<RecordedS3Request>>> = Arc::default();
-    let endpoint = mock_s3_server(s3_log.clone());
+    let s3_controls = MockS3Controls::new();
+    let endpoint = mock_s3_server(s3_log.clone(), s3_controls.clone());
     // SAFETY: isolated test binary; configured before any storage device reads env vars.
     unsafe {
         std::env::set_var("_APP_STORAGE_DEVICE", "s3");
@@ -329,7 +379,7 @@ async fn s3_backend_skips_read_lock_avoids_put_head_and_uses_server_side_copy() 
         let pool = utopia_pools::Pool::new(
             utopia_pools::Channel::new(),
             db_name,
-            1,
+            4,
             move || {
                 let p = path_str.clone();
                 async move {
@@ -552,6 +602,103 @@ async fn s3_backend_skips_read_lock_avoids_put_head_and_uses_server_side_copy() 
         send(&platform, sign_and_build("GET", "/v1/s3/b1/copied.txt", b"", &[])).await;
     assert_eq!(get_copy_status, 200);
     assert_eq!(copied_bytes.as_slice(), body);
+
+    // 4. CompleteMultipartUpload returning 200 OK <Error> must abort DB commit and preserve previous object!
+    let (init_status, init_resp) =
+        send(&platform, sign_and_build("POST", "/v1/s3/b1/hello.txt?uploads=", b"", &[])).await;
+    assert_eq!(init_status, 200, "CreateMultipartUpload failed: {}", String::from_utf8_lossy(&init_resp));
+    let init_xml = String::from_utf8_lossy(&init_resp);
+    let uid_start = init_xml.find("<UploadId>").unwrap() + "<UploadId>".len();
+    let uid_end = init_xml[uid_start..].find("</UploadId>").unwrap() + uid_start;
+    let upload_id = &init_xml[uid_start..uid_end];
+
+    let part_body = b"replacement multipart body";
+    let part_etag = format!("\"{}\"", appwrite_storage::md5_hex(part_body));
+    let (part_status, part_resp) = send(
+        &platform,
+        sign_and_build("PUT", &format!("/v1/s3/b1/hello.txt?partNumber=1&uploadId={upload_id}"), part_body, &[]),
+    )
+    .await;
+    assert_eq!(part_status, 200, "UploadPart failed: {}", String::from_utf8_lossy(&part_resp));
+
+    s3_controls.fail_complete_200_error.store(true, Ordering::Relaxed);
+    let complete_xml = format!(
+        "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>{part_etag}</ETag></Part></CompleteMultipartUpload>"
+    );
+    let (complete_status, _) = send(
+        &platform,
+        sign_and_build("POST", &format!("/v1/s3/b1/hello.txt?uploadId={upload_id}"), complete_xml.as_bytes(), &[]),
+    )
+    .await;
+    assert_eq!(complete_status, 500, "200 OK <Error> on CompleteMultipartUpload must fail, not commit");
+    s3_controls.fail_complete_200_error.store(false, Ordering::Relaxed);
+
+    let (preserved_status, preserved_bytes) =
+        send(&platform, sign_and_build("GET", "/v1/s3/b1/hello.txt", b"", &[])).await;
+    assert_eq!(preserved_status, 200, "previous version must remain intact after failed multipart completion");
+    assert_eq!(preserved_bytes.as_slice(), body);
+
+    // 5. Concurrent lockless GET + HEAD while DeleteObject's S3 DELETE is in flight must return 404 (never 500/200).
+    let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *s3_controls.delete_hold.lock().unwrap() = Some((entered_tx, release_rx));
+    let del_platform = platform.clone();
+    let del_task = utopia_async::spawn(async move {
+        send(&del_platform, sign_and_build("DELETE", "/v1/s3/b1/copied.txt", b"", &[])).await
+    });
+    utopia_async::time::timeout(Duration::from_secs(5), entered_rx)
+        .await
+        .expect("S3 DELETE should have started")
+        .unwrap();
+
+    let (race_head_status, _) = send(&platform, sign_and_build("HEAD", "/v1/s3/b1/copied.txt", b"", &[])).await;
+    assert_eq!(race_head_status, 404, "HEAD during in-flight DELETE must see 404 (DB removed before blob)");
+    let (race_get_status, race_get_body) =
+        send(&platform, sign_and_build("GET", "/v1/s3/b1/copied.txt", b"", &[])).await;
+    assert_eq!(
+        race_get_status,
+        404,
+        "GET during in-flight DELETE must see 404 NoSuchKey, got: {}",
+        String::from_utf8_lossy(&race_get_body)
+    );
+    let _ = release_tx.send(());
+    let (del_status, _) = del_task.await.unwrap();
+    assert_eq!(del_status, 204);
+
+    // 6. Self-copy (`src == dst`) with REPLACE metadata updates cleanly; missing source blob maps to 404 NoSuchKey.
+    let (self_copy_status, self_copy_resp) = send(
+        &platform,
+        sign_and_build(
+            "PUT",
+            "/v1/s3/b1/hello.txt",
+            b"",
+            &[
+                ("x-amz-copy-source", "/b1/hello.txt"),
+                ("x-amz-metadata-directive", "REPLACE"),
+                ("x-amz-meta-tag", "v2"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(self_copy_status, 200, "self-copy failed: {}", String::from_utf8_lossy(&self_copy_resp));
+    let (after_self_status, after_self_bytes) =
+        send(&platform, sign_and_build("GET", "/v1/s3/b1/hello.txt", b"", &[])).await;
+    assert_eq!(after_self_status, 200);
+    assert_eq!(after_self_bytes.as_slice(), body);
+
+    // Wipe backend S3 blobs so source blob is gone while DB row still exists -> CopyObject must return 404 (not 500).
+    s3_controls.objects.lock().unwrap().clear();
+    let (missing_copy_status, missing_copy_body) = send(
+        &platform,
+        sign_and_build("PUT", "/v1/s3/b1/copy-from-missing.txt", b"", &[("x-amz-copy-source", "/b1/hello.txt")]),
+    )
+    .await;
+    assert_eq!(
+        missing_copy_status,
+        404,
+        "CopyObject from missing S3 blob must return 404 NoSuchKey, got: {}",
+        String::from_utf8_lossy(&missing_copy_body)
+    );
 
     for db_name in ["console", "database_db_main"] {
         let _ = std::fs::remove_file(db_file(db_name));

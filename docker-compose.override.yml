@@ -729,8 +729,6 @@ services:
       - _APP_DOMAIN_TARGET_CAA
       - _APP_DOMAINS_NAMESERVERS
       - _APP_COMPUTE_BUILD_TIMEOUT
-      - _APP_COMPUTE_RUNTIME_STAGES
-      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_SIZE_LIMIT
     volumes:
       - appwrite-console-features:/run/appwrite-console:ro

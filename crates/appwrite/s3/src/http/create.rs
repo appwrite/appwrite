@@ -14,11 +14,11 @@ use utopia_http::Method;
 use crate::auth;
 use crate::base::{
     self, LOCK_TIMEOUT_SECS, LOCK_TTL_SECS, S3Error, S3Result, authorize, bucket, complete_multipart_upload,
-    copy_object_locked, create_bucket, create_multipart_upload, doc_metadata, enqueue_audit, enqueue_file_cache_delete,
-    find_object, get_object, has_query, hash_part_digests, int_attr, into_s3_response, is_folder_marker,
-    multipart_lock_key, multipart_upload_for_bucket, object_lock_key, object_path, parts, push_batch_file_event,
-    put_object_locked, query, queue_bucket_event, queue_file_event, request_body, request_body_with_sha256,
-    request_object_metadata, send_xml, unsupported_subresource, upload_multipart_part, validate_copy_size, with_lock,
+    copy_object_locked, create_bucket, create_multipart_upload, enqueue_audit, enqueue_file_cache_delete, find_object,
+    get_object, has_query, hash_part_digests, int_attr, into_s3_response, is_folder_marker, multipart_lock_key,
+    multipart_upload_for_bucket, object_lock_key, object_path, parts, push_batch_file_event, put_object_locked, query,
+    queue_bucket_event, queue_file_event, reclaim, request_body, request_body_with_sha256, request_object_metadata,
+    send_xml, unsupported_subresource, upload_multipart_part, validate_copy_size, with_lock,
 };
 use crate::requests::{CompleteMultipartUpload, DeleteObjects};
 use crate::xml;
@@ -82,23 +82,29 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         let mut deleted = Vec::new();
         for object_key in delete_req.keys {
             let lock_key = object_lock_key(&context.project.id, bucket_doc.id(), &object_key);
-            let (file, removed) = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
+            let file = with_lock(&context.state, &lock_key, LOCK_TTL_SECS, LOCK_TIMEOUT_SECS, || async {
                 let Some(file) = find_object(&db, &bucket_doc, &object_key).await? else {
-                    return Ok((None, true));
+                    return Ok(None);
                 };
                 let path = file.string_or_empty(file_attr::PATH);
-                if !path.is_empty() && !storage.delete(&path, false).await? {
-                    // Storage delete failed; keep the DB document so the object stays reachable.
-                    return Ok((Some(file), false));
-                }
                 db.authorization().skip(db.delete_document(&collection, file.id())).await?;
-                Ok((Some(file), true))
+                if !path.is_empty() {
+                    match storage.delete(&path, false).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            tracing::warn!(path = %path, "storage refused delete after DB removal; queueing reclaim");
+                            reclaim(context, storage.as_ref(), &path).await;
+                        }
+                        Err(err) => {
+                            tracing::warn!(path = %path, error = %err, "storage delete failed after DB removal; queueing reclaim");
+                            reclaim(context, storage.as_ref(), &path).await;
+                        }
+                    }
+                }
+                Ok(Some(file))
             })
             .await?;
 
-            if !removed {
-                continue;
-            }
             if let Some(file) = file {
                 enqueue_file_cache_delete(context, &bucket_doc, &file);
                 enqueue_audit(context, &actor, "file.delete", &file, "file");
@@ -250,13 +256,23 @@ async fn route(context: &mut Context) -> S3Result<Response> {
         let source_bucket = bucket(&db, source_bucket_id).await?;
         let source_file = get_object(&db, &source_bucket, source_key).await?;
         validate_copy_size(context, &bucket_doc, &source_file)?;
-        let metadata = if context.request.header_line_or("x-amz-metadata-directive", "").eq_ignore_ascii_case("REPLACE")
-        {
-            request_object_metadata(&context.request)
-        } else {
-            doc_metadata(&source_file)
-        };
-        let (file, ev) = copy_object_locked(context, &db, &storage, &bucket_doc, &key, &source_file, metadata).await?;
+        let replace_metadata =
+            context.request.header_line_or("x-amz-metadata-directive", "").eq_ignore_ascii_case("REPLACE");
+        let request_metadata =
+            if replace_metadata { request_object_metadata(&context.request) } else { serde_json::Map::new() };
+        let same_object = source_bucket.id() == bucket_doc.id() && source_key == key;
+        let (file, ev) = copy_object_locked(
+            context,
+            &db,
+            &storage,
+            &bucket_doc,
+            &key,
+            &source_file,
+            same_object,
+            replace_metadata,
+            request_metadata,
+        )
+        .await?;
         if ev == "update" {
             enqueue_file_cache_delete(context, &bucket_doc, &file);
         }

@@ -89,6 +89,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     updates.put("hashOptions", proofs::hash_options(proof.as_ref()));
 
     let db = context.db()?;
+    context.commit();
     if context.project().auth_bool("invalidateSessions", true)
         && let Some(current) = context.session().map(|s| s.id.clone())
     {
