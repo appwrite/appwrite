@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Configures if only corporate email addresses (non-free and non-disposable domains) are allowed during new user sign-ups and email updates.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

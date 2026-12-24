@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Create a new Apple platform for your project. Use this endpoint to register a new Apple platform where your users will run your application which will interact with the Appwrite API.",
     group: "platforms", auth: &["Admin","Key"],
     params: Params, responses: &[(201, "platformApple")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

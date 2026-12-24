@@ -20,7 +20,7 @@ pub const ROUTE: Route = route!(
     description: "Update the project preferences. The object you pass is stored as is and replaces any previous value. The maximum allowed prefs size is 64kB and throws an error if exceeded.",
     auth: &["Admin","Key"],
     params: Params, responses: &[ok!("preferences")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Configures if emails from free providers such as Gmail or Yahoo are denied during new users sign-ups and email updates.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

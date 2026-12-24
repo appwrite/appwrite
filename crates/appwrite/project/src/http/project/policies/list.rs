@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all project policies and their current configuration.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("policyList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 struct Id(String);

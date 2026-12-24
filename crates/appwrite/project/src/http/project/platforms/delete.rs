@@ -20,7 +20,7 @@ pub const ROUTE: Route = route!(
     description: "Delete a platform by its unique ID. This endpoint removes the platform and all its configurations from the project.",
     group: "platforms", auth: &["Admin","Key"], content_type: "",
     params: Params, responses: &[(204, "none")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Update the project labels. Labels can be used to easily filter projects in an organization.",
     auth: &["Admin","Key"],
     params: Params, responses: &[ok!("project")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

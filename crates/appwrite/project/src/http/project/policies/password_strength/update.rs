@@ -27,7 +27,7 @@ pub const ROUTE: Route = route!(
     description: "Update the password strength requirements for users in the project.",
     group: "policies", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("policyPasswordStrength")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
