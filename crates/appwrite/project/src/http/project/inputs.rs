@@ -187,57 +187,70 @@ impl Input for Codec {
     }
 }
 
-/// A platform's required text, at least one character that is not a space.
-pub(super) enum PlatformText {
-    Name,
-    Identifier,
-}
+pub(super) struct PlatformName;
 
-impl Parameter for PlatformText {
+impl Parameter for PlatformName {
     fn metadata(&self) -> Value {
-        match self {
-            Self::Name => Field::PlatformName.metadata(),
-            Self::Identifier => Field::Identifier.metadata(),
-        }
+        Field::PlatformName.metadata()
     }
 }
 
-impl Input for PlatformText {
+impl Input for PlatformName {
     type Output = String;
 
-    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        let length = match self {
-            Self::Name => 128,
-            Self::Identifier => 256,
-        };
-        context.required_str(name, &Text::new(length).non_blank())
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Text::new(128).non_blank())
     }
 }
 
-/// Texts the old address of the web platform routes still takes. Empty when left out.
-pub(super) enum WebText {
-    Hostname,
-    Legacy,
-}
+/// The identifier of an app, such as its bundle ID.
+pub(super) struct Identifier;
 
-impl Parameter for WebText {
+impl Parameter for Identifier {
     fn metadata(&self) -> Value {
-        match self {
-            Self::Hostname => Field::Hostname.metadata(),
-            Self::Legacy => Field::LegacyPlatformKey.metadata(),
-        }
+        Field::Identifier.metadata()
     }
 }
 
-impl Input for WebText {
+impl Input for Identifier {
     type Output = String;
 
-    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        let text = match self {
-            Self::Hostname => context.optional_str(name, "", &Hostname::default())?,
-            Self::Legacy => context.optional_str(name, "", &Text::new(256).non_blank())?,
-        };
-        Ok(text.unwrap_or_default())
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        context.required_str(name, &Text::new(256).non_blank())
+    }
+}
+
+/// Empty when left out, which the old address of the web routes allows.
+pub(super) struct WebHostname;
+
+impl Parameter for WebHostname {
+    fn metadata(&self) -> Value {
+        Field::Hostname.metadata()
+    }
+}
+
+impl Input for WebHostname {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(context.optional_str(name, "", &Hostname::default())?.unwrap_or_default())
+    }
+}
+
+/// A text only the old address of the web routes needs.
+pub(super) struct LegacyText;
+
+impl Parameter for LegacyText {
+    fn metadata(&self) -> Value {
+        Field::LegacyPlatformKey.metadata()
+    }
+}
+
+impl Input for LegacyText {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        Ok(context.optional_str(name, "", &Text::new(256).non_blank())?.unwrap_or_default())
     }
 }
 
@@ -257,18 +270,11 @@ impl Validator for Fingerprint {
     }
 }
 
-/// Uppercase and without repeats. `None` keeps the stored list.
-pub(super) enum Fingerprints {
-    New,
-    Updated,
-}
+pub(super) struct Fingerprints;
 
 impl Parameter for Fingerprints {
     fn metadata(&self) -> Value {
-        match self {
-            Self::New => Field::Fingerprints.metadata(),
-            Self::Updated => Field::UpdatedFingerprints.metadata(),
-        }
+        Field::Fingerprints.metadata()
     }
 }
 
@@ -276,19 +282,38 @@ impl Input for Fingerprints {
     type Output = Option<Vec<String>>;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
-        let list = ArrayList::new(Fingerprint, 100);
-        let value = match self {
-            Self::New => context.optional(name, json!([]), &list)?,
-            Self::Updated => context.optional(name, Value::Null, &Nullable(list))?,
-        };
-        let Some(items) = value.as_array() else { return Ok(None) };
-
-        let mut fingerprints = Vec::with_capacity(items.len());
-        for fingerprint in items.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase) {
-            if !fingerprints.contains(&fingerprint) {
-                fingerprints.push(fingerprint);
-            }
-        }
-        Ok(Some(fingerprints))
+        let value = context.optional(name, json!([]), &ArrayList::new(Fingerprint, 100))?;
+        Ok(normalized(&value))
     }
+}
+
+/// Null keeps the stored list.
+pub(super) struct UpdatedFingerprints;
+
+impl Parameter for UpdatedFingerprints {
+    fn metadata(&self) -> Value {
+        Field::UpdatedFingerprints.metadata()
+    }
+}
+
+impl Input for UpdatedFingerprints {
+    type Output = Option<Vec<String>>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Value::Null, &Nullable(ArrayList::new(Fingerprint, 100)))?;
+        Ok(normalized(&value))
+    }
+}
+
+/// Uppercase and without repeats, `None` without a list.
+fn normalized(value: &Value) -> Option<Vec<String>> {
+    let items = value.as_array()?;
+    let mut fingerprints = Vec::with_capacity(items.len());
+    for fingerprint in items.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase) {
+        if !fingerprints.contains(&fingerprint) {
+            fingerprints.push(fingerprint);
+        }
+    }
+
+    Some(fingerprints)
 }
