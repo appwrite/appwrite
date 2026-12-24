@@ -337,7 +337,7 @@ impl Input for Labels {
         let value = context.required(name, &validator)?;
 
         let mut labels = Vec::new();
-        for label in php::array_values(&value).filter_map(|label| php::to_string(label)) {
+        for label in php::array_values(&value).filter_map(php::to_string) {
             let label = label.to_string();
             if !labels.contains(&label) {
                 labels.push(label);
