@@ -680,7 +680,7 @@ X-Appwrite-Key: <YOUR_API_KEY>
 ```
 {% /multicode %}
 
-The template ID is one of `verification`, `magicSession`, `recovery`, `invitation`, `mfaChallenge`, `sessionAlert`, or `otpSession`.
+The template ID is one of `verification`, `magicSession`, `recovery`, `invitation`, `mfaChallenge`, `sessionAlert`, `otpSession`, `otpVerification`, or `otpRecovery`.
 
 # Read templates back {% #read-templates %}
 
