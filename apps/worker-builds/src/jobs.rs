@@ -216,9 +216,9 @@ pub fn cache_key(project_id: &str, resource_id: &str, image: &str) -> String {
     hex_digest[..48].to_owned()
 }
 
-/// Job ID matching `Executor::runtimeId($projectId, $deploymentId) . '-build'`.
+/// Job ID matching `Deployments::id()`. The API cancels and deletes a build's job by it.
 pub fn job_id(project_id: &str, deployment_id: &str) -> String {
-    format!("{project_id}-{deployment_id}-build")
+    format!("{}-build", appwrite_executor::runtime_id(project_id, deployment_id))
 }
 
 /// Signs a short-lived HS256 download token matching `Appwrite\Deployment\Token::sign()`.
@@ -689,6 +689,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn job_id_matches_php_for_hyphenated_ids() {
+        assert_eq!(job_id("project", "d1"), "project-d1-build");
+        assert_eq!(job_id("my-project", "d1"), "my-project-d1-10-build");
+        assert_eq!(job_id("project", "d-1"), "project-d-1-7-build");
+    }
+
+    #[test]
     fn env_var_name_matches_php_variable_key_guard() {
         assert!(is_env_var_name("API_KEY"));
         assert!(is_env_var_name("MY-VAR.1"));
@@ -764,7 +771,7 @@ mod tests {
         .request()
         .unwrap();
 
-        assert_eq!(req.id, "proj-1-dep-1-build");
+        assert_eq!(req.id, "proj-1-dep-1-6-build");
         assert_eq!(
             req.command,
             r"'echo' 'Node'\''s end of life' && '/usr/local/server/helpers/build.sh' 'npm run build'"

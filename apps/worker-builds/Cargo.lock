@@ -162,6 +162,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-executor"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "hex",
+ "serde_json",
+ "utopia-client",
+]
+
+[[package]]
 name = "appwrite-logging"
 version = "0.1.0"
 dependencies = [
@@ -4438,6 +4448,7 @@ name = "worker-builds"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-executor",
  "appwrite-runtimes",
  "appwrite-worker",
  "base64 0.22.1",

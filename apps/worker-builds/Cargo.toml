@@ -15,6 +15,7 @@ publish = false
 
 [dependencies]
 appwrite-core = { path = "../../crates/appwrite/core" }
+appwrite-executor = { path = "../../crates/appwrite/executor" }
 appwrite-runtimes = { path = "../../crates/appwrite/runtimes" }
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 base64 = "0.22"
