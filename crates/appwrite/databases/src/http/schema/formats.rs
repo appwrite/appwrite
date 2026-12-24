@@ -123,7 +123,7 @@ fn changed(changes: Changes, format: &'static str, elements: Option<Vec<String>>
 
 /// The new elements of an enum column.
 pub(super) fn changed_elements(api: Api, elements: Vec<String>, default: &Value) -> Result<Stored> {
-    let invalid = |message: &str| Error::with_message(api.column_value_invalid(), message);
+    let invalid = |message: &'static str| Error::with_message(api.column_value_invalid(), message);
     if elements.is_empty() {
         return Err(invalid("Enum elements must not be empty"));
     }

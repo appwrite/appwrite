@@ -466,7 +466,7 @@ impl Input for EnumElements {
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Vec<String>> {
         use utopia_validators::object::{ArrayList, Text};
-        let element = Text::new(utopia_database::database::LENGTH_KEY);
+        let element = Text::new(utopia_database::database::LENGTH_KEY as usize);
         let elements = context.required(name, &ArrayList::new(element, LIMIT_ARRAY_PARAMS_SIZE))?;
         Ok(elements.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect())
     }

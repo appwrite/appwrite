@@ -1,5 +1,6 @@
 //! `Attributes/Relationship/{Create,Update}.php`: a two-way relationship has a column on both sides.
 
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 use php_std::types::ArrayKey;
