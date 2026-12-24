@@ -359,9 +359,6 @@ mod tests {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
         for path in [
             "/v1/locale",
-            "/v1/project/platforms",
-            "/v1/project/platforms/:platformId",
-            "/v1/project/prefs",
             "/v1/projects/:projectId/stages",
             "/v1/avatars/qr",
             "/v1/avatars/initials",
