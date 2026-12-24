@@ -224,7 +224,12 @@ fn ended(status: ExitStatus) -> i32 {
 }
 
 fn failed(command: &[String], message: String, output: &str, code: i32) -> Error {
-    Error::Runtime(Failure { message, command: masked(command), output: output.trim().to_owned(), code })
+    Error::Runtime(Failure {
+        message,
+        command: masked(command),
+        output: redacted(command, output).trim().to_owned(),
+        code,
+    })
 }
 
 /// The command as a failure may report it: without its request headers, and with
@@ -240,18 +245,62 @@ fn masked(command: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// `output` as a failure may report it. ffmpeg names the URL it could not open, and
+/// at `Level::Debug` prints the request it sent, but cuts a long line short, so a
+/// credential is known by where it stands and not by its whole value.
+fn redacted(command: &[String], output: &str) -> String {
+    let headers = command.iter().position(|argument| argument == HEADERS).and_then(|at| command.get(at + 1));
+    let names: Vec<String> = headers
+        .into_iter()
+        .flat_map(|headers| headers.lines())
+        .filter_map(|header| header.split_once(' ').map(|(name, _)| format!("{name} ")))
+        .collect();
+    output
+        .split_inclusive(['\n', '\r'])
+        .map(|line| {
+            let end = line.trim_end_matches(['\n', '\r']);
+            let header = names.iter().filter_map(|name| end.find(name).map(|at| at + name.len())).min();
+            let (said, mask) = header.map_or((end, ""), |at| (&end[..at], MASK));
+            let said: String = said.split_inclusive(char::is_whitespace).map(unsigned).collect();
+            format!("{said}{mask}{}", &line[end.len()..])
+        })
+        .collect()
+}
+
+/// `word` without the query string, when it is a URL or the path of one.
+fn unsigned(word: &str) -> String {
+    match word.split_once('?') {
+        Some((path, query)) if path.contains('/') => {
+            format!("{path}{}", &query[query.trim_end().len()..])
+        }
+        _ => word.to_owned(),
+    }
+}
+
 /// The end of what a command wrote to stderr.
 #[derive(Default)]
-struct Tail(Vec<u8>);
+struct Tail {
+    bytes: Vec<u8>,
+    /// Whether the start was dropped, most likely in the middle of a line.
+    cut: bool,
+}
 
 impl Tail {
     fn push(&mut self, bytes: &[u8]) {
-        self.0.extend_from_slice(bytes);
-        self.0.drain(..self.0.len().saturating_sub(TAIL));
+        self.bytes.extend_from_slice(bytes);
+        let extra = self.bytes.len().saturating_sub(TAIL);
+        self.cut |= extra > 0;
+        self.bytes.drain(..extra);
     }
 
+    /// What was kept, from the first whole line on: the rest of a broken one could
+    /// be a credential that nothing marks as one any more.
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0).trim().to_owned()
+        let from = match self.cut {
+            true => self.bytes.iter().position(|b| matches!(b, b'\n' | b'\r')).unwrap_or(self.bytes.len()),
+            false => 0,
+        };
+        String::from_utf8_lossy(&self.bytes[from..]).trim().to_owned()
     }
 }
 
@@ -314,5 +363,41 @@ impl<R: utopia_async::io::AsyncRead + Unpin> Pipe<R> {
             lines.push(String::from_utf8_lossy(&std::mem::take(&mut self.held)).into_owned());
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_loses_query_strings_and_header_values() {
+        let command =
+            ["ffprobe", HEADERS, "Authorization: Bearer secret\r\nX-Key: secret\r\n", "https://s3/a.mp4?sig=secret"]
+                .map(str::to_owned);
+        for (said, reported) in [
+            ("https://s3/a.mp4?sig=secret: 404 Not Found\n", "https://s3/a.mp4 404 Not Found\n"),
+            // As ffmpeg leaves a line that was too long for it.
+            ("Error opening https://s3/a.mp4?sig=sec\nnext", "Error opening https://s3/a.mp4\nnext"),
+            (
+                "request: GET /a.mp4?sig=secret HTTP/1.1\r\nX-Key: secret\r\n",
+                "request: GET /a.mp4 HTTP/1.1\r\nX-Key: ***\r\n",
+            ),
+            ("argument 'Authorization: Bearer secret\r\n'.", "argument 'Authorization: ***\r\n'."),
+            ("what? 1/2 done", "what? 1/2 done"),
+        ] {
+            assert_eq!(redacted(&command, said), reported);
+        }
+    }
+
+    #[test]
+    fn a_tail_starts_at_a_whole_line() {
+        let mut tail = Tail::default();
+        tail.push(b"short");
+        assert_eq!(tail.text(), "short");
+        tail.push(&[b'x'; TAIL]);
+        assert_eq!(tail.text(), "");
+        tail.push(b"\nlast");
+        assert_eq!(tail.text(), "last");
     }
 }

@@ -33,7 +33,7 @@ pub struct Failure {
     /// The command that failed, when one was run, without the credentials it
     /// carried.
     pub command: Vec<String>,
-    /// The tail of what the command complained about.
+    /// The tail of what the command complained about, without those credentials.
     pub output: String,
     /// The command's exit code: 128 plus the signal for one that was stopped.
     pub code: i32,

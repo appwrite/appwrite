@@ -184,3 +184,16 @@ async fn a_source_opened_for_plain_containers_cannot_be_a_playlist() {
     assert!(matches!(refused, Err(Error::Runtime(_))), "{refused:?}");
     assert!(probe.read(bench.path("film.mkv").to_str().unwrap()).await.unwrap().playable());
 }
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn a_url_that_cannot_be_opened_keeps_its_signature_to_itself() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    drop(server);
+    let signature = "secret".repeat(300);
+    let probe = FFprobe::new().read(&format!("http://127.0.0.1:{port}/a.mp4?signature={signature}")).await;
+    let Err(Error::Runtime(failure)) = probe else { panic!("a failure") };
+    assert!(failure.output.contains("/a.mp4"), "{}", failure.output);
+    assert!(!failure.output.contains("secret"), "{}", failure.output);
+}

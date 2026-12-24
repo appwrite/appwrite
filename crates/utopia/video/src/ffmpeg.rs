@@ -37,7 +37,7 @@ pub trait Listener: Send {
         ready(Ok(()))
     }
 
-    /// A line ffmpeg printed.
+    /// A line ffmpeg printed, as it stands: it may name the source by its whole URL.
     fn log(&mut self, line: &str) {
         let _ = line;
     }
