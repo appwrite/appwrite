@@ -3,31 +3,24 @@
 use std::sync::LazyLock;
 
 use serde_json::{Value, json};
+use utopia_image::OutputFormat;
 use utopia_validators::Number;
-use utopia_validators::object::{ArrayList, Assoc, Boolean, Range, Text, Type, Url, WhiteList};
+use utopia_validators::object::{ArrayList, Assoc, Range, Text, Type, WhiteList};
 
+use appwrite_core::Result;
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
-use appwrite_core::validators::{KeywordId, timezones, uid_for};
-use appwrite_core::{Error, Result};
+use appwrite_core::validators::{self, KeywordId, timezones, uid_for};
 
-use crate::photos::Output;
-use crate::remote;
+use crate::photos::Upload;
 
-fn example(mut metadata: Value, example: Option<&str>) -> Value {
-    if let Some(example) = example {
-        metadata["example"] = example.into();
-    }
-    metadata
-}
-
-/// A URL Appwrite may fetch on a caller's behalf (`PublicURL`). The host's addresses are checked
-/// by the action ([`remote::Remote::check`]), since that asks a DNS server.
-pub(crate) struct PublicUrl(pub Option<&'static str>);
+/// A URL Appwrite may fetch on a caller's behalf. The host's addresses are checked by the action
+/// ([`Remote::check`](crate::remote::Remote::check)), since that asks a DNS server.
+pub(crate) struct PublicUrl;
 
 impl Parameter for PublicUrl {
     fn metadata(&self) -> Value {
-        example(json!({"default":"","validator":"InjectedPublicURL","injections":["publicURL"]}), self.0)
+        json!({"default":"","validator":"InjectedPublicURL","injections":["publicURL"]})
     }
 }
 
@@ -35,33 +28,12 @@ impl Input for PublicUrl {
     type Output = String;
 
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        let validator = Url { allowed_schemes: vec!["http".to_owned(), "https".to_owned()], ..Url::default() };
-        let url = context.required_str(name, &validator)?;
-        remote::is_public(&url).map_err(|reason| Error::invalid_param(name, &reason))?;
-        Ok(url)
-    }
-}
-
-/// An integer from `1` to `2`, `0` by default.
-pub(crate) struct Integer(pub i64, pub i64, pub i64, pub &'static str);
-
-impl Parameter for Integer {
-    fn metadata(&self) -> Value {
-        json!({"default":self.0,"validator":"Range","optional":true,"example":self.3,"min":self.1,"max":self.2})
-    }
-}
-
-impl Input for Integer {
-    type Output = i64;
-
-    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
-        let value = context.optional(name, self.0.into(), &Range::new(self.1, self.2))?;
-        Ok(Range::value(&value).unwrap_or_default())
+        context.required_str(name, &validators::PublicUrl)
     }
 }
 
 /// A number from `1` to `2`, `0` by default.
-pub(crate) struct Decimal(pub i64, pub Number, pub Number, pub &'static str);
+pub(crate) struct Decimal(pub i64, pub Number, pub Number);
 
 impl Parameter for Decimal {
     fn metadata(&self) -> Value {
@@ -70,8 +42,7 @@ impl Parameter for Decimal {
             Number::Float(number) => json!(number),
         };
         json!({
-            "default":self.0,"validator":"FloatRange","optional":true,"example":self.3,
-            "min":bound(self.1),"max":bound(self.2),
+            "default":self.0,"validator":"FloatRange","optional":true,"min":bound(self.1),"max":bound(self.2),
         })
     }
 }
@@ -81,45 +52,7 @@ impl Input for Decimal {
 
     fn read(&self, context: &mut Context, name: &str) -> Result<f64> {
         let value = context.optional(name, self.0.into(), &Range::with_format(self.1, self.2, Type::Float))?;
-        Ok(match php_std::value::numeric(&value) {
-            Some(php_std::value::Number::Int(number)) => number as f64,
-            Some(php_std::value::Number::Float(number)) => number,
-            None => 0.0,
-        })
-    }
-}
-
-/// A switch of the browser, off by default.
-pub(crate) struct Switch;
-
-impl Parameter for Switch {
-    fn metadata(&self) -> Value {
-        json!({"default":false,"validator":"Boolean","optional":true,"example":"true"})
-    }
-}
-
-impl Input for Switch {
-    type Output = bool;
-
-    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
-        Ok(php_std::value::truthy(&context.optional(name, false.into(), &Boolean::LOOSE)?))
-    }
-}
-
-/// An optional text of at most `0` characters.
-pub(crate) struct Phrase(pub usize, pub &'static str);
-
-impl Parameter for Phrase {
-    fn metadata(&self) -> Value {
-        json!({"default":"","validator":"Text","optional":true,"example":self.1,"max":self.0})
-    }
-}
-
-impl Input for Phrase {
-    type Output = String;
-
-    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
-        Ok(context.optional_str(name, "", &Text::new(self.0))?.unwrap_or_default())
+        Ok(php_std::value::numeric(&value).map_or(0.0, Number::as_f64))
     }
 }
 
@@ -128,7 +61,7 @@ pub(crate) struct Headers;
 
 impl Parameter for Headers {
     fn metadata(&self) -> Value {
-        json!({"default":[],"validator":"Assoc","optional":true,"example":"{\"Accept-Language\":\"en-US,en;q=0.9\"}"})
+        json!({"default":[],"validator":"Assoc","optional":true})
     }
 }
 
@@ -148,7 +81,7 @@ pub(crate) struct Theme;
 
 impl Parameter for Theme {
     fn metadata(&self) -> Value {
-        json!({"default":"light","validator":"WhiteList","optional":true,"example":"dark","enum":{"name":"BrowserTheme"},"values":["light","dark"],"strict":false})
+        json!({"default":"light","validator":"WhiteList","optional":true,"enum":{"name":"BrowserTheme"},"values":["light","dark"],"strict":false})
     }
 }
 
@@ -164,7 +97,7 @@ pub(crate) struct Timezone;
 
 impl Parameter for Timezone {
     fn metadata(&self) -> Value {
-        json!({"default":"","validator":"Timezone","optional":true,"example":"America/New_York","enum":{"name":"Timezone"}})
+        json!({"default":"","validator":"Timezone","optional":true,"enum":{"name":"Timezone"}})
     }
 }
 
@@ -205,34 +138,35 @@ const PERMISSIONS: &[&str] = &[
 
 impl Parameter for Permissions {
     fn metadata(&self) -> Value {
-        json!({"default":[],"validator":"WhiteList","optional":true,"example":"[\"geolocation\",\"notifications\"]","enum":{"name":"BrowserPermission"},"arrayMax":0,"strict":false,"values":PERMISSIONS})
+        json!({"default":[],"validator":"WhiteList","optional":true,"enum":{"name":"BrowserPermission"},"arrayMax":0,"strict":false,"values":PERMISSIONS})
     }
 }
 
 impl Input for Permissions {
-    type Output = Value;
+    type Output = Vec<Value>;
 
-    fn read(&self, context: &mut Context, name: &str) -> Result<Value> {
-        context.optional(name, json!([]), &ArrayList::new(WhiteList::new(PERMISSIONS), 0))
+    fn read(&self, context: &mut Context, name: &str) -> Result<Vec<Value>> {
+        let permissions = context.optional(name, json!([]), &ArrayList::new(WhiteList::new(PERMISSIONS), 0))?;
+        Ok(match permissions {
+            Value::Array(permissions) => permissions,
+            _ => Vec::new(),
+        })
     }
 }
 
 /// The format of a screenshot.
 pub(crate) struct ImageFormat;
 
-/// The formats `auto` picks from the `Accept` header, in order (`storage-outputs-auto`).
-pub(crate) const NEGOTIATED: &[(&str, &str)] = &[("avif", "image/avif"), ("webp", "image/webp")];
-
 pub(crate) struct Format {
-    /// Empty to keep the screenshot's own.
-    pub name: String,
+    /// `None` to keep the screenshot's own.
+    pub output: Option<OutputFormat>,
     /// `auto`: the `Accept` header picked it.
     pub negotiated: bool,
 }
 
 impl Parameter for ImageFormat {
     fn metadata(&self) -> Value {
-        json!({"default":"","validator":"ImageFormat","optional":true,"example":"jpeg","enum":{"name":"ImageFormat"}})
+        json!({"default":"","validator":"ImageFormat","optional":true,"enum":{"name":"ImageFormat"}})
     }
 }
 
@@ -243,11 +177,11 @@ impl Input for ImageFormat {
         let formats = WhiteList::strict(&["jpg", "jpeg", "png", "webp", "heic", "avif", "gif", "auto"]);
         let format = context.optional_str(name, "", &formats)?.unwrap_or_default();
         if format != "auto" {
-            return Ok(Format { name: format, negotiated: false });
+            return Ok(Format { output: format.parse().ok(), negotiated: false });
         }
         // As the cache key resolves it, so cached and fresh responses match.
         let resolved = context.negotiated_params().into_iter().find(|(param, _)| param == name);
-        Ok(Format { name: resolved.map(|(_, format)| format).unwrap_or_default(), negotiated: true })
+        Ok(Format { output: resolved.and_then(|(_, format)| format.parse().ok()), negotiated: true })
     }
 }
 
@@ -261,15 +195,12 @@ impl Parameter for PhotoFormat {
 }
 
 impl Input for PhotoFormat {
-    type Output = Output;
+    type Output = OutputFormat;
 
-    fn read(&self, context: &mut Context, name: &str) -> Result<Output> {
+    fn read(&self, context: &mut Context, name: &str) -> Result<OutputFormat> {
         let formats = WhiteList::strict(&["png", "jpg", "webp"]);
-        Ok(match context.optional_str(name, "png", &formats)?.as_deref() {
-            Some("jpg") => Output::Jpg,
-            Some("webp") => Output::Webp,
-            _ => Output::Png,
-        })
+        let format = context.optional_str(name, "png", &formats)?;
+        Ok(format.and_then(|format| format.parse().ok()).unwrap_or(OutputFormat::Png))
     }
 }
 
@@ -298,7 +229,7 @@ pub(crate) const CURRENT: &str = "current()";
 
 impl Parameter for PhotoUserId {
     fn metadata(&self) -> Value {
-        json!({"default":"","validator":"PhotoUserId","optional":true,"injections":["dbForProject"],"example":CURRENT})
+        json!({"default":"","validator":"PhotoUserId","optional":true,"injections":["dbForProject"]})
     }
 }
 
@@ -367,12 +298,6 @@ impl Input for UserId {
 
 /// The photo of an upload, which [`Upload::read`] checks.
 pub(crate) struct Photo;
-
-pub(crate) struct Upload {
-    pub file: Option<Value>,
-    /// The request carries one chunk of the file.
-    pub chunked: bool,
-}
 
 impl Parameter for Photo {
     fn metadata(&self) -> Value {

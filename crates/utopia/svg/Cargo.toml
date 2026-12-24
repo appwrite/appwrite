@@ -1,0 +1,20 @@
+[package]
+name = "utopia-svg"
+description = "An SVG sanitizer: keeps the elements and attributes that draw, and drops scripts, event handlers and links that could run any."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# The allow lists and the rules follow enshrined/svg-sanitize, which is GPL-2.0-or-later.
+publish = false
+
+[dependencies]
+quick-xml.workspace = true
+thiserror.workspace = true
+
+[package.metadata.utopia]
+category = "processing"
+
+[lints]
+workspace = true

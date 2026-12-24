@@ -23,6 +23,8 @@ use utopia_storage::Device;
 pub const TTL: i64 = 60 * 60 * 24 * 180;
 /// `APP_CACHE_UPDATE`: an entry's access time is refreshed once a day.
 pub const UPDATE: i64 = 24 * 60 * 60;
+/// `storage-outputs-auto`: the image formats `auto` picks from the `Accept` header, in order.
+pub const NEGOTIATED: &[(&str, &str)] = &[("avif", "image/avif"), ("webp", "image/webp")];
 /// What the device stores an entry as.
 const CONTENT_TYPE: &str = "application/octet-stream";
 

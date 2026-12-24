@@ -70,6 +70,7 @@ pub mod task;
 pub mod telemetry;
 pub mod template;
 pub mod unported;
+pub mod upload;
 pub mod validators;
 
 pub use error::{CustomType, Error, ErrorType};

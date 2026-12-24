@@ -1,10 +1,9 @@
 //! User and team photos: the sources of `src/Appwrite/AvatarPhotos/Providers`, and the photo
 //! `Photo/Base.php` and `Teams/Photo/Base.php` store.
 
-use std::sync::Arc;
-
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
+use serde_json::Value as Json;
 use utopia_database::{Database, Document, Kind, Query, Value};
 use utopia_image::{Canvas, Limits, OutputFormat, Transform};
 use utopia_storage::validator::{FileExt, FileSize};
@@ -12,10 +11,10 @@ use utopia_storage::{Device, Metadata};
 use utopia_validators::object::Validator;
 
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::platform::{ActionContext, Reply};
+use appwrite_core::platform::ActionContext;
+use appwrite_core::upload::File;
 use appwrite_core::{Error, ErrorType, Result, database, device};
 
-use crate::http::avatars::params::Upload;
 use crate::remote::Remote;
 use crate::render;
 
@@ -61,71 +60,51 @@ pub(crate) struct Rendition {
     pub width: u32,
     pub height: u32,
     pub quality: u32,
-    pub output: Output,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Output {
-    Png,
-    Jpg,
-    Webp,
+    pub output: OutputFormat,
 }
 
 impl Rendition {
     /// The photo as asked for, or as it is when it cannot be decoded.
-    pub(crate) async fn reply(self, ctx: &mut ActionContext<'_>, photo: Vec<u8>) -> Reply {
-        let limits = render::limits(ctx);
-        let photo = Arc::new(photo);
+    pub(crate) async fn render(self, photo: Bytes, limits: Limits) -> Bytes {
         let source = photo.clone();
-        let rendered = utopia_async::spawn_blocking(move || self.render(&source, limits)).await;
-        let photo = match rendered {
-            Ok(Ok(rendered)) => rendered,
-            _ => Arc::unwrap_or_clone(photo),
-        };
-        let mime_type = match self.output {
-            Output::Png => "image/png",
-            Output::Jpg => "image/jpeg",
-            Output::Webp => "image/webp",
-        };
-        // The photo can change at any time.
-        ctx.image(mime_type, photo, "private, no-store")
+        match utopia_async::spawn_blocking(move || self.encode(&source, limits)).await {
+            Ok(Ok(rendered)) => rendered.into(),
+            _ => photo,
+        }
     }
 
-    fn render(self, photo: &[u8], limits: Limits) -> utopia_image::Result<Vec<u8>> {
+    fn encode(self, photo: &[u8], limits: Limits) -> utopia_image::Result<Vec<u8>> {
         let mut canvas = Canvas::decode(photo, limits)?;
         if self.width > 0 || self.height > 0 {
-            let side = |side: u32| if side > 0 { side } else { 256 };
-            canvas = canvas.apply(Transform {
-                width: side(self.width),
-                height: side(self.height),
-                ..Transform::default()
-            })?;
+            let (width, height) = (side(self.width), side(self.height));
+            canvas = canvas.apply(Transform { width, height, ..Transform::default() })?;
         }
-        let format = match self.output {
-            Output::Png => OutputFormat::Png,
-            Output::Jpg => OutputFormat::Jpeg,
-            Output::Webp => OutputFormat::Webp,
-        };
-        canvas.encode(format, u8::try_from(self.quality).ok())
+        canvas.encode(self.output, u8::try_from(self.quality).ok())
     }
+}
+
+/// A side of a photo in pixels, where 0 is the default.
+fn side(side: u32) -> u32 {
+    if side == 0 { 256 } else { side }
 }
 
 /// `Custom`: the photo the user or team uploaded.
-pub(crate) async fn uploaded(project_id: &str, owner: Owner, id: &str, photo_id: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) async fn uploaded(project_id: &str, owner: Owner, id: &str, photo_id: &str) -> Result<Option<Bytes>> {
     if photo_id.is_empty() {
         return Ok(None);
     }
-    let device = device::files(project_id).map_err(storage_error)?;
+    let device = device::files(project_id)?;
     let path = owner.path(device.as_ref(), id, photo_id);
-    if !device.exists(&path).await.map_err(storage_error)? {
+    if !device.exists(&path).await? {
         return Ok(None);
     }
-    let body = device.read(&path, 0, None, None, None).await.map_err(storage_error)?;
-    Ok(Some(body.bytes().await.map_err(storage_error)?.to_vec()))
+    let body = device.read(&path, 0, None, None, None).await?;
+    let photo = body.bytes().await.map_err(|e| Error::internal(e.to_string()))?;
+    Ok(Some(photo))
 }
 
 /// `OAuth2`: the photo of one of the user's identities, the last updated first.
-pub(crate) async fn identity(db: &Database, remote: &Remote, user_id: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) async fn identity(db: &Database, remote: &Remote, user_id: &str) -> Result<Option<Bytes>> {
     let queries = vec![
         Query::equal("userId", [user_id]),
         Query::is_not_null("photo"),
@@ -151,14 +130,11 @@ pub(crate) async fn registered(
     width: u32,
     height: u32,
     rating: &str,
-) -> Option<Vec<u8>> {
+) -> Option<Bytes> {
     if email_hash.is_empty() {
         return None;
     }
-    let size = match width.max(height) {
-        0 => 256,
-        size => size,
-    };
+    let size = side(width.max(height));
     for service in ["https://www.gravatar.com/avatar/", "https://seccdn.libravatar.org/avatar/"] {
         if let Some(photo) = remote.photo(&format!("{service}{email_hash}?s={size}&d=404&r={rating}")).await {
             return Some(photo);
@@ -168,13 +144,7 @@ pub(crate) async fn registered(
 }
 
 /// `Initials`, then `Fallback`, which always has a photo.
-pub(crate) async fn drawn(
-    ctx: &ActionContext<'_>,
-    owner: Owner,
-    name: &str,
-    width: u32,
-    height: u32,
-) -> Result<Vec<u8>> {
+pub(crate) async fn drawn(ctx: &ActionContext<'_>, owner: Owner, name: &str, width: u32, height: u32) -> Result<Bytes> {
     let font = ctx.avatar_font();
     let name = name.to_owned();
     let drawn = utopia_async::spawn_blocking(move || {
@@ -184,51 +154,49 @@ pub(crate) async fn drawn(
                 return render::initials(letters, font, width, height, render::SURFACE);
             }
         }
-        let side = |side: u32| if side > 0 { side } else { 256 };
         render::placeholder(owner, side(width), side(height))
     });
-    drawn.await.map_err(|e| Error::internal(e.to_string()))?.map_err(|e| Error::internal(e.to_string()))
+    let drawn = drawn.await.map_err(|e| Error::internal(e.to_string()))?;
+    drawn.map(Bytes::from).map_err(|e| Error::internal(e.to_string()))
 }
 
-/// The image of an upload and its MIME type, sent in one request.
-pub(crate) async fn sent(upload: Upload) -> Result<(Bytes, &'static str)> {
-    /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
-    const MAX_SIZE: i64 = 5 * 1024 * 1024;
+/// A photo as a request sends it.
+pub(crate) struct Upload {
+    pub file: Option<Json>,
+    /// The request carries one chunk of the file.
+    pub chunked: bool,
+}
 
-    if upload.chunked {
-        return Err(Error::with_message(
-            ErrorType::StorageInvalidContentRange,
-            "Photo must be sent in a single request",
-        ));
-    }
-    let file = upload.file.ok_or_else(|| Error::new(ErrorType::StorageFileEmpty))?;
-    let field = |key: &str| {
-        let value = file.get(key)?;
-        value.as_str().or_else(|| value.get(0)?.as_str())
-    };
-    let path = field("tmp_name").unwrap_or_default();
-    let size = match utopia_async::fs::metadata(path).await {
-        Ok(metadata) if metadata.is_file() => metadata.len() as i64,
-        _ => return Err(Error::new(ErrorType::StorageInvalidFile)),
-    };
-    let name = field("name").unwrap_or_default();
-    if !FileExt::new(["png", "jpg", "jpeg", "webp"]).is_valid(&name.into()) {
-        return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, "File extension not allowed"));
-    }
-    if !FileSize::new(MAX_SIZE).is_valid(&size.into()) {
-        return Err(Error::with_message(ErrorType::StorageInvalidFileSize, "Photo must be at most 5MB"));
-    }
-    let photo = utopia_async::fs::read(path).await.map_err(storage_error)?;
-    let mime_type = match utopia_storage::mime::detect(&photo) {
-        "image/png" => "image/png",
-        "image/jpeg" => "image/jpeg",
-        "image/webp" => "image/webp",
-        _ => {
-            let message = "Photo must be a PNG, JPEG, or WebP image";
-            return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, message));
+impl Upload {
+    /// The photo and its MIME type.
+    pub(crate) async fn read(self) -> Result<(Bytes, &'static str)> {
+        /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
+        const MAX_SIZE: i64 = 5 * 1024 * 1024;
+
+        if self.chunked {
+            let message = "Photo must be sent in a single request";
+            return Err(Error::with_message(ErrorType::StorageInvalidContentRange, message));
         }
-    };
-    Ok((photo.into(), mime_type))
+        let file = File::try_from(&self.file.ok_or_else(|| Error::new(ErrorType::StorageFileEmpty))?)?;
+        let size = match utopia_async::fs::metadata(&file.path).await {
+            Ok(metadata) if metadata.is_file() => metadata.len() as i64,
+            _ => return Err(Error::new(ErrorType::StorageInvalidFile)),
+        };
+        if !FileExt::new(["png", "jpg", "jpeg", "webp"]).is_valid(&file.name.into()) {
+            return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, "File extension not allowed"));
+        }
+        if !FileSize::new(MAX_SIZE).is_valid(&size.into()) {
+            return Err(Error::with_message(ErrorType::StorageInvalidFileSize, "Photo must be at most 5MB"));
+        }
+        let photo = utopia_async::fs::read(&file.path).await.map_err(|e| Error::internal(e.to_string()))?;
+        match utopia_storage::mime::detect(&photo) {
+            mime_type @ ("image/png" | "image/jpeg" | "image/webp") => Ok((photo.into(), mime_type)),
+            _ => {
+                let message = "Photo must be a PNG, JPEG, or WebP image";
+                Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, message))
+            }
+        }
+    }
 }
 
 /// The placeholder a deletion stores as a photo, large enough that the usual sizes only ever scale
@@ -253,7 +221,7 @@ pub(crate) async fn replace(
     mime_type: &str,
 ) -> Result<Document> {
     let db = ctx.db()?;
-    let device = device::files(&ctx.project().id).map_err(storage_error)?;
+    let device = device::files(&ctx.project().id)?;
     let photo_id = database::unique_id();
     let path = owner.path(device.as_ref(), id, &photo_id);
     let mut changes = Document::default();
@@ -261,7 +229,7 @@ pub(crate) async fn replace(
     changes.put("photoSize", Value::from(photo.len() as i64));
 
     ctx.commit();
-    device.upload(photo.into(), &path, mime_type, 1, 1, &mut Metadata::default()).await.map_err(storage_error)?;
+    device.upload(photo.into(), &path, mime_type, 1, 1, &mut Metadata::default()).await?;
 
     let updated = match update(&db, owner, id, &mut current, changes).await {
         Ok(updated) => updated,
@@ -327,8 +295,4 @@ async fn update(db: &Database, owner: Owner, id: &str, current: &mut Current, ch
         ErrorType::DocumentUpdateConflict,
         "Photo was changed by another request, please try again",
     ))
-}
-
-fn storage_error(error: impl std::fmt::Display) -> Error {
-    Error::internal(error.to_string())
 }

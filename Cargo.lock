@@ -246,22 +246,23 @@ dependencies = [
  "http-body-util",
  "image",
  "qrcodegen",
- "quick-xml",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
+ "thiserror 2.0.24",
  "tower",
  "tracing",
  "utopia-async",
  "utopia-cache",
  "utopia-client",
  "utopia-database",
- "utopia-domains",
+ "utopia-dns",
  "utopia-http",
  "utopia-image",
  "utopia-php-std",
  "utopia-pools",
- "utopia-smtp",
  "utopia-storage",
+ "utopia-svg",
  "utopia-system",
  "utopia-validators",
 ]
@@ -6433,6 +6434,7 @@ dependencies = [
  "serde_json",
  "tokio-rustls",
  "utopia-async",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
  "utopia-telemetry",
@@ -6802,6 +6804,14 @@ dependencies = [
  "utopia-telemetry",
  "utopia-validators",
  "webpki-roots",
+]
+
+[[package]]
+name = "utopia-svg"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

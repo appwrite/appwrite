@@ -6,10 +6,11 @@ use appwrite_core::platform::params::Uid;
 use appwrite_core::platform::{ActionContext, Reply, Route};
 use appwrite_core::{Result, params, route};
 
-use crate::http::avatars::params::PhotoFormat;
+use crate::http::avatars::inputs::PhotoFormat;
 use crate::http::avatars::teams::photo::team;
-use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH, TEAM_PHOTO};
+use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH, PHOTO_CACHE_CONTROL, TEAM_PHOTO};
 use crate::photos::{self, Owner, Rendition};
+use crate::render;
 
 params! { Params {
     team_id: param!("teamId", Uid, "Team ID."),
@@ -39,5 +40,6 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         Some(photo) => photo,
         None => photos::drawn(ctx, Owner::Team, team.name.as_deref().unwrap_or_default(), width, height).await?,
     };
-    Ok(Rendition { width, height, quality, output }.reply(ctx, photo).await)
+    let photo = Rendition { width, height, quality, output }.render(photo, render::limits(ctx)).await;
+    Ok(ctx.image(output.mime_type(), photo, PHOTO_CACHE_CONTROL))
 }

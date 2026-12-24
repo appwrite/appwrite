@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 use utopia_database::validator::key::Key;
 use utopia_database::validator::uid::Uid;
-use utopia_validators::object::Validator;
+use utopia_validators::object::{Url, Validator};
 
 /// Maximum UID length for SQL adapters.
 pub const MAX_UID: i64 = 36;
@@ -104,6 +104,35 @@ pub fn uid_for(db: &utopia_database::Database) -> Uid {
 pub fn timezones() -> Vec<&'static str> {
     let current = |name: &&str| php_std::datetime::TzInfo::get(name).is_some_and(|zone| zone.data().bc);
     php_std::datetime::identifiers().filter(current).collect()
+}
+
+/// `Appwrite\Network\Validator\PublicURL` without its DNS lookup, which a validator cannot await
+/// (`utopia_dns::lookup::PublicHostname`): an http(s) URL whose host is a known public domain or
+/// an IP address.
+#[derive(Debug, Clone, Copy)]
+pub struct PublicUrl;
+
+impl Validator for PublicUrl {
+    fn description(&self) -> String {
+        "Value must be a valid URL (http, https) whose hostname is a known public domain".to_owned()
+    }
+
+    fn check(&self, value: &Value) -> Result<(), String> {
+        let url = Url { allowed_schemes: vec!["http".to_owned(), "https".to_owned()], ..Url::default() };
+        url.check(value)?;
+        let url = value.as_str().and_then(|url| php_std::url::parse_url(url.as_bytes()));
+        let host = url.and_then(|url| url.host().map(|host| String::from_utf8_lossy(&host).into_owned()));
+        let host = host.unwrap_or_default();
+        let is_address = host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+        if is_address || utopia_domains::Domain::new(&host).is_ok_and(|domain| domain.is_known()) {
+            return Ok(());
+        }
+        Err(format!("Hostname '{host}' is not a known public domain."))
+    }
+
+    fn is_valid(&self, value: &Value) -> bool {
+        self.check(value).is_ok()
+    }
 }
 
 /// `KeywordId($keyword, $maxLength)`: the keyword or a valid UID of at most so many characters.
@@ -455,5 +484,29 @@ mod tests {
         assert!(validator.is_valid(&json!("acmecorp12")));
         validator.enabled = false;
         assert!(validator.is_valid(&json!("acmecorp1")));
+    }
+
+    #[test]
+    fn a_public_url_names_a_known_domain_or_an_address() {
+        for url in [
+            "https://appwrite.io/a?b=c",
+            "http://example.co.uk:8080",
+            "http://93.184.216.34/",
+            "http://[2606:4700::1]/",
+        ] {
+            assert_eq!(PublicUrl.check(&url.into()), Ok(()), "{url}");
+        }
+        for (url, host) in [
+            ("http://localhost/", "localhost"),
+            ("http://appwrite/v1", "appwrite"),
+            ("http://db.internal", "db.internal"),
+            ("http://metadata.svc.cluster.local", "metadata.svc.cluster.local"),
+        ] {
+            let reason = format!("Hostname '{host}' is not a known public domain.");
+            assert_eq!(PublicUrl.check(&url.into()), Err(reason), "{url}");
+        }
+        for url in ["", "example.com", "ftp://example.com/a", "file:///etc/passwd", "javascript:alert(1)"] {
+            assert!(PublicUrl.check(&url.into()).is_err_and(|reason| reason.contains("URL")), "{url}");
+        }
     }
 }

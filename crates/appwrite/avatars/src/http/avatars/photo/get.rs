@@ -6,10 +6,11 @@ use appwrite_core::database::documents::load_user;
 use appwrite_core::platform::{ActionContext, Labels, Reply, Route};
 use appwrite_core::{Error, ErrorType, Result, params, route};
 
-use crate::http::avatars::params::{CURRENT, EmailHash, Name, PhotoFormat, PhotoUserId, Rating};
-use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH};
+use crate::http::avatars::inputs::{CURRENT, EmailHash, Name, PhotoFormat, PhotoUserId, Rating};
+use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH, PHOTO_CACHE_CONTROL};
 use crate::photos::{self, Owner, Rendition};
 use crate::remote::remote;
+use crate::render;
 
 params! { Params {
     width: param!("width", AvatarRange(256, 0, 2000), "Output image width in pixels. Pass an integer between 0 and 2000. Defaults to 256."),
@@ -17,7 +18,7 @@ params! { Params {
     quality: param!("quality", AvatarRange(100, 0, 100), "Output image quality between 0 and 100. Defaults to 100."),
     output: param!("output", PhotoFormat, "Output image format. Defaults to 'png'."),
     rating: param!("rating", Rating, "Maximum image rating to fetch from Gravatar/Libravatar. Defaults to 'g'."),
-    user_id: param!("userId", PhotoUserId, "User ID to resolve the photo for. Pass 'current()' for the currently authenticated user. When omitted, the session user is used only if no emailHash and no name is passed."),
+    user_id: param!("userId", PhotoUserId, "User ID to resolve the photo for. Pass 'current()' for the currently authenticated user. When omitted, the session user is used only if no emailHash and no name is passed.", example: "current()"),
     email_hash: param!("emailHash", EmailHash, "SHA256 hash of the lowercase, trimmed email address to look up on Gravatar and Libravatar instead of the user's own email. Pass the hash, never the address itself."),
     name: param!("name", Name, "Name to render initials from instead of the user's own name. Max length: 128 chars."),
 } }
@@ -71,5 +72,6 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         Some(photo) => photo,
         None => photos::drawn(ctx, Owner::User, &name, width, height).await?,
     };
-    Ok(Rendition { width, height, quality, output }.reply(ctx, photo).await)
+    let photo = Rendition { width, height, quality, output }.render(photo, render::limits(ctx)).await;
+    Ok(ctx.image(output.mime_type(), photo, PHOTO_CACHE_CONTROL))
 }

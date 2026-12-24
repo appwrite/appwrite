@@ -6,7 +6,7 @@ use appwrite_core::platform::{ActionContext, Audit, Labels, Reply, Route};
 use appwrite_core::response::TeamModel;
 use appwrite_core::{Result, params, route};
 
-use crate::http::avatars::params::Photo;
+use crate::http::avatars::inputs::Photo;
 use crate::http::avatars::teams::photo::team;
 use crate::http::avatars::{AUTH, TEAM, TEAM_PHOTO, WRITES};
 use crate::photos::{self, Current, Owner};
@@ -33,7 +33,7 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { team_id, file } = params;
     let current = Current::of(&team(ctx, &team_id).await?.document);
-    let (photo, mime_type) = photos::sent(file).await?;
+    let (photo, mime_type) = file.read().await?;
     let team = Team::from(&photos::replace(ctx, Owner::Team, &team_id, current, photo, mime_type).await?);
 
     ctx.event_param("teamId", team.id.clone());

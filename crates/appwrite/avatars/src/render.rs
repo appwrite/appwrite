@@ -9,6 +9,7 @@ use appwrite_core::Result;
 use appwrite_core::avatars::{Unavailable, initials as first_letters};
 use appwrite_core::platform::{ActionContext, Reply};
 
+use crate::http::avatars::CACHE_CONTROL;
 use crate::photos::Owner;
 
 /// `Photo::SURFACE` and `Photo::FIGURE`: the initials and the placeholder share their colours.
@@ -41,7 +42,7 @@ pub(crate) async fn png(
     let Ok(Some(bytes)) = rendered else {
         return Err(ctx.refuse(Unavailable));
     };
-    Ok(ctx.avatar_png(bytes))
+    Ok(ctx.image("image/png", bytes, CACHE_CONTROL))
 }
 
 /// An image cropped to `width` by `height`, where 0 follows the other side.

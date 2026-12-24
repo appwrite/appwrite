@@ -5,7 +5,7 @@ use appwrite_core::platform::{ActionContext, Audit, Reply, Route};
 use appwrite_core::response::AccountModel;
 use appwrite_core::{Result, params, route};
 
-use crate::http::avatars::params::{Photo, UserId};
+use crate::http::avatars::inputs::{Photo, UserId};
 use crate::http::avatars::photo::target;
 use crate::http::avatars::{AUTH, GROUPS, USER_PHOTO};
 use crate::photos::{self, Owner};
@@ -33,7 +33,7 @@ pub const ROUTE: Route = route!(
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { file, user_id } = params;
     let (id, current) = target(ctx, &user_id).await?;
-    let (photo, mime_type) = photos::sent(file).await?;
+    let (photo, mime_type) = file.read().await?;
     let user = User::from(&photos::replace(ctx, Owner::User, &id, current, photo, mime_type).await?);
 
     ctx.event_param("userId", user.id.clone());

@@ -6,8 +6,6 @@ mod photos;
 mod qr;
 mod remote;
 mod render;
-mod svg;
-mod url;
 
 #[doc(hidden)]
 pub use remote::install_client;

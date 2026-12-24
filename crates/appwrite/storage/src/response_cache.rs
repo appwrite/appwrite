@@ -7,7 +7,7 @@ use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Kind};
 
 use appwrite_core::database::documents::Attributes;
-pub use appwrite_core::response_cache::{Store, TTL, UPDATE, identifier, keyed};
+pub use appwrite_core::response_cache::{NEGOTIATED, Store, TTL, UPDATE, identifier, keyed};
 
 /// The shutdown's write of a rendered preview (`$response->getPayload()`): the first request
 /// records the entry and saves the payload; later ones refresh the access time once per

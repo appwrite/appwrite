@@ -1,4 +1,4 @@
-use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH};
+use crate::http::avatars::{AUTH, DRAWN_CACHE_CONTROL, GROUPS, LOCATION_AUTH};
 use crate::render;
 use appwrite_core::avatars::{AvatarRange, Background, Unavailable};
 use appwrite_core::platform::params::Text;
@@ -48,7 +48,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     });
 
     match image.await {
-        Ok(Ok(bytes)) => Ok(ctx.generated_avatar_png(bytes)),
+        Ok(Ok(bytes)) => Ok(ctx.image("image/png", bytes, DRAWN_CACHE_CONTROL)),
         _ => Err(ctx.refuse(Unavailable)),
     }
 }

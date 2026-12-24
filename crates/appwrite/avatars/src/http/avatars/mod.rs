@@ -12,8 +12,11 @@ const WRITES: &[Limit] = &[Limit::attempts(&[Part::Ip, Part::Method, Part::Url, 
 /// Each request makes Appwrite fetch a URL.
 const FETCHES: &[Limit] = &[Limit::attempts(&[Part::Url, Part::Ip], 60, 60)];
 
-/// Clients keep an image for 30 days.
-const CACHE_CONTROL: &str = "private, max-age=2592000";
+/// Clients keep an image for 30 days, and one drawn from the parameters alone for 45.
+pub(crate) const CACHE_CONTROL: &str = "private, max-age=2592000";
+const DRAWN_CACHE_CONTROL: &str = "private, max-age=3888000";
+/// A photo can change at any time.
+const PHOTO_CACHE_CONTROL: &str = "private, no-store";
 
 /// A user photo's write. `usage.resource` is the caller, whose photo it may not be.
 const USER_PHOTO: Labels = Labels { abuse: WRITES, usage_resource: "user/{user.$id}", ..Labels::NONE };
@@ -26,7 +29,7 @@ pub mod favicon;
 pub mod flags;
 pub mod image;
 pub mod initials;
-pub(crate) mod params;
+pub(crate) mod inputs;
 pub mod photo;
 pub mod qr;
 pub mod screenshots;

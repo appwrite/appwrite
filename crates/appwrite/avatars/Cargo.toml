@@ -17,19 +17,19 @@ hex.workspace = true
 html5ever.workspace = true
 php-std.workspace = true
 qrcodegen.workspace = true
-# The SVG icons' sanitizer.
-quick-xml.workspace = true
+utopia-svg.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 utopia-async.workspace = true
 utopia-client.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
-utopia-domains.workspace = true
+utopia-dns.workspace = true
 utopia-http.workspace = true
 # Screenshots and photos are encoded as WebP, AVIF and HEIC too.
 utopia-image = { workspace = true, features = ["libwebp", "ravif", "libheif"] }
-utopia-smtp.workspace = true
 utopia-storage.workspace = true
 utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }

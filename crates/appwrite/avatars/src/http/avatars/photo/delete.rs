@@ -3,7 +3,7 @@ use utopia_http::Method;
 use appwrite_core::platform::{ActionContext, Audit, Reply, Route};
 use appwrite_core::{Result, params, route};
 
-use crate::http::avatars::params::UserId;
+use crate::http::avatars::inputs::UserId;
 use crate::http::avatars::photo::target;
 use crate::http::avatars::{AUTH, GROUPS, USER_PHOTO};
 use crate::photos::{self, Owner};

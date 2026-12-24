@@ -405,6 +405,19 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A device's exceptions keep their code only when it is a missing file's.
+impl From<utopia_storage::Error> for Error {
+    #[track_caller]
+    fn from(error: utopia_storage::Error) -> Self {
+        match error {
+            utopia_storage::Error::NotFound { message, code: 404 } => {
+                Error::with_code(ErrorType::GeneralUnknown, message, 404)
+            }
+            other => Error::internal(other.to_string()),
+        }
+    }
+}
+
 /// Database exceptions as the API reports them: the error hook's mapping
 /// (`general.php`: authorization, timeout, structure) and the ones actions
 /// catch (duplicates, invalid queries, null cursor order values).
