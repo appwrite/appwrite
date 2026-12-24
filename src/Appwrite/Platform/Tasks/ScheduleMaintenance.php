@@ -60,6 +60,21 @@ class ScheduleMaintenance extends Action
     }
 
     /**
+     * The cohorts this process schedules. The Rust scheduler (apps/task-schedule-maintenance) can publish the inactive
+     * one from the same claim, so _APP_MAINTENANCE_INACTIVE_LOOP=disabled leaves it to that one alone.
+     *
+     * @return list<Cohort>
+     */
+    public static function cohorts(): array
+    {
+        if (System::getEnv('_APP_MAINTENANCE_INACTIVE_LOOP', 'enabled') === 'disabled') {
+            return [Cohort::Active];
+        }
+
+        return Cohort::cases();
+    }
+
+    /**
      * Active projects come round once per _APP_MAINTENANCE_INTERVAL, inactive ones once per
      * _APP_MAINTENANCE_INACTIVE_INTERVAL.
      *
@@ -81,7 +96,7 @@ class ScheduleMaintenance extends Action
         Telemetry $telemetry,
     ): void {
         $loops = [];
-        foreach (Cohort::cases() as $cohort) {
+        foreach (self::cohorts() as $cohort) {
             $loops[] = [
                 $cohort,
                 self::loop($cohort, self::cycle($cohort), $dbForPlatform, $publisherForDeletes, $publisherForMaintenance, $telemetry),

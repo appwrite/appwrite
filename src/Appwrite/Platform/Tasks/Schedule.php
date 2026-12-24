@@ -7,7 +7,6 @@ use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Maintenance as MaintenancePublisher;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
-use Appwrite\Maintenance\Cohort;
 use Swoole\Coroutine as Co;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
@@ -57,7 +56,7 @@ class Schedule extends Action
         // Parsed before any loop starts: a loop that throws only ends its own coroutine, so an invalid interval
         // would otherwise leave the process healthy with a cohort of projects never maintained.
         $cycles = [];
-        foreach (Cohort::cases() as $cohort) {
+        foreach (ScheduleMaintenance::cohorts() as $cohort) {
             $cycles[] = [$cohort, ScheduleMaintenance::cycle($cohort)];
         }
 
