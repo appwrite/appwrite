@@ -1,12 +1,9 @@
 //! The Messaging service (`src/Appwrite/Platform/Modules/Messaging`).
 //!
-//! Its reads of stored documents: the providers and a provider, the topics and a topic, a
-//! topic's subscribers and a subscriber, the messages, a message and a message's targets. Every
-//! route keeps the PHP contract: path, parameters and validators (in declaration order), groups,
-//! scopes, labels, status codes, errors and response models.
+//! Every route keeps the PHP contract: path, parameters and validators (in declaration order),
+//! groups, scopes, labels, status codes, errors and response models.
 //!
-//! Of the writes, adding and removing a topic's subscriber. The others, which change providers and
-//! topics, and create, schedule and send messages, stay on PHP.
+//! Creating and updating providers stays on PHP.
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -104,8 +101,12 @@ mod tests {
         let expected = [
             ("GET", "/v1/messaging/providers", "listProviders", "listProviders"),
             ("GET", "/v1/messaging/providers/:providerId", "getProvider", "getProvider"),
+            ("DELETE", "/v1/messaging/providers/:providerId", "deleteProvider", "deleteProvider"),
+            ("POST", "/v1/messaging/topics", "createTopic", "createTopic"),
             ("GET", "/v1/messaging/topics", "listTopics", "listTopics"),
             ("GET", "/v1/messaging/topics/:topicId", "getTopic", "getTopic"),
+            ("PATCH", "/v1/messaging/topics/:topicId", "updateTopic", "updateTopic"),
+            ("DELETE", "/v1/messaging/topics/:topicId", "deleteTopic", "deleteTopic"),
             ("POST", "/v1/messaging/topics/:topicId/subscribers", "createSubscriber", "createSubscriber"),
             ("GET", "/v1/messaging/topics/:topicId/subscribers", "listSubscribers", "listSubscribers"),
             ("GET", "/v1/messaging/topics/:topicId/subscribers/:subscriberId", "getSubscriber", "getSubscriber"),
@@ -115,9 +116,16 @@ mod tests {
                 "deleteSubscriber",
                 "deleteSubscriber",
             ),
+            ("POST", "/v1/messaging/messages/email", "createEmail", "createEmail"),
+            ("POST", "/v1/messaging/messages/sms", "createSMS", "createSMS"),
+            ("POST", "/v1/messaging/messages/push", "createPush", "createPush"),
             ("GET", "/v1/messaging/messages", "listMessages", "listMessages"),
             ("GET", "/v1/messaging/messages/:messageId/targets", "listTargets", "listTargets"),
             ("GET", "/v1/messaging/messages/:messageId", "getMessage", "getMessage"),
+            ("PATCH", "/v1/messaging/messages/email/:messageId", "updateEmail", "updateEmail"),
+            ("PATCH", "/v1/messaging/messages/sms/:messageId", "updateSMS", "updateSMS"),
+            ("PATCH", "/v1/messaging/messages/push/:messageId", "updatePush", "updatePush"),
+            ("DELETE", "/v1/messaging/messages/:messageId", "delete", "delete"),
         ];
         assert_eq!(routes, expected);
     }
@@ -159,17 +167,6 @@ mod tests {
             "updateApnsProvider",
             "createAppwriteProvider",
             "updateAppwriteProvider",
-            "deleteProvider",
-            "createTopic",
-            "updateTopic",
-            "deleteTopic",
-            "createEmail",
-            "createSMS",
-            "createPush",
-            "updateEmail",
-            "updateSMS",
-            "updatePush",
-            "delete",
         ];
         assert_eq!(writes.len(), expected.len());
         for (route, name) in writes.into_iter().zip(expected) {

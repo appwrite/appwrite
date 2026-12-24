@@ -1,11 +1,15 @@
-use appwrite_core::platform::Route;
+//! `DELETE /v1/messaging/providers/:providerId`: `Modules/Messaging/Http/Providers/Delete.php`.
+
+use utopia_http::Response;
+
 use appwrite_core::platform::params::ProjectUid;
-use appwrite_core::{param, params};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Error, ErrorType, Result, params};
 
 use crate::PROVIDERS_WRITE;
 
-params! { spec Params {
-    param!("providerId", ProjectUid, "Provider ID."),
+params! { Params {
+    provider_id: param!("providerId", ProjectUid, "Provider ID."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -21,5 +25,19 @@ pub const ROUTE: Route = route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php
+    serve: Rust(action)
 );
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let db = context.db()?;
+    let provider = db.get_document("providers", &params.provider_id, Vec::new(), false).await?;
+    if provider.is_empty() {
+        return Err(Error::new(ErrorType::ProviderNotFound));
+    }
+
+    context.commit();
+    db.delete_document("providers", provider.id()).await?;
+    context.event_param("providerId", provider.id());
+
+    Ok(context.no_content())
+}
