@@ -12,20 +12,21 @@ const XML: &str = "http://www.w3.org/XML/1998/namespace";
 /// Sanitizes `svg` and checks what came out of it, if anything did.
 pub fn judge(svg: &[u8]) -> Result<String, utopia_svg::Error> {
     let clean = utopia_svg::sanitize(svg)?;
-    assert_harmless(&clean);
+    assert_harmless(&clean, false);
     assert_eq!(utopia_svg::sanitize(clean.as_bytes()).as_ref(), Ok(&clean), "sanitizing it again changes it");
     // Every byte may become a reference of six, and entities may add 4 MiB of them.
     assert!(clean.len() <= 64 + 6 * (svg.len() + 4 * 1024 * 1024), "it grew to {} bytes", clean.len());
     Ok(clean)
 }
 
-/// Panics if `clean` holds anything that runs, loads or leads away, for a parser of XML or HTML.
-pub fn assert_harmless(clean: &str) {
+/// Panics if `clean` holds anything that runs, loads or, unless it may have `links`, leads away, for a
+/// parser of XML or HTML.
+pub fn assert_harmless(clean: &str, links: bool) {
     let xml = roxmltree::Document::parse(clean).unwrap_or_else(|error| panic!("{error}: {clean}"));
     for node in xml.root().descendants() {
         assert!(node.is_root() || node.is_element() || node.is_text(), "{node:?} in {clean}");
         if node.is_element() {
-            assert_element(node, clean);
+            assert_element(node, links, clean);
         }
     }
 
@@ -37,7 +38,7 @@ pub fn assert_harmless(clean: &str) {
     assert_same(xml.root_element(), &body[0], clean);
 }
 
-fn assert_element(node: Node<'_, '_>, clean: &str) {
+fn assert_element(node: Node<'_, '_>, links: bool, clean: &str) {
     const RUNS: [&str; 11] = [
         "script",
         "foreignobject",
@@ -68,7 +69,10 @@ fn assert_element(node: Node<'_, '_>, clean: &str) {
         assert!(!loads, "{name} in {clean}");
         let value = attribute.value();
         match name.as_str() {
-            "href" => assert!(is_inside(value), "a link to {value} in {clean}"),
+            "href" => {
+                let leads = links && node.tag_name().name() == "a" && is_address(value);
+                assert!(leads || is_inside(value), "a link to {value} in {clean}");
+            }
             "attributename" => {
                 let set = value.to_ascii_lowercase();
                 assert!(
@@ -108,6 +112,12 @@ fn vocabulary_reads_css(name: &str) -> bool {
         "values",
     ];
     CSS.contains(&name)
+}
+
+/// Whether `url` is one of a page or a mailbox.
+fn is_address(url: &str) -> bool {
+    let url = url.to_ascii_lowercase();
+    ["http://", "https://", "mailto:"].iter().any(|scheme| url.starts_with(scheme))
 }
 
 /// Whether `url` stays in the drawing.

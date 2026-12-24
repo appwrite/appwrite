@@ -105,19 +105,28 @@ On the 120 drawings of [`tests/attacks`](tests/attacks), 85 of which run a scrip
 
 | | Still do something | Icons | Flags | Drawn the same |
 |---|--:|--:|--:|--:|
-| **utopia-svg** | **0** | **144 MB/s** | **133 MB/s** | 7,479 of 7,494 |
-| svg-hush 0.9.7 (Rust) | 27 | 43 MB/s | 40 MB/s | 7,457 |
-| ammonia 4.2.7 (Rust) | 17 | 109 MB/s | 103 MB/s | 6,947 |
+| **utopia-svg** | **0** | **254 MB/s** | **243 MB/s** | 7,479 of 7,494 |
+| svg-hush 0.9.7 (Rust) | 27 | 42 MB/s | 41 MB/s | 7,458 |
+| ammonia 4.2.7 (Rust) | 17 | 117 MB/s | 115 MB/s | 6,953 |
 | enshrined/svg-sanitize 1.1.1 (PHP) | 6 | 10 MB/s | 16 MB/s | 7,461 |
 | rhukster/dom-sanitizer 1.0.22 (PHP) | 10 | 7 MB/s | 10 MB/s | 6,735 |
 | mathiasreker/php-svg-optimizer 10.0.3 (PHP) | 9 | 5 MB/s | 5 MB/s | **7,489** |
+| DOMPurify 3.5.2 (JavaScript) | 29 | 4 MB/s | 5 MB/s | 6,308 |
+| sanitize-html 2.19.0 (JavaScript) | 14 | 27 MB/s | 32 MB/s | 7,427 |
+| bleach 6.4.0 (Python) | 21 | 3 MB/s | 3 MB/s | 7,438 |
+| bluemonday 1.0.27 (Go) | 21 | 68 MB/s | 84 MB/s | 7,434 |
+| jsoup 1.24.1 (Java) | 18 | 66 MB/s | 58 MB/s | 6,952 |
+| OWASP Java HTML Sanitizer 20261223.1 | 11 | 68 MB/s | 67 MB/s | 7,035 |
+| Loofah 2.25.3 (Ruby) | 17 | 3 MB/s | 2 MB/s | 6,947 |
+| HtmlSanitizer 11.0.103 (.NET) | 21 | 28 MB/s | 31 MB/s | 6,956 |
 
-No script got through any of them. What did: requests, links, and drawings that hang the browser. svg-hush leaves addresses on the page's own host on purpose, which are 20 of its 27. What is drawn differently here is `<tref>`, SVG fonts and the others named above.
+ammonia and those after the PHP ones sanitize HTML, and most had to be told what SVG is. A script still runs after bleach, bluemonday, jsoup and HtmlSanitizer with the elements we gave them, by way of an animation, and after none of the others. The rest is requests, links, and drawings that hang the browser. svg-hush leaves addresses on the page's own host on purpose, which are 20 of its 27. What is drawn differently here is `<tref>`, SVG fonts and the others named above.
 
 ## Tests
 
 - `tests/attacks.rs` runs every drawing of `tests/attacks`: the ways past other sanitizers their advisories describe, and our own. Each says in a comment what it is. To add one, add a file.
 - `tests/drawings.rs` holds what exactly stays, which documents are refused, where the limits are, and small documents that once took long.
+- `tests/suites.rs` runs what the suites of 18 other sanitizers and HTML parsers put into theirs, DOMPurify's and the browsers' own among them: 29,488 strings, each as eight documents. [`tests/suites`](tests/suites) says where they are from.
 - `tests/mutations.rs` breaks and recombines the attacks 40,000 times.
 - `tests/oracle` judges the results of all of them. It shares no code or list with the library: it reads them with other parsers, for XML and for HTML, and has rules of its own.
 - `fuzz` goes on with the same judge for as long as you let it: `cargo +nightly fuzz run sanitize fuzz/corpus tests/attacks`.

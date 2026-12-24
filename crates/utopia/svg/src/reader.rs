@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 
+use memchr::memmem;
+use quick_xml::events::attributes::Attribute as RawAttribute;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader as Xml, XmlVersion};
 
@@ -91,6 +93,9 @@ struct Open {
 
 struct Reader<'a> {
     sanitizer: &'a Sanitizer,
+    source: &'a str,
+    /// Where the source declares its last prefix.
+    declares: Option<usize>,
     entities: Entities<'a>,
     out: String,
     graph: Graph,
@@ -100,24 +105,26 @@ struct Reader<'a> {
     /// How many elements it read.
     elements: usize,
     /// The prefixes in scope, the innermost last.
-    prefixes: Vec<(String, Namespace)>,
+    prefixes: Vec<(&'a str, Namespace)>,
     /// The content of the `<style>` that is open.
     stylesheet: String,
 }
 
 impl<'a> Reader<'a> {
-    fn new(sanitizer: &'a Sanitizer, source: &str) -> Self {
+    fn new(sanitizer: &'a Sanitizer, source: &'a str) -> Self {
         // Many drawings leave these out, and nothing else could be meant.
         let prefixes = [("", Namespace::Svg), ("xlink", Namespace::Xlink), ("xml", Namespace::Xml)];
         Self {
             sanitizer,
+            source,
+            declares: memmem::find_iter(source.as_bytes(), "xmlns").last(),
             entities: Entities::default(),
             out: String::with_capacity(source.len()),
             graph: Graph::default(),
             open: Vec::new(),
             dropped: 0,
             elements: 0,
-            prefixes: prefixes.map(|(prefix, namespace)| (prefix.to_owned(), namespace)).into(),
+            prefixes: prefixes.into(),
             stylesheet: String::new(),
         }
     }
@@ -134,13 +141,13 @@ impl<'a> Reader<'a> {
                 self.end();
                 Ok(())
             }
-            Event::Text(text) => self.text(utf8(&text)?),
-            Event::CData(text) => self.text(utf8(&text)?),
+            Event::Text(text) => self.text(self.slice(&text)?),
+            Event::CData(text) => self.text(self.slice(&text)?),
             Event::GeneralRef(reference) => {
                 if let Some(c) = reference.resolve_char_ref()? {
                     return self.text(legal(c.encode_utf8(&mut [0; 4]))?);
                 }
-                let Some(text) = self.entities.resolve(utf8(&reference)?).map(str::to_owned) else {
+                let Some(text) = self.entities.resolve(self.slice(&reference)?).map(str::to_owned) else {
                     return malformed("an entity is not declared");
                 };
                 self.spend()?;
@@ -148,12 +155,21 @@ impl<'a> Reader<'a> {
             }
             Event::DocType(doctype) => {
                 if let Cow::Borrowed(doctype) = doctype.into_inner() {
-                    self.entities.declare(utf8(doctype)?);
+                    self.entities.declare(self.slice(doctype)?);
                 }
                 Ok(())
             }
             Event::Decl(_) | Event::Comment(_) | Event::PI(_) | Event::Eof => Ok(()),
         }
+    }
+
+    /// `bytes` as the part of the source they are, which is known to be text.
+    fn slice(&self, bytes: &[u8]) -> Result<&'a str, Problem> {
+        if bytes.is_empty() {
+            return Ok("");
+        }
+        let range = self.source.as_bytes().subslice_range(bytes);
+        range.and_then(|range| self.source.get(range)).map_or_else(|| malformed("it is not text"), Ok)
     }
 
     fn spend(&self) -> Result<(), Problem> {
@@ -174,7 +190,7 @@ impl<'a> Reader<'a> {
         }
         let prefixes = self.prefixes.len();
         self.declare(start)?;
-        let name = utf8(start.name().into_inner())?;
+        let name = self.slice(start.name().into_inner())?;
         let element = match self.expand(name) {
             Some((Namespace::Svg, local)) => vocabulary::element(local),
             _ => None,
@@ -286,13 +302,13 @@ impl<'a> Reader<'a> {
 
     /// Adds the prefixes `start` declares.
     fn declare(&mut self, start: &BytesStart<'_>) -> Result<(), Problem> {
-        let raw = start.attributes_raw();
-        if !raw.windows(5).any(|window| window == b"xmlns") {
+        let at = self.source.as_bytes().subslice_range(start.attributes_raw()).map(|range| range.start);
+        if at > self.declares {
             return Ok(());
         }
         for attribute in start.attributes().with_checks(false).take(MAX_ATTRIBUTES + 1) {
             let attribute = attribute.map_err(quick_xml::Error::from)?;
-            let name = utf8(attribute.key.into_inner())?;
+            let name = self.slice(attribute.key.into_inner())?;
             let Some(prefix) = name.strip_prefix("xmlns:").or_else(|| (name == "xmlns").then_some("")) else {
                 continue;
             };
@@ -306,7 +322,7 @@ impl<'a> Reader<'a> {
             if self.prefixes.len() >= MAX_PREFIXES {
                 return Err(Error::TooLarge.into());
             }
-            self.prefixes.push((prefix.to_owned(), namespace));
+            self.prefixes.push((prefix, namespace));
         }
         Ok(())
     }
@@ -314,14 +330,14 @@ impl<'a> Reader<'a> {
     /// The namespace of a name and the name in it, unless its prefix is not declared.
     fn expand<'n>(&self, name: &'n str) -> Option<(Namespace, &'n str)> {
         let (prefix, local) = name.split_once(':').unwrap_or(("", name));
-        let (_, namespace) = self.prefixes.iter().rev().find(|(known, _)| known == prefix)?;
+        let (_, namespace) = self.prefixes.iter().rev().find(|(known, _)| *known == prefix)?;
         Some((*namespace, local))
     }
 
     /// Writes the attributes of `element` that stay. Whether it may stay with them.
     fn attributes(&mut self, element: &'static Element, node: usize, start: &BytesStart<'_>) -> Result<bool, Problem> {
         // `href` counts over `xlink:href`.
-        let mut href: Option<(bool, String)> = None;
+        let mut href: Option<String> = None;
         let mut sets = !element.sets;
         // The iterator refuses a name given twice, by comparing them all.
         for (count, attribute) in start.attributes().enumerate() {
@@ -329,29 +345,27 @@ impl<'a> Reader<'a> {
                 return Err(Error::TooLarge.into());
             }
             let attribute = attribute.map_err(quick_xml::Error::from)?;
-            if attribute.value.contains(&b'<') {
-                return malformed("the value of an attribute holds a <");
-            }
-            let name = utf8(attribute.key.into_inner())?;
-            let value =
-                attribute.normalized_value_with(XmlVersion::Implicit1_0, 1, |name| self.entities.resolve(name))?;
-            self.spend()?;
-            // What is as it was in the source was checked with it.
-            let value = if let Cow::Owned(value) = &value { legal(value)? } else { &value };
+            let name = self.slice(attribute.key.into_inner())?;
+            let raw = self.slice(&attribute.value)?;
+            let plain = writer::is_plain(raw);
+            let value = if plain { Cow::Borrowed(raw) } else { self.normalize(&attribute)? };
+            let value = &*value;
             let known = match name.split_once(':') {
                 None => vocabulary::attribute(name),
                 Some(("xml", "space" | "lang")) => Some(Attribute::Plain),
                 Some(_) => None,
             };
-            let plain = name == "href";
-            if plain || (name.ends_with(":href") && matches!(self.expand(name), Some((Namespace::Xlink, "href")))) {
-                if plain || href.is_none() {
-                    href = Some((plain, value.to_owned()));
+            let unprefixed = name == "href";
+            if unprefixed || (name.ends_with(":href") && matches!(self.expand(name), Some((Namespace::Xlink, "href"))))
+            {
+                if unprefixed || href.is_none() {
+                    href = Some(value.to_owned());
                 }
                 continue;
             }
             let Some(known) = known else { continue };
             match known {
+                Attribute::Plain if plain => writer::plain(name, value, &mut self.out),
                 Attribute::Plain => writer::attribute(name, value, &mut self.out),
                 Attribute::Id => self.graph.nodes[node].id = self.identify(name, value),
                 Attribute::Class => self.graph.nodes[node].class = self.identify(name, value),
@@ -368,10 +382,24 @@ impl<'a> Reader<'a> {
                 Attribute::Animated => {}
             }
         }
-        if let Some((_, href)) = href {
+        if let Some(href) = href {
             self.href(element, node, &href);
         }
         Ok(sets)
+    }
+
+    /// The value of `attribute`, with what its references stand for.
+    fn normalize<'v>(&self, attribute: &'v RawAttribute<'v>) -> Result<Cow<'v, str>, Problem> {
+        if attribute.value.contains(&b'<') {
+            return malformed("the value of an attribute holds a <");
+        }
+        let value = attribute.normalized_value_with(XmlVersion::Implicit1_0, 1, |name| self.entities.resolve(name))?;
+        self.spend()?;
+        // What is as it was in the source was checked with it.
+        if let Cow::Owned(value) = &value {
+            legal(value)?;
+        }
+        Ok(value)
     }
 
     /// Writes an attribute. Where its value is.
@@ -423,10 +451,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn utf8(bytes: &[u8]) -> Result<&str, Problem> {
-    std::str::from_utf8(bytes).or_else(|_| malformed("it is not UTF-8"))
-}
-
 /// `text`, if it only holds characters a document may.
 fn legal(text: &str) -> Result<&str, Problem> {
     if illegal(text).is_some() { malformed(CONTROL) } else { Ok(text) }
@@ -434,17 +458,22 @@ fn legal(text: &str) -> Result<&str, Problem> {
 
 /// Where `text` holds a character no document may.
 fn illegal(text: &str) -> Option<usize> {
-    let control = |byte: u8| byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r');
+    let control = |c: char| c < ' ' && !matches!(c, '\t' | '\n' | '\r');
+    // U+FFFE and U+FFFF start with this byte. No byte of another character is a control character.
+    let suspicious = |byte: &u8| control(char::from(*byte)) || *byte == 0xEF;
     // Whole chunks are checked at a time, without a branch for each byte.
-    let mut chunks = text.as_bytes().chunks(64).enumerate();
-    let chunk = chunks.find(|(_, chunk)| chunk.iter().fold(false, |found, byte| found | control(*byte)));
-    let controls = chunk.and_then(|(index, chunk)| Some(index * 64 + chunk.iter().position(|byte| control(*byte))?));
-    controls.or_else(|| text.find('\u{FFFE}')).or_else(|| text.find('\u{FFFF}'))
+    let (chunks, rest) = text.as_bytes().as_chunks::<64>();
+    let found = chunks.iter().any(|chunk| chunk.iter().fold(false, |found, byte| found | suspicious(byte)))
+        || rest.iter().any(suspicious);
+    if !found {
+        return None;
+    }
+    text.find(|c| control(c) || matches!(c, '\u{FFFE}' | '\u{FFFF}'))
 }
 
-/// Whether CSS reads no function, and so no address, in `value`.
+/// Whether CSS reads no function, and so no address, and no rule in `value`.
 fn is_inert(value: &str) -> bool {
-    !value.contains('(')
+    !value.bytes().any(|byte| matches!(byte, b'(' | b'@' | b'{'))
 }
 
 /// Whether `url` leads to a page or a mailbox, and says so in the way every browser reads it.

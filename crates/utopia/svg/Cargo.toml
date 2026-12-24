@@ -11,6 +11,7 @@ exclude = ["/benchmark", "/fuzz"]
 
 [dependencies]
 encoding_rs.workspace = true
+memchr.workspace = true
 quick-xml.workspace = true
 thiserror.workspace = true
 
@@ -18,6 +19,7 @@ thiserror.workspace = true
 html5ever.workspace = true
 markup5ever_rcdom.workspace = true
 roxmltree.workspace = true
+serde_json.workspace = true
 
 [package.metadata.utopia]
 category = "processing"

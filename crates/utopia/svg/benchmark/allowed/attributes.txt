@@ -2,7 +2,7 @@ accumulate additive alignment-baseline amplitude attributeName attributeType azi
 baseProfile baseline-shift begin bias by calcMode class clip clip-path clip-rule clipPathUnits color 
 color-interpolation color-interpolation-filters color-rendering cursor cx cy d diffuseConstant direction 
 display divisor dominant-baseline dur dx dy edgeMode elevation end exponent fill fill-opacity fill-rule 
-filter filterRes filterUnits flood-color flood-opacity font font-family font-size font-size-adjust 
+filter filterUnits flood-color flood-opacity font font-family font-size font-size-adjust 
 font-stretch font-style font-variant font-weight fr from fx fy glyph-orientation-horizontal 
 glyph-orientation-vertical gradientTransform gradientUnits height id image-rendering in in2 intercept 
 isolation k1 k2 k3 k4 kernelMatrix kernelUnitLength kerning keyPoints keySplines keyTimes lang lengthAdjust 

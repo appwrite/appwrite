@@ -1,0 +1,10 @@
+{
+  "name": "utopia-svg-benchmark",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "dompurify": "3.5.2",
+    "jsdom": "31.3.0",
+    "sanitize-html": "2.19.0"
+  }
+}
