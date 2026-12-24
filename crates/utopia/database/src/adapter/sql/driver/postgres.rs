@@ -14,6 +14,7 @@
 //! their hex EWKB and pgvector vectors as `[1,2,3]`, as the server writes
 //! them.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
@@ -53,6 +54,8 @@ pub(crate) struct Conn {
     /// Whether a transaction is open, as the statements run so far opened
     /// and closed one.
     transaction: bool,
+    /// The kind of the last statement's failure ([`cause`]).
+    cause: Cow<'static, str>,
 }
 
 impl Conn {
@@ -62,7 +65,7 @@ impl Conn {
     pub(crate) async fn connect(config: &Config) -> Result<Conn> {
         let user = config.user.clone().unwrap_or_else(|| "postgres".to_owned());
         let mut pg = tokio_postgres::Config::new();
-        pg.host(if config.host.is_empty() { "localhost" } else { &config.host })
+        pg.host(config.server())
             .port(config.port.unwrap_or(5432))
             .dbname(config.database.as_deref().filter(|d| !d.is_empty()).unwrap_or(&user))
             .user(&user)
@@ -79,7 +82,7 @@ impl Conn {
             pg.ssl_mode(SslMode::Disable);
             Box::pin(connect_with(&pg, NoTls, config.timeout)).await?
         };
-        let conn = Conn { client, standard, transaction: false };
+        let conn = Conn { client, standard, transaction: false, cause: Cow::Borrowed("Other") };
         conn.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
         Ok(conn)
     }
@@ -128,6 +131,17 @@ impl Conn {
         self.transaction
     }
 
+    /// Why the connection was lost, as one fixed word: how the last failed statement failed.
+    pub(crate) fn cause(&self) -> &str {
+        &self.cause
+    }
+
+    /// The error of a failed statement `sql`, its cause kept.
+    fn failed(&mut self, e: &tokio_postgres::Error, sql: &str) -> Error {
+        self.cause = cause(e);
+        error_of(e, sql)
+    }
+
     /// Follows a statement that ran: `BEGIN` opens a transaction, `COMMIT`
     /// and `ROLLBACK` (not to a savepoint) close it.
     fn track(&mut self, sql: &str) {
@@ -152,7 +166,7 @@ impl Conn {
                 self.learn_extension(sql).await?;
                 Ok(rows)
             }
-            Err(e) => Err(error_of(&e, sql)),
+            Err(e) => Err(self.failed(&e, sql)),
         }
     }
 
@@ -209,7 +223,7 @@ impl Conn {
     /// Statements without values over the simple protocol: the rows the
     /// first one changed.
     pub(crate) async fn batch(&mut self, sql: &str) -> Result<u64> {
-        let messages = self.client.simple_query(sql).await.map_err(|e| error_of(&e, sql))?;
+        let messages = self.client.simple_query(sql).await.map_err(|e| self.failed(&e, sql))?;
         self.track(sql);
         self.learn_extension(sql).await?;
         Ok(messages
@@ -719,6 +733,17 @@ fn connection_message(e: &tokio_postgres::Error) -> String {
 /// libpq's `PGRES_FATAL_ERROR`, the result status pdo_pgsql reports as the
 /// driver code (`errorInfo[1]`) of a failed statement.
 const FATAL_ERROR: i64 = 7;
+
+/// The kind of `e` as one fixed word, never its text, which may quote a statement's values.
+fn cause(e: &tokio_postgres::Error) -> Cow<'static, str> {
+    let io = std::error::Error::source(e).and_then(|source| source.downcast_ref::<std::io::Error>());
+    match io {
+        Some(io) => Cow::Owned(format!("{:?}", io.kind())),
+        None if e.as_db_error().is_some() => Cow::Borrowed("Server"),
+        None if e.is_closed() => Cow::Borrowed("ConnectionClosed"),
+        None => Cow::Borrowed("Other"),
+    }
+}
 
 /// The error of a failed statement `sql`: the server's SQLSTATE, the driver
 /// code [`FATAL_ERROR`] and the message libpq builds (`ERROR:  ...`, the

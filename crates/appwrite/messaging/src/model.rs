@@ -3,8 +3,9 @@
 
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value as Json};
+use utopia_database::validator::authorization::Input;
 use utopia_database::value::to_long;
-use utopia_database::{Database, Document, Query, Value};
+use utopia_database::{Database, Document, Permission, Query, Role, Value};
 
 use appwrite_core::database::documents::{self, Attributes, Target, sequence_text};
 use appwrite_core::platform::ActionContext;
@@ -140,8 +141,32 @@ impl Topic {
             .ok_or_else(|| Error::new(ErrorType::TopicNotFound))
     }
 
+    /// The stored ID, which a database may also find by another case.
+    pub fn id(&self) -> &str {
+        &self.metadata.id
+    }
+
     pub fn subscriber_filter(&self) -> Query {
         Query::equal("topicInternalId", [self.sequence.clone()])
+    }
+
+    /// Whether the caller holds one of the roles that may subscribe.
+    pub fn authorize_subscribe(&self, db: &Database) -> Result<()> {
+        let authorization = db.authorization();
+        if authorization.is_valid(&Input::new("subscribe", self.subscribe.clone())) {
+            return Ok(());
+        }
+        Err(Error::with_message(ErrorType::UserUnauthorized, authorization.description()))
+    }
+
+    /// The attribute that counts the topic's subscribers of `provider_type`.
+    pub fn total(provider_type: &str) -> Result<&'static str> {
+        match provider_type {
+            "email" => Ok("emailTotal"),
+            "sms" => Ok("smsTotal"),
+            "push" => Ok("pushTotal"),
+            _ => Err(Error::new(ErrorType::TargetProviderInvalidType)),
+        }
     }
 }
 
@@ -162,6 +187,8 @@ pub(crate) struct Subscriber {
     user_id: String,
     user_name: String,
     topic_id: String,
+    #[serde(skip)]
+    topic_internal_id: String,
     provider_type: String,
 }
 
@@ -174,36 +201,84 @@ impl From<&Document> for Subscriber {
             user_id: d.string_or_empty("userId"),
             user_name: String::new(),
             topic_id: d.string_or_empty("topicId"),
+            topic_internal_id: d.string_or_empty("topicInternalId"),
             provider_type: d.string_or_empty("providerType"),
         }
     }
 }
 
-struct UserName(String);
+/// The user a target belongs to.
+pub(crate) struct Owner {
+    pub id: String,
+    pub sequence: String,
+    name: String,
+}
 
-impl From<&Document> for UserName {
+impl From<&Document> for Owner {
     fn from(d: &Document) -> Self {
-        Self(d.string_or_empty("name"))
+        Self { id: d.id().to_owned(), sequence: sequence_text(d), name: d.string_or_empty("name") }
+    }
+}
+
+impl Owner {
+    pub async fn of(db: &Database, target: &Target) -> Result<Option<Self>> {
+        db.authorization().skip(documents::get(db, "users", &target.user_id)).await
     }
 }
 
 impl Subscriber {
-    fn serialize_target<S: Serializer>(target: &Target, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        TargetModel { target }.serialize(serializer)
+    /// The row that subscribes `target` to `topic`. Its owner may read and delete it.
+    pub fn row(id: &str, topic: &Topic, target: &Target, owner: &Owner) -> Document {
+        let role = Role::user(&owner.id, "");
+        let provider_type = target.provider_type.as_str();
+        let mut row = Document::default();
+        row.put("$id", Value::from(id));
+        row.put("$permissions", documents::strings(&[Permission::read(&role), Permission::delete(&role)]));
+        row.put("topicId", Value::from(topic.id()));
+        row.put("topicInternalId", documents::internal_id(&topic.sequence));
+        row.put("targetId", Value::from(target.id.as_str()));
+        row.put("targetInternalId", documents::internal_id(&target.sequence));
+        row.put("userId", Value::from(owner.id.as_str()));
+        row.put("userInternalId", documents::internal_id(&owner.sequence));
+        row.put("providerType", Value::from(provider_type));
+        row.put("search", Value::from(format!("{id} {} {} {provider_type}", target.id, owner.id).as_str()));
+        row
     }
 
-    pub fn belongs_to(&self, topic_id: &str) -> bool {
-        self.topic_id == topic_id
+    pub fn created(row: &Document, target: Target, owner: Owner) -> Self {
+        Self { target, user_name: owner.name, ..Self::from(row) }
+    }
+
+    /// A row's `topicId` is as its add spelled it, so its topic is told by the internal ID.
+    pub async fn load(db: &Database, topic: &Topic, id: &str) -> Result<Self> {
+        documents::get::<Self>(db, "subscribers", id)
+            .await?
+            .filter(|subscriber| subscriber.topic_internal_id == topic.sequence)
+            .ok_or_else(|| Error::new(ErrorType::SubscriberNotFound))
+    }
+
+    pub fn id(&self) -> &str {
+        &self.metadata.id
+    }
+
+    pub fn user_id(&self) -> &str {
+        &self.user_id
+    }
+
+    pub fn provider_type(&self) -> &str {
+        &self.provider_type
+    }
+
+    fn serialize_target<S: Serializer>(target: &Target, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        TargetModel { target }.serialize(serializer)
     }
 
     /// A deleted target can leave a subscriber behind until cleanup. PHP returns
     /// the default target and an empty user name during that window.
     pub async fn with_target(mut self, db: &Database) -> Result<Self> {
         if let Some(target) = db.authorization().skip(documents::get::<Target>(db, "targets", &self.target_id)).await? {
-            if let Some(user) =
-                db.authorization().skip(documents::get::<UserName>(db, "users", &target.user_id)).await?
-            {
-                self.user_name = user.0;
+            if let Some(owner) = Owner::of(db, &target).await? {
+                self.user_name = owner.name;
             }
             self.target = target;
         }

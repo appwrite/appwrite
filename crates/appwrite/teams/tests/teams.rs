@@ -462,6 +462,21 @@ async fn deleting_a_team_cleans_up_only_its_memberships() {
     remove_databases("team-delete");
 }
 
+/// A team that is gone by the time it is deleted was not found.
+#[utopia_async::test]
+async fn deleting_a_team_that_is_already_gone_is_not_found() {
+    let pools = pools("team-delete-gone").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let path = "/v1/teams/team1";
+    // The API has read the team, and another connection removes it.
+    assert_eq!(get(&api, path, &[ADA]).await.status, 200);
+    assert!(db.delete_document("teams", "team1").await.unwrap());
+    let gone = support::send(&api, "DELETE", path, &[ADA]).await;
+    assert_eq!(gone.refusal(), (404, "team_not_found"));
+    remove_databases("team-delete-gone");
+}
+
 #[utopia_async::test]
 async fn team_creation_is_atomic_and_server_keys_do_not_join() {
     let platform = serving("team-create", "{}").await;

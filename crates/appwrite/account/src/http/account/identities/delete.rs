@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     sdk: "deleteIdentity",
     scopes: ACCOUNT,
     event: "users.[userId].identities.[identityId].delete",
-    audit: audit("identity.delete", "identity/{request.$identityId}"),
+    audit: audit("identity.delete", "identity/{request.identityId}"),
     dry_run: true,
     summary: "Delete identity",
     description: "/docs/references/account/delete-identity.md",
