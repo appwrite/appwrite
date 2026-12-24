@@ -140,8 +140,12 @@ pub struct Fallback {
 impl Fallback {
     /// Falls back to the PHP API at `endpoint` (`http://appwrite`), counting in `requests`.
     pub fn new(endpoint: &str, requests: Counter) -> Self {
-        let client =
-            Client::new().with_connect_timeout(CONNECT_TIMEOUT).with_timeout(TIMEOUT).with_trace_propagation(false);
+        // A connection of its own for each request.
+        let client = Client::new()
+            .with_connect_timeout(CONNECT_TIMEOUT)
+            .with_timeout(TIMEOUT)
+            .with_trace_propagation(false)
+            .with_connection_reuse(false);
         let endpoint = endpoint.trim_end_matches('/').to_owned();
         Self { client, endpoint, requests, retired: HashSet::new(), unconfirmed: None }
     }
