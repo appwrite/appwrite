@@ -936,6 +936,20 @@ async fn a_slow_table_s_list_reads_its_total_after_its_page() {
     assert_eq!(answer.body["total"], 2, "{}", answer.raw);
     assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
     assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "the page was read before the total");
+
+    // With every connection taken and a quarter of the pool waiting, it is refused for the wait.
+    let pool = &pools["database_db_main"].pool;
+    let taken = futures_util::future::join_all((0..24).map(|_| pool.pop())).await;
+    assert!(taken.iter().all(|connection| connection.is_ok()));
+    let waiting = futures_util::future::join_all((0..6).map(|_| pool.pop()));
+    let asked = async {
+        utopia_async::sleep(std::time::Duration::from_millis(600)).await;
+        support::get(&platform, BOOKS, &keyed).await
+    };
+    let (_, answer) = futures_util::future::join(waiting, asked).await;
+    assert_eq!((answer.status, answer.kind()), (408, "database_timeout"), "{}", answer.raw);
+    let waited = "The request timed out while waiting for a database connection. Retry the request.";
+    assert_eq!(answer.body["message"], waited, "{}", answer.raw);
     assert!(sent.lock().unwrap().is_empty(), "PHP was asked");
     remove_databases("slow-table");
 }
