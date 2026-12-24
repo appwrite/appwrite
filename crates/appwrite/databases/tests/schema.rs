@@ -157,7 +157,9 @@ async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authenti
         ] {
             let response = support::send_json(&platform, method, target, &[], Some(&body)).await;
             assert_eq!(response.headers.get(HEADER).map(String::as_str), reason, "{method} {target} {body}");
-            assert!(reason.is_some() || response.status == 401, "{method} {target}: {}", response.raw);
+            // The project has the tables service disabled: its access check answers 403.
+            let checked = matches!(response.status, 401 | 403);
+            assert!(reason.is_some() || checked, "{method} {target}: {}", response.raw);
         }
     }
     remove_databases("bulk-cloud");
