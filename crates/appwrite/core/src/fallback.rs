@@ -17,7 +17,8 @@
 //! cannot be reached in [`TIMEOUT`], or the request already carries the [`MARKER`] header (an
 //! endpoint that routes back to Rust), the refusal is the answer and the failure is logged. An
 //! edition may answer otherwise when PHP may have served the request
-//! ([`crate::platform::Hooks::handover_unconfirmed`]). It is never sent again.
+//! ([`crate::platform::Hooks::handover_unconfirmed`]). Such a request is never sent again. Only one
+//! no connection came up for, so that nothing of it was sent, is tried once more.
 //!
 //! The `api` hooks a declined request ran are run again by PHP: a session's or key's access
 //! time, which only the first of them writes. A switched-off route is refused before any hook
@@ -31,14 +32,15 @@
 //! `fallback.requests` {`outcome` (`forwarded`, `failed`, `looped` or `retired`), `reason`,
 //! `http.route`} counts the declined requests sent on, or that could not be or were not, with
 //! why this process declined them (the [`HEADER`] a [`crate::unported::Reason`] names: `projectLists`,
-//! `poolWait`, `join`, ...).
+//! `poolWait`, `join`, ...). One that took a second try has `retried` too: what kept the first
+//! connection from coming up (`lookup`, `refused`, `reset`, `timeout` or `other`).
 //!
 //! A shadow process never falls back: it must not write.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use utopia_client::{Client, SendError};
+use utopia_client::{Client, Error, SendError};
 use utopia_http::{Request, Response};
 use utopia_telemetry::{Counter, Value};
 
@@ -57,6 +59,10 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 /// The system resolver can retransmit a lost query after five seconds. Leave time
 /// for its reply and the TCP handshake without retrying the HTTP request.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(7);
+
+/// The shortest and longest wait before the second try, in milliseconds. What stopped one request
+/// may have stopped others at the same moment, so each waits a time of its own.
+const RETRY_WAIT: (u32, u32) = (200, 1_000);
 
 /// Headers of one connection, which a proxy does not pass on (RFC 9110, 7.6.1), and those the
 /// hop recomputes: the body's length, and the time this process took.
@@ -189,17 +195,18 @@ impl Fallback {
             && !HostDeclined::names(&reason)
             && self.retires(request.method(), path)
         {
-            self.count(Outcome::Retired, &reason, route);
+            self.count(Outcome::Retired, &reason, route, None);
             return declined;
         }
         if request.has_header(MARKER) {
             tracing::error!(reason, route, "fallback endpoint routes back to Rust");
-            self.count(Outcome::Looped, &reason, route);
+            self.count(Outcome::Looped, &reason, route, None);
             return declined;
         }
-        match self.send(request, start).await {
+        let mut retried = None;
+        match self.send(request, start, &reason, route, &mut retried).await {
             Ok(mut response) => {
-                self.count(Outcome::Forwarded, &reason, route);
+                self.count(Outcome::Forwarded, &reason, route, retried);
                 let forwarded = Forwarded(reason.to_owned());
                 // The route and project the metrics name stay this process's.
                 *response.extensions_mut() = std::mem::take(declined.extensions_mut());
@@ -212,7 +219,7 @@ impl Fallback {
                     Failure::Unconfirmed => "unconfirmed",
                 };
                 tracing::error!(kind, reason, route, "fallback to PHP failed");
-                self.count(Outcome::Failed, &reason, route);
+                self.count(Outcome::Failed, &reason, route, retried);
                 let answer = self.unconfirmed.as_ref().filter(|_| matches!(failure, Failure::Unconfirmed));
                 match answer.and_then(|answer| answer(request.method(), route)) {
                     Some(answer) => replaced(declined, answer, start),
@@ -231,18 +238,25 @@ impl Fallback {
     }
 
     /// Counts a declined request; `reason` is a [`crate::unported::Reason`]'s name, which only this process sets.
-    fn count(&self, outcome: Outcome, reason: &str, route: &str) {
-        self.requests.add(
-            1,
-            &[
-                ("outcome", Value::from(outcome.name())),
-                ("reason", Value::from(reason)),
-                ("http.route", Value::from(route)),
-            ],
-        );
+    fn count(&self, outcome: Outcome, reason: &str, route: &str, retried: Option<&'static str>) {
+        let mut attributes = vec![
+            ("outcome", Value::from(outcome.name())),
+            ("reason", Value::from(reason)),
+            ("http.route", Value::from(route)),
+        ];
+        attributes.extend(retried.map(|kind| ("retried", Value::from(kind))));
+        self.requests.add(1, &attributes);
     }
 
-    async fn send(&self, request: &Request, start: Instant) -> Result<Response, Failure> {
+    /// Sends `request` to PHP; `retried` is set to what stopped the first try when there was a second.
+    async fn send(
+        &self,
+        request: &Request,
+        start: Instant,
+        reason: &str,
+        route: &str,
+        retried: &mut Option<&'static str>,
+    ) -> Result<Response, Failure> {
         let target = match request.query_string() {
             Some(query) => format!("{}{}?{query}", self.endpoint, request.uri()),
             None => format!("{}{}", self.endpoint, request.uri()),
@@ -273,9 +287,24 @@ impl Fallback {
         }
         forwarded = forwarded.header(MARKER, "1");
         let forwarded = forwarded.body(request.body().clone()).map_err(|_| Failure::NotSent("request"))?;
-        let (parts, body) = match self.client.send_tracked(forwarded).await {
+        let begun = Instant::now();
+        let mut sent = self.client.send_tracked(forwarded.clone()).await;
+        // Whether anything was sent decides, not the kind: a reset can come after PHP got the request.
+        if let Err(SendError::NotSent(error)) = &sent
+            && matches!(error, Error::Dns(_) | Error::Timeout(_) | Error::Connection(_))
+        {
+            let kind = kind(error);
+            tracing::warn!(kind, reason, route, "no connection to PHP, trying once more");
+            *retried = Some(kind);
+            let (shortest, longest) = RETRY_WAIT;
+            let wait = shortest + getrandom::u32().unwrap_or_default() % (longest - shortest + 1);
+            utopia_async::sleep(Duration::from_millis(wait.into())).await;
+            let left = TIMEOUT.saturating_sub(begun.elapsed());
+            sent = self.client.with_timeout(left).send_tracked(forwarded).await;
+        }
+        let (parts, body) = match sent {
             Ok(response) => response.into_parts(),
-            Err(SendError::NotSent(_)) => return Err(Failure::NotSent("transport")),
+            Err(SendError::NotSent(error)) => return Err(Failure::NotSent(kind(&error))),
             // A timeout too: it does not say how far the request got.
             Err(SendError::Unconfirmed(_)) => return Err(Failure::Unconfirmed),
         };
@@ -289,6 +318,18 @@ impl Fallback {
         // Sent here, so the metrics count its size.
         response.flush();
         Ok(response)
+    }
+}
+
+/// What kept a connection from coming up, for the log and the metrics: the error's own text names
+/// the address.
+fn kind(error: &Error) -> &'static str {
+    match error {
+        Error::Dns(_) => "lookup",
+        Error::Timeout(_) => "timeout",
+        Error::Connection(text) if text.contains("Connection refused") => "refused",
+        Error::Connection(text) if text.contains("Connection reset") => "reset",
+        _ => "other",
     }
 }
 
