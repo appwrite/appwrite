@@ -78,7 +78,7 @@ async fn create_catalog(db: &Database, database: &Document) -> Result<()> {
     })
 }
 
-fn plain(value: &serde_json::Value) -> utopia_query::Array {
+fn plain(value: &serde_json::Value) -> utopia_database::value::Array {
     match from_plain(php_std::Value::from_json(value)) {
         Value::Array(items) => items,
         _ => Default::default(),

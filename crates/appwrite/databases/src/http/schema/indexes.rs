@@ -1,7 +1,7 @@
 //! `Modules/Databases/Http/Databases/Collections/Indexes/{Create,Delete}.php`, which TablesDB's
 //! actions extend. The databases worker builds and drops the index.
 
-use appwrite_core::database::documents::{Attributes, sequence_text};
+use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules;
 use appwrite_core::{Error, ErrorType, Result};
