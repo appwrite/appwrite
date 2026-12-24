@@ -126,7 +126,10 @@ async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authenti
         None,
         "cloud",
         Arc::new(DefaultHooks),
-        |config| config.ready_routes = true,
+        |config| {
+            config.development = true;
+            config.ready_routes = true;
+        },
     )
     .await
     .module(&appwrite_databases::Databases);
