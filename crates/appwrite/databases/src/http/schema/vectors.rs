@@ -91,11 +91,17 @@ pub(in crate::http) async fn create(context: &mut ActionContext<'_>, database_id
             return Err(error);
         }
     };
-    let stored = async {
-        db.create_documents("attributes", column_documents, BATCH_SIZE, None).await?;
-        db.create_documents("indexes", index_documents, BATCH_SIZE, None).await
-    }
-    .await;
+    let stored = db
+        .with_transaction(|| {
+            // Each attempt writes fresh copies: the database changes what it writes.
+            let (columns, indexes, db) = (column_documents.clone(), index_documents.clone(), &db);
+            async move {
+                db.create_documents("attributes", columns, BATCH_SIZE, None).await?;
+                db.create_documents("indexes", indexes, BATCH_SIZE, None).await?;
+                Ok(())
+            }
+        })
+        .await;
     if let Err(error) = stored {
         // The caller gets the error of the write, whatever fails here.
         let _ = data.delete_collection(&table).await;
