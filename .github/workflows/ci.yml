@@ -1298,7 +1298,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
           CARGO_PROFILE_DEV_DEBUG: line-tables-only
           CARGO_PROFILE_TEST_DEBUG: line-tables-only
-        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers
+        run: cargo test --locked -p appwrite-databases --test counter_commits --test slow_answers --test lock_conflicts
 
   build-rust:
     name: Build / Rust

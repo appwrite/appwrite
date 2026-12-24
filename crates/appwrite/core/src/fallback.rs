@@ -52,7 +52,7 @@ pub const MARKER: &str = "x-appwrite-fallback";
 
 /// How long PHP may take: far longer than any request of a route Rust serves, so a PHP that
 /// stopped answering holds requests, of the in-flight ones the server allows, a minute at most.
-const TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The system resolver can retransmit a lost query after five seconds. Leave time
 /// for its reply and the TCP handshake without retrying the HTTP request.
