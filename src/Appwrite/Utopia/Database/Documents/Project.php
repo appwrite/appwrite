@@ -39,4 +39,19 @@ class Project extends Document
     {
         return '/v1/account/sessions/oauth2/callback/' . $provider . '/' . $this->getId();
     }
+
+    /**
+     * Get the query parameters that name the project in a link opened without headers. An environment's
+     * own ID is internal and refused, so it is named by the project it belongs to and its environment ID.
+     *
+     * @return array<string, string>
+     */
+    public function getAddress(): array
+    {
+        if (empty($this->getAttribute('parentId'))) {
+            return ['project' => $this->getId()];
+        }
+
+        return ['project' => $this->getAttribute('parentId'), 'environment' => $this->getAttribute('environmentId')];
+    }
 }
