@@ -169,9 +169,7 @@ async fn an_identity_is_deleted_by_its_user_alone() {
     assert_eq!(events.len(), 1, "{events:?}");
     assert_eq!(events[0].0, "users.u1.identities.i1.delete");
     assert_eq!((&events[0].1["$id"], &events[0].1["userId"]), (&json!("i1"), &json!("u1")));
-    // PHP's `audits.resource` names `{request.$identityId}`, a param the
-    // route does not have: the resource never renders and no audit is queued.
-    assert_eq!(stack.audits().await, []);
+    assert_eq!(stack.audits().await, [("identity.delete".into(), "identity/i1".into(), "u1".into())]);
 
     for id in ["i1", "i2", "missing"] {
         let answer = send(&stack.platform, "DELETE", &format!("/v1/account/identities/{id}"), &[ADA]).await;
@@ -397,6 +395,8 @@ async fn a_jwt_stands_for_the_session_the_request_carries() {
         (&console["projectId"], &console["userId"], &console["sessionId"]),
         (&json!("console"), &json!("admin"), &json!("sa"))
     );
+    let served = [true, false].map(|console| stack.counted_for("/v1/account/jwts", console));
+    assert_eq!(served, [1.0, 3.0], "the console's, then the project's");
 
     // FAILURE: a JWT cannot mint the next one, and the duration's bounds.
     let bearer = created.body["jwt"].as_str().unwrap();
@@ -405,7 +405,7 @@ async fn a_jwt_stands_for_the_session_the_request_carries() {
     let long = stack.send("POST", "/v1/account/jwts", &[ADA], json!({"duration": 3601})).await;
     assert_eq!(refused(&long), (400, "general_argument_invalid"));
     let none = stack.send("POST", "/v1/account/jwts", &[ADA], json!({"duration": 0})).await;
-    assert_eq!(refused(&none), (500, "general_unknown"));
+    assert_eq!(refused(&none), (400, "general_argument_invalid"));
     let guest = send(&stack.platform, "POST", "/v1/account/jwts", &[]).await;
     assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
     assert!(guest.body.get("jwt").is_none());
