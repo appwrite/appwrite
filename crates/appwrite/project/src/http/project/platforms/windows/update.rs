@@ -1,4 +1,4 @@
-use crate::http::project::inputs::PlatformText;
+use crate::http::project::inputs::{Identifier, PlatformName};
 use crate::http::project::platforms::store;
 use crate::http::project::*;
 use crate::model::Platform;
@@ -8,8 +8,8 @@ use appwrite_core::platform::{ActionContext, Audit, Reply};
 
 params! { Params {
     platform_id: param!("platformId", PlatformUid, "Platform ID."),
-    name: param!("name", PlatformText::Name, "Platform name. Max length: 128 chars."),
-    package_identifier_name: param!("packageIdentifierName", PlatformText::Identifier, "Windows package identifier name. Max length: 256 chars."),
+    name: param!("name", PlatformName, "Platform name. Max length: 128 chars."),
+    package_identifier_name: param!("packageIdentifierName", Identifier, "Windows package identifier name. Max length: 256 chars."),
 } }
 
 pub const ROUTE: Route = route!(

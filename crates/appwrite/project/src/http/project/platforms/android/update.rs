@@ -1,4 +1,4 @@
-use crate::http::project::inputs::{Fingerprints, PlatformText};
+use crate::http::project::inputs::{Identifier, PlatformName, UpdatedFingerprints};
 use crate::http::project::platforms::store;
 use crate::http::project::*;
 use crate::model::Platform;
@@ -8,9 +8,9 @@ use appwrite_core::platform::{ActionContext, Audit, Reply};
 
 params! { Params {
     platform_id: param!("platformId", PlatformUid, "Platform ID."),
-    name: param!("name", PlatformText::Name, "Platform name. Max length: 128 chars."),
-    application_id: param!("applicationId", PlatformText::Identifier, "Android application ID. Max length: 256 chars."),
-    fingerprints: param!("fingerprints", Fingerprints::Updated, "SHA-256 fingerprints of the certificates your app is signed with, such as \"14:6D:E9:...:2B:6A\". Passkeys created in the app are accepted when its signature matches one. Find them under App signing in Play Console, or with `./gradlew signingReport`. Omit to keep the current list, or pass an empty array to clear it."),
+    name: param!("name", PlatformName, "Platform name. Max length: 128 chars."),
+    application_id: param!("applicationId", Identifier, "Android application ID. Max length: 256 chars."),
+    fingerprints: param!("fingerprints", UpdatedFingerprints, "SHA-256 fingerprints of the certificates your app is signed with, such as \"14:6D:E9:...:2B:6A\". Passkeys created in the app are accepted when its signature matches one. Find them under App signing in Play Console, or with `./gradlew signingReport`. Omit to keep the current list, or pass an empty array to clear it."),
 } }
 
 pub const ROUTE: Route = route!(

@@ -1,4 +1,4 @@
-use crate::http::project::inputs::{PlatformText, WebText};
+use crate::http::project::inputs::{LegacyText, PlatformName, WebHostname};
 use crate::http::project::platforms::store::{self, NewPlatform};
 use crate::http::project::*;
 use crate::model::Platform;
@@ -30,10 +30,10 @@ const LEGACY_TYPES: &[&str] = &[
 
 params! { Params {
     platform_id: param!("platformId", PlatformCustomId, "Platform ID. Custom IDs must be unique across projects on the same Appwrite instance. To generate an ID, use `ID.unique()` in an SDK or pass `unique()` in a REST request. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
-    name: param!("name", PlatformText::Name, "Platform name. Max length: 128 chars."),
-    hostname: param!("hostname", WebText::Hostname, "Platform web hostname. Max length: 256 chars."),
-    key: param!("key", WebText::Legacy, "Deprecated: Package name for Android or bundle ID for iOS or macOS. Max length: 256 chars."),
-    r#type: param!("type", WebText::Legacy, "Deprecated: Platform type. Max length: 256 chars."),
+    name: param!("name", PlatformName, "Platform name. Max length: 128 chars."),
+    hostname: param!("hostname", WebHostname, "Platform web hostname. Max length: 256 chars."),
+    key: param!("key", LegacyText, "Deprecated: Package name for Android or bundle ID for iOS or macOS. Max length: 256 chars."),
+    r#type: param!("type", LegacyText, "Deprecated: Platform type. Max length: 256 chars."),
 } }
 
 pub const ROUTE: Route = route!(
