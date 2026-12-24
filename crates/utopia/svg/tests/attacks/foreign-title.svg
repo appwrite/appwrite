@@ -1,0 +1,2 @@
+<!-- A stylesheet in a title, which HTML reads as text up to its end -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><title><style><g class="&lt;/style>&lt;img src=x onerror=alert(1)>"/></style></title><desc><style><g id="&lt;/style>&lt;img src=x onerror=alert(1)>"/></style></desc></svg>
