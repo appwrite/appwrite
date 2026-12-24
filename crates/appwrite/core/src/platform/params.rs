@@ -429,6 +429,16 @@ impl<'a> ActionContext<'a> {
         &self.0.state.runtime_stages
     }
 
+    /// The frameworks and templates of Functions; `None` when this server lacks their files.
+    pub fn compute(&self) -> Option<&crate::compute::Catalogs> {
+        self.0.state.compute.as_ref()
+    }
+
+    /// The plan of the request's project ([`super::Hooks::plan`]).
+    pub fn plan(&self) -> Option<serde_json::Map<String, Value>> {
+        self.0.state.hooks.plan(self.0)
+    }
+
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.organization_scopes.as_deref()
     }

@@ -213,6 +213,8 @@ error_types! {
     FunctionSynchronousTimeout => ("function_synchronous_timeout", 408, "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds."),
     BuildNotReady => ("build_not_ready", 400, "Build with the requested ID is building and not ready for execution."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
+    FunctionTemplateNotFound => ("function_template_not_found", 404, "Function Template with the requested ID could not be found."),
+    SiteTemplateNotFound => ("site_template_not_found", 404, "Site Template with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
