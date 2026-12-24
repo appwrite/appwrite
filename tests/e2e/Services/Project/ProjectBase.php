@@ -4252,11 +4252,8 @@ trait ProjectBase
         $this->assertSame(201, $platform['headers']['status-code']);
         $platformId = $platform['body']['$id'];
 
-        // Rust answers these itself: with this header it fails instead of handing the request to PHP.
         $client = $this->client;
-        if (System::getEnv('_APP_E2E_RUST_ENDPOINT', '') !== '') {
-            $this->client = (clone $client)->addHeader('x-appwrite-fallback', '1');
-        }
+        $this->client = $this->clientWithoutHandover();
 
         $headers = \array_merge([
             'content-type' => 'application/json',
@@ -6390,6 +6387,19 @@ trait ProjectBase
         }
 
         return $headers;
+    }
+
+    /**
+     * A client whose requests Rust answers itself or fails, instead of handing them to PHP.
+     */
+    protected function clientWithoutHandover(): Client
+    {
+        $client = clone $this->client;
+        if (System::getEnv('_APP_E2E_RUST_ENDPOINT', '') !== '') {
+            $client->addHeader('x-appwrite-fallback', '1');
+        }
+
+        return $client;
     }
 
     protected function getProjectDocument(): array
