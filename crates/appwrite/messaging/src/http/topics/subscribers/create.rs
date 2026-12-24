@@ -26,6 +26,7 @@ pub const ROUTE: Route = route!(
     event: "topics.[topicId].subscribers.[subscriberId].create",
     audit: ("subscriber.create", "subscriber/{response.$id}"),
     resource: "subscribers",
+    log_refusals: true,
     summary: "Create subscriber",
     description: "/docs/references/messaging/create-subscriber.md",
     group: "subscribers",

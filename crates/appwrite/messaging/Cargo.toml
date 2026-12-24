@@ -23,6 +23,7 @@ async-trait.workspace = true
 http-body-util.workspace = true
 php-std.workspace = true
 tower.workspace = true
+tracing-subscriber.workspace = true
 utopia-async.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
