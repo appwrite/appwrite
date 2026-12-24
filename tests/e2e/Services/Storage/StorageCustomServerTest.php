@@ -2298,6 +2298,49 @@ final class StorageCustomServerTest extends Scope
     }
 
     #[Group('s3')]
+    public function testXmlFile(): void
+    {
+        $bucketId = $this->setupS3Bucket();
+        $content = \file_get_contents(\realpath(__DIR__ . '/../../../resources/feed.xml'));
+        $uploaded = '/' . $bucketId . '/' . Id::unique() . '.xml';
+        $copied = '/' . $bucketId . '/' . Id::unique() . '.xml';
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->uploadS3File($bucketId, 'feed.xml', 'text/xml', \basename($uploaded));
+
+        $copy = $this->call(Client::METHOD_PUT, $copied, headers: ['x-amz-copy-source' => \ltrim($uploaded, '/')]);
+        $this->assertSame(200, $copy['headers']['status-code'], $copy['body']);
+
+        $files = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files', \array_merge([
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(200, $files['headers']['status-code']);
+        $this->assertCount(2, $files['body']['files']);
+
+        foreach ($files['body']['files'] as $file) {
+            $this->assertSame(\strlen($content), $file['sizeOriginal'], $file['name']);
+
+            foreach (['view', 'download'] as $action) {
+                $read = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $file['$id'] . '/' . $action, \array_merge([
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                ], $this->getHeaders()), decode: false);
+                $this->assertSame(200, $read['headers']['status-code'], $file['name'] . ' ' . $action);
+                $this->assertSame($content, $read['body'], $file['name'] . ' ' . $action);
+            }
+        }
+
+        foreach ([$uploaded, $copied] as $path) {
+            $delete = $this->call(Client::METHOD_DELETE, $path);
+            $this->assertSame(204, $delete['headers']['status-code'], $delete['body']);
+
+            $missing = $this->call(Client::METHOD_HEAD, $path);
+            $this->assertSame(404, $missing['headers']['status-code'], $path);
+        }
+    }
+
+    #[Group('s3')]
     public function testCopyObjectRequiresSignedCopySource(): void
     {
         $bucketId = $this->setupS3Bucket();
