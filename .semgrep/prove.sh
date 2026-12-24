@@ -269,6 +269,17 @@ class XList extends Action
 }
 PHP
 
+expect_error callable-injection callable-injection <<'PHP'
+<?php
+class Create extends Action
+{
+    public function action(string $name, callable $getThing, Response $response): void
+    {
+        $response->json($getThing($name));
+    }
+}
+PHP
+
 expect_clean ok-house-patterns <<'PHP'
 <?php
 class Create extends Action
