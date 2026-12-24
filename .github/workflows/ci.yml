@@ -700,6 +700,7 @@ jobs:
       # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
       # nextest runs the tests with the ignored ones, with the workspace's features so nothing
       # builds twice; it runs no doctests, so cargo test runs those.
+      # utopia-video's ignored tests drive a real ffmpeg.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -722,6 +723,7 @@ jobs:
             --env CARGO_INCREMENTAL=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
             --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
+            apk add --no-cache ffmpeg &&
             /opt/kache/kache doctor || true
             case "$TASK" in
             checks)

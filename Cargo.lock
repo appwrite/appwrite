@@ -6745,6 +6745,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-video"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "utopia-async",
+]
+
+[[package]]
 name = "uuid"
 version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
