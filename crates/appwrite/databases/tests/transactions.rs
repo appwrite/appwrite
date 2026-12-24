@@ -2709,6 +2709,63 @@ async fn failure_after_bulk_create_rolls_back_every_row_and_event() {
     remove_databases("tx-bulk-rollback");
 }
 
+#[derive(Clone, Default)]
+struct CommitLog(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CommitLog {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Both causes answer the same conflict; the log tells them apart. Another refusal logs its type.
+#[utopia_async::test]
+async fn a_refused_commit_logs_its_cause() {
+    let stack = serving("tx-refused-cause").await;
+    let key = key(&["documents.read", "documents.write"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    stage(&stack, "taken", "pending", &[], &[("create", Some("b1"), json!({"title":"Second"}))]).await;
+    stage(&stack, "stale", "pending", &[], &[("update", Some("b1"), json!({"title":"Edited"}))]).await;
+    stage(&stack, "absent", "pending", &[], &[("update", Some("absent"), json!({"title":"Edited"}))]).await;
+    // Move past the millisecond in which the operation was staged.
+    utopia_async::sleep(Duration::from_millis(5)).await;
+    let mut patch = utopia_database::Document::default();
+    patch.put("title", Value::from("Concurrent"));
+    let db = &stack.seeded.db;
+    db.authorization().skip(db.update_document(&stack.seeded.books, "b1", patch)).await.unwrap();
+
+    let log = CommitLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    for (id, kind, cause) in [
+        ("taken", "transaction_conflict", Some("duplicate")),
+        ("stale", "transaction_conflict", Some("changed")),
+        ("absent", "document_not_found", None),
+    ] {
+        log.0.lock().unwrap().clear();
+        let path = format!("{}/{id}", TRANSACTIONS[0]);
+        let refused = write(&stack, "PATCH", &path, &keyed, json!({"commit":true})).await;
+        assert_eq!(refused.kind(), kind, "{id}");
+        assert_eq!(stack.get(&path, &keyed).await.body["status"], "failed", "{id}");
+        let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<_> = text.lines().filter(|line| line.contains("database commit refused")).collect();
+        assert_eq!(lines.len(), 1, "{id}: {lines:?}");
+        let fields = ["project=\"p1\"".to_owned(), format!("error=\"{kind}\"")];
+        assert!(fields.iter().all(|field| lines[0].contains(field.as_str())), "{id}: {lines:?}");
+        let logged = cause.map(|cause| format!("cause=\"{cause}\""));
+        assert_eq!(lines[0].contains("cause="), logged.is_some(), "{id}: {lines:?}");
+        assert!(logged.is_none_or(|cause| lines[0].contains(&cause)), "{id}: {lines:?}");
+    }
+    remove_databases("tx-refused-cause");
+}
+
 /// Only rows written earlier in this transaction may bypass the upsert timestamp check.
 #[utopia_async::test]
 async fn bulk_upserts_check_independent_rows_and_keep_dependent_fields() {

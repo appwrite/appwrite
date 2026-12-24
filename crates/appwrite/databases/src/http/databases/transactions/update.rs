@@ -74,6 +74,12 @@ impl Commits {
             commits.add(state);
         }
     }
+
+    fn refused(&self, project: &str, error: &Error, cause: Option<&'static str>) {
+        if self.0.is_some() {
+            tracing::info!(project, error = error.kind.name(), cause, "database commit refused");
+        }
+    }
 }
 
 /// What the claim under the transaction's lock found.
@@ -172,10 +178,13 @@ pub(crate) async fn update(
                         // A transaction whose commit result is unknown keeps the status `committing`.
                         if failure.unconfirmed() {
                             commits.add(CommitState::Unconfirmed);
-                        } else {
-                            fail(context, &commits, &db, id).await;
+                            return Err(replay::refusal(api, failure));
                         }
-                        return Err(replay::refusal(api, failure));
+                        let cause = failure.conflict();
+                        let refusal = replay::refusal(api, failure);
+                        commits.refused(&context.project().id, &refusal, cause);
+                        fail(context, &commits, &db, id).await;
+                        return Err(refusal);
                     }
                 }
             }
