@@ -12,6 +12,13 @@ class PasswordStrength extends Password
     private const string UPPERCASE = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
     private const string LOWERCASE = 'abcdefghijklmnopqrstuvwxyz';
     private const string DIGITS = '0123456789';
+    // Invisible, and whitespace to PCRE; kept out of the symbol count.
+    private const string VOWEL_SEPARATOR = "\u{180E}";
+    private const array NUMBERS = [
+        \IntlChar::CHAR_CATEGORY_DECIMAL_DIGIT_NUMBER,
+        \IntlChar::CHAR_CATEGORY_LETTER_NUMBER,
+        \IntlChar::CHAR_CATEGORY_OTHER_NUMBER,
+    ];
 
     protected int $min;
     protected bool $uppercase;
@@ -84,10 +91,30 @@ class PasswordStrength extends Password
             return false;
         }
 
-        if ($this->symbols && !\preg_match('/[^\p{L}\p{N}\s]/u', $value)) {
+        if ($this->symbols && !$this->hasSymbol($value)) {
             return false;
         }
 
         return true;
+    }
+
+    /**
+     * A symbol is any character that is not a letter, a number or whitespace, in any script.
+     */
+    private function hasSymbol(string $value): bool
+    {
+        if (!\mb_check_encoding($value, 'UTF-8')) {
+            return false;
+        }
+
+        foreach (\mb_str_split($value) as $character) {
+            $isNumber = \in_array(\IntlChar::charType($character), self::NUMBERS, true);
+            $isSpace = \IntlChar::isUWhiteSpace($character) || $character === self::VOWEL_SEPARATOR;
+            if (!\IntlChar::isalpha($character) && !$isNumber && !$isSpace) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
