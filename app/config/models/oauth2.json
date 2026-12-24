@@ -1,12 +1,34 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
+        "oauth2Base": {
+            "title": "OAuth2Base",
+            "type": "object",
+            "x-appwrite": {
+                "abstract": true
+            },
+            "properties": {
+                "$id": {
+                    "description": "OAuth2 provider ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "enabled": {
+                    "description": "OAuth2 provider is active and can be used to create sessions.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                }
+            },
+            "required": ["$id", "enabled"]
+        },
         "oAuth2Github": {
             "title": "OAuth2GitHub",
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -46,7 +68,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -86,7 +108,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -114,7 +136,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -142,7 +164,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -170,7 +192,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -198,7 +220,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -226,7 +248,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -254,7 +276,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -282,7 +304,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -339,7 +361,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -367,7 +389,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -407,7 +429,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -435,7 +457,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -463,7 +485,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -491,7 +513,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -519,7 +541,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -547,7 +569,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -577,7 +599,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -605,7 +627,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -633,7 +655,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -661,7 +683,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -689,7 +711,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -729,7 +751,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -757,7 +779,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -785,7 +807,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -813,7 +835,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -841,7 +863,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -869,7 +891,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -897,7 +919,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -925,7 +947,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -953,7 +975,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -987,7 +1009,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1015,7 +1037,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1043,7 +1065,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1071,7 +1093,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1099,7 +1121,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1127,7 +1149,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1155,7 +1177,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1183,7 +1205,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1211,7 +1233,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1239,7 +1261,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1267,7 +1289,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1295,7 +1317,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1323,7 +1345,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1351,7 +1373,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1379,7 +1401,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1407,7 +1429,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1435,7 +1457,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1469,7 +1491,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1497,7 +1519,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1533,7 +1555,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1579,7 +1601,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1613,7 +1635,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1653,7 +1675,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1725,7 +1747,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1777,7 +1799,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1805,7 +1827,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1833,7 +1855,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1894,7 +1916,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1940,7 +1962,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1968,7 +1990,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -1996,7 +2018,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -2024,7 +2046,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {
@@ -2064,7 +2086,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/oauth2Base"
+                    "$ref": "#/$defs/oauth2Base"
                 }
             ],
             "properties": {

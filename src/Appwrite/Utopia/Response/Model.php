@@ -44,6 +44,8 @@ class Model
     private static ?array $schemas = null;
 
     /**
+     * Schemas marked `abstract`: only extended, never a response model.
+     *
      * @var array<string, array<string, mixed>>
      */
     private static array $bases = [];
@@ -269,24 +271,14 @@ class Model
             self::allSchemas();
         }
 
-        $basesFile = $directory . '/bases.json';
-        if (\is_file($basesFile)) {
-            self::loadFile($basesFile, base: true);
-        }
-
         $files = \glob($directory . '/*.json') ?: [];
         \sort($files);
         foreach ($files as $file) {
-            $name = \basename($file);
-            if ($name === 'bases.json') {
-                continue;
-            }
-
             self::loadFile($file);
         }
     }
 
-    public static function loadFile(string $path, bool $base = false): void
+    public static function loadFile(string $path): void
     {
         if (self::$schemas === null) {
             self::allSchemas();
@@ -296,7 +288,7 @@ class Model
         $raw = \json_decode((string) \file_get_contents($path), false, 512, JSON_THROW_ON_ERROR);
         foreach (\get_object_vars($raw->{'$defs'}) as $type => $def) {
             $entry = self::decodeDefinition($def);
-            if ($base) {
+            if ($def->{'x-appwrite'}->abstract ?? false) {
                 self::$bases[$type] = $entry;
             } else {
                 self::$schemas[$type] = $entry;

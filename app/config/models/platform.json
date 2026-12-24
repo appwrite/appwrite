@@ -1547,12 +1547,56 @@
             },
             "required": ["total", "providers"]
         },
+        "platformBase": {
+            "title": "PlatformBase",
+            "type": "object",
+            "x-appwrite": {
+                "abstract": true
+            },
+            "properties": {
+                "$id": {
+                    "description": "Platform ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Platform creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Platform update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Platform name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Web App"]
+                },
+                "type": {
+                    "description": "Platform type. Possible values are: windows, apple, android, linux, web.",
+                    "type": "string",
+                    "enum": ["windows", "apple", "android", "linux", "web"],
+                    "title": "PlatformType",
+                    "default": "",
+                    "examples": ["web"]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "type"]
+        },
         "platformWeb": {
             "title": "Platform Web",
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/platformBase"
+                    "$ref": "#/$defs/platformBase"
                 }
             ],
             "properties": {
@@ -1597,7 +1641,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/platformBase"
+                    "$ref": "#/$defs/platformBase"
                 }
             ],
             "properties": {
@@ -1618,7 +1662,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/platformBase"
+                    "$ref": "#/$defs/platformBase"
                 }
             ],
             "properties": {
@@ -1648,7 +1692,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/platformBase"
+                    "$ref": "#/$defs/platformBase"
                 }
             ],
             "properties": {
@@ -1669,7 +1713,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/platformBase"
+                    "$ref": "#/$defs/platformBase"
                 }
             ],
             "properties": {

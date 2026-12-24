@@ -83,12 +83,28 @@
             },
             "required": ["total", "policies"]
         },
+        "policyBase": {
+            "title": "PolicyBase",
+            "type": "object",
+            "x-appwrite": {
+                "abstract": true
+            },
+            "properties": {
+                "$id": {
+                    "description": "Policy ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["password-dictionary"]
+                }
+            },
+            "required": ["$id"]
+        },
         "policyPasswordDictionary": {
             "title": "Policy Password Dictionary",
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -120,7 +136,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -141,7 +157,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -186,7 +202,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -218,7 +234,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -251,7 +267,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -278,7 +294,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -299,7 +315,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -320,7 +336,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -341,7 +357,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -362,7 +378,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -383,7 +399,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -434,7 +450,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -473,7 +489,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -505,7 +521,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -526,7 +542,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -547,7 +563,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -568,7 +584,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -589,7 +605,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {
@@ -610,7 +626,7 @@
             "type": "object",
             "allOf": [
                 {
-                    "$ref": "bases.json#/$defs/policyBase"
+                    "$ref": "#/$defs/policyBase"
                 }
             ],
             "properties": {

@@ -26,12 +26,13 @@ final class ModelTest extends TestCase
 
     public function testChildSchemaInheritsAndOverridesParentRules(): void
     {
-        $this->load('bases.json', <<<'JSON'
+        $this->load('models.json', <<<'JSON'
             {
                 "$defs": {
                     "testBase": {
                         "title": "Base",
                         "type": "object",
+                        "x-appwrite": {"abstract": true},
                         "properties": {
                             "$id": {"type": "string", "description": "Base ID."},
                             "enabled": {"type": "boolean", "description": "Base flag.", "default": false},
@@ -39,17 +40,11 @@ final class ModelTest extends TestCase
                             "region": {"enum": ["fra", "nyc"]}
                         },
                         "required": ["$id", "enabled"]
-                    }
-                }
-            }
-            JSON);
-        $this->load('children.json', <<<'JSON'
-            {
-                "$defs": {
+                    },
                     "testChild": {
                         "title": "Child",
                         "type": "object",
-                        "allOf": [{"$ref": "bases.json#/$defs/testBase"}],
+                        "allOf": [{"$ref": "#/$defs/testBase"}],
                         "properties": {
                             "enabled": {"type": ["boolean", "null"], "description": "Child flag.", "default": true},
                             "secret": {"type": "string", "description": "Child secret."},
