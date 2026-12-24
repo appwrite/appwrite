@@ -2484,10 +2484,12 @@ trait MessagingBase
             $this->assertSame(Exception::SUBSCRIBER_NOT_FOUND, $response['body']['type']);
         }
 
-        $response = $this->client->call(Client::METHOD_GET, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], $headers);
+        // Topic IDs ignore case, so another spelling is the same topic
+        $subscriberPath = '/messaging/topics/' . \strtoupper($topics['public']['$id']) . '/subscribers/' . $subscriber['body']['$id'];
+        $response = $this->client->call(Client::METHOD_GET, $subscriberPath, $headers);
         $this->assertSame(200, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/messaging/topics/' . $topics['public']['$id'] . '/subscribers/' . $subscriber['body']['$id'], \array_merge([
+        $response = $this->client->call(Client::METHOD_DELETE, $subscriberPath, \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
