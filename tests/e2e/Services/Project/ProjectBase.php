@@ -6524,7 +6524,9 @@ trait ProjectBase
     protected function clientWithoutHandover(): Client
     {
         $client = clone $this->client;
-        if (System::getEnv('_APP_E2E_RUST_ENDPOINT', '') !== '') {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust !== '') {
+            $client->setEndpoint($rust);
             $client->addHeader('x-appwrite-fallback', '1');
         }
 
