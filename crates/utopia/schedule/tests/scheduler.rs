@@ -785,7 +785,7 @@ async fn a_claim_store_timing_out_for_longer_than_a_lease_ends_the_loop() {
     let telemetry = MemoryTelemetry::new();
     let table = Table::new(rows([("minutely", cron("* * * * *"))]));
     let store = Slow::new(usize::MAX);
-    let options = Options { token: Some("leader".into()), lease: Some(secs(120)), ..options(60, 0) };
+    let options = Options { token: Some("leader".into()), lease: Some(secs(150)), ..options(60, 0) };
     let mut scheduler =
         Scheduler::new(table.clone(), store.clone(), clock.clone(), options).unwrap().with_telemetry(&telemetry);
 

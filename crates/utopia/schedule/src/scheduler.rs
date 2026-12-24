@@ -717,8 +717,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         mut stop: Pin<&mut impl Future<Output = ()>>,
     ) -> Result<(), Error> {
         let mut pause = Duration::ZERO;
-        // Time spent waiting between retries, so a wall clock that steps cannot stretch the limit.
-        let mut outage = Duration::ZERO;
+        // How long the store has been failing, from its first error on: the pauses and the turns
+        // since, so neither a stepping wall clock nor a slow command stretches the limit.
+        let mut outage: Option<Duration> = None;
         loop {
             // Stopping wins over a pause that has also run out.
             tokio::select! {
@@ -727,10 +728,11 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 () = self.clock.sleep(pause) => {}
             }
 
+            let started = Instant::now();
             match self.turn(handler).await {
-                Ok(true) => outage = Duration::ZERO,
+                Ok(true) => outage = None,
                 Ok(false) => {
-                    outage = Duration::ZERO;
+                    outage = None;
                     pause = self.tick;
                     continue;
                 }
@@ -747,10 +749,11 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 {
                     self.metrics.error("store");
                     self.clear_pending();
-                    if outage > self.lease {
+                    let failing = outage.map_or(Duration::ZERO, |outage| outage + pause + started.elapsed());
+                    if failing > self.lease {
                         return Err(Error::Redis(error));
                     }
-                    outage = outage.saturating_add(self.tick);
+                    outage = Some(failing);
                     pause = self.tick;
                     continue;
                 }
