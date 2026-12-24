@@ -61,6 +61,27 @@
             },
             "required": ["$id", "name", "description", "$createdAt", "$updatedAt", "enabled", "type"]
         },
+        "databaseList": {
+            "title": "Databases List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of databases that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "databases": {
+                    "description": "List of databases.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/database"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "databases"]
+        },
         "embedding": {
             "title": "Embedding",
             "type": "object",
@@ -96,6 +117,27 @@
                 }
             },
             "required": ["model", "dimension", "embedding", "error"]
+        },
+        "embeddingList": {
+            "title": "Embedding list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of embeddings that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "embeddings": {
+                    "description": "List of embeddings.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/embedding"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "embeddings"]
         },
         "collection": {
             "title": "Collection",
@@ -168,58 +210,58 @@
                     "items": {
                         "anyOf": [
                             {
-                                "$ref": "attributes.json#/$defs/attributeBoolean"
+                                "$ref": "#/$defs/attributeBoolean"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeBigint"
+                                "$ref": "#/$defs/attributeBigint"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeInteger"
+                                "$ref": "#/$defs/attributeInteger"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeFloat"
+                                "$ref": "#/$defs/attributeFloat"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeEmail"
+                                "$ref": "#/$defs/attributeEmail"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeEnum"
+                                "$ref": "#/$defs/attributeEnum"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeUrl"
+                                "$ref": "#/$defs/attributeUrl"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeIp"
+                                "$ref": "#/$defs/attributeIp"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeDatetime"
+                                "$ref": "#/$defs/attributeDatetime"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeRelationship"
+                                "$ref": "#/$defs/attributeRelationship"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributePoint"
+                                "$ref": "#/$defs/attributePoint"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeLine"
+                                "$ref": "#/$defs/attributeLine"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributePolygon"
+                                "$ref": "#/$defs/attributePolygon"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeVarchar"
+                                "$ref": "#/$defs/attributeVarchar"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeText"
+                                "$ref": "#/$defs/attributeText"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeMediumtext"
+                                "$ref": "#/$defs/attributeMediumtext"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeLongtext"
+                                "$ref": "#/$defs/attributeLongtext"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeString"
+                                "$ref": "#/$defs/attributeString"
                             }
                         ]
                     },
@@ -263,6 +305,824 @@
                 "bytesMax",
                 "bytesUsed"
             ]
+        },
+        "collectionList": {
+            "title": "Collections List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of collections that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "collections": {
+                    "description": "List of collections.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/collection"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "collections"]
+        },
+        "attribute": {
+            "title": "Attribute",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["fullName"]
+                },
+                "description": {
+                    "description": "Optional description for the attribute.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Name shown on the public profile."]
+                },
+                "type": {
+                    "description": "Attribute type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "status": {
+                    "description": "Attribute status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                    "type": "string",
+                    "enum": ["available", "processing", "deleting", "stuck", "failed"],
+                    "title": "AttributeStatus",
+                    "default": "",
+                    "examples": ["available"]
+                },
+                "error": {
+                    "description": "Error message. Displays error generated on failure of creating or deleting an attribute.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "required": {
+                    "description": "Is attribute required?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "array": {
+                    "description": "Is attribute an array?",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "$createdAt": {
+                    "description": "Attribute creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Attribute update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["key", "description", "type", "status", "error", "required", "$createdAt", "$updatedAt"]
+        },
+        "attributeList": {
+            "title": "Attributes List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of attributes in the given collection.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "attributes": {
+                    "description": "List of attributes.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/attributeBoolean"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeBigint"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeInteger"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeFloat"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeEnum"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeUrl"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeIp"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeDatetime"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeRelationship"
+                            },
+                            {
+                                "$ref": "#/$defs/attributePoint"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeLine"
+                            },
+                            {
+                                "$ref": "#/$defs/attributePolygon"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeVarchar"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeText"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeMediumtext"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeLongtext"
+                            },
+                            {
+                                "$ref": "#/$defs/attributeString"
+                            }
+                        ]
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "attributes"]
+        },
+        "attributeString": {
+            "title": "AttributeString",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Attribute size.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this attribute is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["size"]
+        },
+        "attributeInteger": {
+            "title": "AttributeInteger",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["count"]
+                },
+                "type": {
+                    "description": "Attribute type.",
+                    "type": "string",
+                    "const": "integer",
+                    "default": "",
+                    "examples": ["integer"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [1]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [10]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "attributeBigint": {
+            "title": "AttributeBigInt",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["count"]
+                },
+                "type": {
+                    "description": "Attribute type.",
+                    "type": "string",
+                    "const": "bigint",
+                    "default": "",
+                    "examples": ["bigint"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [1]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "attributeFloat": {
+            "title": "AttributeFloat",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["percentageCompleted"]
+                },
+                "type": {
+                    "description": "Attribute type.",
+                    "type": "string",
+                    "const": "double",
+                    "default": "",
+                    "examples": ["double"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [1.5]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [10.5]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [2.5]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "attributeBoolean": {
+            "title": "AttributeBoolean",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["isEnabled"]
+                },
+                "type": {
+                    "description": "Attribute type.",
+                    "type": "string",
+                    "const": "boolean",
+                    "default": "",
+                    "examples": ["boolean"]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "attributeEmail": {
+            "title": "AttributeEmail",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["userEmail"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "email",
+                    "default": "email",
+                    "examples": ["email"]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default@example.com"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "attributeEnum": {
+            "title": "AttributeEnum",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["status"]
+                },
+                "elements": {
+                    "description": "Array of elements in enumerated type.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": null,
+                    "examples": ["element"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "enum",
+                    "default": "enum",
+                    "examples": ["enum"]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["element"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "elements", "format"]
+        },
+        "attributeIp": {
+            "title": "AttributeIP",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ipAddress"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "ip",
+                    "default": "ip",
+                    "examples": ["ip"]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["192.0.2.0"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "attributeUrl": {
+            "title": "AttributeURL",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["githubUrl"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "url",
+                    "default": "url",
+                    "examples": ["url"]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["http://example.com"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "attributeDatetime": {
+            "title": "AttributeDatetime",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Attribute Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["birthDay"]
+                },
+                "type": {
+                    "description": "Attribute type.",
+                    "type": "string",
+                    "const": "datetime",
+                    "default": "",
+                    "examples": ["datetime"]
+                },
+                "format": {
+                    "description": "ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "datetime",
+                    "examples": ["datetime"]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Only null is optional",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["key", "type", "format"]
+        },
+        "attributeRelationship": {
+            "title": "AttributeRelationship",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "relatedCollection": {
+                    "description": "The ID of the related collection.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["collection"]
+                },
+                "relationType": {
+                    "description": "The type of the relationship.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["oneToOne|oneToMany|manyToOne|manyToMany"]
+                },
+                "twoWay": {
+                    "description": "Is the relationship two-way?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "twoWayKey": {
+                    "description": "The key of the two-way relationship.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "onDelete": {
+                    "description": "How deleting the parent document will propagate to child documents.",
+                    "type": "string",
+                    "default": "restrict",
+                    "examples": ["restrict|cascade|setNull"]
+                },
+                "side": {
+                    "description": "Whether this is the parent or child side of the relationship",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["parent|child"]
+                },
+                "type": {
+                    "const": "relationship"
+                }
+            },
+            "required": ["relatedCollection", "relationType", "twoWay", "twoWayKey", "onDelete", "side"]
+        },
+        "attributePoint": {
+            "title": "AttributePoint",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [0, 0]
+                    ]
+                },
+                "type": {
+                    "const": "point"
+                }
+            }
+        },
+        "attributeLine": {
+            "title": "AttributeLine",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [
+                            [0, 0],
+                            [1, 1]
+                        ]
+                    ]
+                },
+                "type": {
+                    "const": "linestring"
+                }
+            }
+        },
+        "attributePolygon": {
+            "title": "AttributePolygon",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [
+                            [
+                                [0, 0],
+                                [0, 10]
+                            ],
+                            [
+                                [10, 10],
+                                [0, 0]
+                            ]
+                        ]
+                    ]
+                },
+                "type": {
+                    "const": "polygon"
+                }
+            }
+        },
+        "attributeVarchar": {
+            "title": "AttributeVarchar",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Attribute size.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this attribute is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "varchar"
+                }
+            },
+            "required": ["size"]
+        },
+        "attributeText": {
+            "title": "AttributeText",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this attribute is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "text"
+                }
+            }
+        },
+        "attributeMediumtext": {
+            "title": "AttributeMediumtext",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this attribute is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "mediumtext"
+                }
+            }
+        },
+        "attributeLongtext": {
+            "title": "AttributeLongtext",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for attribute when not provided. Cannot be set when attribute is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this attribute is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "longtext"
+                }
+            }
+        },
+        "attributeObject": {
+            "title": "AttributeObject",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "type": {
+                    "const": "object"
+                }
+            }
+        },
+        "attributeVector": {
+            "title": "AttributeVector",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/attribute"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Vector dimensions.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1536]
+                },
+                "type": {
+                    "const": "vector"
+                }
+            },
+            "required": ["size"]
         },
         "vectorsdbCollection": {
             "title": "VectorsDB Collection",
@@ -335,10 +1195,10 @@
                     "items": {
                         "anyOf": [
                             {
-                                "$ref": "attributes.json#/$defs/attributeObject"
+                                "$ref": "#/$defs/attributeObject"
                             },
                             {
-                                "$ref": "attributes.json#/$defs/attributeVector"
+                                "$ref": "#/$defs/attributeVector"
                             }
                         ]
                     },
@@ -389,6 +1249,27 @@
                 "bytesUsed",
                 "dimension"
             ]
+        },
+        "vectorsdbCollectionList": {
+            "title": "VectorsDB Collections List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of collections that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "collections": {
+                    "description": "List of collections.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/vectorsdbCollection"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "collections"]
         },
         "table": {
             "title": "Table",
@@ -461,58 +1342,58 @@
                     "items": {
                         "anyOf": [
                             {
-                                "$ref": "columns.json#/$defs/columnBoolean"
+                                "$ref": "#/$defs/columnBoolean"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnBigint"
+                                "$ref": "#/$defs/columnBigint"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnInteger"
+                                "$ref": "#/$defs/columnInteger"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnFloat"
+                                "$ref": "#/$defs/columnFloat"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnEmail"
+                                "$ref": "#/$defs/columnEmail"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnEnum"
+                                "$ref": "#/$defs/columnEnum"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnUrl"
+                                "$ref": "#/$defs/columnUrl"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnIp"
+                                "$ref": "#/$defs/columnIp"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnDatetime"
+                                "$ref": "#/$defs/columnDatetime"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnRelationship"
+                                "$ref": "#/$defs/columnRelationship"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnPoint"
+                                "$ref": "#/$defs/columnPoint"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnLine"
+                                "$ref": "#/$defs/columnLine"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnPolygon"
+                                "$ref": "#/$defs/columnPolygon"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnVarchar"
+                                "$ref": "#/$defs/columnVarchar"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnText"
+                                "$ref": "#/$defs/columnText"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnMediumtext"
+                                "$ref": "#/$defs/columnMediumtext"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnLongtext"
+                                "$ref": "#/$defs/columnLongtext"
                             },
                             {
-                                "$ref": "columns.json#/$defs/columnString"
+                                "$ref": "#/$defs/columnString"
                             }
                         ]
                     },
@@ -523,7 +1404,7 @@
                     "description": "Table indexes.",
                     "type": "array",
                     "items": {
-                        "$ref": "platform.json#/$defs/columnIndex"
+                        "$ref": "#/$defs/columnIndex"
                     },
                     "default": [],
                     "examples": [{}]
@@ -556,6 +1437,789 @@
                 "bytesMax",
                 "bytesUsed"
             ]
+        },
+        "tableList": {
+            "title": "Tables List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of tables that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "tables": {
+                    "description": "List of tables.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/table"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "tables"]
+        },
+        "column": {
+            "title": "Column",
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["fullName"]
+                },
+                "description": {
+                    "description": "Optional description for the column.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Name shown on the public profile."]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "status": {
+                    "description": "Column status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                    "type": "string",
+                    "enum": ["available", "processing", "deleting", "stuck", "failed"],
+                    "title": "ColumnStatus",
+                    "default": "",
+                    "examples": ["available"]
+                },
+                "error": {
+                    "description": "Error message. Displays error generated on failure of creating or deleting an column.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "required": {
+                    "description": "Is column required?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "array": {
+                    "description": "Is column an array?",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "$createdAt": {
+                    "description": "Column creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Column update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["key", "description", "type", "status", "error", "required", "$createdAt", "$updatedAt"]
+        },
+        "columnList": {
+            "title": "Columns List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of columns in the given table.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "columns": {
+                    "description": "List of columns.",
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/columnBoolean"
+                            },
+                            {
+                                "$ref": "#/$defs/columnBigint"
+                            },
+                            {
+                                "$ref": "#/$defs/columnInteger"
+                            },
+                            {
+                                "$ref": "#/$defs/columnFloat"
+                            },
+                            {
+                                "$ref": "#/$defs/columnEmail"
+                            },
+                            {
+                                "$ref": "#/$defs/columnEnum"
+                            },
+                            {
+                                "$ref": "#/$defs/columnUrl"
+                            },
+                            {
+                                "$ref": "#/$defs/columnIp"
+                            },
+                            {
+                                "$ref": "#/$defs/columnDatetime"
+                            },
+                            {
+                                "$ref": "#/$defs/columnRelationship"
+                            },
+                            {
+                                "$ref": "#/$defs/columnPoint"
+                            },
+                            {
+                                "$ref": "#/$defs/columnLine"
+                            },
+                            {
+                                "$ref": "#/$defs/columnPolygon"
+                            },
+                            {
+                                "$ref": "#/$defs/columnVarchar"
+                            },
+                            {
+                                "$ref": "#/$defs/columnText"
+                            },
+                            {
+                                "$ref": "#/$defs/columnMediumtext"
+                            },
+                            {
+                                "$ref": "#/$defs/columnLongtext"
+                            },
+                            {
+                                "$ref": "#/$defs/columnString"
+                            }
+                        ]
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "columns"]
+        },
+        "columnString": {
+            "title": "ColumnString",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Column size.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["size"]
+        },
+        "columnInteger": {
+            "title": "ColumnInteger",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["count"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "integer",
+                    "default": "",
+                    "examples": ["integer"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [1]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["integer", "null"],
+                    "default": null,
+                    "examples": [10]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnBigint": {
+            "title": "ColumnBigInt",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["count"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "bigint",
+                    "default": "",
+                    "examples": ["bigint"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [1]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["integer", "null"],
+                    "format": "int64",
+                    "default": null,
+                    "examples": [10]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnFloat": {
+            "title": "ColumnFloat",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["percentageCompleted"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "double",
+                    "default": "",
+                    "examples": ["double"]
+                },
+                "min": {
+                    "description": "Minimum value to enforce for new documents.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [1.5]
+                },
+                "max": {
+                    "description": "Maximum value to enforce for new documents.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [10.5]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["number", "null"],
+                    "default": null,
+                    "examples": [2.5]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnBoolean": {
+            "title": "ColumnBoolean",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["isEnabled"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "boolean",
+                    "default": "",
+                    "examples": ["boolean"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["boolean", "null"],
+                    "default": null,
+                    "examples": [false]
+                }
+            },
+            "required": ["key", "type"]
+        },
+        "columnEmail": {
+            "title": "ColumnEmail",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["userEmail"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "email",
+                    "default": "email",
+                    "examples": ["email"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default@example.com"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "columnEnum": {
+            "title": "ColumnEnum",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["status"]
+                },
+                "elements": {
+                    "description": "Array of elements in enumerated type.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": null,
+                    "examples": ["element"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "enum",
+                    "default": "enum",
+                    "examples": ["enum"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["element"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "elements", "format"]
+        },
+        "columnIp": {
+            "title": "ColumnIP",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ipAddress"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "ip",
+                    "default": "ip",
+                    "examples": ["ip"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["192.0.2.0"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "columnUrl": {
+            "title": "ColumnURL",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["githubUrl"]
+                },
+                "format": {
+                    "description": "String format.",
+                    "type": "string",
+                    "const": "url",
+                    "default": "url",
+                    "examples": ["url"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["https://example.com"]
+                },
+                "type": {
+                    "const": "string"
+                }
+            },
+            "required": ["key", "format"]
+        },
+        "columnDatetime": {
+            "title": "ColumnDatetime",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "key": {
+                    "description": "Column Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["birthDay"]
+                },
+                "type": {
+                    "description": "Column type.",
+                    "type": "string",
+                    "const": "datetime",
+                    "default": "",
+                    "examples": ["datetime"]
+                },
+                "format": {
+                    "description": "ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "datetime",
+                    "examples": ["datetime"]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Only null is optional",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": ["key", "type", "format"]
+        },
+        "columnRelationship": {
+            "title": "ColumnRelationship",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "relatedTable": {
+                    "description": "The ID of the related table.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["table"]
+                },
+                "relationType": {
+                    "description": "The type of the relationship.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["oneToOne|oneToMany|manyToOne|manyToMany"]
+                },
+                "twoWay": {
+                    "description": "Is the relationship two-way?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "twoWayKey": {
+                    "description": "The key of the two-way relationship.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "onDelete": {
+                    "description": "How deleting the parent document will propagate to child documents.",
+                    "type": "string",
+                    "default": "restrict",
+                    "examples": ["restrict|cascade|setNull"]
+                },
+                "side": {
+                    "description": "Whether this is the parent or child side of the relationship",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["parent|child"]
+                },
+                "type": {
+                    "const": "relationship"
+                }
+            },
+            "required": ["relatedTable", "relationType", "twoWay", "twoWayKey", "onDelete", "side"]
+        },
+        "columnPoint": {
+            "title": "ColumnPoint",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [0, 0]
+                    ]
+                },
+                "type": {
+                    "const": "point"
+                }
+            }
+        },
+        "columnLine": {
+            "title": "ColumnLine",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [
+                            [0, 0],
+                            [1, 1]
+                        ]
+                    ]
+                },
+                "type": {
+                    "const": "linestring"
+                }
+            }
+        },
+        "columnPolygon": {
+            "title": "ColumnPolygon",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["array", "null"],
+                    "default": null,
+                    "examples": [
+                        [
+                            [
+                                [0, 0],
+                                [0, 10]
+                            ],
+                            [
+                                [10, 10],
+                                [0, 0]
+                            ]
+                        ]
+                    ]
+                },
+                "type": {
+                    "const": "polygon"
+                }
+            }
+        },
+        "columnVarchar": {
+            "title": "ColumnVarchar",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "size": {
+                    "description": "Column size.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "varchar"
+                }
+            },
+            "required": ["size"]
+        },
+        "columnText": {
+            "title": "ColumnText",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "text"
+                }
+            }
+        },
+        "columnMediumtext": {
+            "title": "ColumnMediumtext",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "mediumtext"
+                }
+            }
+        },
+        "columnLongtext": {
+            "title": "ColumnLongtext",
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/$defs/column"
+                }
+            ],
+            "properties": {
+                "default": {
+                    "description": "Default value for column when not provided. Cannot be set when column is required.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["default"]
+                },
+                "encrypt": {
+                    "description": "Defines whether this column is encrypted or not.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "type": {
+                    "const": "longtext"
+                }
+            }
         },
         "index": {
             "title": "Index",
@@ -653,6 +2317,132 @@
                 "lengths"
             ]
         },
+        "indexList": {
+            "title": "Indexes List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of indexes that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "indexes": {
+                    "description": "List of indexes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/index"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "indexes"]
+        },
+        "columnIndex": {
+            "title": "Index",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Index ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Index creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Index update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "key": {
+                    "description": "Index Key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["index1"]
+                },
+                "description": {
+                    "description": "Optional description for the index.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Speeds up lookups by email."]
+                },
+                "type": {
+                    "description": "Index type.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["primary"]
+                },
+                "status": {
+                    "description": "Index status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["available"]
+                },
+                "error": {
+                    "description": "Error message. Displays error generated on failure of creating or deleting an index.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["string"]
+                },
+                "columns": {
+                    "description": "Index columns.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "lengths": {
+                    "description": "Index columns length.",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "orders": {
+                    "description": "Index orders.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "key", "description", "type", "status", "error", "columns", "lengths"]
+        },
+        "columnIndexList": {
+            "title": "Column Indexes List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of indexes that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "indexes": {
+                    "description": "List of indexes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/columnIndex"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "indexes"]
+        },
         "row": {
             "title": "Row",
             "type": "object",
@@ -713,6 +2503,27 @@
             },
             "required": ["$id", "$sequence", "$tableId", "$databaseId", "$createdAt", "$updatedAt", "$permissions"],
             "additionalProperties": true
+        },
+        "rowList": {
+            "title": "Rows List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of rows that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "rows": {
+                    "description": "List of rows.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/row"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "rows"]
         },
         "document": {
             "title": "Document",
@@ -775,6 +2586,27 @@
             "required": ["$id", "$sequence", "$collectionId", "$databaseId", "$createdAt", "$updatedAt", "$permissions"],
             "additionalProperties": true
         },
+        "documentList": {
+            "title": "Documents List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of documents that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "documents": {
+                    "description": "List of documents.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/document"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "documents"]
+        },
         "transaction": {
             "title": "Transaction",
             "type": "object",
@@ -820,6 +2652,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "status", "operations", "expiresAt"]
+        },
+        "transactionList": {
+            "title": "Transaction List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of transactions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "transactions": {
+                    "description": "List of transactions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/transaction"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "transactions"]
         }
     }
 }

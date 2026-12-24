@@ -128,6 +128,27 @@
                 "compression"
             ]
         },
+        "fileList": {
+            "title": "Files List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of files that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "files": {
+                    "description": "List of files.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/file"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "files"]
+        },
         "bucket": {
             "title": "Bucket",
             "type": "object",
@@ -260,6 +281,27 @@
                 "totalSize"
             ]
         },
+        "bucketList": {
+            "title": "Buckets List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of buckets that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "buckets": {
+                    "description": "List of buckets.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/bucket"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "buckets"]
+        },
         "resourceToken": {
             "title": "ResourceToken",
             "type": "object",
@@ -314,6 +356,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "resourceId", "resourceType", "expire", "secret", "accessedAt"]
+        },
+        "resourceTokenList": {
+            "title": "Resource Tokens List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of tokens that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "tokens": {
+                    "description": "List of tokens.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/resourceToken"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "tokens"]
         }
     }
 }

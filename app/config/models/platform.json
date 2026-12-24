@@ -95,90 +95,6 @@
             },
             "required": ["message", "code", "type", "version", "file", "line", "trace"]
         },
-        "columnIndex": {
-            "title": "Index",
-            "type": "object",
-            "properties": {
-                "$id": {
-                    "description": "Index ID.",
-                    "type": "string",
-                    "default": "",
-                    "examples": ["5e5ea5c16897e"]
-                },
-                "$createdAt": {
-                    "description": "Index creation date in ISO 8601 format.",
-                    "type": "string",
-                    "format": "date-time",
-                    "default": "",
-                    "examples": ["2020-10-15T06:38:00.000+00:00"]
-                },
-                "$updatedAt": {
-                    "description": "Index update date in ISO 8601 format.",
-                    "type": "string",
-                    "format": "date-time",
-                    "default": "",
-                    "examples": ["2020-10-15T06:38:00.000+00:00"]
-                },
-                "key": {
-                    "description": "Index Key.",
-                    "type": "string",
-                    "default": "",
-                    "examples": ["index1"]
-                },
-                "description": {
-                    "description": "Optional description for the index.",
-                    "type": "string",
-                    "default": "",
-                    "examples": ["Speeds up lookups by email."]
-                },
-                "type": {
-                    "description": "Index type.",
-                    "type": "string",
-                    "default": "",
-                    "examples": ["primary"]
-                },
-                "status": {
-                    "description": "Index status. Possible values: `available`, `processing`, `deleting`, `stuck`, or `failed`",
-                    "type": "string",
-                    "default": "",
-                    "examples": ["available"]
-                },
-                "error": {
-                    "description": "Error message. Displays error generated on failure of creating or deleting an index.",
-                    "type": "string",
-                    "default": "",
-                    "examples": ["string"]
-                },
-                "columns": {
-                    "description": "Index columns.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "default": [],
-                    "examples": [[]]
-                },
-                "lengths": {
-                    "description": "Index columns length.",
-                    "type": "array",
-                    "items": {
-                        "type": "integer"
-                    },
-                    "default": [],
-                    "examples": [[]]
-                },
-                "orders": {
-                    "description": "Index orders.",
-                    "type": ["array", "null"],
-                    "items": {
-                        "type": "string"
-                    },
-                    "default": [],
-                    "examples": [[]]
-                }
-            },
-            "required": ["$id", "$createdAt", "$updatedAt", "key", "description", "type", "status", "error", "columns", "lengths"]
-        },
         "presence": {
             "title": "Presence",
             "type": "object",
@@ -251,6 +167,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "$permissions", "userId", "source"]
+        },
+        "presenceList": {
+            "title": "Presences List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of presences that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "presences": {
+                    "description": "List of presences.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/presence"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "presences"]
         },
         "log": {
             "title": "Log",
@@ -415,6 +352,27 @@
                 "countryName"
             ]
         },
+        "logList": {
+            "title": "Logs List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of logs that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "logs": {
+                    "description": "List of logs.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/log"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "logs"]
+        },
         "locale": {
             "title": "Locale",
             "type": "object",
@@ -483,6 +441,27 @@
             },
             "required": ["code", "name"]
         },
+        "localeCodeList": {
+            "title": "Locale codes list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of localeCodes that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "localeCodes": {
+                    "description": "List of localeCodes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/localeCode"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "localeCodes"]
+        },
         "functionFramework": {
             "title": "Function Framework",
             "type": "object",
@@ -522,6 +501,27 @@
                 }
             },
             "required": ["key", "name", "runtimes", "entrypoint", "installCommand"]
+        },
+        "functionFrameworkList": {
+            "title": "Function Frameworks List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of frameworks that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "frameworks": {
+                    "description": "List of frameworks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/functionFramework"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "frameworks"]
         },
         "project": {
             "title": "Project",
@@ -760,6 +760,27 @@
                 "wafEnabled"
             ]
         },
+        "projectList": {
+            "title": "Projects List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of projects that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "projects": {
+                    "description": "List of projects.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/project"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "projects"]
+        },
         "projectAuthMethod": {
             "title": "ProjectAuthMethod",
             "type": "object",
@@ -967,6 +988,27 @@
                 "attempts"
             ]
         },
+        "webhookList": {
+            "title": "Webhooks List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of webhooks that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "webhooks": {
+                    "description": "List of webhooks.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/webhook"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "webhooks"]
+        },
         "escalationStep": {
             "title": "Escalation Step",
             "type": "object",
@@ -1091,6 +1133,27 @@
                 "sdks"
             ]
         },
+        "keyList": {
+            "title": "API Keys List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of keys that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "keys": {
+                    "description": "List of keys.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/key"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "keys"]
+        },
         "transfer": {
             "title": "Transfer",
             "type": "object",
@@ -1207,6 +1270,27 @@
                 "expire",
                 "secret"
             ]
+        },
+        "transferList": {
+            "title": "Transfers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of transfers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "transfers": {
+                    "description": "List of transfers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/transfer"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "transfers"]
         },
         "ephemeralKey": {
             "title": "Ephemeral Key",
@@ -1329,6 +1413,27 @@
                 }
             },
             "required": ["number", "otp", "$createdAt", "$updatedAt"]
+        },
+        "mockNumberList": {
+            "title": "Mock Numbers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of mockNumbers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "mockNumbers": {
+                    "description": "List of mockNumbers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/mockNumber"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "mockNumbers"]
         },
         "oAuth2ProviderList": {
             "title": "OAuth2 Providers List",
@@ -1785,6 +1890,27 @@
             },
             "required": ["name", "code"]
         },
+        "countryList": {
+            "title": "Countries List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of countries that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "countries": {
+                    "description": "List of countries.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/country"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "countries"]
+        },
         "continent": {
             "title": "Continent",
             "type": "object",
@@ -1803,6 +1929,27 @@
                 }
             },
             "required": ["name", "code"]
+        },
+        "continentList": {
+            "title": "Continents List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of continents that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "continents": {
+                    "description": "List of continents.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/continent"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "continents"]
         },
         "language": {
             "title": "Language",
@@ -1828,6 +1975,27 @@
                 }
             },
             "required": ["name", "code", "nativeName"]
+        },
+        "languageList": {
+            "title": "Languages List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of languages that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "languages": {
+                    "description": "List of languages.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/language"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "languages"]
         },
         "currency": {
             "title": "Currency",
@@ -1878,6 +2046,27 @@
             },
             "required": ["symbol", "name", "symbolNative", "decimalDigits", "rounding", "code", "namePlural"]
         },
+        "currencyList": {
+            "title": "Currencies List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of currencies that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "currencies": {
+                    "description": "List of currencies.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/currency"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "currencies"]
+        },
         "phone": {
             "title": "Phone",
             "type": "object",
@@ -1902,6 +2091,27 @@
                 }
             },
             "required": ["code", "countryCode", "countryName"]
+        },
+        "phoneList": {
+            "title": "Phones List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of phones that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "phones": {
+                    "description": "List of phones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/phone"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "phones"]
         },
         "healthAntivirus": {
             "title": "Health Antivirus",
@@ -1962,6 +2172,27 @@
                 }
             },
             "required": ["name", "ping", "status"]
+        },
+        "healthStatusList": {
+            "title": "Status List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of statuses that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "statuses": {
+                    "description": "List of statuses.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/healthStatus"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "statuses"]
         },
         "healthCertificate": {
             "title": "Health Certificate",
@@ -2061,6 +2292,30 @@
                 }
             },
             "required": ["value", "date"]
+        },
+        "metricList": {
+            "title": "Metric List",
+            "type": "object",
+            "x-appwrite": {
+                "public": false
+            },
+            "properties": {
+                "total": {
+                    "description": "Total number of metrics that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "metrics": {
+                    "description": "List of metrics.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/metric"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "metrics"]
         },
         "metricBreakdown": {
             "title": "Metric Breakdown",
@@ -2877,6 +3132,27 @@
             },
             "required": ["templateId", "locale", "message", "senderName", "senderEmail", "replyToEmail", "replyToName", "subject"]
         },
+        "emailTemplateList": {
+            "title": "Email Templates List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of templates that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "templates": {
+                    "description": "List of templates.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/emailTemplate"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "templates"]
+        },
         "consoleVariables": {
             "title": "Console Variables",
             "type": "object",
@@ -3450,6 +3726,27 @@
                 "options"
             ]
         },
+        "migrationList": {
+            "title": "Migrations List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of migrations that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "migrations": {
+                    "description": "List of migrations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/migration"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "migrations"]
+        },
         "migrationReport": {
             "title": "Migration Report",
             "type": "object",
@@ -3792,6 +4089,27 @@
             },
             "required": ["projectId", "displayName"]
         },
+        "firebaseProjectList": {
+            "title": "Migrations Firebase Projects List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of projects that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "projects": {
+                    "description": "List of projects.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/firebaseProject"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "projects"]
+        },
         "insight": {
             "title": "Insight",
             "type": "object",
@@ -3922,6 +4240,27 @@
                 "summary",
                 "ctas"
             ]
+        },
+        "insightList": {
+            "title": "Insights List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of insights that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "insights": {
+                    "description": "List of insights.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/insight"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "insights"]
         },
         "insightCTA": {
             "title": "InsightCTA",
@@ -4063,6 +4402,27 @@
                 "categories",
                 "insights"
             ]
+        },
+        "reportList": {
+            "title": "Reports List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of reports that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "reports": {
+                    "description": "List of reports.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/report"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "reports"]
         },
         "review": {
             "title": "Review",
@@ -4272,6 +4632,27 @@
                 "findings"
             ]
         },
+        "reviewList": {
+            "title": "Reviews List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of reviews that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "reviews": {
+                    "description": "List of reviews.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/review"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "reviews"]
+        },
         "reviewAuthor": {
             "title": "Review Author",
             "type": "object",
@@ -4365,6 +4746,27 @@
                 "lastReviewAt"
             ]
         },
+        "reviewAuthorList": {
+            "title": "Review Authors List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of authors that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "authors": {
+                    "description": "List of authors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewAuthor"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "authors"]
+        },
         "reviewCategory": {
             "title": "Review Category",
             "type": "object",
@@ -4395,6 +4797,27 @@
                 }
             },
             "required": ["category", "findings", "resolved", "dismissed"]
+        },
+        "reviewCategoryList": {
+            "title": "Review Categories List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of categories that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "categories": {
+                    "description": "List of categories.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewCategory"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "categories"]
         },
         "reviewDay": {
             "title": "Review Day",
@@ -4770,6 +5193,27 @@
             },
             "required": ["$id", "$createdAt", "type", "time", "data"]
         },
+        "reviewEventList": {
+            "title": "Review Events List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of events that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "events": {
+                    "description": "List of events.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewEvent"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "events"]
+        },
         "reviewFinding": {
             "title": "Review Finding",
             "type": "object",
@@ -4911,6 +5355,27 @@
             },
             "required": ["$id", "$createdAt", "repositoryId", "body", "author", "sourceUrl"]
         },
+        "reviewLearningList": {
+            "title": "Review Learnings List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of learnings that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "learnings": {
+                    "description": "List of learnings.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewLearning"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "learnings"]
+        },
         "reviewRepository": {
             "title": "Review Repository",
             "type": "object",
@@ -4957,6 +5422,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "installationId", "providerRepositoryId", "strength"]
+        },
+        "reviewRepositoryList": {
+            "title": "Review Repositories List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of repositories that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "repositories": {
+                    "description": "List of repositories.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/reviewRepository"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "repositories"]
         },
         "mock": {
             "title": "Mock",

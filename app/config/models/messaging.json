@@ -148,6 +148,27 @@
                 "body"
             ]
         },
+        "notificationList": {
+            "title": "Notifications List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of notifications that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "notifications": {
+                    "description": "List of notifications.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/notification"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "notifications"]
+        },
         "monitor": {
             "title": "Monitor",
             "type": "object",
@@ -314,6 +335,27 @@
                 "status",
                 "alertId"
             ]
+        },
+        "monitorList": {
+            "title": "Monitors List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of monitors that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "monitors": {
+                    "description": "List of monitors.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/monitor"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "monitors"]
         },
         "alert": {
             "title": "Alert",
@@ -562,6 +604,27 @@
                 "notifications"
             ]
         },
+        "alertList": {
+            "title": "Alerts List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of alerts that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "alerts": {
+                    "description": "List of alerts.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/alert"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "alerts"]
+        },
         "escalation": {
             "title": "Escalation",
             "type": "object",
@@ -609,6 +672,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "name", "steps", "repeat"]
+        },
+        "escalationList": {
+            "title": "Escalations List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of escalations that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "escalations": {
+                    "description": "List of escalations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/escalation"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "escalations"]
         },
         "provider": {
             "title": "Provider",
@@ -680,6 +764,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "name", "provider", "enabled", "type", "credentials"]
+        },
+        "providerList": {
+            "title": "Provider list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of providers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "providers": {
+                    "description": "List of providers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/provider"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "providers"]
         },
         "message": {
             "title": "Message",
@@ -810,6 +915,27 @@
                 "status"
             ]
         },
+        "messageList": {
+            "title": "Message list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of messages that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "messages": {
+                    "description": "List of messages.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/message"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "messages"]
+        },
         "topic": {
             "title": "Topic",
             "type": "object",
@@ -898,6 +1024,27 @@
                 "subscribe"
             ]
         },
+        "topicList": {
+            "title": "Topic list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of topics that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "topics": {
+                    "description": "List of topics.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/topic"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "topics"]
+        },
         "subscriber": {
             "title": "Subscriber",
             "type": "object",
@@ -972,6 +1119,27 @@
             },
             "required": ["$id", "$createdAt", "$updatedAt", "targetId", "target", "userId", "userName", "topicId", "providerType"]
         },
+        "subscriberList": {
+            "title": "Subscriber list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of subscribers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "subscribers": {
+                    "description": "List of subscribers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/subscriber"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "subscribers"]
+        },
         "target": {
             "title": "Target",
             "type": "object",
@@ -1034,6 +1202,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "name", "userId", "providerType", "identifier", "expired"]
+        },
+        "targetList": {
+            "title": "Target list",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of targets that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "targets": {
+                    "description": "List of targets.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/target"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "targets"]
         }
     }
 }

@@ -205,6 +205,27 @@
                 "renditions"
             ]
         },
+        "videoList": {
+            "title": "Videos List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of videos that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "videos": {
+                    "description": "List of videos.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/video"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "videos"]
+        },
         "videoCodec": {
             "title": "Video codec",
             "type": "object",
@@ -236,6 +257,27 @@
                 }
             },
             "required": ["$id", "name", "outputs"]
+        },
+        "videoCodecList": {
+            "title": "Video Codecs List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of codecs that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "codecs": {
+                    "description": "List of codecs.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoCodec"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "codecs"]
         },
         "videoProfile": {
             "title": "Video profile",
@@ -301,6 +343,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "name", "codec", "videoBitRate", "audioBitRate", "width", "height"]
+        },
+        "videoProfileList": {
+            "title": "Video Profiles List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of profiles that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "profiles": {
+                    "description": "List of profiles.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoProfile"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "profiles"]
         },
         "videoRendition": {
             "title": "Video rendition",
@@ -455,6 +518,27 @@
                 "size"
             ]
         },
+        "videoRenditionList": {
+            "title": "Video Renditions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of renditions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "renditions": {
+                    "description": "List of renditions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoRendition"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "renditions"]
+        },
         "videoCaption": {
             "title": "Video caption",
             "type": "object",
@@ -564,6 +648,27 @@
                 "error",
                 "size"
             ]
+        },
+        "videoCaptionList": {
+            "title": "Video Captions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of captions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "captions": {
+                    "description": "List of captions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/videoCaption"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "captions"]
         }
     }
 }

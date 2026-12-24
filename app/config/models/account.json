@@ -240,6 +240,27 @@
                 "accessedAt"
             ]
         },
+        "userList": {
+            "title": "Users List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of users that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "users": {
+                    "description": "List of users.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/user"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "users"]
+        },
         "algoMd5": {
             "title": "AlgoMD5",
             "type": "object",
@@ -830,6 +851,27 @@
                 "mfaUpdatedAt"
             ]
         },
+        "sessionList": {
+            "title": "Sessions List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of sessions that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "sessions": {
+                    "description": "List of sessions.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/session"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "sessions"]
+        },
         "device": {
             "title": "Device",
             "type": "object",
@@ -991,6 +1033,27 @@
                 "providerIdToken"
             ]
         },
+        "identityList": {
+            "title": "Identities List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of identities that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "identities": {
+                    "description": "List of identities.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/identity"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "identities"]
+        },
         "token": {
             "title": "Token",
             "type": "object",
@@ -1104,6 +1167,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs"]
+        },
+        "teamList": {
+            "title": "Teams List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of teams that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "teams": {
+                    "description": "List of teams.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/team"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "teams"]
         },
         "membership": {
             "title": "Membership",
@@ -1228,6 +1312,27 @@
                 "roles"
             ]
         },
+        "membershipList": {
+            "title": "Memberships List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of memberships that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "memberships": {
+                    "description": "List of memberships.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/membership"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "memberships"]
+        },
         "authProvider": {
             "title": "AuthProvider",
             "type": "object",
@@ -1263,6 +1368,30 @@
                 }
             },
             "required": ["key", "name", "appId", "secret", "enabled"]
+        },
+        "authProviderList": {
+            "title": "Auth Providers List",
+            "type": "object",
+            "x-appwrite": {
+                "public": false
+            },
+            "properties": {
+                "total": {
+                    "description": "Total number of platforms that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "platforms": {
+                    "description": "List of platforms.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/authProvider"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "platforms"]
         },
         "mfaChallenge": {
             "title": "MFA Challenge",
@@ -1613,6 +1742,27 @@
                 }
             },
             "required": ["$id", "$createdAt", "$updatedAt", "name", "accessedAt"]
+        },
+        "passkeyList": {
+            "title": "Passkeys List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of passkeys that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "passkeys": {
+                    "description": "List of passkeys.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/passkey"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "passkeys"]
         },
         "passkeyChallenge": {
             "title": "Passkey Challenge",
