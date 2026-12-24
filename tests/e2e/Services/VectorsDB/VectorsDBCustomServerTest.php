@@ -15,6 +15,7 @@ use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Query\Schema\IndexType;
+use Utopia\System\System;
 
 final class VectorsDBCustomServerTest extends Scope
 {
@@ -1203,6 +1204,14 @@ final class VectorsDBCustomServerTest extends Scope
         ]);
         $this->assertSame(201, $collection['headers']['status-code']);
 
+        // The loop marker keeps Rust from handing the commit to PHP.
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        $client = $rust === '' ? $this->client : (new Client())->setEndpoint($rust);
+        $direct = $rust === '' ? $headers : $headers + [
+            'host' => \parse_url($this->endpoint, PHP_URL_HOST),
+            'x-appwrite-fallback' => '1',
+        ];
+
         foreach (['commit' => 'committed', 'rollback' => 'rolled_back'] as $action => $status) {
             $transaction = $this->client->call(Client::METHOD_POST, '/vectorsdb/transactions', $headers);
             $this->assertSame(201, $transaction['headers']['status-code']);
@@ -1218,7 +1227,7 @@ final class VectorsDBCustomServerTest extends Scope
                 'operations' => [$create("$action-1"), $create("$action-2")],
             ]);
             $this->assertSame(201, $staged['headers']['status-code']);
-            $finished = $this->client->call(Client::METHOD_PATCH, $url, $headers, [$action => true]);
+            $finished = $client->call(Client::METHOD_PATCH, $url, $direct, [$action => true], followRedirects: false);
             $this->assertSame(200, $finished['headers']['status-code']);
             $this->assertSame($status, $finished['body']['status']);
         }
