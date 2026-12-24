@@ -147,6 +147,8 @@ async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authenti
             ("PUT", path, json!({items: [json!({"$id": "b", "count": operator}).to_string()]}), Some("writeShape")),
             ("PATCH", path, json!({"data": {"count": 1}, "queries": []}), None),
             ("PUT", path, json!({items: [plain]}), None),
+            ("PATCH", path, json!({"queries": [operator.to_string()]}), None),
+            ("PUT", path, json!({items: []}), None),
             ("DELETE", path, json!({"queries": []}), None),
         ] {
             let response = support::send_json(&platform, method, target, &[], Some(&body)).await;
