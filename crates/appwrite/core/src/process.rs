@@ -124,7 +124,7 @@ fn server_options(configured: ServerOptions, shadow: bool) -> ServerOptions {
 
 /// The options the environment configures (`_APP_RUST_MAX_CONCURRENCY`,
 /// `_APP_RUST_MAX_BODY_MEMORY`), as a shadow process or a live one runs with them.
-fn options(shadow: bool) -> ServerOptions {
+pub(crate) fn options(shadow: bool) -> ServerOptions {
     // Most requests carry no body, so the concurrency cap alone does not
     // bound memory (4,096 × 12 MiB is 48 GiB). Request bodies in memory
     // are bounded together instead: past 1 GiB, a request gets a 503.
@@ -138,6 +138,10 @@ fn options(shadow: bool) -> ServerOptions {
             // req/s, and each rejection was a 503. 4,096 still bounds a flood.
             max_concurrency: crate::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
             max_body_memory: body_memory.max(MAX_BODY as i64) as usize,
+            // A request PHP is serving gets its answer: cut off here, it goes on in PHP and its
+            // client never learns the result. The pod's `terminationGracePeriodSeconds` has to
+            // hold this, its `preStop` and what the binary flushes afterwards.
+            shutdown_grace: crate::fallback::TIMEOUT + Duration::from_secs(5),
             ..ServerOptions::default()
         },
         shadow,
