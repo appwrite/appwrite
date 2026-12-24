@@ -87,6 +87,9 @@ fn tagged(context: &mut ActionContext<'_>, api: Api, stage: Stage, error: Error)
     error
 }
 
+/// The answer to a list that got no database connection: its query never ran.
+const WAITED: &str = "The request timed out while waiting for a database connection. Retry the request.";
+
 /// The longest `ttl` (`Range(0, 86400)`).
 const TTL_MAX: i64 = 86400;
 
@@ -201,7 +204,7 @@ pub(crate) async fn list(
         }
         Err(Refusal::Php(reason)) => return Err(context.refuse(reason)),
         Err(Refusal::TimingOut(reason)) => {
-            let error = timing_out(context, reason.name());
+            let error = Error { message: WAITED.into(), ..timing_out(context, reason.name()) };
             return Err(tagged(context, api, Stage::Refusal, error));
         }
         Err(Refusal::Capped) => {

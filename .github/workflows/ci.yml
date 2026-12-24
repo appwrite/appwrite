@@ -1425,6 +1425,7 @@ jobs:
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
+      _APP_RUST_MODULES: ready
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
@@ -1449,7 +1450,6 @@ jobs:
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
 
       - name: Start Appwrite
-        id: start
         timeout-minutes: 10
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
@@ -2311,7 +2311,6 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
-          maintenance: ${{ matrix.service.name == 'Projects' }}
 
       - name: Pull the Rust API
         timeout-minutes: 20
@@ -2400,7 +2399,7 @@ jobs:
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
               -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --exclude-group maintenanceStandby --exclude-group maintenanceTakeover --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
               || failed="$failed $suite"
             echo "::endgroup::"
           done
@@ -2408,29 +2407,6 @@ jobs:
             echo "::error::E2E suites failed:$failed"
             exit 1
           fi
-
-      # The rollout of apps/task-schedule-maintenance: it stands by beside the PHP inactive loop, then
-      # publishes alone once that loop is off. Compose reads the environment the stack was started with.
-      - name: Hand inactive maintenance over to Rust
-        if: ${{ !cancelled() && steps.start.outcome == 'success' && matrix.service.name == 'Projects' }}
-        timeout-minutes: 15
-        env:
-          _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
-          _APP_MAINTENANCE_INTERVAL: '30'
-          _APP_MAINTENANCE_INACTIVE_INTERVAL: '30'
-        run: |
-          projects() {
-            docker compose exec -T -e CI -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-              appwrite test tests/e2e/Services/Projects/ProjectsCustomServerTest.php \
-              --fail-on-skipped --fail-on-empty-test-suite "$@"
-          }
-
-          docker compose up -d --no-deps --no-build appwrite-task-schedule-maintenance
-          projects --group=maintenanceStandby
-
-          _APP_MAINTENANCE_INACTIVE_LOOP=disabled docker compose up -d --no-deps --no-build appwrite-task-scheduler
-          projects --group=maintenanceTakeover
-          projects --filter='/::test(Active|Inactive)ProjectGetsMaintenance$/'
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
@@ -2695,6 +2671,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}:after"
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}" appwrite-task-schedule-maintenance-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}" appwrite-task-schedule-maintenance-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}" appwrite-task-stats-resources-dev:after
@@ -2743,6 +2722,16 @@ jobs:
               --build-arg TESTING=true \
               --build-arg VERSION=dev \
               --tag "$IMAGE:before" \
+              /tmp/appwrite-benchmark-before
+          fi
+          BEFORE_MAINTENANCE_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_MAINTENANCE_IMAGE"; then
+            docker tag "$BEFORE_MAINTENANCE_IMAGE" appwrite-task-schedule-maintenance-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/task-schedule-maintenance/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/task-schedule-maintenance/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-task-schedule-maintenance" \
+              --tag appwrite-task-schedule-maintenance-dev:before \
               /tmp/appwrite-benchmark-before
           fi
           BEFORE_STATS_RESOURCES_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${BENCHMARK_BEFORE_SHA}"
@@ -2827,6 +2816,9 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:before" "$IMAGE"
+          if docker image inspect appwrite-task-schedule-maintenance-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-task-schedule-maintenance-dev:before appwrite-task-schedule-maintenance-dev
+          fi
           if docker image inspect appwrite-task-stats-resources-dev:before >/dev/null 2>&1; then
             docker tag appwrite-task-stats-resources-dev:before appwrite-task-stats-resources-dev
           fi
@@ -2912,6 +2904,7 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
+          docker tag appwrite-task-schedule-maintenance-dev:after appwrite-task-schedule-maintenance-dev
           docker tag appwrite-task-stats-resources-dev:after appwrite-task-stats-resources-dev
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev

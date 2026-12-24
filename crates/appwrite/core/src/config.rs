@@ -371,6 +371,9 @@ pub struct Config {
     /// (`GET /v1/functions/:functionId`) declined as not implemented
     /// ([`crate::unported::Disabled`]), comma-separated.
     pub routes_disabled: Vec<String>,
+    /// `_APP_RUST_MODULES=ready`: serves the routes whose Rust handler is complete while PHP
+    /// still serves them ([`crate::platform::Serve::Ready`]). Only a development process does.
+    pub ready_routes: bool,
     /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
     /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
     pub profiling: Option<crate::profiling::Settings>,
@@ -657,6 +660,7 @@ impl Config {
             fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
             fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
+            ready_routes: false,
             profiling: crate::profiling::Settings::from_env(),
             queue_executions: env_or("_APP_EXECUTIONS_QUEUE_NAME", "v1-executions").into_owned(),
             executions_limit_on_route: env_or("_APP_EXECUTIONS_LIMIT_ON_ROUTE", "disabled") == "enabled",

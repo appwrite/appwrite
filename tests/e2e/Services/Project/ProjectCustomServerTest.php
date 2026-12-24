@@ -2079,7 +2079,8 @@ final class ProjectCustomServerTest extends Scope
                 $emailLocal = 'personalmail' . $suffix;
                 $email = $emailLocal . '@localhost.test';
                 $name = 'Personalname' . $suffix;
-                $phone = '+12025550' . \str_pad((string) \rand(100, 999), 3, '0', STR_PAD_LEFT);
+                // testMembershipPrivacyIntegration gives +12025550101 and +12025550102 to users of the same project
+                $phone = '+12025550' . \rand(200, 999);
 
                 return [
                     'userId' => [
@@ -2139,7 +2140,7 @@ final class ProjectCustomServerTest extends Scope
             // Step 4: The same categories of passwords should now be accepted (fresh data to avoid uniqueness conflicts)
             foreach ($buildCases() as $field => $params) {
                 $response = $createUser($params);
-                $this->assertSame(201, $response['headers']['status-code'], 'Password containing ' . $field . ' should be accepted with policy disabled');
+                $this->assertSame(201, $response['headers']['status-code'], 'Password containing ' . $field . ' should be accepted with policy disabled: ' . \json_encode($response['body']));
                 $this->assertSame($params['userId'], $response['body']['$id']);
             }
         });
