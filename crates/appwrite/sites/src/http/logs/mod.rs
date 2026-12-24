@@ -7,6 +7,7 @@ pub mod list;
 use php_std::datetime::TzInfo;
 use utopia_database::{Database, Document, Value};
 
+use appwrite_compute::executions::store::Store;
 use appwrite_core::database::documents::{is_text, sequence_text};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
@@ -23,7 +24,7 @@ pub(crate) async fn site(db: &Database, id: &str) -> Result<Document> {
 
 /// The log `id` of `site`, or `log_not_found`.
 pub(crate) async fn log(context: &ActionContext<'_>, site: &Document, id: &str) -> Result<Document> {
-    let log = context.execution_store().get(&context.project().id, id, None).await?;
+    let log = Store::new(context).get(&context.project().id, id, None).await?;
     if log.is_empty()
         || !is_text(&log, "resourceType", "sites")
         || !is_text(&log, "resourceInternalId", &sequence_text(site))

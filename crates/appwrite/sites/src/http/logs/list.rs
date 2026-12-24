@@ -5,6 +5,7 @@ use utopia_database::Query;
 use utopia_http::{Method as HttpMethod, Response};
 use utopia_query::Method;
 
+use appwrite_compute::executions::store::Store;
 use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, collections};
@@ -54,7 +55,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let site = site(&db, &site_id).await?;
 
     let project = context.project().id.clone();
-    let store = context.execution_store();
+    let store = Store::new(context);
     let mut queries = queries.into_inner();
 
     queries.push(resource_internal_id(&site));

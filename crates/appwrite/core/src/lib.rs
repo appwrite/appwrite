@@ -44,7 +44,6 @@ pub mod database;
 pub mod detector;
 pub mod error;
 pub mod event;
-pub mod executions;
 pub mod fallback;
 pub mod geo;
 pub mod jobs;

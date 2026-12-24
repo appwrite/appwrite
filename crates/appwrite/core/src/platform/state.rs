@@ -36,6 +36,19 @@ pub(super) async fn check_pubsub_health(pubsub: Option<ConnectionManager>) -> cr
     Err(crate::Error::with_message(crate::ErrorType::GeneralServerError, "Pubsub failure on: pubsub"))
 }
 
+/// Without a DSN, or with one that does not parse, every query of the executions fails as PHP's
+/// does.
+fn executions_client(dsn: &str) -> Result<utopia_clickhouse::Client, String> {
+    if dsn.is_empty() {
+        return Err("Execution ClickHouse connection is not configured".to_owned());
+    }
+    utopia_clickhouse::Client::from_dsn(dsn).map_err(|error| {
+        let reason = format!("Invalid execution ClickHouse DSN: {error}");
+        tracing::warn!(reason, "the executions store is unavailable");
+        reason
+    })
+}
+
 fn usage_health_client(config: &Config) -> Option<utopia_clickhouse::Client> {
     let dsn = if config.edition == "cloud" {
         utopia_system::env("_APP_CONNECTIONS_DB_USAGE")?
@@ -136,9 +149,9 @@ pub struct State {
     pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// How long the cache's connection takes next to a spare one ([`crate::telemetry::CacheConnections`]).
     pub cache_connections: Option<crate::telemetry::CacheConnections>,
-    /// The executions of functions and sites (`executionStore`), in the ClickHouse of
-    /// `config.executions_dsn`.
-    pub executions: crate::executions::Store,
+    /// The ClickHouse of `config.executions_dsn`, which keeps the executions of functions and
+    /// sites, or why there is none.
+    pub executions: Result<utopia_clickhouse::Client, String>,
     /// Reuse the usage HTTP pool across probes without sharing execution storage settings.
     pub(super) usage_health: Option<utopia_clickhouse::Client>,
 }
@@ -345,7 +358,7 @@ impl State {
         .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
-        let executions = crate::executions::Store::from_dsn(&config.executions_dsn, config.executions_retention);
+        let executions = executions_client(&config.executions_dsn);
         let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =

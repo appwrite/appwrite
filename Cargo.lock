@@ -247,9 +247,11 @@ dependencies = [
  "appwrite-runtimes",
  "serde",
  "serde_json",
+ "utopia-clickhouse",
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-query",
  "utopia-validators",
 ]
 
@@ -268,7 +270,6 @@ name = "appwrite-core"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
- "appwrite-executions",
  "appwrite-logging",
  "appwrite-runtimes",
  "async-trait",
@@ -355,16 +356,6 @@ dependencies = [
  "utopia-query",
  "utopia-telemetry",
  "utopia-validators",
-]
-
-[[package]]
-name = "appwrite-executions"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "utopia-database",
- "utopia-php-std",
- "utopia-query",
 ]
 
 [[package]]
