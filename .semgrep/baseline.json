@@ -79,13 +79,6 @@
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
         },
         {
-            "rule": "secret-compare-timing",
-            "severity": "WARNING",
-            "path": "app/controllers/shared/api.php",
-            "line": 1217,
-            "text": "$signature !== $cacheLog->getAttribute('signature')) {"
-        },
-        {
             "rule": "guest-route-without-abuse-limit",
             "severity": "WARNING",
             "path": "crates/appwrite/account/src/http/account/sessions/oauth2/callback/create.rs",
@@ -119,13 +112,6 @@
             "path": "crates/appwrite/functions/src/http/executions/create.rs",
             "line": 33,
             "text": "const ROUTE: Route = appwrite_core::route! {"
-        },
-        {
-            "rule": "guest-write-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "src/Appwrite/Platform/Modules/Account/Http/Account/Sessions/OAuth2/Callback/Create.php",
-            "line": 25,
-            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/account/sessions/oauth2/callback/:provider/:projectId')"
         },
         {
             "rule": "callable-injection",
@@ -576,13 +562,6 @@
             "text": "$getDatabasesDB, Event $queueForEvents, Authorization $authorization): void"
         },
         {
-            "rule": "guest-write-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Documents/Queries/Create.php",
-            "line": 26,
-            "text": "$this ->setHttpMethod(self::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/vectorsdb/:databaseId/collections/:collectionId/documents/query')"
-        },
-        {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/Databases/Http/VectorsDB/Collections/Update.php",
@@ -644,13 +623,6 @@
             "path": "src/Appwrite/Platform/Modules/Functions/Http/Functions/XList.php",
             "line": 35,
             "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_GET) ->setHttpPath('/v1/functions')"
-        },
-        {
-            "rule": "guest-write-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "src/Appwrite/Platform/Modules/Functions/Http/Jobs/Event/Create.php",
-            "line": 33,
-            "text": "$this ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST) ->setHttpPath('/v1/jobs/event')"
         },
         {
             "rule": "callable-injection",
