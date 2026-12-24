@@ -1449,6 +1449,7 @@ jobs:
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
 
       - name: Start Appwrite
+        id: start
         timeout-minutes: 10
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
