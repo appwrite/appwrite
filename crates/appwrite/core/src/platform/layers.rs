@@ -805,6 +805,32 @@ mod tests {
         assert!(points[0].attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into()));
     }
 
+    /// PHP offers to keep each connection open; the next request opens another.
+    #[utopia_async::test]
+    async fn a_declined_request_does_not_reuse_a_connection() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = opened.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    while let Ok(1..) = stream.read(&mut [0u8; 4096]) {
+                        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}");
+                    }
+                });
+            }
+        });
+        let telemetry = MemoryTelemetry::new();
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "disabled" });
+        for method in ["POST", "GET", "POST"] {
+            assert_eq!(answer(&mut service, method, &[]).await, (200, false), "{method}");
+        }
+        assert_eq!(opened.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
     /// A user agent PHP's clients send with a Latin-1 byte (read as U+FFFD) or in UTF-8: forwarded
     /// as is, though http 1.6 refuses non-ASCII text from a `&str`.
     #[utopia_async::test]

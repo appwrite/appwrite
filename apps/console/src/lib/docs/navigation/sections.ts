@@ -2712,6 +2712,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             label: 'Zenflow',
             href: '/docs/tooling/ai/vibe-coding/zenflow',
           },
+          {
+            label: 'Autohive',
+            href: '/docs/tooling/ai/vibe-coding/autohive',
+          },
         ],
       },
       {
