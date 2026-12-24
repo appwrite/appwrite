@@ -102,6 +102,7 @@ fn every_route_is_its_php_action() {
         ),
         ("Sites/Delete.php", vec!["siteId"]),
         ("Frameworks/XList.php", vec!["total", "queries"]),
+        ("Runtimes/XList.php", vec!["total", "queries"]),
         (
             "Deployments/Create.php",
             vec!["siteId", "installCommand", "buildCommand", "outputDirectory", "code", "activate"],

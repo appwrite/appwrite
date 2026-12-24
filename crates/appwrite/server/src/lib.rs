@@ -4,6 +4,7 @@
 use appwrite_core::platform::{Module, Route};
 
 mod http;
+pub mod task;
 
 /// Whether the router sends a module's routes to this binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,29 +35,30 @@ impl Module for PhpService {
 /// general.php registers ping before Appwrite initializes its modules.
 /// The numbers preserve HTTP registration precedence and the generated Traefik rule.
 pub const MODULES: &[(&dyn Module, Routing)] = &[
-    (&PhpService("ping", &[http::ping::get::ROUTE]), Routing::Php),
+    (&appwrite_ping::Ping, Routing::Shadow(17)),
     (&appwrite_account::Account, Routing::Live(1)),
     (&appwrite_avatars::Avatars, Routing::Shadow(14)),
     (&appwrite_databases::Databases, Routing::Shadow(3)),
     (&appwrite_projects::Projects, Routing::Shadow(15)),
-    (&PhpService("presences", http::presences::ROUTES), Routing::Php),
+    (&appwrite_presences::Presences, Routing::Shadow(18)),
     (&appwrite_functions::Functions, Routing::Shadow(5)),
     (&PhpService("graphql", http::graphql::ROUTES), Routing::Php),
     (&appwrite_health::Health, Routing::Shadow(8)),
-    (&appwrite_locale::Locale, Routing::Shadow(10)),
+    (&appwrite_locale::Locale, Routing::Live(10)),
     (&appwrite_messaging::Messaging, Routing::Live(6)),
     (&appwrite_account::mock::Mock, Routing::Development(9)),
-    (&PhpService("notifications", http::notifications::ROUTES), Routing::Php),
+    (&appwrite_notifications::Notifications, Routing::Shadow(20)),
     (&appwrite_sites::Sites, Routing::Shadow(7)),
     (&appwrite_console::Console, Routing::Shadow(13)),
     (&appwrite_proxy::Proxy, Routing::Shadow(11)),
-    (&appwrite_s3::S3, Routing::Shadow(16)),
+    (&appwrite_s3::S3, Routing::Live(16)),
     (&appwrite_teams::Teams, Routing::Live(2)),
     (&PhpService("tokens", http::tokens::ROUTES), Routing::Php),
     (&appwrite_users::Users, Routing::Live(0)),
     (&PhpService("usage", http::usage::ROUTES), Routing::Php),
     (&appwrite_storage::Storage, Routing::Live(4)),
     (&PhpService("vcs", http::vcs::ROUTES), Routing::Php),
+    (&appwrite_vcs::Vcs, Routing::Shadow(19)),
     (&PhpService("webhooks", http::webhooks::ROUTES), Routing::Php),
     (&PhpService("migrations", http::migrations::ROUTES), Routing::Php),
     (&PhpService("organization", http::organization::ROUTES), Routing::Php),
@@ -69,7 +71,7 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
 
 /// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its
 /// fallback to send their declined requests to. Retiring a module is one entry here.
-pub const RETIRED: &[&str] = &["users", "storage", "teams"];
+pub const RETIRED: &[&str] = &["users", "storage", "teams", "locale", "s3"];
 
 /// Applies `_APP_RUST_MODULES` to `config`. `retired` serves the [`RETIRED`] modules only: every
 /// other module is declined (`_APP_RUST_ROUTES_DISABLED`) for the fallback to send to PHP, as the

@@ -121,6 +121,15 @@
                 "filter": ""
             },
             {
+                "name": "_APP_OPENSSL_KEY_V3",
+                "description": "Master key that wraps each project's own encryption key. It never encrypts data or signs tokens itself, so never set `_APP_OPENSSL_KEY_CURRENT` to 3. It must be 32 random bytes in base64 (`openssl rand -base64 32`). The installer and the upgrade command generate it when it is missing. Changing it makes the stored project keys unreadable. **Keep it a secret and have a backup for it**.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_OPENSSL_KEY_CURRENT",
                 "description": "Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It never signs tokens; `_APP_SIGNING_KEY_V{version}` does. Defaults to 1.",
                 "introduction": "2.7.0",
@@ -1456,6 +1465,24 @@
                 "filter": ""
             },
             {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES",
+                "description": "The runtime lifecycle schedule that ships with Appwrite (app/config/runtime-stages.json). 'enabled' enforces it: from a version's deprecation date it can't be picked for new functions and sites, or switched to, and from its freeze date new builds on it are refused. 'announce' only reports it, in the runtimes lists, build logs and Console, and refuses nothing. The default value is 'disabled'.",
+                "introduction": "2.9.0",
+                "default": "disabled",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
+                "name": "_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES",
+                "description": "Replaces the lifecycle schedule of individual runtime versions, as a JSON object keyed by runtime version with \"deprecatedAt\", \"frozenAt\", \"migratedAt\" and \"removedAt\" dates (YYYY-MM-DD, in order) and a \"replacement\" version, for example to freeze a version early. Applies when _APP_COMPUTE_RUNTIME_STAGES is 'enabled' or 'announce'. Empty by default.",
+                "introduction": "2.9.0",
+                "default": "",
+                "required": false,
+                "question": "",
+                "filter": ""
+            },
+            {
                 "name": "_APP_COMPUTE_BUILD_TIMEOUT",
                 "description": "The maximum number of seconds allowed as a timeout value when building a new function or site. The default value is 2700 seconds.",
                 "introduction": "1.7.0",
@@ -1522,7 +1549,7 @@
                 "name": "_APP_FUNCTIONS_RUNTIMES",
                 "description": "This option allows you to enable or disable runtime environments for cloud functions. Disable unused runtimes to save disk space.\n\nTo enable cloud function runtimes, pass a list of enabled environments separated by a comma.\n\nCurrently, supported environments are: {runtimes}",
                 "introduction": "0.8.0",
-                "default": "node-16.0,node-22,php-8.0,python-3.9,ruby-3.0",
+                "default": "node-26,php-8.4,python-3.14,ruby-4.0",
                 "required": false,
                 "question": "",
                 "filter": ""
@@ -1777,7 +1804,7 @@
                 "name": "_APP_SITES_RUNTIMES",
                 "description": "This option allows you to enable or disable runtime environments for Sites. Disable unused runtimes to save disk space.\n\nTo enable cloud site runtimes, pass a list of enabled environments separated by a comma.\n\nCurrently, supported environments are: {runtimes}",
                 "introduction": "1.7.0",
-                "default": "static-1,node-22,flutter-3.29",
+                "default": "static-1,node-26,flutter-3.44",
                 "required": false,
                 "question": "",
                 "filter": ""

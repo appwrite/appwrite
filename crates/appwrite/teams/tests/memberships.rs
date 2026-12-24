@@ -10,8 +10,8 @@ use std::sync::Arc;
 use appwrite_core::platform::Hooks;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, BOB, Commands, DEE, EVE, fake_redis, get, key, platform, platform_with, pools, query, remove_databases, seed,
-    serving,
+    ADA, Arguments, BOB, Commands, DEE, EVE, fake_redis, get, key, messages, platform, platform_with, pools, query,
+    recording_redis, remove_databases, seed, serving,
 };
 use utopia_cache::Memory;
 
@@ -475,7 +475,7 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
     struct Verification {
         reject: Arc<AtomicBool>,
         rejected: Arc<AtomicBool>,
-        notifications: Arc<support::VerifiedEmails>,
+        notifications: support::VerifiedEmails,
     }
 
     #[async_trait::async_trait]
@@ -504,12 +504,8 @@ async fn accepting_a_pending_invite_checks_the_proof_and_counts_it_once() {
             Ok(())
         }
 
-        fn email_verified<'a>(
-            &'a self,
-            project: &'a Project,
-            user: &'a appwrite_core::database::documents::User,
-        ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<()>> {
-            self.notifications.email_verified(project, user)
+        fn listeners(&self) -> Vec<Box<dyn appwrite_core::bus::Listener>> {
+            self.notifications.listeners()
         }
     }
 
@@ -636,4 +632,90 @@ async fn disabled_invitations_refuse_the_request_before_creating_a_member() {
     assert_eq!(result.refusal(), (501, "user_auth_method_unsupported"));
     assert_eq!(get(&platform, "/v1/teams/team1", &[ADA]).await.body["total"], 4);
     remove_databases("invites-off");
+}
+
+/// `Realtime::hiddenMembershipFields()`: every member of a team receives its membership events, so
+/// they leave out what the policy hides, whatever the team's id looks like.
+#[utopia_async::test]
+async fn a_membership_event_reaches_its_own_team_without_the_hidden_fields() {
+    let pools = pools("membership-event").await;
+    seed(&pools, HIDDEN).await;
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let api = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    for (index, team) in ["acme", "acme.eu", "acme.membershipId"].into_iter().enumerate() {
+        let body = json!({"teamId": team, "name": "Acme"}).to_string();
+        assert_eq!(support::send_body(&api, "POST", "/v1/teams", &headers, body.into()).await.status, 201);
+        support::settle().await;
+        arguments.lock().unwrap().clear();
+
+        let id = format!("m.{index}");
+        let body = json!({"membershipId": id, "userId": "u2", "roles": ["editor"]}).to_string();
+        let path = format!("/v1/teams/{team}/memberships");
+        let created = support::send_body(&api, "POST", &path, &headers, body.into()).await;
+        assert_eq!(created.status, 201);
+        // The key that writes sees the member's fields.
+        assert_ne!(created.body["userName"], "");
+        assert_ne!(created.body["userEmail"], "");
+        support::settle().await;
+
+        let sent = messages(&arguments, "PUBLISH", "realtime");
+        assert_eq!(sent.len(), 1, "{team}: {sent:?}");
+        assert_eq!(sent[0]["roles"], json!([format!("team:{team}")]));
+        assert_eq!(
+            sent[0]["data"]["channels"],
+            json!([
+                "memberships",
+                format!("memberships.{id}"),
+                "memberships.create",
+                format!("memberships.{id}.create")
+            ])
+        );
+        let payload = &sent[0]["data"]["payload"];
+        assert_eq!(payload["$id"], json!(id));
+        for field in ["userName", "userEmail", "userPhone", "mfa", "userId", "userAccessedAt"] {
+            assert!(payload.get(field).is_none(), "{team}: {field}");
+        }
+    }
+    remove_databases("membership-event");
+}
+
+/// `Memberships/Status/Update.php`: an API key accepts for the user invited, whom the event names.
+#[utopia_async::test]
+async fn the_event_of_an_invitation_a_key_accepts_names_the_invited_user() {
+    use utopia_database::{Attribute, Collection, Document, Value};
+
+    let pools = pools("invite-event").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let events = vec![Attribute::string("events", 256).array(true)];
+    let functions = Collection::create("functions", "functions", events, vec![], None, true, Default::default());
+    db.create_collection(functions.unwrap()).await.unwrap();
+    let subscribed = support::strings(&["teams.*.memberships.*.update.status"]);
+    db.create_document("functions", support::document("f1", &[], &[("events", subscribed)])).await.unwrap();
+    let mut verified = Document::default();
+    verified.put("emailVerification", Value::Bool(true));
+    db.update_document("users", "u4", verified).await.unwrap();
+    let mut pending = Document::default();
+    pending.put("confirm", Value::Bool(false));
+    pending.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("proof").unwrap().as_str()));
+    db.update_document("memberships", "m4", pending).await.unwrap();
+
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let api = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let headers = [("x-appwrite-key", writer.as_str()), ("content-type", "application/json")];
+    let body = r#"{"userId":"u4","secret":"proof"}"#;
+    let target = "/v1/teams/team2/memberships/m4/status";
+    let accepted = support::send_body(&api, "PATCH", target, &headers, body.into()).await;
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    support::settle().await;
+
+    let jobs = messages(&arguments, "LPUSH", "utopia-queue.queue.v1-functions");
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0]["payload"]["user"]["$id"], "u4");
+    assert_eq!(jobs[0]["payload"]["user"]["email"], "dee@example.com");
+    remove_databases("invite-event");
 }

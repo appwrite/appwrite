@@ -15,9 +15,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use appwrite_core::bus::events::EmailVerified;
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BootError, BoxFuture, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BootError, BoxFuture, Context, Hooks, Platform, State};
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
@@ -611,6 +613,36 @@ impl Hooks for Supplying {
         let broker: Arc<dyn Broker> = self.0.clone();
         Box::pin(async move { Ok(Some(broker)) })
     }
+
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        vec![Box::new(VerifiedEmails(self.0.clone()))]
+    }
+}
+
+/// Keeps the user of each `EmailVerified` among the jobs, as an edition's listener would queue it.
+struct VerifiedEmails(Arc<Recording>);
+
+impl Listener for VerifiedEmails {
+    fn name(&self) -> &'static str {
+        "verifiedEmails"
+    }
+
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>()] }
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let event = (event as &dyn std::any::Any).downcast_ref::<EmailVerified>().unwrap();
+            assert_eq!(event.user.email_verification, Some(true));
+            self.0.0.lock().unwrap().push(("EmailVerified".to_owned(), json!(event.user.id)));
+            Ok(())
+        })
+    }
 }
 
 /// A live platform (PHP's part) and a shadow one over the same databases and cache, each with
@@ -1198,6 +1230,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
         ("POST", "/v1/users/u2/tokens", r#"{"length":3}"#),
         ("POST", "/v1/users/u2/tokens", r#"{"expire":59}"#),
         ("POST", "/v1/users/u2/jwts", r#"{"duration":3601}"#),
+        ("POST", "/v1/users/u2/jwts", r#"{"duration":0}"#),
         ("DELETE", "/v1/users/u2/mfa/authenticators/unknown", ""),
     ] {
         let denied = rig.dry_run(method, path, body).await;
@@ -1394,6 +1427,63 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     rig.done();
 }
 
+/// An admin who verifies an address announces it once, and a dry run does not.
+#[utopia_async::test]
+async fn an_admin_s_verification_dispatches_email_verified_once() {
+    let rig = Rig::new("email-verified").await;
+    let path = "/v1/users/u2/verification";
+    let (unverify, verify) = (r#"{"emailVerification":false}"#, r#"{"emailVerification":true}"#);
+    let verified = |jobs: Vec<(String, Json)>| -> Vec<Json> {
+        jobs.into_iter().filter(|(name, _)| name == "EmailVerified").map(|(_, id)| id).collect()
+    };
+    let (status, body, jobs, _) = rig.live("PATCH", path, unverify).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(verified(jobs).is_empty());
+    assert_eq!(rig.dry_run("PATCH", path, verify).await["status"], 200);
+    assert!(rig.shadow_jobs.jobs().is_empty(), "the dry run ran the listener");
+    for expected in [vec![json!("u2")], Vec::new()] {
+        let (status, body, jobs, _) = rig.live("PATCH", path, verify).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(verified(jobs), expected);
+    }
+    rig.done();
+}
+
+/// A role leaves out the identifier `0`, so a user of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_user_cannot_have_the_id_zero() {
+    let rig = Rig::new("zero").await;
+    let creates: Vec<&Case> = CASES.iter().filter(|case| case.method == "POST" && !case.route.contains(':')).collect();
+    assert_eq!(creates.len(), 8);
+    let named = |case: &Case, id: &str| {
+        let mut body = parsed(case.body);
+        body["userId"] = id.into();
+        body["email"] = format!("{}@example.com", case.name).into();
+        body.as_object_mut().unwrap().remove("phone");
+        body.to_string()
+    };
+    let users = async || {
+        rig.project_db
+            .find("users", vec![utopia_database::Query::limit(100)], PermissionType::Read)
+            .await
+            .unwrap()
+            .len()
+    };
+    let before = users().await;
+    for case in &creates {
+        let (status, answer, jobs, _) = rig.live(case.method, case.target, &named(case, "0")).await;
+        assert_eq!((status, &parsed(&answer)["type"]), (400, &json!("general_argument_invalid")), "{}", case.name);
+        assert!(jobs.is_empty(), "{}: {jobs:?}", case.name);
+    }
+    assert_eq!(users().await, before, "a refused user was stored");
+    for (place, case) in creates.iter().enumerate() {
+        let id = if place == 0 { "0a".to_owned() } else { "0".repeat(place + 1) };
+        let (status, answer, ..) = rig.live(case.method, case.target, &named(case, &id)).await;
+        assert_eq!((status, &parsed(&answer)["$id"]), (201, &json!(id)), "{}", case.name);
+    }
+    rig.done();
+}
+
 #[utopia_async::test]
 async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_it() {
     let rig = Rig::new("mfa-mqtt").await;
@@ -1573,6 +1663,22 @@ async fn check(name: &'static str) {
     purged = project_keys(&purged);
     assert_eq!(purged, project_keys(&live_purges), "the dry run purged other keys than the write");
     assert!(envelope["effects"]["skipped"].as_array().unwrap().contains(&json!("edition-shutdown")));
+    rig.done();
+}
+
+#[utopia_async::test]
+async fn removing_a_target_or_an_identity_is_audited() {
+    let rig = Rig::new("removal_audits").await;
+    for (path, event, resource) in [
+        ("/v1/users/u2/targets/t-email", "target.delete", "target/t-email"),
+        ("/v1/users/identities/i1", "identity.delete", "identity/i1"),
+    ] {
+        let (status, body, jobs, _) = rig.live("DELETE", path, "").await;
+        assert_eq!(status, 204, "{body}");
+        let audits: Vec<_> = jobs.iter().filter(|(queue, _)| queue == "v1-audits").map(|(_, audit)| audit).collect();
+        assert_eq!(audits.len(), 1, "{path}");
+        assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!(event), &json!(resource)));
+    }
     rig.done();
 }
 

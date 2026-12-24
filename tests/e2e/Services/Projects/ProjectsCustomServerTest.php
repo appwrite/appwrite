@@ -113,6 +113,53 @@ final class ProjectsCustomServerTest extends Scope
         }
     }
 
+    public function testCreateProjectCreatesItsFirstKey(): void
+    {
+        // Test for SUCCESS: POST /v1/projects writes the project with key version 1 and that key
+        $project = $this->getProject(true);
+
+        [$version, $keys] = $this->withFactory(function ($factory) use ($project): array {
+            $platform = $factory->platform();
+            $stored = $platform->getDocument('projects', $project['$id']);
+
+            return [
+                $stored->getAttribute('encryptionKeyVersion'),
+                $platform->find('projectKeys', [Query::equal('projectInternalId', [$stored->getSequence()])]),
+            ];
+        });
+
+        $this->assertSame(1, $version);
+        $this->assertCount(1, $keys);
+        $this->assertSame(1, $keys[0]->getAttribute('version'));
+        $this->assertSame($project['$id'], $keys[0]->getAttribute('projectId'));
+        $this->assertSame('active', $keys[0]->getAttribute('status'));
+    }
+
+    public function testBootCreatesNoConsoleKey(): void
+    {
+        // CI runs this on the started stack before it migrates: the server's start wrote no console key
+        if (System::getEnv('_APP_E2E_FRESH_INSTANCE', 'disabled') !== 'enabled') {
+            $this->markTestSkipped('Requires a started instance that no migration has run on.');
+        }
+        // No console write: once the release encrypts with project keys, the console cannot write before it has its key
+        $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
+
+        $this->assertTrue($key->isEmpty(), 'The server created the console key at boot');
+    }
+
+    public function testMigrationGivesTheConsoleItsFirstKey(): void
+    {
+        // CI runs the migration once the stack is up, as an upgrade does
+        $this->getProject(true);
+
+        $key = $this->withFactory(fn ($factory) => $factory->platform()->getDocument('projectKeys', 'console-1'));
+
+        $this->assertFalse($key->isEmpty(), 'The console has no key version 1 after the migration');
+        $this->assertSame(1, $key->getAttribute('version'));
+        $this->assertSame('console', $key->getAttribute('projectId'));
+        $this->assertSame('active', $key->getAttribute('status'));
+    }
+
     public function testDeleteProjectPreservesOtherTenants(): void
     {
         $first = $this->getProject(true);
@@ -340,11 +387,11 @@ final class ProjectsCustomServerTest extends Scope
             \usleep(100_000);
         }
 
-        $this->assertEventually(function () use ($project, $presenceId, $cohort): void {
+        $this->assertEventually(function () use ($project, $presenceId, $cohort, $queue, $processed): void {
             $this->assertSame(0, $this->countPresenceRows($project['$id'], $presenceId), 'the scheduler maintained the ' . $cohort->value . ' project and deleted its expired presence');
+            // The job deletes the presence before the broker counts it as committed.
+            $this->assertGreaterThan($processed, $this->countProcessedJobs($queue), 'a worker committed at least one job from the ' . $queue . ' queue while the test waited');
         }, self::TIMEOUT * 1_000, 1_000);
-
-        $this->assertGreaterThan($processed, $this->countProcessedJobs($queue), 'a worker committed at least one job from the ' . $queue . ' queue while the test waited');
 
         $stored = '';
         $this->withFactory(function ($factory) use ($project, &$stored): void {

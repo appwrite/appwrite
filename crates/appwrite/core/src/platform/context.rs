@@ -87,6 +87,9 @@ pub struct EventState {
     /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
     /// route whose `audits.resource` label has none to render.
     pub audit_resource: Option<String>,
+    /// The user whose session the action created, when its response has no body that names them:
+    /// the project's session limit applies to them.
+    pub session_user: Option<String>,
 }
 
 /// One event of a [`EventState::batch`]: what `setEvent()`, `setParam()`, `setPayload()` and the
@@ -481,17 +484,57 @@ impl Context {
         mqtt_revoke(&self.state, &self.project.id, user_id).await;
     }
 
+    /// `$mqtt->revokeTopic($projectId, $userId, $topicId)`: asks the MQTT brokers to end the
+    /// user's subscription to the topic. Failures are logged, as in PHP.
+    pub async fn mqtt_unsubscribe(&self, user_id: &str, topic_id: &str) {
+        let message = serde_json::json!({
+            "action": "unsubscribe",
+            "project": self.project.id,
+            "userId": user_id,
+            "topic": topic_id,
+        });
+        if let Err(e) = self.state.publish("mqtt", message.to_string().as_bytes()).await {
+            tracing::error!(error = %e, "Failed to unsubscribe MQTT connection");
+        }
+    }
+
     /// `(clone $queueForRealtime)->reset()->setProject($project)
     /// ->setEvent('users.[userId].sessions.delete')->setParam('userId', $id)
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
+        let pattern = "users.[userId].sessions.delete";
         let params = [("userId".to_owned(), user_id.to_owned())];
-        let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
-        let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
+        let Ok(events) = crate::event::generate_events(pattern, &params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, &params, None) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
         let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
         else {
+            return;
+        };
+        if let Err(e) = self.state.publish("realtime", &message).await {
+            tracing::warn!(error = %e, "realtime publish failed");
+        }
+    }
+
+    /// Publishes a console user's own event to their realtime connections, now.
+    pub async fn console_event<T: Serialize>(
+        &self,
+        pattern: &str,
+        params: &[(String, String)],
+        user_id: &str,
+        payload: &T,
+    ) {
+        let Ok(events) = crate::event::generate_events(pattern, params) else { return };
+        let Some(target) = crate::event::realtime_target(pattern, params, None) else { return };
+        let Ok(payload) = serde_json::value::to_raw_value(payload) else { return };
+        let Some(message) = crate::event::realtime_message(
+            crate::database::Project::CONSOLE,
+            &target,
+            Some(user_id),
+            &events,
+            &payload,
+        ) else {
             return;
         };
         if let Err(e) = self.state.publish("realtime", &message).await {
@@ -520,9 +563,10 @@ impl Context {
             {
                 presence.remove(attribute);
             }
+            let pattern = "presences.[presenceId].delete";
             let params = [("presenceId".to_owned(), presence.id().to_owned())];
-            let Ok(events) = crate::event::generate_events("presences.[presenceId].delete", &params) else { continue };
-            let Some(mut target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else {
+            let Ok(events) = crate::event::generate_events(pattern, &params) else { continue };
+            let Some(mut target) = crate::event::realtime_target(pattern, &params, None) else {
                 continue;
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
@@ -564,14 +608,7 @@ impl Context {
             ))
             .await?;
         if !deleted.is_empty() {
-            // `purgeListCache()`: the deletes committed, so a cache outage is logged, not returned.
-            let purge = async {
-                let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await.map_err(|e| e.to_string())?;
-                ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
-            };
-            if let Err(error) = purge.await {
-                tracing::warn!(%error, project = %self.project.id, "presences list cache purge failed");
-            }
+            ListCache::purge_after_write(&db, PRESENCES).await;
         }
         Ok(deleted)
     }
@@ -596,6 +633,13 @@ impl Context {
         if let Err(e) = self.state.publisher.publish(queue, message).await {
             tracing::warn!(error = %e, queue, "queue publish failed");
         }
+    }
+
+    /// `$bus->dispatch(...)`: runs the listeners of `event` and waits for them. None can fail the
+    /// request.
+    pub async fn dispatch(&mut self, event: &dyn crate::bus::Event) {
+        let bus = self.state.bus.clone();
+        bus.dispatch(self, event).await;
     }
 
     /// Records a usage metric (database listener equivalent).
@@ -634,10 +678,7 @@ impl Context {
     }
 
     pub fn no_content(&self) -> Response {
-        // `noContent()` sends the default content type.
-        let mut response = Response::no_content_response();
-        response.set("content-type", "text/html");
-        response
+        Response::no_content_response().with_default_content_type()
     }
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).

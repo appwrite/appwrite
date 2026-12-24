@@ -143,6 +143,7 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.check_nesting(&collection, &document).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -235,9 +236,13 @@ impl Database {
                             }
                         }
 
+                        let mut date_sent = false;
                         if should_update && !keep_date {
                             let updated_at = match new_updated_at {
-                                Some(u) if self.is_preserving_dates() => u.clone(),
+                                Some(u) if self.is_preserving_dates() => {
+                                    date_sent = true;
+                                    u.clone()
+                                }
                                 _ => time,
                             };
                             let value = Value::Str(Str::from(updated_at));
@@ -298,7 +303,7 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
-                        super::super::readback::observe_update(self, collection, &old, &requested, pre);
+                        super::super::readback::observe_update(self, collection, &old, &requested, date_sent, pre);
                         self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),
@@ -531,6 +536,7 @@ impl Database {
         if updates.is_empty() {
             return Ok(0);
         }
+        self.check_nesting(&collection, &updates).await?;
 
         if self.checks_grants()
             && self.relationship_hook().is_some_and(|h| h.is_enabled())

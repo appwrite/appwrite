@@ -12,6 +12,7 @@ use serde_json::{Map, Value as Json};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value};
 use utopia_http::Response;
+use utopia_validators::object::Validator;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::Token;
@@ -19,6 +20,7 @@ use appwrite_core::database::users::{Metadata, identity_email_taken};
 use appwrite_core::mail::{self, Mail};
 use appwrite_core::platform::ActionContext;
 use appwrite_core::response::TokenModel;
+use appwrite_core::validators::RoleId;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::{self, new_user, store_target, store_user};
@@ -33,6 +35,14 @@ pub(crate) enum Recipient {
     MagicUrl,
 }
 
+/// Refuses a `userId` no new account can have. The routes ignore it for an account that exists.
+fn check_new_id(user_id: &str) -> Result<()> {
+    if RoleId.is_valid(&user_id.into()) {
+        return Ok(());
+    }
+    Err(Error::invalid_param("userId", &RoleId.description()))
+}
+
 /// The account `email` belongs to (`findOne('users', [equal('email', [$email])])`), else a new
 /// one with `user_id`, once the project's user limit, the identities and the email policies
 /// allow it.
@@ -45,6 +55,7 @@ pub(crate) async fn register(
     if let Some(found) = base::user_by(context, "email", email).await? {
         return Ok(found);
     }
+    check_new_id(user_id)?;
     context.check_user_limit(false).await?;
     let db = context.db()?;
     if identity_email_taken(&db, email, None).await? {
@@ -166,7 +177,7 @@ pub(crate) fn token_mail(context: &ActionContext<'_>, input: TokenMail<'_>) -> R
     variables.insert("agentOs".into(), Json::String(detected.os_name.clone()));
     variables.insert("phrase".into(), Json::String(input.phrase.to_owned()));
     variables.insert("team".into(), Json::String(String::new()));
-    let platform = &context.config().platform;
+    let platform = &context.mail_platform();
     let branded = input.branded_base && input.base == mail::BRANDED;
     if branded {
         mail::branded_variables(platform, &mut variables);

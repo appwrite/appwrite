@@ -1710,6 +1710,27 @@ After flagging a post:
 1. Run `bun run generate:blog-manifest` and `bun run generate:cover-manifest`, and commit the regenerated files.
 2. Run `bun run lint:removed-blog-links` (also in CI) and remove every link it reports: drop "related reading" list items and `arrow_link` blocks, unwrap or rewrite inline links so the sentence still reads well. Point legacy redirects that targeted the post at `/home`.
 
+### Runtime version tables
+
+The version tables on the runtimes page and the runtime lifecycle page are generated, and have no fixed column widths so they fit the docs column. Never edit the `src/content/docs-partials/runtimes-*.md` partials by hand.
+
+- **Source of truth:** `src/lib/docs/runtimes.json`. It holds each version's architectures, upstream end-of-life date and `deprecated` flag (copied from the runtime catalog), and the lists of runtimes enabled on Appwrite Cloud.
+- **When it changes:**
+  - a release of `appwrite/runtimes` adds or removes a version;
+  - Cloud enables or disables a runtime;
+  - an upstream end-of-life date is set.
+- **End-of-life dates:** for runtimes whose `policy` is `fixed`, they come from open-runtimes, whose runtime lifecycle workflow keeps an `eol` on every build version in `ci/runtimes.toml` in line with upstream. Run `bun run sync:runtime-eol` to copy them in (`--check` exits 1 when they differ), then regenerate. Never type a date by hand for a version open-runtimes builds; versions it no longer builds keep the date they have.
+- **`asOf`:** the date the per-runtime summary ("next end of life") is computed from. Move it to today whenever you edit the file.
+- **Sites frameworks:** the framework table reads each framework's default `buildRuntime` from `app/config/frameworks.json` at the repository root (`APPWRITE_REPO` overrides the path), so regenerate after changing a default.
+- **Sites runtimes page:** `src/content/docs/products/sites/runtimes` has one section per runtime with a version in the Cloud Sites list, each including `runtimes-sites-<id>.md`. When Cloud enables Sites on another runtime, add its section there.
+- **After editing it:** run `bun run generate:runtime-docs` (`generate:docs` runs it too) and commit the regenerated partials.
+- **Stage file:** the generator also writes the dates the docs publish to `app/config/runtime-stages.json` at the repository root, which the server enforces when `_APP_COMPUTE_RUNTIME_STAGES` is `enabled`, and to `public/runtime-stages.json` (served at `/runtime-stages.json`). A stage given as a month takes effect on the month's last day, and `replacement` is a newer version of the runtime that is enabled on Cloud and supported for longer: the newest LTS among them, or the newest when none is an LTS. A version is never replaced by an older one, or by one that reaches its end of life first; with none enabled, it has no replacement yet. Commit both with the partials. A date change reaches Cloud with the next server release.
+- **How stages are dated:**
+  - Dates come only for runtimes whose `policy` is `fixed` and whose version has an end of life.
+  - Stages count from the end of life, or from `schedule.announced` (the day the schedule was published) when that is later. Builds are blocked `frozenAfterMonths` after it, and the version is migrated `migratedAfterMonths` after it.
+  - Versions counted from the announcement month form the first cohort (`runtimes-cohort.md`), one row per runtime. Never move `announced` later once published: it would push the first cohort's dates back.
+  - Every other version shows a dash.
+
 ### Static OG images
 
 - Do not reference static files under `/images/open-graph/` (removed). Default OG images use the dynamic `/og/image.png` endpoint via `buildOgImageUrl` - see `getMarketingHomeOgImage` in `src/lib/marketing/route-meta.ts` for the pattern.
@@ -1742,7 +1763,7 @@ Set `VITE_APPWRITE_ENDPOINT` in `.env` (default: `https://cloud.appwrite.io/v1`)
 ## Cursor Cloud specific instructions
 
 - **Runtime/package manager**: This project uses **Bun** (not npm/pnpm). `bun.lock` is the only lockfile, and `lint:sdk-pins` scans every lockfile it finds. Use `bun run <script>` for all scripts in `package.json`. Bun is installed at `~/.bun/bin/bun`; the update script runs `bun install`.
-- **No local backend**: There is no local backend server and no `docker-compose`. The console is a client-side app that talks to a **remote backend** whose endpoint is set via the `VITE_*` endpoint variable documented in the `## Environment` section above. Copy `.env` from `.env.example` (`.env` is gitignored). In Cloud Agent VMs, the endpoint, the console fingerprint key, and other `VITE_*` values are injected as secrets and take precedence over the placeholder values in `.env.example`.
+- **Backend**: The console talks to the API at `VITE_APPWRITE_ENDPOINT` (see `## Environment` above). Copy `.env` from `.env.example` (`.env` is gitignored). To run against this repository's server, start the stack from the repository root (`docker compose up -d`, see the root `AGENTS.md`) and set `VITE_APPWRITE_ENDPOINT=http://localhost/v1` and `VITE_CONSOLE_PROFILE=self-hosted`. In Cloud Agent VMs, the endpoint, the console fingerprint key, and other `VITE_*` values are injected as secrets and take precedence over the placeholder values in `.env.example`.
 - **Standard commands** (see README "Scripts" and `package.json`): `bun run dev` (Vite dev server on port 3000), `bun run lint` (ESLint), `bun run check` (`tsc --noEmit`), `bun run test` / `bun run e2e` (Playwright; needs `bun run install-browsers` first plus a reachable backend and `E2E_TEST_EMAIL`/`E2E_TEST_PASSWORD` or `E2E_TEST_SESSION_SECRET`). Database write suites need `E2E_ORG_ID` (Frankfurt). Use `bun run e2e:mysql`, `bun run e2e:postgres`, `bun run e2e:tablesdb`, `bun run e2e:documentsdb`, `bun run e2e:vectorsdb`, or `bun run e2e:databases` to run only those projects.
 - **Type checking**: Run `bun run lint:types` before pushing. CI requires a clean `bun run check`. Fix type errors at their source. Both lint and CI reject `types-baseline.json`.
 - **Login for manual testing**: Log into the dev server (`http://localhost:3000/sign-in`) with the injected `E2E_TEST_EMAIL` / `E2E_TEST_PASSWORD` secrets. Pre-launch is off by default; if it was enabled via env, unset or set `VITE_CONSOLE_PRE_LAUNCH=false` before testing the full site. The account's project creation may be blocked by org permissions/plan limits on some orgs; project-scoped write actions (e.g. creating an Auth user, storage bucket, or database inside an existing project) work for hello-world verification.

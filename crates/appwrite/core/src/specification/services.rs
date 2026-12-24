@@ -483,6 +483,105 @@ fn migration_report() -> Model {
     model.required("size", "integer", "Size of files to be migrated in mb.", 0, 30000);
     model.required("version", "string", "Version of the Appwrite instance to be migrated.", "", "1.4.0");
     model.required("oauth2-provider", "integer", "Number of OAuth2 provider configurations to be migrated. Secrets (clientSecret, p8File) are never migrated — destination admin must re-enter them per provider.", 0, 5);
+    model.required(
+        "analytics-visitors",
+        "integer",
+        "Number of days of analytics visitor totals to be imported.",
+        0,
+        180,
+    );
+    model.required("analytics-pages", "integer", "Number of days of analytics page breakdowns to be imported.", 0, 180);
+    model.required(
+        "analytics-entry-pages",
+        "integer",
+        "Number of days of analytics entry page breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-exit-pages",
+        "integer",
+        "Number of days of analytics exit page breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-sources",
+        "integer",
+        "Number of days of analytics referrer source breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-utm-sources",
+        "integer",
+        "Number of days of analytics UTM source breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-utm-mediums",
+        "integer",
+        "Number of days of analytics UTM medium breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-utm-campaigns",
+        "integer",
+        "Number of days of analytics UTM campaign breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-countries",
+        "integer",
+        "Number of days of analytics country breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-regions",
+        "integer",
+        "Number of days of analytics region breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-cities",
+        "integer",
+        "Number of days of analytics city breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-devices",
+        "integer",
+        "Number of days of analytics device breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-browsers",
+        "integer",
+        "Number of days of analytics browser breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-operating-systems",
+        "integer",
+        "Number of days of analytics operating system breakdowns to be imported.",
+        0,
+        180,
+    );
+    model.required(
+        "analytics-event-names",
+        "integer",
+        "Number of days of analytics custom event breakdowns to be imported.",
+        0,
+        180,
+    );
     model
 }
 

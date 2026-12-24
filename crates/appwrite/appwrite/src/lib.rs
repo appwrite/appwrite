@@ -21,6 +21,12 @@ pub use appwrite_health as health;
 pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
+#[cfg(feature = "notifications")]
+pub use appwrite_notifications as notifications;
+#[cfg(feature = "ping")]
+pub use appwrite_ping as ping;
+#[cfg(feature = "presences")]
+pub use appwrite_presences as presences;
 #[cfg(feature = "projects")]
 pub use appwrite_projects as projects;
 #[cfg(feature = "proxy")]
@@ -37,6 +43,8 @@ pub use appwrite_storage as storage;
 pub use appwrite_teams as teams;
 #[cfg(feature = "users")]
 pub use appwrite_users as users;
+#[cfg(feature = "vcs")]
+pub use appwrite_vcs as vcs;
 #[cfg(feature = "worker")]
 pub use appwrite_worker as worker;
 #[cfg(feature = "php-std")]

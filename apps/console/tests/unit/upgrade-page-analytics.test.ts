@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { AppwriteException } from '@appwrite.io/console'
 import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
-import { UPGRADE_ENTRY_TEST } from '@/lib/ab-tests'
+import { UPGRADE_COLUMN_TEST } from '@/lib/ab-tests'
 import {
   getAnalyticsReferrerRoute,
   getAnalyticsRouteTemplate,
@@ -221,7 +221,7 @@ describe('failure reasons', () => {
 })
 
 describe('upgrade entry points', () => {
-  test('each variant of the upgrade entry test shows its ways in', () => {
+  test('each variant of the upgrade column test shows its way in', () => {
     expect(getUpgradeEntryPoints('header')).toEqual({
       header: true,
       column: false,
@@ -230,21 +230,17 @@ describe('upgrade entry points', () => {
       header: false,
       column: true,
     })
-    expect(getUpgradeEntryPoints('both')).toEqual({
-      header: true,
-      column: true,
-    })
   })
 
-  test('anything else keeps the header button alone', () => {
+  test('anything else keeps the header button', () => {
     expect(getUpgradeEntryPoints('control')).toEqual({
       header: true,
       column: false,
     })
   })
 
-  test('upgrade page events report the upgrade entry test', () => {
-    expect(UPGRADE_EXPERIMENT).toBe(UPGRADE_ENTRY_TEST)
+  test('upgrade page events report the upgrade column test', () => {
+    expect(UPGRADE_EXPERIMENT).toBe(UPGRADE_COLUMN_TEST)
   })
 })
 

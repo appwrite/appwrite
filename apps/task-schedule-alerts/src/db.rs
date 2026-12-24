@@ -86,11 +86,10 @@ pub struct PlatformScheduleStore {
 
 impl PlatformScheduleStore {
     /// Connects to `dsn` and prepares a schedule store for `<platform_namespace>_schedules`.
-    pub async fn connect(dsn: &str, platform_namespace: &str) -> Result<Self, String> {
+    pub async fn connect(dsn: &str, platform_namespace: &str, cache: Arc<Cache>) -> Result<Self, String> {
         let pool = Pool::connect(dsn, PoolOptions::new("console").size(4))
             .await
             .map_err(|error| format!("console DB connect failed: {error}"))?;
-        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::None)));
         let db = Database::new(Arc::new(pool), cache);
         configure_database(&db, platform_namespace)?;
         Ok(Self { db })

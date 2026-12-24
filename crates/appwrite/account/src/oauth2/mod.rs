@@ -17,6 +17,8 @@ mod github;
 mod google;
 mod microsoft;
 mod mock;
+#[cfg(test)]
+mod requests;
 
 use std::sync::{Arc, OnceLock};
 
@@ -85,6 +87,29 @@ impl Exception {
             401 => ErrorType::UserOauth2Unauthorized,
             _ => ErrorType::UserOauth2ProviderError,
         }
+    }
+
+    /// The provider's error where it is one of the names RFC 6749 (section 5.2) or GitHub's
+    /// documentation lists, or the adapter's own, else `other`; `unreadable` for an answer that is
+    /// no JSON. Safe to log, unlike the provider's own words.
+    pub(crate) fn known(&self) -> &'static str {
+        const ERRORS: [&str; 11] = [
+            "invalid_request",
+            "invalid_client",
+            "invalid_grant",
+            "unauthorized_client",
+            "unsupported_grant_type",
+            "invalid_scope",
+            "incorrect_client_credentials",
+            "redirect_uri_mismatch",
+            "bad_verification_code",
+            "unverified_user_email",
+            "access_token_missing",
+        ];
+        if self.error.is_empty() {
+            return "unreadable";
+        }
+        ERRORS.into_iter().find(|error| *error == self.error).unwrap_or("other")
     }
 }
 
@@ -455,6 +480,22 @@ pub(crate) const POST: Method = Method::POST;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_known_error_of_a_provider_is_named() {
+        for (answer, known) in [
+            (r#"{"error":"invalid_client"}"#, "invalid_client"),
+            (r#"{"error":"bad_verification_code","error_description":"secret-word"}"#, "bad_verification_code"),
+            (r#"{"error":"invalid_client secret-word"}"#, "other"),
+            (r#"{"error":"INVALID_CLIENT"}"#, "other"),
+            (r#"{"error":{"status":"secret-word"}}"#, "other"),
+            (r#"{"error_description":"secret-word"}"#, "other"),
+            ("secret-word", "unreadable"),
+            ("", "unreadable"),
+        ] {
+            assert_eq!(Exception::new(answer, 400).known(), known, "{answer}");
+        }
+    }
 
     #[test]
     fn a_claim_is_true_only_as_true() {

@@ -523,6 +523,10 @@ final class DatabasesCustomServerTest extends Scope
             'past' => ['count32', 10, ['value' => 1, $bound => 10], $limit],
             'big' => ['wide', 9007199254740993, ['value' => 2], 9007199254740993 + 2 * $sign],
             'float' => ['amount', 1.25, ['value' => 0.125], 1.25 + 0.125 * $sign],
+            'floatExact' => ['amount', 1.25, ['value' => 0.125, $bound => 1.25 + 0.125 * $sign], 1.25 + 0.125 * $sign],
+            'floatPast' => ['amount', 1.25, ['value' => 0.25, $bound => 1.25 + 0.125 * $sign], $limit],
+            'fractionalExact' => ['count32', 10, ['value' => 2, $bound => 10 + 2.5 * $sign], 10 + 2 * $sign],
+            'fractionalPast' => ['count32', 10, ['value' => 3, $bound => 10 + 2.5 * $sign], $limit],
             'null' => ['count32', null, ['value' => 3], 3 * $sign],
             'negative' => ['count32', 10, ['value' => -1], 'general_argument_invalid'],
             'round' => ['count32', 10, ['value' => 1.5], 10 + 2 * $sign],
@@ -543,6 +547,7 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertSame(is_string($expected) ? 400 : 200, $result['headers']['status-code'], "$url " . ($result['body']['message'] ?? ''));
             if (is_string($expected)) {
                 $this->assertSame($expected, $result['body']['type'], $url);
+                $values[] = $result['body']['message'];
             } else {
                 $values[] = $result['body'][$column];
             }
@@ -1445,6 +1450,17 @@ final class DatabasesCustomServerTest extends Scope
                 $url = "$path/$id";
                 $increment = ['data' => ['position' => Operator::increment(2)->toString()]];
                 $updated = $writer->call(Client::METHOD_PATCH, $url, $headers, $increment, followRedirects: false);
+                $cloudRust = $writer === $this->rust && System::getEnv('_APP_EDITION', 'self-hosted') === 'cloud';
+                if ($cloudRust) {
+                    // Cloud declines encoded operators. Check the original row before a plain update.
+                    $this->assertSame(405, $updated['headers']['status-code']);
+                    $this->assertSame('operator', $updated['headers']['x-appwrite-unported-reason'] ?? null);
+                    $unchanged = $this->php->call(Client::METHOD_GET, $url, $key);
+                    $this->assertSame(200, $unchanged['headers']['status-code']);
+                    $this->assertSame(3, $unchanged['body']['position']);
+                    $this->assertSame($seed['body']['$permissions'], $unchanged['body']['$permissions']);
+                    $updated = $writer->call(Client::METHOD_PATCH, $url, $headers, ['data' => ['position' => 5]], followRedirects: false);
+                }
                 $this->assertSame(200, $updated['headers']['status-code']);
                 $this->assertSame(5, $updated['body']['position']);
                 $this->assertSame($seed['body']['$permissions'], $updated['body']['$permissions']);
@@ -1455,8 +1471,13 @@ final class DatabasesCustomServerTest extends Scope
                 $this->assertSame(5, $changed['body']['position']);
 
                 $empty = $writer->call(Client::METHOD_PATCH, $url, $headers, [], followRedirects: false);
-                $this->assertSame(400, $empty['headers']['status-code']);
-                $this->assertSame($path === $rows ? 'row_missing_payload' : 'document_missing_payload', $empty['body']['type']);
+                if ($cloudRust) {
+                    $this->assertSame(405, $empty['headers']['status-code']);
+                    $this->assertSame('writeShape', $empty['headers']['x-appwrite-unported-reason'] ?? null);
+                } else {
+                    $this->assertSame(400, $empty['headers']['status-code']);
+                    $this->assertSame($path === $rows ? 'row_missing_payload' : 'document_missing_payload', $empty['body']['type']);
+                }
                 $stored = $this->php->call(Client::METHOD_GET, $url, $key);
                 $this->assertSame(200, $stored['headers']['status-code']);
                 \ksort($changed['body']);
@@ -1687,7 +1708,10 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertRowView("$rows/$counter", $headers, $tx, ['balance' => 10]);
 
             $routed = $this->client->call(Client::METHOD_POST, "$transaction/operations", $headers, $batch, followRedirects: false);
-            $this->assertSame('rust', $routed['headers']['x-appwrite-backend'] ?? null);
+            // Only the CE gateway sends this operations route to Rust.
+            if (System::getEnv('_APP_EDITION', 'self-hosted') !== 'cloud') {
+                $this->assertSame('rust', $routed['headers']['x-appwrite-backend'] ?? null);
+            }
             $this->assertSame(201, $routed['headers']['status-code']);
             $this->assertSame(3, $routed['body']['operations']);
             $stored = $this->php->call(Client::METHOD_GET, $transaction, $headers, followRedirects: false);
@@ -1839,6 +1863,7 @@ final class DatabasesCustomServerTest extends Scope
             $this->assertSame(201, $created['headers']['status-code']);
         }
 
+        $cloud = System::getEnv('_APP_EDITION', 'self-hosted') === 'cloud';
         $expected = [];
         foreach (['rollback' => $this->php, 'commit' => $this->rust] as $finish => $writer) {
             $id = $this->startTransaction($headers);
@@ -1850,6 +1875,17 @@ final class DatabasesCustomServerTest extends Scope
             $answers = [];
             foreach ($changes as [$path, $params, $rowId, $balance]) {
                 $reply = $writer->call(Client::METHOD_PATCH, $path, $headers + ['x-appwrite-fallback' => '1'], $tx + $params, followRedirects: false);
+                if ($cloud && $writer === $this->rust) {
+                    // A refused numeric PATCH must leave the transaction and both row views untouched.
+                    $this->assertSame(405, $reply['headers']['status-code']);
+                    $this->assertSame('transaction', $reply['headers']['x-appwrite-unported-reason'] ?? null);
+                    $this->assertRowView("$rows/$rowId", $headers, [], ['balance' => 10]);
+                    $this->assertRowView("$rows/$rowId", $headers, $tx, ['balance' => 10]);
+                    $pending = $this->php->call(Client::METHOD_GET, "/tablesdb/transactions/$id", $headers);
+                    $this->assertSame(200, $pending['headers']['status-code']);
+                    $this->assertSame(0, $pending['body']['operations']);
+                    continue;
+                }
                 $this->assertSame(200, $reply['headers']['status-code']);
                 $answers[] = $reply['body'];
                 $stored = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
@@ -1858,6 +1894,12 @@ final class DatabasesCustomServerTest extends Scope
                 $this->assertSame($balance, $staged['body']['balance']);
             }
             $transaction = $this->php->call(Client::METHOD_GET, "/tablesdb/transactions/$id", $headers);
+            if ($cloud && $writer === $this->rust) {
+                $this->assertSame(0, $transaction['body']['operations']);
+                $rolledBack = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $headers, ['rollback' => true]);
+                $this->assertSame(200, $rolledBack['headers']['status-code']);
+                continue;
+            }
             $this->assertSame(2, $transaction['body']['operations']);
             $finished = $this->php->call(Client::METHOD_PATCH, "/tablesdb/transactions/$id", $headers, [$finish => true]);
             $this->assertSame(200, $finished['headers']['status-code']);
@@ -1882,9 +1924,11 @@ final class DatabasesCustomServerTest extends Scope
             $upsert = $this->php->call(Client::METHOD_PUT, "$rows/$rowId", $headers, $tx + ['data' => ['balance' => 20]]);
             $this->assertSame(201, $upsert['headers']['status-code']);
             $direct = $headers + ['x-appwrite-fallback' => '1'];
-            $added = $this->rust->call(Client::METHOD_PATCH, "$documents/$rowId/balance/increment", $direct, $tx + ['value' => 3, 'max' => 23], followRedirects: false);
+            // Cloud stages counters through PHP. Both runtimes must still commit the same three operations.
+            $counterWriter = $cloud ? $this->php : $this->rust;
+            $added = $counterWriter->call(Client::METHOD_PATCH, "$documents/$rowId/balance/increment", $direct, $tx + ['value' => 3, 'max' => 23], followRedirects: false);
             $this->assertSame(200, $added['headers']['status-code']);
-            $subtracted = $this->rust->call(Client::METHOD_PATCH, "$rows/$rowId/balance/decrement", $direct, $tx + ['value' => 2, 'min' => 21], followRedirects: false);
+            $subtracted = $counterWriter->call(Client::METHOD_PATCH, "$rows/$rowId/balance/decrement", $direct, $tx + ['value' => 2, 'min' => 21], followRedirects: false);
             $this->assertSame(200, $subtracted['headers']['status-code']);
             $before = $this->php->call(Client::METHOD_GET, "$rows/$rowId", $headers);
             $this->assertSame(10, $before['body']['balance']);
@@ -2334,6 +2378,128 @@ final class DatabasesCustomServerTest extends Scope
         }
     }
 
+    public static function linkedWrites(): \Iterator
+    {
+        $id = 'child';
+        $nested = ['$id' => 'child', 'title' => 'sent'];
+        yield 'one-to-one, create by ID' => ['oneToOne', 'POST', $id, 'seed'];
+        yield 'one-to-one, create nested' => ['oneToOne', 'POST', $nested, 'sent'];
+        yield 'one-to-one, update by ID' => ['oneToOne', 'PATCH', $id, 'seed'];
+        yield 'one-to-one, update nested' => ['oneToOne', 'PATCH', $nested, 'sent'];
+        yield 'one-to-many, create by ID' => ['oneToMany', 'POST', [$id], 'seed'];
+        yield 'one-to-many, create nested' => ['oneToMany', 'POST', [$nested], 'sent'];
+        yield 'one-to-many, update by ID' => ['oneToMany', 'PATCH', [$id], 'seed'];
+        yield 'one-to-many, update nested' => ['oneToMany', 'PATCH', [$nested], 'sent'];
+        yield 'many-to-one, create by ID' => ['manyToOne', 'POST', [$id], 'seed'];
+        yield 'many-to-one, create nested' => ['manyToOne', 'POST', [$nested], 'sent'];
+        yield 'many-to-one, update by ID' => ['manyToOne', 'PATCH', [$id], 'seed'];
+        yield 'many-to-one, update nested' => ['manyToOne', 'PATCH', [$nested], 'sent'];
+    }
+
+    /** @param string|array<mixed> $link */
+    #[DataProvider('linkedWrites')]
+    #[Group('rustSqlReadback')]
+    public function testLinkingADocumentKeepsAConcurrentWriteToIt(string $type, string $method, string|array $link, string $title): void
+    {
+        if (!in_array(System::getEnv('_APP_DB_ADAPTER'), ['mariadb', 'mysql', 'postgresql'], true)) {
+            $this->markTestSkipped('Requires a PostgreSQL, MySQL or MariaDB writer');
+        }
+        if (System::getEnv('_APP_DATABASE_SHARED_TABLES', '') !== '') {
+            $this->markTestSkipped('Requires dedicated tables');
+        }
+
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $headers = [
+            'host' => parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            ...$this->getHeaders(),
+        ];
+        $database = Id::unique();
+        $created = $php->call('POST', '/databases', $headers, ['databaseId' => $database, 'name' => 'Links']);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $path = "/databases/$database/collections";
+        foreach (['parents' => ['name'], 'children' => ['title', 'note']] as $collection => $keys) {
+            $created = $php->call('POST', $path, $headers, [
+                'collectionId' => $collection,
+                'name' => $collection,
+                'attributes' => array_map(static fn (string $key): array => ['key' => $key, 'type' => 'varchar', 'size' => 16], $keys),
+            ]);
+            $this->assertSame(201, $created['headers']['status-code']);
+        }
+        // Many children to one parent is declared on the children, so the parent's write takes the other side's path.
+        [$from, $to, $key, $twoWayKey] = $type === 'manyToOne'
+            ? ['children', 'parents', 'parent', 'link']
+            : ['parents', 'children', 'link', 'parent'];
+        $relationship = $php->call('POST', "$path/$from/attributes/relationship", $headers, [
+            'relatedCollectionId' => $to, 'type' => $type, 'key' => $key, 'twoWay' => true, 'twoWayKey' => $twoWayKey,
+        ]);
+        $this->assertSame(202, $relationship['headers']['status-code']);
+        $this->assertEventually(function () use ($php, $path, $headers): void {
+            $read = $php->call('GET', "$path/parents/attributes/link", $headers);
+            $this->assertSame('available', $read['body']['status'] ?? null);
+        }, 60000, 250);
+        foreach (['parents' => ['parent', ['name' => 'seed']], 'children' => ['child', ['title' => 'seed', 'note' => 'seed']]] as $collection => [$id, $data]) {
+            $seed = $php->call('POST', "$path/$collection/documents", $headers, ['documentId' => $id, 'data' => $data]);
+            $this->assertSame(201, $seed['headers']['status-code']);
+        }
+
+        [$db, $transactions] = $this->transactionTables($headers['x-appwrite-project']);
+        $prefix = substr($transactions, 0, -strlen('_transactions'));
+        $sequence = function (string $table, string $id) use ($db): int {
+            $query = $db->prepare("SELECT _id FROM $table WHERE _uid = ?");
+            $query->execute([$id]);
+            $found = $query->fetchColumn();
+            $this->assertIsInt($found, $table);
+            return $found;
+        };
+        $container = "{$prefix}_database_" . $sequence("{$prefix}_databases", $database);
+        $children = "{$container}_collection_" . $sequence($container, 'children');
+        // Table name alone: servers quote it their own way in the statements they report.
+        $name = substr($children, (int) strrpos($children, '.') + (str_contains($children, '.') ? 1 : 0));
+        $postgres = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql';
+        $waiting = $db->prepare($postgres
+            ? "SELECT COUNT(*) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND POSITION(? IN query) > 0"
+            : "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID() AND LOCATE(?, INFO) > 0
+                AND (INFO LIKE '%FOR UPDATE%' OR INFO LIKE 'UPDATE %')");
+
+        // Another writer holds the child while the request, which already read it, waits for the row.
+        $id = $method === 'POST' ? 'new' : 'parent';
+        $body = ['data' => ['name' => 'linked', 'link' => $link]] + ($method === 'POST' ? ['documentId' => $id] : []);
+        $url = "$path/parents/documents" . ($method === 'POST' ? '' : "/$id");
+        $db->beginTransaction();
+        try {
+            $this->assertSame(1, $db->exec("UPDATE $children SET note = 'newer' WHERE _uid = 'child'"));
+            $deadline = microtime(true) + 10;
+            [$response] = $this->client->callConcurrently([[$method, $url, $headers, $body, $php->getEndpoint()]], onProgress: function () use ($db, $postgres, $waiting, $name, $deadline): void {
+                if (!$db->inTransaction()) {
+                    return;
+                }
+                if ($postgres) {
+                    // A transaction keeps the first activity it read until this drops it.
+                    $db->exec('SELECT pg_stat_clear_snapshot()');
+                }
+                $waiting->execute([$name]);
+                if ($waiting->fetchColumn() > 0) {
+                    $db->commit();
+                } elseif (microtime(true) >= $deadline) {
+                    $this->fail('The request must wait for the linked document');
+                }
+            });
+            $this->assertFalse($db->inTransaction(), 'The request finished without waiting for the linked document');
+        } finally {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+        }
+        $this->assertSame($method === 'POST' ? 201 : 200, $response['headers']['status-code'], $response['body']['message'] ?? '');
+
+        $stored = $db->query("SELECT title, note, parent FROM $children WHERE _uid = 'child'")->fetch(PDO::FETCH_ASSOC);
+        $this->assertSame(['title' => $title, 'note' => 'newer', 'parent' => $id], $stored, 'The link must not undo the other write');
+        $read = $php->call('GET', "$path/children/documents/child", $headers);
+        $this->assertSame([$title, 'newer'], [$read['body']['title'], $read['body']['note']]);
+    }
+
     /**
      * @return array<string, string>
      */
@@ -2402,7 +2568,10 @@ final class DatabasesCustomServerTest extends Scope
         }
 
         foreach ($this->families() as $family => $path) {
-            $list = $this->client->call(Client::METHOD_GET, $path, $headers);
+            // Earlier tests can fill the first page. Include all four IDs to check both visibility and isolation.
+            $list = $this->client->call(Client::METHOD_GET, $path, $headers, [
+                'queries' => [Query::equal('$id', \array_values($created))->toString()],
+            ]);
             $this->assertSame(200, $list['headers']['status-code'], $family);
 
             $ids = \array_column($list['body']['transactions'], '$id');

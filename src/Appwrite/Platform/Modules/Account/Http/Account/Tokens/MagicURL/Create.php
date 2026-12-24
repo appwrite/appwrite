@@ -17,6 +17,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Template\Template;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Database\Validator\RoleId;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Auth\Hashes\Sha;
@@ -131,6 +132,11 @@ class Create extends Action
         if (!$result->isEmpty()) {
             $recipient = $result;
         } else {
+            $newUserId = new RoleId(false, $dbForProject->getMaxUidLength());
+            if (!$newUserId->isValid($userId)) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `userId` param: ' . $newUserId->getDescription());
+            }
+
             $limit = $project->getAttribute('auths', [])['limit'] ?? 0;
 
             if ($limit !== 0) {

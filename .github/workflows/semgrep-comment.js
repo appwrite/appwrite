@@ -42,6 +42,11 @@ function readFindings(path, core, root = process.cwd(), entries = baseline.load(
         core?.warning(`Semgrep JSON at ${path} is unreadable: ${error.message}`);
         return null;
     }
+    const gaps = baseline.gapsOf(data);
+    if (gaps.length > 0) {
+        core?.warning(`Incomplete scan: ${gaps.join(' ')}`);
+        return null;
+    }
 
     const sources = new Map();
     const source = (file) => {
@@ -93,7 +98,7 @@ function inspect(lines, result) {
         lastLine: (lines[end - 1] || '').trim(),
         nearby: lines.slice(Math.max(0, start - 15), end + 15).join('\n'),
         route: findRoute(lines, start, end),
-        symbol: findSymbol(lines, start) || findResource(lines, start),
+        symbol: result.path.endsWith('.rs') ? null : findSymbol(lines, start) || findResource(lines, start),
     };
 }
 
@@ -412,6 +417,18 @@ const explainers = {
         issue: `Request-derived ${code(f.snippet)} reaches a filesystem / include call in ${routeOrPlace(f)}.`,
         fix: `Reduce it with ${code('\\basename()')} / a validated ID, or resolve with ${code('realpath()')} and require ${code('str_starts_with($real, $base)')}.`,
     }),
+    'regular-expression': (f) => ({
+        issue: `${code(f.snippet)} in ${routeOrPlace(f)} uses a regular expression.`,
+        fix: `Use string functions (${code('str_starts_with')}, ${code('str_contains')}, ${code('explode')}, ${code('ctype_*')}) or an existing validator.`,
+    }),
+    'list-search-param': (f) => ({
+        issue: `${capital(routeOrPlace(f))} declares a separate ${code('search')} param.`,
+        fix: `Drop it; callers pass ${code('Query.search()')} in the ${code('queries')} param.`,
+    }),
+    'callable-injection': (f) => ({
+        issue: `${capital(routeOrPlace(f))} takes an injected callable, ${code(f.snippet)}.`,
+        fix: `Inject the object it wraps (register a factory or domain class in ${code('app/init/resources.php')}) and call its method.`,
+    }),
     'guest-write-without-abuse-limit': (f) => {
         const route = f.route;
         const inApi = route?.groups.includes('api');
@@ -444,6 +461,26 @@ const explainers = {
                 : `Use ${code('\\hash_equals($known, $provided)')}.`,
         };
     },
+    'authorization-bypass': (f) => ({
+        issue: `${code(f.snippet)} turns document permissions off for callers who may not be privileged.`,
+        fix: `Load with document permissions, or skip one load inside ${code('if context.is_key() || context.is_privileged()')}.`,
+    }),
+    'credential-exposure': (f) => ({
+        issue: `${code(f.snippet)} writes a credential to the logs or to every caller.`,
+        fix: `Log an id or a boolean. In a model, use ${code('sensitive(…)')} or check ${code('render.sensitive')} first.`,
+    }),
+    'forwarded-header-read': (f) => ({
+        issue: `${code(f.snippet)} reads a header any client can set.`,
+        fix: `Use ${code('context.ip()')}, ${code('context.client_ip()')} or ${code('context.forwarded(…)')}, which check the trusted proxies.`,
+    }),
+    'unshared-http-client': (f) => ({
+        issue: `${code(f.snippet)} sends requests outside the shared client.`,
+        fix: `Use ${code('utopia_client::Client')}, with ${code('with_destinations(PublicInternet)')} when the caller supplies the URL.`,
+    }),
+    'guest-route-without-abuse-limit': () => ({
+        issue: 'Guests can call this route, and it declares no abuse limit, so the shared api hook does not rate-limit it.',
+        fix: `Add ${code('abuse: &[Limit::attempts(&[Part::Ip, Part::Url], …)]')} to its ${code('Labels')}, or narrow the scope.`,
+    }),
     'permissive-write-permission': (f) => {
         const action = first(f.snippet, /Permission::(\w+)\(/) || 'write';
         const role = first(f.snippet, /(Role::\w+\(\))/) || 'Role::any()';
@@ -511,7 +548,7 @@ function buildIncompleteComment(options = {}) {
         marker,
         '## Security rules',
         '',
-        `**Scan did not complete.** \`semgrep.json\` is missing or unreadable for this commit, so its findings are unknown. Check the ${log}: Semgrep install, rule fixtures, the ERROR proofs, or the scan itself failed.`,
+        `**Scan did not complete.** \`semgrep.json\` is missing, unreadable or incomplete for this commit, so its findings are unknown. Check the ${log}: Semgrep install, rule fixtures, the ERROR proofs, or the scan itself failed.`,
         '',
         footer,
         '',

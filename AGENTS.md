@@ -24,8 +24,16 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
 | `bin/monorepo absorb <name> [url]` | Import a library with history, strip hoisted QA, write mirror plumbing |
 | `bin/monorepo split <name> --dry-run` | Synthesize the mirror history and print its head without pushing |
 | `bin/monorepo release <name> <version>` | Tag `<name>/<version>` and push it; CI mirrors the tag and publishes the release |
+| `cargo test -p appwrite-<service>` | Rust tests for one API module, on the host: SQLite files and fakes, no containers |
+| `cargo test -p appwrite-<service> --test spec` | Check a module's Rust routes against the PHP actions they port; coverage differs by crate, see [Rust](#rust) |
+| `cargo fmt --all` | Format the Rust workspace |
+| `cargo clippy -p <crate> --all-targets --all-features -- -D warnings` | Lint one crate the way CI does |
+| `docker compose up -d --build appwrite-rust` | Rebuild and restart the Rust API after a change under `crates/` |
+| `bin/compat run <lib>` | Run a Utopia library's cases on PHP and on its Rust crate and compare the results |
 
 `composer check` / `composer analyze` over the whole project is very slow. Prefer specific files during development.
+
+A full Rust build compiles about 340 crates. Name a crate with `-p`; `--workspace` is for CI.
 
 ## Stack
 
@@ -65,6 +73,17 @@ Self-hosted Backend-as-a-Service. Hybrid monolithic-microservice architecture on
 - **bin/** -- CLI entry points (`worker`, `worker-*`, `schedule`, `schedule-*`, `queue-*`, plus `doctor`, `install`, `migrate`, `realtime`, …)
 - **docs/** -- references, tutorials, SDK getting-started notes, [release process](docs/releases.md)
 - **tests/e2e/**, **tests/unit/** -- tests; **public/** -- fonts, images, generated SDKs
+
+## Rust
+
+The Rust API (`appwrite-rust`, built by `Dockerfile.rust`) runs next to the PHP API. Traefik sends it the path prefixes listed on the `appwrite-rust` service in `docker-compose.yml`; a request it declines goes to PHP ([`crates/appwrite/core/src/fallback.rs`](crates/appwrite/core/src/fallback.rs)).
+
+- One crate per module: `crates/appwrite/<service>` is the package `appwrite-<service>`. A route is one file under `src/http/`, named after the PHP action it ports (`functions/get.rs` for `Functions/Get.php`).
+- A module crate's `tests/` drive its routes through an in-process platform over SQLite files and fakes (`tests/support/mod.rs`). Start there: they need no stack.
+- `tests/spec.rs`, in the crates that have one, checks Rust against the PHP source. What it covers differs by crate, from every route's method, path, SDK name, scopes, labels and params (`functions`) to query schemas only (`storage`). Its header comment says what it checks: read that before you rely on it.
+- An e2e test reaches Rust through Traefik. The response header `X-Appwrite-Backend: rust` only says Traefik sent the request to Rust, which may have handed it to PHP, so a passing e2e test does not prove the Rust route served it. The module crate's tests do.
+- `crates/utopia/<name>` is the Rust port of `packages/<name>` or `utopia-php/<name>`. `bin/compat` (run it with no arguments for its commands) checks the two against each other.
+- Lint policy is in the root `Cargo.toml`. Silence one occurrence with `#[expect(lint, reason = "...")]`, never `#[allow]`.
 
 ## Console
 
@@ -169,7 +188,7 @@ HTTP actions `use Utopia\Platform\Scope\HTTP`. Constructor methods (chain on `$t
 
 Common `label()` keys: `scope` (`teams.write`), `event` (`teams.[teamId].create`), `audits.event` / `audits.resource`, `sdk` (`new Method(...)`), `resourceType`, `usage.resource` / `usage.metric` / `usage.params`, `abuse` (a list of `Limit::attempts([...parts], ...)` / `Limit::failures(...)`, see [`Abuse/Limit.php`](src/Appwrite/Abuse/Limit.php)), `docs` (`false` for non-public routes). Example: [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php); aliases: [`Webhooks/Http/Webhooks/XList.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/XList.php); abuse/usage: [`Tokens/Http/Tokens/Buckets/Files/Create.php`](src/Appwrite/Platform/Modules/Tokens/Http/Tokens/Buckets/Files/Create.php).
 
-On list endpoints, do not add a separate `search` parameter; callers pass search queries via `Query.search()` within the `queries` param. On `new Method(...)`, write the `description:` inline as a heredoc (`<<<EOT ... EOT`); do not reference external markdown files.
+On list endpoints, do not add a separate `search` parameter; callers pass search queries via `Query.search()` within the `queries` param. CI rejects a new one (`.semgrep/list-search-param.yml`). On `new Method(...)`, write the `description:` inline as a heredoc (`<<<EOT ... EOT`); do not reference external markdown files.
 
 Workers and tasks are also `Action` classes, without HTTP path/method. Workers: `desc` + `inject('message')` + other objects + `callback` — [`Workers/Notifications.php`](src/Appwrite/Platform/Workers/Notifications.php). Tasks: `desc` + CLI `param`s + `inject` + `callback` — [`Tasks/QueueRetry.php`](src/Appwrite/Platform/Tasks/QueueRetry.php).
 
@@ -233,14 +252,14 @@ Do not create a class unless it is a well-defined domain concept. Every new clas
 
 Do not optimize for reuse at all costs. A little duplication is better than an abstraction that is harder to follow. Prioritize readability and consistency with existing patterns over extracting every repeated line.
 
-Do not use dependency injection as a reuse hack. Inject **object dependencies** (`Database $dbForPlatform`, `Event $queueForEvents` in [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php)), registered in [`app/init/resources.php`](app/init/resources.php). Never inject a `callable` / `Closure` to share a procedure, and never add a global function, static `Utils` method, or any other global-shaped hook to make code reusable. Put shared behavior on the domain object, a domain library, or a private/base method — or duplicate it.
+Do not use dependency injection as a reuse hack. Inject **object dependencies** (`Database $dbForPlatform`, `Event $queueForEvents` in [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php)), registered in [`app/init/resources.php`](app/init/resources.php). Never inject a `callable` / `Closure` to share a procedure (CI rejects a new one, `.semgrep/callable-injection.yml`), and never add a global function, static `Utils` method, or any other global-shaped hook to make code reusable. Put shared behavior on the domain object, a domain library, or a private/base method — or duplicate it.
 
 Actions should read like a story. The `action()` method is the plot: [`Webhooks/Http/Webhooks/Create.php`](src/Appwrite/Platform/Modules/Webhooks/Http/Webhooks/Create.php) creates the webhook, then clears the project cache, then events, then the response. Do not jump through extra layers. Extract a method only when it improves clarity, encapsulates meaningful domain behavior, or has genuine reuse — not because a block is used once.
 
 ## Conventions
 
 - PSR-12 (Pint), PSR-4 autoloading. Avoid dependencies outside the `utopia-php` ecosystem. Never hardcode credentials — use env vars. Code changes may require a container restart; logs live on the relevant container.
-- Do not add regular expressions (`preg_*`, regex patterns passed to validators). Use string functions (`str_starts_with`, `str_ends_with`, `str_contains`, `strlen`, `substr`, `explode`, `ctype_*`) or an existing validator instead; regex is hard to review and easy to get subtly wrong. If nothing else works, explain why in the PR.
+- Do not add regular expressions (`preg_*`, regex patterns passed to validators). Use string functions (`str_starts_with`, `str_ends_with`, `str_contains`, `strlen`, `substr`, `explode`, `ctype_*`) or an existing validator instead; regex is hard to review and easy to get subtly wrong. CI rejects a new one (`.semgrep/regular-expression.yml`); if nothing else works, add the site to `.semgrep/baseline.json` and explain why in the PR.
 - Build every command with `Utopia\Console\Command` and run it with `Console::execute()`, never as a string. PHPStan rejects `exec()`, `shell_exec()`, `system()`, `passthru()`, `popen()`, `escapeshellarg()` and `escapeshellcmd()`, and `proc_open()` or `Console::execute()` given a string. A script that needs shell logic is a constant passed to `sh -c`, with its values as positional parameters (`"$1"`): see `Git::cloneCommand()`. `proc_open()` with an argv array is allowed for a child that needs the terminal.
 - When updating documents, pass only changed attributes as a sparse Document:
 

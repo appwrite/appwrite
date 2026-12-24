@@ -33,7 +33,8 @@
 //! tables, rows and metadata, so PHP and Rust services share one dataset.
 //!
 //! It ports `utopia-php/database` 10.2.5, with the relationship indexes of
-//! 10.5.0 and 10.5.1 and the 10.5.1 rollback of a failed relationship update.
+//! 10.5.0 and 10.5.1, the 10.5.1 rollback of a failed relationship update, and
+//! the 10.5.2 deadlocks of a delete and writes to a linked document.
 //! The PHP library is built on `utopia-php/query`, as this crate is on
 //! [`utopia_query`].
 //!
