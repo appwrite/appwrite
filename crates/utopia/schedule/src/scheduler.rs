@@ -691,8 +691,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// a handler that owns what it captures (`async move |due| …`). A store that times out or
     /// drops its connection does not end the loop: it counts as
     /// `schedule.error.total{stage="store"}`, the tick goes uncommitted and is delivered again,
-    /// and the loop retries a tick later. One that stays out of reach for longer than a lease
-    /// does: the loop returns the error.
+    /// and the loop retries a tick later. One still failing more than a lease after its first
+    /// error does: the loop returns the error. The turn that met the first error does not count,
+    /// since it may have spent longer than a lease in the handler.
     ///
     /// `stop` is the shutdown signal: any future that completes with `()`, such as a
     /// cancellation token's, a `Notify`'s, or `async { tokio::signal::ctrl_c().await.ok(); }`
@@ -738,9 +739,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 }
                 // A store that cannot be reached is an outage to ride out, not a reason to stop:
                 // the window stays uncommitted and is delivered again, and the lease fences
-                // whichever instance leads once the store answers. Past a lease it is returned:
-                // a timeout does not make the connection reopen, so one that has gone silent
-                // would fail every retry.
+                // whichever instance leads once the store answers. More than a lease after the
+                // first error it is returned: a timeout does not make the connection reopen, so
+                // one that has gone silent would fail every retry.
                 Err(Error::Redis(error))
                     if error.is_io_error()
                         || error.is_connection_dropped()

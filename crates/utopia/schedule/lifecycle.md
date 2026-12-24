@@ -196,7 +196,7 @@ assert_eq!(store.load().await?.unwrap().token, "b");
 
 ```flow
 Any step | reading the source, building a schedule, the handler, or the store
-! On error, or return | a failure reading the source or building a schedule goes to the `on_error` handler, and the loop goes on with what it had. A store that cannot be reached is retried for up to a lease. Any other failure, or one of those without `on_error`, ends `run` with the error, after the claim is released
+! On error, or return | a failure reading the source or building a schedule goes to the `on_error` handler, and the loop goes on with what it had. A store that cannot be reached is retried until it has been failing for more than a lease since its first error. Any other failure, or one of those without `on_error`, ends `run` with the error, after the claim is released
 ```
 
 | Failure | Then |
@@ -204,7 +204,7 @@ Any step | reading the source, building a schedule, the handler, or the store
 | The source cannot list its rows | The whole batch is discarded, so a failing query never reads as every schedule being removed. Memory keeps the last good view. `on_error` gets the error without a row; without `on_error`, `run` returns `Error::Source` |
 | `make` rejects a row | That row is skipped, and its previous entry, if any, stays. `on_error` gets the error and the row; without `on_error`, `run` returns it |
 | The handler returns an error | `run` returns `Error::Handler`. The window is not committed, so the next run hands it over again |
-| The store times out or drops its connection | The window is not committed, and the loop retries a tick later. Once the store has been out of reach for longer than a lease, `run` returns the error |
+| The store times out or drops its connection | The window is not committed, and the loop retries a tick later. If a retry still fails more than a lease after the first error, `run` returns the error |
 | The store fails in any other way | `run` returns the error. The window is not committed |
 | Another instance took the claim during the tick | Not an error for the caller: the commit writes nothing, and the loop goes on as a follower |
 | The clock steps backwards | Not an error: windows are empty until the clock passes the watermark again |
