@@ -3,7 +3,9 @@
     "scope": [
         "src/Appwrite",
         "app/controllers",
-        "app/init"
+        "app/init",
+        "crates/appwrite",
+        "apps"
     ],
     "findings": [
         {
@@ -96,6 +98,41 @@
             "path": "app/controllers/shared/api.php",
             "line": 1217,
             "text": "$signature !== $cacheLog->getAttribute('signature')) {"
+        },
+        {
+            "rule": "guest-route-without-abuse-limit",
+            "severity": "WARNING",
+            "path": "crates/appwrite/account/src/http/account/sessions/oauth2/callback/create.rs",
+            "line": 13,
+            "text": "const ROUTE: Route = route!( POST \"/v1/account/sessions/oauth2/callback/:provider/:projectId\","
+        },
+        {
+            "rule": "forwarded-header-read",
+            "severity": "ERROR",
+            "path": "crates/appwrite/core/src/fallback.rs",
+            "line": 265,
+            "text": "request.header_line(\"x-forwarded-for\");"
+        },
+        {
+            "rule": "unshared-http-client",
+            "severity": "ERROR",
+            "path": "crates/appwrite/core/src/platform/pwned.rs",
+            "line": 26,
+            "text": "use hyper_util::client::legacy::Client;"
+        },
+        {
+            "rule": "unshared-http-client",
+            "severity": "ERROR",
+            "path": "crates/appwrite/core/src/platform/pwned.rs",
+            "line": 126,
+            "text": "Client::builder(Executor).pool_max_idle_per_host(8).build(https);"
+        },
+        {
+            "rule": "guest-route-without-abuse-limit",
+            "severity": "WARNING",
+            "path": "crates/appwrite/functions/src/http/executions/create.rs",
+            "line": 33,
+            "text": "const ROUTE: Route = appwrite_core::route! {"
         },
         {
             "rule": "regular-expression",

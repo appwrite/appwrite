@@ -9,7 +9,7 @@ const fs = require('fs');
 const nodePath = require('path');
 
 const BASELINE = nodePath.join(__dirname, 'baseline.json');
-const SCOPE = ['src/Appwrite', 'app/controllers', 'app/init'];
+const SCOPE = ['src/Appwrite', 'app/controllers', 'app/init', 'crates/appwrite', 'apps'];
 // Short first lines such as `$this` borrow the following lines so the key names the route.
 const TEXT_MIN = 40;
 const TEXT_LINES = 3;
