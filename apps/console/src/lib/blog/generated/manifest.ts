@@ -3,6 +3,22 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-vs-hasura",
+    "href": "/blog/post/appwrite-vs-hasura",
+    "title": "Why Appwrite is the best Hasura alternative",
+    "description": "Looking for a Hasura alternative? Compare Appwrite and Hasura on databases, auth, storage, functions, and pricing, and see why Appwrite wins.",
+    "date": "2026-12-24",
+    "lastUpdated": "2026-12-24",
+    "timeToRead": 9,
+    "author": "atharva",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Best Hasura alternative: Appwrite vs Hasura compared",
+    "cover": "/images/blog/appwrite-vs-hasura/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-kotlin-runtime",
     "href": "/blog/post/announcing-kotlin-runtime",
     "title": "Announcing Kotlin runtimes for Appwrite Functions on Cloud",
@@ -42,22 +58,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "announcements",
     "featured": false,
     "cover": "/images/blog/announcing-dotnet-runtime/cover.avif",
-    "hasCover": true
-  },
-  {
-    "slug": "appwrite-vs-hasura",
-    "href": "/blog/post/appwrite-vs-hasura",
-    "title": "Why Appwrite is the best Hasura alternative",
-    "description": "Looking for a Hasura alternative? Compare Appwrite and Hasura on databases, auth, storage, functions, and pricing, and see why Appwrite wins.",
-    "date": "2026-12-15",
-    "lastUpdated": "2026-12-15",
-    "timeToRead": 9,
-    "author": "aishwari",
-    "category": "comparisons",
-    "featured": false,
-    "unlisted": false,
-    "metaTitle": "Best Hasura alternative: Appwrite vs Hasura compared",
-    "cover": "/images/blog/appwrite-vs-hasura/cover.avif",
     "hasCover": true
   },
   {
