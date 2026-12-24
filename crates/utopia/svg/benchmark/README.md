@@ -6,7 +6,7 @@ Only svg-hush and the three from PHP are made for SVG. Other languages have no p
 
 ## Results
 
-December 2026, on an Intel Xeon at 2.1 GHz, with Rust 1.100, PHP 8.3 with its JIT, Node 22, Python 3.13, Go 1.27, Java 21, Ruby 3.3, .NET 8, Chromium from Playwright and resvg 0.47.
+December 2026, on an Intel Xeon at 2.1 GHz, with Rust 1.100, PHP 8.3 with its JIT, Node 22, Python 3.13, Go 1.27 with bluemonday on `golang.org/x/net` 0.65, Java 21, Ruby 3.3, .NET 8, Chromium from Playwright and resvg 0.47.
 
 ### Attacks
 
@@ -54,7 +54,7 @@ The best round over drawings in memory, one thread, in MB/s.
 | DOMPurify, in Chromium | 4 | 6 | 6 |
 | sanitize-html | 27 | 32 | 21 |
 | bleach | 3 | 3 | 2 |
-| bluemonday | 68 | 84 | 69 |
+| bluemonday | 60 | 75 | 55 |
 | jsoup | 66 | 58 | 45 |
 | OWASP Java HTML Sanitizer | 68 | 67 | 62 |
 | Loofah | 3 | 2 | 2 |
@@ -120,11 +120,11 @@ Every part has the same commands, `clean <library> <from> <to>` and `time <libra
 ```sh
 benchmark=target/release/utopia-svg-benchmark
 
-# Attacks. Needs Playwright.
+# Attacks. Needs Playwright: npm install --no-save playwright && npx playwright install chromium
 $benchmark clean svg-hush ../tests/attacks work/svg-hush
 node browser.cjs work/svg-hush
 
-# Speed.
+# Speed. The second needs Playwright, too.
 $benchmark time utopia-svg drawings
 (cd javascript && node chromium.js ../drawings)
 

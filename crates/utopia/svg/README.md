@@ -114,7 +114,7 @@ On the 120 drawings of [`tests/attacks`](tests/attacks), 85 of which run a scrip
 | DOMPurify 3.5.2 (JavaScript) | 29 | 4 MB/s | 5 MB/s | 6,308 |
 | sanitize-html 2.19.0 (JavaScript) | 14 | 27 MB/s | 32 MB/s | 7,427 |
 | bleach 6.4.0 (Python) | 21 | 3 MB/s | 3 MB/s | 7,438 |
-| bluemonday 1.0.27 (Go) | 21 | 68 MB/s | 84 MB/s | 7,434 |
+| bluemonday 1.0.27 (Go) | 21 | 60 MB/s | 75 MB/s | 7,434 |
 | jsoup 1.24.1 (Java) | 18 | 66 MB/s | 58 MB/s | 6,952 |
 | OWASP Java HTML Sanitizer 20261223.1 | 11 | 68 MB/s | 67 MB/s | 7,035 |
 | Loofah 2.25.3 (Ruby) | 17 | 3 MB/s | 2 MB/s | 6,947 |
