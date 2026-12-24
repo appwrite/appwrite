@@ -42,8 +42,6 @@ class V17 extends Filter
             case 'migrations.list':
             case 'projects.list':
             case 'proxy.listRules':
-            case 'storage.listBuckets':
-            case 'storage.listFiles':
             case 'teams.list':
             case 'teams.listMemberships':
             case 'teams.listLogs':
