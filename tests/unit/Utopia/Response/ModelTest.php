@@ -101,6 +101,7 @@ final class ModelTest extends TestCase
             ['type' => Model::TYPE_ENUM, 'enum' => ['a', 'b'], 'enumSDKName' => 'Letter'],
         ];
         yield 'model' => ['{"$ref": "platform.json#/$defs/target"}', ['type' => 'target']];
+        yield 'null first' => ['{"type": ["null", "object"]}', ['type' => Model::TYPE_JSON]];
         yield 'nullable model' => ['{"anyOf": [{"$ref": "#/$defs/target"}, {"type": "null"}]}', ['type' => 'target']];
         yield 'nullable union' => ['{"oneOf": [{"$ref": "#/$defs/a"}, {"$ref": "#/$defs/b"}, {"type": "null"}]}', ['type' => ['a', 'b']]];
         yield 'models' => [

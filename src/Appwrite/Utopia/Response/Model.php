@@ -404,7 +404,7 @@ class Model
             return self::TYPE_ENUM;
         }
 
-        $type = \is_array($value->type) ? $value->type[0] : $value->type;
+        $type = \array_find((array) $value->type, static fn (string $type): bool => $type !== 'null') ?? 'null';
 
         return self::FORMATS[$value->format ?? ''] ?? self::TYPES[$type] ?? $type;
     }
