@@ -545,7 +545,8 @@ impl S3 {
     }
 
     async fn info(&self, path: &str) -> Result<IndexMap<String, String>> {
-        Ok(self.call(Method::Head, &read_uri(path), Hashed::empty(), &[], &[], &[], true, false).await?.headers)
+        // The content type is the stored file's, XML or not; a HEAD response has no body to decode.
+        Ok(self.call(Method::Head, &read_uri(path), Hashed::empty(), &[], &[], &[], false, false).await?.headers)
     }
 
     async fn create_multipart_upload(&self, path: &str, content_type: &str) -> Result<String> {
@@ -778,7 +779,12 @@ impl S3 {
                         false,
                     )
                     .await?;
-                kept(response.body.decoded(), response.status, keys.len(), directory)?;
+                let result = response.body.decoded();
+                // An XML result with nothing in it does not say which objects are gone.
+                if result.is_none() && is_xml(media_type(&response.headers)) {
+                    return Err(Error::remote("Unexpected S3 delete response"));
+                }
+                kept(result, response.status, keys.len(), directory)?;
             }
             if token.is_empty() {
                 return Ok(());
@@ -876,17 +882,23 @@ impl S3 {
         if response.status >= 400 {
             return Err(s3_error(&body, response.status, &response_headers));
         }
-        let content_type = response_headers.get("content-type").map(String::as_str).unwrap_or_default();
-        let media_type = content_type.split(';').next().unwrap_or_default().trim();
+        let media_type = media_type(&response_headers);
         let trimmed = php_std::string::ltrim(&body, b" \t\n\r\0\x0B");
-        let is_xml = media_type.eq_ignore_ascii_case("application/xml")
-            || media_type.eq_ignore_ascii_case("text/xml")
-            || (trimmed.starts_with(b"<?xml") && !media_type.eq_ignore_ascii_case("image/svg+xml"));
-        let body = if decode && is_xml {
+        let is_xml =
+            is_xml(media_type) || (trimmed.starts_with(b"<?xml") && !media_type.eq_ignore_ascii_case("image/svg+xml"));
+        // As in PHP, an empty body is not decoded: a write may answer with nothing but its headers.
+        let body = if decode && is_xml && !trimmed.is_empty() {
             let decoded = xml::parse(&body).map(|root| root.decode());
             match decoded {
                 Some(d @ Decoded::Array(_)) => ResponseBody::Xml(d),
-                _ => return Err(Error::remote("Failed to decode S3 XML response")),
+                _ => {
+                    return Err(Error::remote(format!(
+                        "Failed to decode S3 XML response: {} answered {} with {} bytes of {media_type}",
+                        method.as_str(),
+                        response.status,
+                        body.len()
+                    )));
+                }
             }
         } else {
             ResponseBody::Raw(body)
@@ -1466,6 +1478,15 @@ fn is_copy_source_too_large(err: &Error) -> bool {
         }
         _ => false,
     }
+}
+
+/// The media type of a response, without its parameters.
+fn media_type(headers: &IndexMap<String, String>) -> &str {
+    headers.get("content-type").and_then(|t| t.split(';').next()).unwrap_or_default().trim()
+}
+
+fn is_xml(media_type: &str) -> bool {
+    media_type.eq_ignore_ascii_case("application/xml") || media_type.eq_ignore_ascii_case("text/xml")
 }
 
 /// Verifies an S3 200 OK XML response that may carry an embedded `<Error>` body
