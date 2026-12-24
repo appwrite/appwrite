@@ -876,7 +876,7 @@ impl Input for DocumentData {
 }
 
 /// The filters of a bulk write, as `Field` describes them.
-pub struct BulkQueries(pub Field);
+pub(super) struct BulkQueries(pub Field);
 
 impl Parameter for BulkQueries {
     fn metadata(&self) -> Value {
