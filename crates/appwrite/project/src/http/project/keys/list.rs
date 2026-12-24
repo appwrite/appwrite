@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all API keys from the current project.",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("keyList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -21,7 +21,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all project environment variables.",
     group: "variables", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("variableList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

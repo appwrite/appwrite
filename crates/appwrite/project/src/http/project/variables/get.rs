@@ -18,7 +18,7 @@ pub const ROUTE: Route = route!(
     description: "Get a variable by its unique ID. ",
     group: "variables", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("variable")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -18,7 +18,7 @@ pub const ROUTE: Route = route!(
     description: "Get a mock phone by its unique number. This endpoint returns the mock phone's OTP.",
     group: "mocks", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("mockNumber")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

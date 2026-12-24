@@ -19,7 +19,7 @@ pub const ROUTE: Route = route!(
     description: "Get a list of all mock phones in the project. This endpoint returns an array of all mock phones and their OTPs.",
     group: "mocks", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("mockNumberList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

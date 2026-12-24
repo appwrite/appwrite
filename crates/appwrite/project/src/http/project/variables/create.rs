@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     description: "Create a new project environment variable. These variables can be accessed by all functions and sites in the project.",
     group: "variables", auth: &["Admin","Key"],
     params: Params, responses: &[(201, "variable")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -17,7 +17,7 @@ pub const ROUTE: Route = route!(
     description: "Get a key by its unique ID. ",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[ok!("key")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {

@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Create a new mock phone for your project. Use this endpoint to register a mock phone number and its sign-in OTP for your testers.",
     group: "mocks", auth: &["Admin","Key"],
     params: Params, responses: &[(201, "mockNumber")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 const LIMIT: usize = 10;

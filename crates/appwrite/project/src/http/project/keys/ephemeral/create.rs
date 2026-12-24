@@ -24,7 +24,7 @@ pub const ROUTE: Route = route!(
     description: "Create a new ephemeral API key. It's recommended to have multiple API keys with strict scopes for separate functions within your project.\n\nYou can also create a standard API key if you need a longer-lived key instead.",
     group: "keys", auth: &["Admin","Key"],
     params: Params, responses: &[(201, "ephemeralKey")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
