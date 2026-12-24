@@ -82,6 +82,15 @@ class Detector
     }
 
     /**
+     * Whether enough is known about the user agent to name the client and what it runs on.
+     */
+    public function isIdentified(): bool
+    {
+        return $this->getClient()['clientName'] !== ''
+            && ($this->getDevice()['deviceBrand'] !== null || $this->getOS()['osName'] !== '');
+    }
+
+    /**
      * No-op kept for call site compatibility. utopia-php/user-agent never suppresses
      * OS, client or device info for bots, so there is nothing to skip.
      */
