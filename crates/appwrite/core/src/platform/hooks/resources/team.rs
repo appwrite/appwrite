@@ -78,13 +78,19 @@ pub(in crate::platform) async fn team(
         .await?)
 }
 
-/// The `$id` and `$sequence` of the `team` resource ([`team`]), `None` when
-/// it is empty.
+/// The `$id` and `$sequence` of the `team` resource, `None` when it is
+/// empty: on the console the one [`crate::platform::Hooks::organization`]
+/// names, else [`team`]'s.
 pub(in crate::platform) async fn load_team(
     platform_db: &Database,
     context: &Context,
 ) -> Result<Option<(String, String)>> {
-    let team = team(platform_db, &context.project, &context.route, &context.request, &context.path_params).await?;
+    let named = if context.project.is_console() { context.state.hooks.organization(context) } else { None };
+    let team = match named {
+        Some(id) if id.is_empty() => return Ok(None),
+        Some(id) => platform_db.authorization().skip(platform_db.get_document("teams", &id, Vec::new(), false)).await?,
+        None => team(platform_db, &context.project, &context.route, &context.request, &context.path_params).await?,
+    };
     if team.is_empty() {
         return Ok(None);
     }
