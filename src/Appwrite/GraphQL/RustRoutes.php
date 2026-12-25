@@ -127,6 +127,11 @@ final class RustRoutes
             ->label('graphql.rust', $module);
 
         foreach ($definition['params'] as $param) {
+            if (\str_contains($param['description'], '{codes}')) {
+                $cards = \json_decode((string) \file_get_contents(\dirname(__DIR__, 3) . '/app/config/avatars/credit-cards.json'), true, flags: JSON_THROW_ON_ERROR);
+                $param['description'] = \str_replace('{codes}', \implode(', ', \array_keys($cards)), $param['description']);
+            }
+
             $route->param(
                 $param['name'],
                 $param['default'],

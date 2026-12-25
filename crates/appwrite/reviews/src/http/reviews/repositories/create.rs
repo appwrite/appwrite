@@ -1,7 +1,7 @@
 use crate::http::reviews::*;
 
 params! { spec Params {
-    param!("installationId", Field::PlatformId, "Appwrite installation ID the repository is connected through."),
+    param!("installationId", PlatformUid, "Appwrite installation ID the repository is connected through."),
     param!("providerRepositoryId", Field::ProviderRepositoryId, "Repository ID on the installation's provider."),
     param!("strength", Field::DefaultStrength, "How hard pull requests are reviewed. basic reviews with cheaper models and reads the code only, normal is the default, expert reviews with stronger models and subagents."),
 } }

@@ -323,6 +323,8 @@ services:
         max-size: 10m
     networks:
       - appwrite
+      # Avatars take their screenshots with it.
+      - browser
     volumes:
       # The response cache's files, shared with the PHP API.
       - appwrite-cache:/storage/cache:rw
@@ -405,6 +407,7 @@ services:
       - _APP_COMPUTE_MEMORY
       - _APP_MAINTENANCE_RETENTION_EXECUTION
       - _APP_VCS_GITHUB_WEBHOOK_SECRET
+      - _APP_REVIEWS_SECRET
       - _APP_LIMIT_DATABASE_BATCH
       # PHP serves unmatched paths and requests declined before commit. Without this endpoint
       # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).

@@ -126,14 +126,6 @@ $container->set('clientForWebhooks', fn () => new Client(new CurlAdapter(options
         \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
     )
 )), []);
-$container->set('clientForAvatars', fn () => (new Client(new CurlAdapter(options: [
-    \CURLOPT_MAXFILESIZE_LARGE => APP_STORAGE_READ_BUFFER,
-]), new PublicInternet(
-    ...\array_map(
-        fn (string $range) => new IPRange($range),
-        \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_ALLOWED_INTERNAL_ADDRESSES', '')))),
-    )
-)))->withConnectTimeout(5)->withTimeout(15), []);
 
 // Checked before connecting, for hosts a request accepts. Resolves through _APP_DNS_EXTERNAL,
 // falling back to _APP_DNS, never the container's own resolver.

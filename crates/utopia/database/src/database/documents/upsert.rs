@@ -12,6 +12,7 @@ use super::super::{Callback, Database, internal_attributes};
 use super::create::php_empty;
 use super::joins::batch_size;
 use super::numeric::document_security;
+use super::read::empty;
 use super::update::{keep_stored, undecoded};
 use crate::adapter::Adapter;
 use crate::attribute::Attribute;
@@ -841,7 +842,7 @@ impl Database {
         } else {
             crate::datetime::now_after(old.updated_at().filter(|updated_at| !updated_at.is_empty()))?
         };
-        let id = if document.id().is_empty() { crate::id::unique()? } else { document.id().to_owned() };
+        let id = if empty(document.id()) { crate::id::unique()? } else { document.id().to_owned() };
         document
             .put(document::ID, Value::Str(Str::from(id)))
             .put(document::COLLECTION, Value::Str(Str::from(collection.id())))

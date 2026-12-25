@@ -50,7 +50,7 @@ pub const ROUTE: Route = route!(
             "value": {"messageId": "<MESSAGE_ID>", "subject": "Welcome", "content": "Welcome to our app.", "draft": true},
         },
     }),
-    serve: Ready(action)
+    serve: Rust(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {

@@ -42,7 +42,7 @@ pub const ROUTE: Route = route!(
     }),
     sdk_current: "createSMS",
     sdk_aliases: &[("createSms", "1.8.0")],
-    serve: Ready(action)
+    serve: Rust(action)
 );
 
 pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
