@@ -131,15 +131,26 @@ fn messaging_exports_every_action_and_serves_the_named_ones() {
     let expected = [
         "listProviders",
         "getProvider",
+        "deleteProvider",
+        "createTopic",
         "listTopics",
         "getTopic",
+        "updateTopic",
+        "deleteTopic",
         "createSubscriber",
         "listSubscribers",
         "getSubscriber",
         "deleteSubscriber",
+        "createEmail",
+        "createSMS",
+        "createPush",
         "listMessages",
         "listTargets",
         "getMessage",
+        "updateEmail",
+        "updateSMS",
+        "updatePush",
+        "delete",
     ];
     assert_eq!(served, expected);
     for (route, entry) in routes.iter().zip(entries) {
