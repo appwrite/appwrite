@@ -5767,21 +5767,23 @@ trait DatabasesBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
 
-        $missingId = $this->client->call(
-            Client::METHOD_POST,
-            $this->getRecordUrl($databaseId, $data['moviesId']),
-            $headers,
-            [
-                $this->getRecordIdParam() => null,
-                'data' => ['title' => 'Missing ID'],
-            ]
-        );
+        foreach ([null, '0'] as $emptyId) {
+            $missingId = $this->client->call(
+                Client::METHOD_POST,
+                $this->getRecordUrl($databaseId, $data['moviesId']),
+                $headers,
+                [
+                    $this->getRecordIdParam() => $emptyId,
+                    'data' => ['title' => 'Missing ID'],
+                ]
+            );
 
-        $this->assertEquals(400, $missingId['headers']['status-code']);
-        $this->assertEquals(
-            $this->getRecordIdParam() === 'documentId' ? Exception::DOCUMENT_MISSING_DATA : Exception::ROW_MISSING_DATA,
-            $missingId['body']['type']
-        );
+            $this->assertEquals(400, $missingId['headers']['status-code']);
+            $this->assertEquals(
+                $this->getRecordIdParam() === 'documentId' ? Exception::DOCUMENT_MISSING_DATA : Exception::ROW_MISSING_DATA,
+                $missingId['body']['type']
+            );
+        }
 
         /**
          * Test for FAILURE
@@ -5987,6 +5989,33 @@ trait DatabasesBase
         ], $this->getHeaders()));
 
         $this->assertEquals('Thor: Ragnarok', $document['body']['title']);
+
+        /**
+         * An empty ID, which "0" is too, gets a generated one
+         */
+        $generated = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $data['moviesId'], '0'), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'data' => [
+                'title' => 'Thor: The Dark World',
+                'releaseYear' => 2013
+            ],
+            'permissions' => [
+                Permission::read(Role::users()),
+                Permission::delete(Role::users()),
+            ],
+        ]);
+
+        $this->assertEquals(200, $generated['headers']['status-code']);
+        $this->assertNotEmpty($generated['body']['$id']);
+
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $data['moviesId'], $generated['body']['$id']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $deleted['headers']['status-code']);
 
         /**
          * Resubmit same document, nothing to update
