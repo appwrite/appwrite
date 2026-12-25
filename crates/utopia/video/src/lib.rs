@@ -48,7 +48,7 @@
 //! # PHP
 //!
 //! The Rust port of `utopia-php/video`. The commands it runs are the same, except
-//! where PHP's are unsafe or give a wrong result:
+//! where PHP's are unsafe, slow or give a wrong result:
 //!
 //! - A source is read only as an ordinary container unless its [`Access`] allows more.
 //! - The source's metadata is dropped, but for the languages of its audio.
@@ -59,6 +59,9 @@
 //!   of one that is turned.
 //! - A still comes from the video when there is one, not from its cover art.
 //! - The number of thumbnails and of audio tracks is limited.
+//! - Several subtitle tracks are extracted in one read of the source.
+//! - The frames a sprite sheet does not need are dropped before the decoder, on an
+//!   ffmpeg that can.
 //!
 //! It drives ffmpeg alone, so the PHP library's adapter interfaces,
 //! its mock and the two-stage packaging for packagers that cannot encode have no
