@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
 use async_nats::jetstream::context::{
-    GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError, RequestErrorKind,
+    ConsumerInfoErrorKind, GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError,
+    RequestErrorKind,
 };
 use async_nats::jetstream::{Context, ErrorCode};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
@@ -31,13 +32,18 @@ use serde_json::Value;
 use utopia_dsn::Dsn;
 
 use crate::metrics::Failures;
-use crate::nats::{CONTENT_TYPE, nats, token};
+use crate::nats::{CONSUMER, CONTENT_TYPE, nats, token};
 use crate::provision::{IDENTITY, NAMESPACE};
 use crate::{Error, Provision, Result, Worker};
 
 /// `Codec\Json::contentType()`.
 pub const JSON: &str = "application/json";
 const MESSAGE_ID: &str = "Nats-Msg-Id";
+
+/// The lists `Broker\Redis::getFailedCount()` adds up.
+const FAILED: [&str; 3] = ["failed", "dead", "poison"];
+/// The HTTP-like code JetStream answers for a stream or a consumer that does not exist.
+const NOT_FOUND: usize = 404;
 
 /// `Broker\Nats::PUBLISH_RETRY_DELAYS`: the wait before each republish.
 const RETRY_DELAYS: [Duration; 4] =
@@ -143,6 +149,29 @@ impl Publisher {
         Ok(pids)
     }
 
+    /// `getQueueSize(new Queue($queue), $failed)`: the messages waiting on the queue, or the ones
+    /// it keeps as failed.
+    ///
+    /// On NATS these are the work consumer's pending messages and the dead stream's messages; a
+    /// stream or consumer that is not provisioned yet counts 0. On Redis they are the length of
+    /// the waiting list and of the failed, dead and poison lists together.
+    pub async fn size(&self, queue: &str, failed: bool) -> Result<u64> {
+        match &self.broker {
+            Broker::Nats(broker) => broker.size(queue, failed).await,
+            Broker::Redis(redis) => {
+                let mut redis = redis.clone();
+                let lists: &[&str] = if failed { &FAILED } else { &["queue"] };
+                let mut size = 0;
+                for list in lists {
+                    let length: u64 =
+                        redis::cmd("LLEN").arg(format!("{NAMESPACE}.{list}.{queue}")).query_async(&mut redis).await?;
+                    size += length;
+                }
+                Ok(size)
+            }
+        }
+    }
+
     async fn enqueue(&self, queue: &str, messages: Vec<(String, Vec<u8>)>) -> Result<()> {
         let count = messages.len();
         let enqueued = match &self.broker {
@@ -242,6 +271,29 @@ impl Nats {
             }
         }
         Ok(())
+    }
+
+    /// `getQueueSize()` and `getFailedCount()`, with `count()`'s 0 for what JetStream answers 404.
+    async fn size(&self, queue: &str, failed: bool) -> Result<u64> {
+        let stream = work_stream(queue);
+        if failed {
+            return match self.js.get_stream(format!("{stream}_DEAD")).await {
+                Ok(dead) => Ok(dead.cached_info().state.messages),
+                Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.code() == NOT_FOUND) => {
+                    Ok(0)
+                }
+                Err(error) => Err(nats(error)),
+            };
+        }
+        let work = self.js.get_stream_no_info(&stream).await.map_err(nats)?;
+        match work.consumer_info(CONSUMER).await {
+            Ok(consumer) => Ok(consumer.num_pending),
+            Err(error) => match error.kind() {
+                ConsumerInfoErrorKind::NotFound | ConsumerInfoErrorKind::StreamNotFound => Ok(0),
+                ConsumerInfoErrorKind::JetStream(e) if e.code() == NOT_FOUND => Ok(0),
+                _ => Err(nats(error)),
+            },
+        }
     }
 
     /// `streamIsAbsent()`: only JetStream's "stream not found" says absent. A stream electing a
