@@ -27,6 +27,8 @@ mod session_limit;
 mod usage;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bytes::Bytes;
 use http::StatusCode;
@@ -90,6 +92,10 @@ pub(in crate::platform) struct Job {
     bucket: Option<Box<event::BucketContext>>,
     /// The events a commit wrote, one per document.
     batch: Vec<Emission>,
+    /// The transaction whose events are published before the answer.
+    batch_transaction: Option<String>,
+    /// Whether an event or message of this job could not be sent.
+    unsent: Arc<AtomicBool>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -113,7 +119,15 @@ pub(in crate::platform) struct Job {
     request: RequestInfo,
     status: StatusCode,
     response_size: usize,
+    /// What the edition keeps for its shutdown hook ([`crate::platform::Hooks::finishing`]).
+    kept: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// When true, only flush side effects already committed before a partial-batch error
+    /// (`deletes`, `queued`, and `batch`), skipping route-level events, audits, usage and hooks.
+    committed_only: bool,
 }
+
+/// How long an answer waits for its batch to be published. The job goes on after it.
+const BATCH_WAIT: Duration = Duration::from_secs(10);
 
 /// The request's shutdown work, from its context and the response's status,
 /// content type and (uncompressed) body; the sent size is set when it is
@@ -126,6 +140,8 @@ pub(in crate::platform) fn prepare(
     action: bool,
 ) -> Job {
     let info = RequestInfo::of(&context);
+    let runs_hooks = status.as_u16() < 400 && !context.state.is_shadow();
+    let kept = runs_hooks.then(|| context.state.hooks.finishing(&context)).flatten();
     let user_agent = context.user_agent("");
     // PHP's events carry the `user` resource's context: empty for a project
     // or an organization key, the account for an account key.
@@ -151,11 +167,12 @@ pub(in crate::platform) fn prepare(
         context.route.audit().map(|audit| resource_params(&context, audit.resource)).unwrap_or_default();
     let audit_user_id = context.roles_user().map(|u| u.id.clone()).unwrap_or_default();
     // The `session` group's session limit: the user of the session created.
-    let session_user = if context.route.has_group(Group::Session) && status.is_success() {
-        serde_json::from_slice::<Value>(&body)
-            .ok()
-            .and_then(|b| b.get("userId").and_then(Value::as_str).map(str::to_owned))
-            .filter(|id| !id.is_empty())
+    let session_user = if context.route.has_group(Group::Session) && status.as_u16() < 400 {
+        let named = || {
+            let body = status.is_success().then(|| serde_json::from_slice::<Value>(&body).ok()).flatten()?;
+            body.get("userId").and_then(Value::as_str).map(str::to_owned)
+        };
+        context.events.session_user.clone().or_else(named).filter(|id| !id.is_empty())
     } else {
         None
     };
@@ -227,6 +244,8 @@ pub(in crate::platform) fn prepare(
         database: context.events.database,
         bucket: context.events.bucket,
         batch: context.events.batch,
+        batch_transaction: context.events.batch_transaction,
+        unsent: Arc::default(),
         created_users,
         functions_changed: listened.functions,
         cache,
@@ -240,7 +259,24 @@ pub(in crate::platform) fn prepare(
         request: info,
         status,
         response_size: 0,
+        kept,
+        committed_only: false,
     }
+}
+
+/// Shutdown work for a failed multi-item request that already committed earlier items: flushes only
+/// the explicitly queued `deletes`, `queued` messages and `batch` emissions.
+pub(in crate::platform) fn prepare_committed(context: Context, status: StatusCode) -> Job {
+    let mut job = prepare(context, status, String::new(), Bytes::new(), false);
+    job.committed_only = true;
+    job.cache = None;
+    job.session_user = None;
+    job.event = None;
+    job.created_users.clear();
+    job.functions_changed = false;
+    job.usage_resource = None;
+    job.metrics.clear();
+    job
 }
 
 /// Audit and usage renderers only look up literal `{request.key}` references.
@@ -275,6 +311,9 @@ struct UsageResource {
 
 impl UsageResource {
     fn capture(context: &Context, body: &Bytes) -> Option<Self> {
+        if !context.route.has_group(Group::Api) {
+            return None;
+        }
         let template = context.route.labels().usage_resource;
         if template.is_empty() || !context.state.hooks.usage_resource_path() {
             return None;
@@ -302,20 +341,49 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 }
 
 impl Job {
-    /// Runs onboarding and the cache write, then the rest in a background
-    /// task; `response_size` is the bytes sent (`getSize()`).
+    /// Runs onboarding, the cache write and a batch the answer waits for, then the rest in a background
+    /// task a stopping process waits for ([`crate::jobs`]); `response_size`
+    /// is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
         // A shadow process schedules nothing: a dry run's job is recorded ([`Job::capture`]).
         if self.state.is_shadow() {
             return;
         }
         self.response_size = response_size;
-        self.onboarding().await;
-        // The response cache is written before the response goes out, as PHP's
-        // shutdown writes it in the request: a purge that follows the response
-        // (an overwrite's) must not be undone by a write still pending.
-        self.cache_write().await;
-        utopia_async::spawn(self.run());
+        if !self.committed_only {
+            self.onboarding().await;
+            // The response cache is written before the response goes out, as PHP's
+            // shutdown writes it in the request: a purge that follows the response
+            // (an overwrite's) must not be undone by a write still pending.
+            self.cache_write().await;
+        }
+        if let Some(transaction) = self.batch_transaction.take() {
+            self.batch_first(transaction).await;
+        }
+        let jobs = self.state.jobs.clone();
+        jobs.spawn(self.run());
+    }
+
+    /// Publishes the batch in a job of its own, which the answer waits for up to [`BATCH_WAIT`].
+    /// Neither a slow broker nor a failed job changes the answer: the writes are stored.
+    async fn batch_first(&mut self, transaction: String) {
+        let batch = std::mem::take(&mut self.batch);
+        if batch.is_empty() {
+            return;
+        }
+        let (mut job, rows, id) = (self.clone(), batch.len(), &self.project.id);
+        // The rest of this request's work counts on its own.
+        job.unsent = Arc::default();
+        let mut events = self.state.commit_events.start(BATCH_WAIT, id.clone(), transaction, rows);
+        let sending = self.state.jobs.spawn(async move {
+            let project = job.project.message_payload();
+            job.dispatch_batch(&project, &project, batch, |sent| events.ended(sent)).await;
+        });
+        match utopia_async::timeout(BATCH_WAIT, sending).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::error!(project = %id, rows, %error, "a commit's events could not all be sent"),
+            Err(_) => tracing::warn!(project = %id, rows, "a commit's events were still being sent when it answered"),
+        }
     }
 
     /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is
@@ -326,6 +394,13 @@ impl Job {
     /// shutdown hooks. The response cache is only written for reads.
     pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
         self.response_size = response_size;
+        let project_payload = self.project.message_payload();
+        let trimmed = project_payload.clone();
+        let batch = std::mem::take(&mut self.batch);
+        if self.committed_only {
+            self.dispatch_committed(&project_payload, &trimmed, batch).await;
+            return;
+        }
         run.skipped("onboarding");
         if !self.route.labels().abuse.is_empty() {
             run.skipped("abuse-reset");
@@ -334,9 +409,6 @@ impl Job {
             run.skipped("session-limit");
         }
         run.skipped("edition-shutdown");
-        let project_payload = self.project.message_payload();
-        let trimmed = project_payload.clone();
-        let batch = std::mem::take(&mut self.batch);
         self.dispatch(&project_payload, &trimmed, batch).await;
     }
 
@@ -344,11 +416,15 @@ impl Job {
         // Functions, webhooks and events all carry the project's context.
         let project_payload = self.project.message_payload();
         let trimmed = project_payload.clone();
+        let batch = std::mem::take(&mut self.batch);
+        if self.committed_only {
+            self.dispatch_committed(&project_payload, &trimmed, batch).await;
+            return;
+        }
 
         abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
-        let batch = std::mem::take(&mut self.batch);
         utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed, batch));
 
         // The edition's shutdown hooks: its groups' come after the `api` group's.
@@ -359,8 +435,50 @@ impl Job {
             event: self.event.clone().or_else(|| self.route.event().map(str::to_owned)).filter(|e| !e.is_empty()),
             params: self.params.clone(),
             authorization: self.authorization.clone(),
+            kept: self.kept.clone(),
         };
         self.state.hooks.shutdown(&finished).await;
+    }
+
+    /// Flushes only side effects explicitly queued by committed items (`deletes`, `queued`, `batch`).
+    async fn dispatch_committed(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
+        for delete in &self.deletes {
+            self.publish(&self.state.config.queue_deletes, delete).await;
+        }
+        for (queue, message) in &self.queued {
+            self.publish(queue, message).await;
+        }
+        self.dispatch_batch(project_payload, trimmed, batch, |_| {}).await;
+    }
+
+    /// `ended` is told after each event whether all its messages were sent.
+    async fn dispatch_batch(
+        &self,
+        project_payload: &Value,
+        trimmed: &Value,
+        batch: Vec<Emission>,
+        mut ended: impl FnMut(bool),
+    ) {
+        if batch.is_empty() {
+            return;
+        }
+        let mut job = self.clone();
+        for emission in batch {
+            job.params = emission.params;
+            job.payload = emission.payload;
+            job.sensitive = emission.sensitive;
+            job.database = emission.database;
+            job.bucket = emission.bucket;
+            let database_type = job.database.as_ref().map(|database| database.kind.as_str());
+            match event::generate_database_events(&emission.event, &job.params, database_type) {
+                Ok(events) => job.trigger(&events, &emission.event, project_payload, trimmed).await,
+                Err(e) => {
+                    job.unsent.store(true, Ordering::Relaxed);
+                    tracing::warn!(error = %e, pattern = emission.event, "event generation failed");
+                }
+            }
+            ended(!job.unsent.swap(false, Ordering::Relaxed));
+        }
     }
 
     /// The messages, purges and records of the request, in PHP's order.
@@ -380,7 +498,8 @@ impl Job {
         // Database listener: `users.[userId].create`.
         for (user_id, payload) in &self.created_users {
             let params = vec![("userId".to_owned(), user_id.clone())];
-            let Ok(events) = event::generate_events("users.[userId].create", &params) else { continue };
+            let pattern = "users.[userId].create";
+            let Ok(events) = event::generate_events(pattern, &params) else { continue };
             let payload = raw(payload);
             let message =
                 FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
@@ -390,7 +509,7 @@ impl Job {
                 self.publish(&self.state.config.queue_webhooks, &message).await;
             }
             if !self.project.is_console() {
-                self.realtime(&events, Some(user_id), &payload).await;
+                self.realtime(&events, pattern, &params, &payload).await;
             }
         }
 
@@ -402,33 +521,21 @@ impl Job {
         if let Some(pattern) = self.event.as_deref().or(self.route.event()).filter(|p| !p.is_empty()) {
             let database_type = self.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(pattern, &self.params, database_type) {
-                Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
+                Ok(events) => self.trigger(&events, pattern, &project_payload, &trimmed).await,
                 Err(e) => tracing::warn!(error = %e, pattern, "event generation failed"),
             }
         }
 
         // The batch was moved out before dispatch. Reuse one job for all document events
         // without changing the request context used by audit, usage and edition hooks.
-        if !batch.is_empty() {
-            let mut job = self.clone();
-            for emission in batch {
-                job.params = emission.params;
-                job.payload = emission.payload;
-                job.sensitive = emission.sensitive;
-                job.database = emission.database;
-                let database_type = job.database.as_ref().map(|database| database.kind.as_str());
-                match event::generate_database_events(&emission.event, &job.params, database_type) {
-                    Ok(events) => job.trigger(&events, &project_payload, &trimmed).await,
-                    Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
-                }
-            }
-        }
+        self.dispatch_batch(&project_payload, &trimmed, batch, |_| {}).await;
 
         self.audit().await;
         self.usage().await;
     }
 
     fn publish_failure(&self, queue: &str, error: &str) {
+        self.unsent.store(true, Ordering::Relaxed);
         if self.route.name() == "createExecution" {
             let id = self.params.iter().find(|(k, _)| k == "executionId").map(|(_, v)| v.as_str());
             tracing::error!(execution_id = id, queue, "execution shutdown publish failed");

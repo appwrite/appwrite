@@ -12,16 +12,24 @@ use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Database\Validator\Folder;
 use Appwrite\Utopia\Database\Validator\KeywordId;
 use Appwrite\Utopia\Database\Validator\Queries\Buckets;
+use Appwrite\Utopia\Database\Validator\Queries\Continents;
+use Appwrite\Utopia\Database\Validator\Queries\Countries;
+use Appwrite\Utopia\Database\Validator\Queries\Currencies;
 use Appwrite\Utopia\Database\Validator\Queries\Files;
 use Appwrite\Utopia\Database\Validator\Queries\Identities;
+use Appwrite\Utopia\Database\Validator\Queries\Languages;
+use Appwrite\Utopia\Database\Validator\Queries\LocaleCodes;
 use Appwrite\Utopia\Database\Validator\Queries\Memberships;
 use Appwrite\Utopia\Database\Validator\Queries\Passkeys;
+use Appwrite\Utopia\Database\Validator\Queries\Phones;
 use Appwrite\Utopia\Database\Validator\Queries\Targets;
+use Appwrite\Utopia\Database\Validator\Queries\Teams;
 use Appwrite\Utopia\Database\Validator\Queries\Users;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Request\Validator\File;
 use Utopia\Config\Config;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Key;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Emails\Validator\Email;
@@ -66,7 +74,7 @@ final class Declaration
     }
 
     /**
-     * Rebuild validators for retired Rust routes loaded by GraphQL (Users, Storage).
+     * Rebuild validators for retired Rust routes loaded by GraphQL.
      *
      * @param array<string, mixed> $param
      * @return Validator|\Closure
@@ -89,11 +97,20 @@ final class Declaration
             'Phone' => new Phone(allowEmpty: $param['allowEmpty'] ?? false, normalize: $param['normalize'] ?? false),
             'UserLabels' => new ArrayList(new Text($param['length'], allowList: [...Text::NUMBERS, ...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER]), $param['max']),
             'Boolean' => new Boolean($param['loose'] ?? true),
+            'Teams' => new Teams(),
+            'Roles' => new ArrayList(new Key(maxLength: $param['length']), $param['max']),
+            'Redirect' => static fn ($redirectValidator) => $redirectValidator,
             'Users' => new Users(),
             'Passkeys' => new Passkeys(),
             'Targets' => new Targets(),
             'Identities' => new Identities(),
             'Memberships' => new Memberships(),
+            'LocaleCodesQueries' => new LocaleCodes(),
+            'ContinentsQueries' => new Continents(),
+            'CountriesQueries' => new Countries(),
+            'PhonesQueries' => new Phones(),
+            'CurrenciesQueries' => new Currencies(),
+            'LanguagesQueries' => new Languages(),
             'Buckets' => new Buckets(),
             'Files' => new Files(),
             'Extensions' => new ArrayList(new Text(64), APP_LIMIT_ARRAY_PARAMS_SIZE),

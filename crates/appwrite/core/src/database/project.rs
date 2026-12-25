@@ -415,9 +415,11 @@ impl Project {
     }
 
     /// The project in queue messages (PHP's `ProjectContext::toArray()`):
-    /// its main fields, the empty ones left out.
+    /// its main fields, the ones that name an environment and its readers, the empty ones left out.
     pub fn message_payload(&self) -> Value {
         let created = self.created_at.map(|d| d.format_tz()).unwrap_or_default();
+        let parent_id = self.document.string_or_empty("parentId");
+        let environment_id = self.document.string_or_empty("environmentId");
         let fields = [
             ("$id", self.id.as_str()),
             ("$sequence", self.sequence.as_str()),
@@ -426,14 +428,20 @@ impl Project {
             ("$createdAt", created.as_str()),
             ("region", self.region.as_str()),
             ("database", self.database.as_str()),
+            ("parentInternalId", self.parent_internal_id.as_deref().unwrap_or("")),
+            ("parentId", parent_id.as_str()),
+            ("environmentId", environment_id.as_str()),
         ];
-        Value::Object(
-            fields
-                .into_iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
-                .collect(),
-        )
+        let mut payload: Map<String, Value> = fields
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k.to_owned(), Value::String(v.to_owned())))
+            .collect();
+        let readers = self.read_roles();
+        if !readers.is_empty() {
+            payload.insert("readPermissions".to_owned(), readers.into());
+        }
+        Value::Object(payload)
     }
 
     /// The project in usage messages.
@@ -465,7 +473,8 @@ impl From<&Document> for Project {
             apis: json_or_empty("apis"),
             auths: json_or_empty("auths"),
             onboarding: match d.get("onboarding") {
-                None => Some(Map::new()),
+                // PHP: `getAttribute('onboarding', [])`, whose default also replaces a null.
+                None | Some(utopia_database::Value::Null) => Some(Map::new()),
                 Some(_) => json_fields(d, "onboarding"),
             },
             keys: d.nested("keys").into_iter().map(Key::from).collect(),
@@ -552,8 +561,22 @@ pub struct ProjectStore {
 
 impl ProjectStore {
     pub fn new(region: &str) -> Self {
+        Self::with_console(Project::console(region))
+    }
+
+    fn with_console(console: Project) -> Self {
+        // Check only at store startup. Unknown project requests also build a Console template.
+        if let Some(settings) = console.oauth_providers.as_object() {
+            for (name, value) in settings {
+                let Some(provider) = name.strip_suffix("Appid") else { continue };
+                let secret = settings.get(&format!("{provider}Secret")).and_then(Value::as_str);
+                if value.as_str().is_some_and(|id| !id.is_empty()) && secret.is_none_or(str::is_empty) {
+                    tracing::error!(provider, "Console OAuth2 provider has an app ID but no secret");
+                }
+            }
+        }
         let capacity = NonZeroUsize::new(L1_MAX_ENTRIES).unwrap_or(NonZeroUsize::MIN);
-        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(Project::console(region)) }
+        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(console) }
     }
 
     pub fn console(&self) -> Arc<Project> {
@@ -645,6 +668,44 @@ fn expire(l1: &mut LruCache<String, L1Entry>, now: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_console_provider_logs_once_at_store_startup_without_credentials() {
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+
+        impl std::io::Write for Captured {
+            fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buffer);
+                Ok(buffer.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let output = Captured::default();
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let mut console = Project::console("default");
+            console.oauth_providers = serde_json::json!({
+                "githubAppid": "fixture-id", "githubSecret": "",
+                "googleAppid": "fixture-id", "googleSecret": "fixture-secret",
+                "gitlabAppid": "", "gitlabSecret": "",
+            });
+            let store = ProjectStore::with_console(console);
+            for _ in 0..2 {
+                let _ = store.console();
+                let _ = Project::empty();
+            }
+        });
+        let log = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(log.lines().count(), 1);
+        assert!(log.contains("ERROR") && log.contains("github"));
+        assert!(!log.contains("fixture"));
+    }
 
     #[test]
     fn the_l1_drops_entries_past_their_max_age() {

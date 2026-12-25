@@ -58,7 +58,7 @@ pub(crate) fn routes() -> Value {
         let mut actions = HashSet::new();
         let mut declarations = Vec::new();
         for route in module.routes() {
-            assert!(*routing != Routing::Php || !route.is_rust(), "unexpected handler in {name}");
+            assert!(*routing != Routing::Php || !(route.is_rust() || route.is_ready()), "unexpected handler in {name}");
             let Some(spec) = route.spec() else {
                 // Executable routes migrate incrementally. A PHP declaration always needs a contract.
                 assert!(route.is_rust(), "missing declaration for {name}.{}", route.name());
@@ -118,16 +118,29 @@ fn every_users_action_is_exported() {
 }
 
 #[test]
-fn messaging_exports_every_action_and_only_serves_reads() {
+fn messaging_exports_every_action_and_serves_the_named_ones() {
     use appwrite_core::platform::Module;
     let exported = routes();
     let entries = exported["messaging"].as_array().expect("Messaging SDK declarations");
     let routes = appwrite_messaging::Messaging.routes();
     assert_eq!(entries.len(), 54);
     assert_eq!(routes.len(), entries.len());
-    assert_eq!(routes.iter().filter(|route| route.is_rust()).count(), 9);
+    let served: Vec<_> = routes.iter().filter(|route| route.is_rust()).map(|route| route.name()).collect();
+    let expected = [
+        "listProviders",
+        "getProvider",
+        "listTopics",
+        "getTopic",
+        "createSubscriber",
+        "listSubscribers",
+        "getSubscriber",
+        "deleteSubscriber",
+        "listMessages",
+        "listTargets",
+        "getMessage",
+    ];
+    assert_eq!(served, expected);
     for (route, entry) in routes.iter().zip(entries) {
-        assert_eq!(route.is_rust(), route.method().as_str() == "GET");
         assert_eq!(entry["name"], route.name());
         assert_eq!(entry["path"], route.path());
         if matches!(route.name(), "createEmail" | "createSMS" | "createPush") {

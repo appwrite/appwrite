@@ -36,6 +36,7 @@ services:
       appwrite:
         ipv4_address: 172.16.238.250
       browser:
+      fixtures:
     entrypoint:
       - php
       - -e
@@ -198,6 +199,11 @@ services:
       - ./app:/usr/src/code/app
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
+  appwrite-task-schedule-maintenance:
+    build:
+      context: .
+      dockerfile: apps/task-schedule-maintenance/Dockerfile
+    image: appwrite-task-schedule-maintenance-dev
   appwrite-worker-executions:
     build:
       context: .
@@ -743,6 +749,8 @@ services:
         || PathPrefix(`/v1/teams`)
         || PathPrefix(`/v1/databases`)
         || PathPrefix(`/v1/tablesdb`)
+        || PathPrefix(`/v1/documentsdb`)
+        || PathPrefix(`/v1/vectorsdb`)
         || PathPrefix(`/v1/messaging`)
         || PathPrefix(`/v1/functions`)
         || PathPrefix(`/v1/sites`)
@@ -752,6 +760,7 @@ services:
         || PathPrefix(`/v1/avatars/browsers/`)
         || PathPrefix(`/v1/avatars/credit-cards/`)
         || PathPrefix(`/v1/locale`)
+        || PathPrefix(`/v1/project/`)
         || PathPrefix(`/v1/proxy`)
         || PathPrefix(`/v1/reviews`)
         || PathPrefix(`/v1/console/scopes/`)
@@ -760,6 +769,17 @@ services:
         || PathPrefix(`/v1/console/templates/email/`)
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
+        || PathPrefix(`/v1/s3`)
+        || PathPrefix(`/v1/webhooks`)
+        || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
+        || (Method(`GET`) && (
+        PathPrefix(`/v1/reports`)
+        || PathPrefix(`/v1/alerts`)
+        || PathPrefix(`/v1/monitors`)
+        || PathPrefix(`/v1/organization/escalations`)
+        || Path(`/v1/migrations`)
+        || PathRegexp(`^/v1/migrations/[^/]+$`)
+        ))
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule

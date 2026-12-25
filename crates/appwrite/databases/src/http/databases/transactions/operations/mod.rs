@@ -13,12 +13,13 @@ use utopia_database::{Array, Authorization, Database, Document, PermissionType, 
 use utopia_http::Response;
 use utopia_validators::object::{ArrayList, Input, Type, Validator, Verdict};
 
-use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid};
+use appwrite_core::platform::params::{Input as ParamInput, Parameter, ProjectUid, Uid};
 use appwrite_core::platform::{ActionContext, Context};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
 use crate::api::{self, Parents};
+use crate::http::database_fields::Field;
 use crate::staging;
 use crate::unported::Unported;
 use crate::write::{self, PermissionsParam};
@@ -53,10 +54,7 @@ pub struct Operations(pub Api);
 
 impl Parameter for Operations {
     fn metadata(&self) -> Json {
-        let kind = match self.0 {
-            Api::Collections => "legacy",
-            Api::Tables => "tablesdb",
-        };
+        let kind = self.0.database_type();
         serde_json::json!({"validator":"TransactionOperations","type":kind,"default":[],"optional":true})
     }
 }
@@ -78,6 +76,23 @@ impl ParamInput for Operations {
     }
 }
 
+/// [`Operations`] of DocumentsDB and VectorsDB, with the example PHP gives them.
+pub struct ProductOperations(pub Api, pub Option<&'static str>);
+
+impl Parameter for ProductOperations {
+    fn metadata(&self) -> Json {
+        Field::DocumentOperations { example: self.1 }.metadata()
+    }
+}
+
+impl ParamInput for ProductOperations {
+    type Output = Submitted;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Submitted> {
+        Operations(self.0).read(context, name)
+    }
+}
+
 fn read_operations(context: &mut Context, api: Api, name: &str) -> Result<Vec<Json>> {
     let operations = context.optional(name, Json::Array(Vec::new()), &ArrayList::new(Operation { api }, 0))?;
     let operations: Vec<Json> = match operations {
@@ -94,13 +109,14 @@ fn read_operations(context: &mut Context, api: Api, name: &str) -> Result<Vec<Js
 
 async fn batch(
     context: &impl api::Caller,
+    api: Api,
     db: &Database,
     transaction_id: String,
     operations: Vec<Json>,
 ) -> Result<Batch> {
     let transaction = staging::transaction(context, db, &transaction_id).await?;
     let settled = || Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction");
-    let max = staging::check(context, &transaction, &transaction_id, operations.len(), settled)?;
+    let max = staging::check(context, api, &transaction, &transaction_id, operations.len(), settled)?;
 
     Ok(Batch { transaction_id, transaction, operations, max, databases: HashMap::new() })
 }
@@ -114,9 +130,12 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
 
     let db = context.db()?;
     let mut checked = async {
-        let id = ProjectUid.read(context, "transactionId")?;
+        let id = match api {
+            Api::Collections | Api::Tables => ProjectUid.read(context, "transactionId")?,
+            Api::Documents | Api::Vectors => Uid.read(context, "transactionId")?,
+        };
         let operations = read_operations(context, api, "operations")?;
-        batch(context, &db, id, operations).await
+        batch(context, api, &db, id, operations).await
     }
     .await;
     if let Ok(batch) = &mut checked {
@@ -128,7 +147,7 @@ pub(crate) async fn check_databases(context: &mut Context, api: Api) -> Result<(
             if batch.databases.contains_key(id) {
                 continue;
             }
-            let database = match api::database(context, &db, id).await {
+            let database = match api::database(context, api, &db, id).await {
                 Ok(database) => database,
                 Err(error) => {
                     batch.databases.insert(id.to_owned(), Err(error));
@@ -154,7 +173,7 @@ pub(crate) async fn stage(
     let db = context.db()?;
     let Batch { transaction_id, transaction, operations, max, mut databases } = match submitted {
         Submitted::Checked(batch) => *batch,
-        Submitted::Pending(operations) => batch(context, &db, transaction_id, operations).await?,
+        Submitted::Pending(operations) => batch(context, api, &db, transaction_id, operations).await?,
     };
     let trusted = api::trusted(context);
     // The transaction's operations, then those of this request as each is checked.
@@ -175,7 +194,7 @@ pub(crate) async fn stage(
         let (database, databases_db) = match databases.entry(database_id.to_owned()) {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
-                let database = api::database(context, &db, database_id).await?;
+                let database = api::database(context, api, &db, database_id).await?;
                 let handle = write::open_write_database(context, &database).await?;
                 slot.insert(Ok((database, handle)))
             }

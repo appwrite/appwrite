@@ -18,6 +18,9 @@ use appwrite_server::{MODULES, RETIRED};
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
 const DIFFERENCES: &[(&str, &str, &str)] = &[];
 
+/// Routes PHP declares in `app/controllers/general.php`, which has no action class to compare.
+const CONTROLLERS: &[(&str, &str)] = &[("GET", "/v1/ping")];
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -203,31 +206,69 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
-        let quoted = |marker: &str| -> Vec<String> {
+        // A comment on its own line may stand between the methods of a label's list.
+        let code: Vec<&str> = source.lines().filter(|line| !line.trim_start().starts_with("//")).collect();
+        let source = code.join("\n");
+        // S3 actions (`Get`, `Create`, `Delete`) inherit their path, alias and labels from `Base.php`.
+        let effective = if source.contains("extends Base")
+            && file.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("S3")
+        {
+            let base = std::fs::read_to_string(file.parent().unwrap().join("Base.php")).unwrap();
+            let prefix = base
+                .split_once("const PREFIX = '")
+                .and_then(|(_, rest)| rest.split_once('\''))
+                .map(|(v, _)| v)
+                .unwrap_or("");
+            let expanded = base
+                .replace("self::PREFIX . '/*'", &format!("'{prefix}/*'"))
+                .replace("self::PREFIX", &format!("'{prefix}'"));
+            format!("{source}\n{expanded}")
+        } else {
             source
+        };
+        let quoted = |marker: &str| -> Vec<String> {
+            effective
                 .split(marker)
                 .skip(1)
                 .filter_map(|rest| rest.split_once('\'').map(|(value, _)| value.to_owned()))
                 .collect()
         };
         let Some(path) = quoted("->setHttpPath('").into_iter().next() else { continue };
-        let method = source
-            .split_once("HTTP_REQUEST_METHOD_")
-            .and_then(|(_, rest)| rest.split_once(')'))
-            .map(|(method, _)| method.to_owned())
-            .unwrap_or_default();
+        let methods: Vec<String> = if let Some((_, rest)) = effective.split_once("->setHttpMethods([") {
+            let list = rest.split_once(']').map_or(rest, |(l, _)| l);
+            list.split("HTTP_REQUEST_METHOD_")
+                .skip(1)
+                .filter_map(|m| m.split(|c: char| !c.is_ascii_uppercase()).next().map(str::to_owned))
+                .collect()
+        } else {
+            let method = effective
+                .split_once("HTTP_REQUEST_METHOD_")
+                .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_uppercase()).next())
+                .map(str::to_owned)
+                .unwrap_or_default();
+            vec![method]
+        };
         let mut labels = BTreeMap::new();
-        for rest in source.split("->label(").skip(1) {
+        for rest in effective.split("->label(").skip(1) {
             let Some((name, rest)) = rest.trim_start().strip_prefix('\'').and_then(|rest| rest.split_once("',")) else {
                 continue;
             };
             labels.insert(name.to_owned(), rest[..expression(rest)].trim().to_owned());
         }
-        if let Some((_, rest)) = source.split_once("->groups(") {
+        if let Some((_, rest)) = effective.split_once("->groups(") {
             labels.insert("groups".to_owned(), rest[..expression(rest)].trim().to_owned());
         }
         let aliases = quoted("->httpAlias('");
-        found.push(Action { file, source, method, path, aliases, labels });
+        for method in methods {
+            found.push(Action {
+                file: file.clone(),
+                source: effective.clone(),
+                method,
+                path: path.clone(),
+                aliases: aliases.clone(),
+                labels: labels.clone(),
+            });
+        }
     }
 }
 
@@ -353,6 +394,8 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("auth.type", text("auth.type").unwrap_or_default(), authentication));
     let impersonation = labels.impersonation.map(|kind| php_case(&format!("{kind:?}"), "-")).unwrap_or_default();
     pairs.push(("impersonation", text("impersonation").unwrap_or_default(), impersonation));
+    let admin_mode = if labels.admin_mode { "allow" } else { "" };
+    pairs.push(("adminMode", text("adminMode").unwrap_or_default(), admin_mode.to_owned()));
     // A flag PHP leaves out is `false`; any value but a literal bool is a mismatch.
     let flag = |name: &str| match php(name) {
         None => "false".to_owned(),
@@ -388,8 +431,12 @@ fn every_rust_route_keeps_its_php_labels() {
     let mut report = Vec::new();
     // A retired module's Rust routes are the only source of its labels.
     let modules = MODULES.iter().filter(|(module, _)| !RETIRED.contains(&module.name()));
-    for route in modules.flat_map(|(module, _)| module.rust_routes()) {
+    let routes = modules.flat_map(|(module, _)| module.routes());
+    for route in routes.filter(|route| route.is_rust() || route.is_ready()) {
         let method = route.method().as_str();
+        if CONTROLLERS.contains(&(method, route.path())) {
+            continue;
+        }
         let matches: Vec<&Action> =
             php.iter().filter(|action| action.method == method && action.path == route.path()).collect();
         let [action] = matches[..] else {

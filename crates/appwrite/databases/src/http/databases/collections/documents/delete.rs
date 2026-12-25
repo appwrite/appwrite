@@ -86,6 +86,7 @@ pub(crate) async fn delete(
     document_id: String,
     transaction_id: Option<String>,
 ) -> Result<Response> {
+    let timestamp = context.request_timestamp()?;
     let db = context.db()?;
     let parents = write::checked_parents(context, api, &db, &database_id, &collection_id).await?;
     let databases_db = write::open_write_database(context, &parents.database).await?;
@@ -97,14 +98,13 @@ pub(crate) async fn delete(
     databases_db.add_hook(Hook::decorator(metadata))?;
 
     if let Some(transaction_id) = &transaction_id {
-        write::parse_timestamp(context.write_timestamp_header())?;
         let transaction = staging::transaction(context, &db, transaction_id).await?;
         let known = staging::known(&db, &transaction).await?;
         if staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?.is_empty() {
             return Err(api.not_found(&document_id));
         }
         let not_ready = || Error::new(ErrorType::TransactionNotReady);
-        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        let max = staging::check(context, api, &transaction, transaction_id, 1, not_ready)?;
         // Whether the caller may delete the document is checked when the transaction commits.
         let log = staging::log(&parents, &transaction, Some(&document_id), "delete", Array::new());
         staging::stage(context, &db, transaction_id, vec![log], max).await?;
@@ -123,7 +123,6 @@ pub(crate) async fn delete(
     let recorder = Arc::new(RelatedUpdates::default());
     let hook = recorder.hook();
     databases_db.add_hook(hook.clone())?;
-    let timestamp = write::parse_timestamp(context.write_timestamp_header())?;
     let delete =
         databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id));
     let deleted = crate::receipt::record_with_commit(
@@ -132,25 +131,28 @@ pub(crate) async fn delete(
         &databases_db,
         delete,
         |_| None,
-        Some(document.id()),
-        |_| {},
+        crate::receipt::Row { id: Some(document.id()), ..Default::default() },
+        |_, _| {},
     )
     .await;
     databases_db.remove_hook(&hook);
     let related = recorder.take();
     if let Err(error) = deleted {
-        let pick = |document: ErrorType, row: ErrorType| if api == Api::Collections { document } else { row };
+        let pick = |document: ErrorType, row: ErrorType| if api != Api::Tables { document } else { row };
         if error.is_a(Kind::Conflict) {
             return Err(Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict)));
         }
         if error.is_a(Kind::Restricted) {
             return Err(Error::new(pick(ErrorType::DocumentDeleteRestricted, ErrorType::RowDeleteRestricted)));
         }
+        if write::lost_lock(&error) {
+            return Err(Error::contention(&error));
+        }
         return Err(error.into());
     }
 
     let database_sequence = parents.database_sequence();
-    context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.writes_metric(), 1, "database", parents.database.id(), &database_sequence);
     context.debug_operations(1);
 
     context.events().payload = Some(model::payload(api, document.clone()));

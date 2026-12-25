@@ -1,0 +1,2 @@
+<!-- Styles that load files -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="99" height="99" style="fill:url(http://evil.test/a#a);background:url(http://evil.test/b);mask-image:url(http://evil.test/c);list-style-image:url(http://evil.test/d);cursor:url(http://evil.test/e),auto;content:url(http://evil.test/f);border-image-source:url(http://evil.test/g)"/></svg>

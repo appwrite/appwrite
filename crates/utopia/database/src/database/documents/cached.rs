@@ -365,7 +365,8 @@ impl Database {
     /// CAS identity of its mutation record), or none while writers are
     /// registered, with the time the oldest blocked it
     /// (`loadDocumentCacheState()`). A cache without versions caches
-    /// nothing, so it is always blocked.
+    /// nothing, so it is always blocked. A state that cannot be read has
+    /// neither: no writer was seen, so it must not be cached as a block.
     pub(crate) async fn load_document_cache_state(&self, collection_key: &str) -> Epoch {
         let now = php_std::datetime::time();
         if !self.cache().supports_versioning() {
@@ -375,7 +376,7 @@ impl Database {
             Ok(epoch) => epoch,
             Err(e) => {
                 super::super::warning(format!("Warning: Failed to load document cache epoch: {}", e.message()));
-                Epoch { value: None, blocked_at: Some(php_std::datetime::time()) }
+                Epoch::default()
             }
         }
     }

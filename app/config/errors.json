@@ -69,6 +69,12 @@
         "description": "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying.",
         "code": 503
     },
+    "general_service_unavailable": {
+        "name": "general_service_unavailable",
+        "description": "The request could not be completed and was not applied. This is usually transient. Please try again.",
+        "code": 503,
+        "publish": false
+    },
     "general_embedding_unavailable": {
         "name": "general_embedding_unavailable",
         "description": "The embedding service could not generate embeddings for this request. Please try again later.",
@@ -694,6 +700,16 @@
         "name": "function_runtime_unsupported",
         "description": "The requested runtime is either inactive or unsupported. Please check the value of the _APP_FUNCTIONS_RUNTIMES environment variable.",
         "code": 404
+    },
+    "function_runtime_deprecated": {
+        "name": "function_runtime_deprecated",
+        "description": "The requested runtime version has reached its end of life and is deprecated. Pick a supported version for new functions and sites.",
+        "code": 400
+    },
+    "function_runtime_frozen": {
+        "name": "function_runtime_frozen",
+        "description": "The runtime version has reached its end of life and is frozen, so new builds on it are refused. Switch the function or site to a supported version to build again.",
+        "code": 400
     },
     "function_already_exists": {
         "name": "function_already_exists",

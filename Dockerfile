@@ -12,7 +12,7 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS ffmpeg
+FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS ffmpeg
 
 # The FFmpeg line packages/video is written against (docs/design.md).
 # Alpine's apk ffmpeg is an older line.
@@ -48,7 +48,7 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS extension-toolchain
+FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -61,7 +61,13 @@ FROM extension-toolchain AS spec-exporter
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
@@ -72,12 +78,23 @@ RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
     && cargo build --locked --config profile.dev.debug=0 --config profile.dev.incremental=false -p appwrite-server \
     && cp target/debug/appwrite-rust /usr/local/bin/appwrite-rust
 
+# Published by route-exporter.yml, so a consumer need not compile the exporter.
+FROM scratch AS route-exporter
+
+COPY --from=spec-exporter /usr/local/bin/appwrite-rust /appwrite-rust
+
 FROM extension-toolchain AS extension-build
 
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional stats task in the appwrite manifest even for package builds.
+# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
+COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
+COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
+COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
+COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
+COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
+COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
 COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
 COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
 
@@ -99,7 +116,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.7.2@sha256:d40070536e51ea9595e963bb00e0f85b74d407c79faab240fa38b261804bcb29 AS base
+FROM appwrite/base:2.7.4@sha256:b1986dc723d965d3c3321a490d6767a2094664f17d58589909386a571b2fc9c1 AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -241,7 +258,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.7.2-xdebug@sha256:35a64f3f9343b9880e4641c5e9a98e197a90a89b72b2f661b27a29c48ccc7e65 AS xdebug
+FROM appwrite/base:2.7.4-xdebug@sha256:2f4c115500f7fd53e326f6e04bc93ff07c1d5ac746d61aed0895ef774835f1b8 AS xdebug
 
 FROM base AS development
 

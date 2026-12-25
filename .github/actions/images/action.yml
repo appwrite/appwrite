@@ -42,6 +42,7 @@ runs:
 
         image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
         stats_resources_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-stats-resources-${GITHUB_SHA}"
+        maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:task-schedule-maintenance-${GITHUB_SHA}"
         exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
         functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
         mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
@@ -62,7 +63,9 @@ runs:
           p6=$!
           pull "$webhooks_image" &
           p7=$!
-          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7"
+          pull "$maintenance_image" &
+          p8=$!
+          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8"
         ) &
         pull=$!
 
@@ -98,3 +101,4 @@ runs:
         docker tag "$mails_image" appwrite-worker-mails-dev
         docker tag "$screenshots_image" appwrite-worker-screenshots-dev
         docker tag "$webhooks_image" appwrite-worker-webhooks-dev
+        docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev

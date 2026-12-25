@@ -18,12 +18,11 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Locking\Lock;
 use Appwrite\Messaging\Adapter\Mqtt;
-use Appwrite\Platform\Modules\Storage\Config\CacheControl;
-use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Reference\Renderer;
 use Appwrite\SDK\Method;
 use Appwrite\Usage\Context;
+use Appwrite\Utopia\Cache\ResponseCache;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -144,6 +143,9 @@ Http::init()
 
         // Step 4: Get scopes for the role
         $scopes = $roles[$role]['scopes'];
+
+        // An API key replaces the user below, so note first whether the request is signed in as one
+        $isSignedIn = ! $user->isEmpty();
 
         // Step 5: API Key Authentication
         if ($request->getHeaderLine('x-appwrite-key') !== '' && $apiKey === null) {
@@ -335,23 +337,9 @@ Http::init()
             // Base scopes for admin users to allow listing teams and projects.
             // Useful for those who have project-specific roles but don't have team-wide role.
             $scopes = ['teams.read', 'projects.read'];
-            foreach ($adminRoles as $adminRole) {
-                $isTeamWideRole = ! str_starts_with($adminRole, 'project-');
-                // Role names carry no '-', so everything before the last '-' must be exactly
-                // 'project-{projectId}': a prefix match would leak a grant on project 'app2' to project 'app'.
-                $isProjectSpecificRole = $projectId !== 'console'
-                    && ! $isTeamWideRole
-                    && \substr($adminRole, 0, (int) \strrpos($adminRole, '-')) === 'project-' . $projectId;
-
-                if ($isTeamWideRole || $isProjectSpecificRole) {
-                    $role = match (str_starts_with($adminRole, 'project-')) {
-                        true => substr($adminRole, strrpos($adminRole, '-') + 1),
-                        false => $adminRole,
-                    };
-                    $roleScopes = $roles[$role]['scopes'] ?? [];
-                    $scopes = \array_merge($scopes, $roleScopes);
-                    $authorization->addRole($role);
-                }
+            foreach (User::getOrganizationRoles($adminRoles, $projectId, $roles) as $role) {
+                $scopes = \array_merge($scopes, $roles[$role]['scopes']);
+                $authorization->addRole($role);
             }
 
             /**
@@ -542,6 +530,18 @@ Http::init()
                 }
             }
 
+            // Account changes are refused in admin mode on a project, unless the route's label allows them.
+            if (
+                $isSignedIn
+                && $project->getId() !== 'console'
+                && $mode === APP_MODE_ADMIN
+                && $namespace === 'account'
+                && $route->getMethod() !== Request::METHOD_GET
+                && $route->getLabel('adminMode', null) !== 'allow'
+            ) {
+                throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Admin mode is not allowed for account changes');
+            }
+
             // DocumentsDB runs only on MongoDB and VectorsDB only on PostgreSQL, while an
             // installation deploys just the engine backing the platform, so neither is on
             // until an operator provisions that engine and says so. Closed to everyone --
@@ -706,18 +706,15 @@ Http::init()
     ->inject('usage')
     ->inject('publisherForFunctions')
     ->inject('dbForProject')
-    ->inject('resourceToken')
     ->inject('mode')
     ->inject('apiKey')
-    ->inject('plan')
     ->inject('telemetry')
     ->inject('platform')
     ->inject('authorization')
-    ->inject('cacheControlForStorage')
     ->inject('responseCache')
     ->inject('impersonatorUser')
     ->inject('targetUser')
-    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, Document $resourceToken, string $mode, ?Key $apiKey, array $plan, Telemetry $telemetry, array $platform, Authorization $authorization, callable $cacheControlForStorage, callable $responseCache, Document $impersonatorUser, User $targetUser) {
+    ->action(function (Route $route, Request $request, Response $response, Document $project, User $user, Event $queueForEvents, AuditContext $auditContext, Context $usage, FunctionPublisher $publisherForFunctions, Database $dbForProject, string $mode, ?Key $apiKey, Telemetry $telemetry, array $platform, Authorization $authorization, ResponseCache $responseCache, Document $impersonatorUser, User $targetUser) {
 
         $response->setUser($targetUser);
         $response->setImpersonatorUser($impersonatorUser);
@@ -775,22 +772,15 @@ Http::init()
             ]);
         }
 
-        $rolesSource = $impersonatorUser->isEmpty() ? $user : $targetUser;
-
         $useCache = $route->getLabel('cache', false);
         $storageCacheOperationsCounter = $telemetry->createCounter('storage.cache.operations.load');
         if ($useCache) {
-            $roles = $authorization->getRoles();
-            $isAppUser = $rolesSource->isKey($roles);
-            $isImageTransformation = $route->getPath() === '/v1/storage/buckets/:bucketId/files/:fileId/preview';
-            $isDisabled = isset($plan['imageTransformations']) && $plan['imageTransformations'] === -1 && ! $rolesSource->isPrivileged($roles);
-
             $key = $request->cacheIdentifier();
             // `auto` params resolved from the Accept header: the response varies by Accept
             $negotiated = ! empty($request->getNegotiatedParams());
             Span::add('storage.cache.key', $key);
             $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $key));
-            [$cache, $fallback] = $responseCache($key);
+            [$cache, $fallback] = $responseCache->get($key);
             Span::add('storage.cache.device', $fallback !== null);
             $timestamp = 60 * 60 * 24 * 180; // Temporarily increase the TTL to 180 day to ensure files in the cache are still fetched.
             $data = $cache->load($key, $timestamp);
@@ -819,85 +809,7 @@ Http::init()
                 $parts = explode('/', $cacheLog->getAttribute('resourceType', ''));
                 $type = $parts[0];
 
-                if ($type === 'bucket' && (! $isImageTransformation || ! $isDisabled)) {
-                    $bucketId = $parts[1] ?? null;
-                    $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
-
-                    $isToken = ! $resourceToken->isEmpty() && $resourceToken->getAttribute('bucketInternalId') === $bucket->getSequence();
-                    $isPrivilegedUser = $user->isPrivileged($roles);
-
-                    if ($bucket->isEmpty() || (! $bucket->getAttribute('enabled') && ! $isAppUser && ! $isPrivilegedUser)) {
-                        throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
-                    }
-
-                    if (! $bucket->getAttribute('transformations', true) && ! $isAppUser && ! $isPrivilegedUser) {
-                        throw new Exception(Exception::STORAGE_BUCKET_TRANSFORMATIONS_DISABLED);
-                    }
-
-                    $fileSecurity = $bucket->getAttribute('fileSecurity', false);
-                    $valid = $authorization->isValid(new Input(PermissionType::Read, $bucket->getPermissionsByType(PermissionType::Read)));
-                    if (! $fileSecurity && ! $valid && ! $isToken) {
-                        throw new Exception(Exception::USER_UNAUTHORIZED);
-                    }
-
-                    $parts = explode('/', $cacheLog->getAttribute('resource'));
-                    $fileId = $parts[1] ?? null;
-
-                    if ($fileSecurity && ! $valid && ! $isToken) {
-                        $file = $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId);
-                    } else {
-                        $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
-                    }
-
-                    if (! $resourceToken->isEmpty() && $resourceToken->getAttribute('fileInternalId') !== $file->getSequence()) {
-                        throw new Exception(Exception::USER_UNAUTHORIZED);
-                    }
-
-                    if ($file->isEmpty()) {
-                        throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
-                    }
-
-                    // Cached before this file existed: a deleted file with the same ID, whose
-                    // entries the deletes worker has not purged yet.
-                    if ($cacheLog->getCreatedAt() < $file->getCreatedAt()) {
-                        $authorization->skip(fn () => $dbForProject->deleteDocument('cache', $cacheLog->getId()));
-                        $cache->purge($key);
-                        $fallback?->purge($key);
-                        Span::add('storage.cache.superseded', true);
-                        $miss();
-
-                        return;
-                    }
-
-                    Span::add('storage.bucket.id', $bucketId);
-                    Span::add('storage.file.id', $fileId);
-                    // Do not update transformedAt if it's a console user
-                    if (! $user->isPrivileged($authorization->getRoles())) {
-                        $transformedAt = $file->getAttribute('transformedAt', '');
-                        if (DateTime::formatTz(DateTime::addSeconds(new \DateTime(), -APP_PROJECT_ACCESS)) > $transformedAt) {
-                            $file->setAttribute('transformedAt', DateTime::now());
-                            $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $file->getAttribute('bucketInternalId'), $file->getId(), new Document([
-                                'transformedAt' => $file->getAttribute('transformedAt')
-                            ])));
-                        }
-                    }
-
-                    if ($isImageTransformation) {
-                        $cacheControl = $cacheControlForStorage(new StorageCacheControl(
-                            source: CacheControl::SOURCE_CACHE,
-                            user: $user,
-                            maxAge: $timestamp,
-                            project: $project,
-                            bucket: $bucket,
-                            file: $file,
-                            resourceToken: $resourceToken,
-                            fileSecurity: $fileSecurity,
-                            cacheLog: $cacheLog,
-                            route: $route,
-                            negotiated: $negotiated,
-                        ));
-                    }
-                } elseif ($type === 'video') {
+                if ($type === 'video') {
                     // Thumbnail previews inherit access from the video document's
                     // `$permissions` — re-check that before serving cached bytes.
                     $videoId = $parts[1] ?? null;
@@ -953,10 +865,8 @@ Http::init()
                     )));
                 }
                 $storageCacheOperationsCounter->add(1, ['result' => 'hit']);
-                if (! $isImageTransformation || ! $isDisabled) {
-                    Span::add('storage.cache.hit', true);
-                    $response->send($data);
-                }
+                Span::add('storage.cache.hit', true);
+                $response->send($data);
             } else {
                 $miss();
             }
@@ -1224,7 +1134,7 @@ Http::shutdown()
     ->inject('dbForProject')
     ->inject('authorization')
     ->inject('responseCache')
-    ->action(function (Route $route, array $params, Request $request, Response $response, Document $project, User $user, Database $dbForProject, Authorization $authorization, callable $responseCache) {
+    ->action(function (Route $route, array $params, Request $request, Response $response, Document $project, User $user, Database $dbForProject, Authorization $authorization, ResponseCache $responseCache) {
         if (! $route->getLabel('cache', false)) {
             return;
         }
@@ -1236,7 +1146,7 @@ Http::shutdown()
         }
 
         $key = $request->cacheIdentifier();
-        [$cache, $fallback] = $responseCache($key);
+        [$cache, $fallback] = $responseCache->get($key);
         $signature = md5($data['payload']);
         $now = DateTime::now();
         $cacheLog = $authorization->skip(fn () => $dbForProject->getDocument('cache', $key));
@@ -1291,7 +1201,7 @@ Http::shutdown()
         // expiry counted from the last write doesn't take out everything copied on the same day.
         $rewrite = $stale && ($fallback === null || \crc32($key) % 15 === \intdiv(\time(), 86400) % 15);
         $missed = \in_array('miss', $response->getHeaders()['x-appwrite-cache'] ?? [], true);
-        if ($rewrite || $missed || $signature !== $cacheLog->getAttribute('signature')) {
+        if ($rewrite || $missed || !\hash_equals((string) $cacheLog->getAttribute('signature', ''), $signature)) {
             $cache->save($key, $data['payload']);
         }
     });

@@ -56,7 +56,7 @@ export const TERRAFORM_PROMO_BANNER_ID = 'terraform-promo-2026-12'
 export const BEEP_PROMO_BANNER_ID = 'beep-promo-2026-11'
 /** A small phone in the console header that buzzes, promoting Appwrite Beep. */
 export const BEEP_HEADER_PROMO_BANNER_ID = 'beep-header-promo-2026-12'
-/** Asks long-standing Pro customers what the 2027 roadmap should hold. */
+/** Asks long-standing customers, on any plan, about the 2027 roadmap. */
 export const ROADMAP_FEEDBACK_BANNER_ID = 'roadmap-feedback-2026-12'
 /** GPU compute for video renditions, on a video's Renditions page. */
 export const VIDEOS_GPU_BANNER_ID = 'videos-gpu-renditions-2026-11'

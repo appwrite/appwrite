@@ -20,16 +20,13 @@ use utopia_validators::object::{Input, Type, Validator, Verdict};
 
 use appwrite_core::database::list_cache::ListCache;
 use appwrite_core::event::DatabaseContext;
-use appwrite_core::platform::params::{Input as RouteInput, Parameter, ProjectUid};
+use appwrite_core::platform::params::{Input as RouteInput, Parameter, ProjectUid, Uid};
 use appwrite_core::platform::{ActionContext, Context, Limit, Part};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::Api;
 use crate::api::{self, Parents};
 use crate::unported::Unported;
-
-/// `METRIC_DATABASES_OPERATIONS_WRITES`.
-pub(crate) const METRIC_WRITES: &str = "databases.operations.writes";
 
 /// `APP_LIMIT_ARRAY_PARAMS_SIZE`.
 const PERMISSIONS_LENGTH: i64 = 100;
@@ -64,7 +61,19 @@ impl PermissionsParam {
         PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &ALLOWED))
     }
 
-    /// The refusal of a staged document's permissions (`normalizePermissions()`).
+    /// `new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE)`: every permission a collection may have.
+    pub(crate) fn all() -> Self {
+        let allowed = [&PermissionType::ALL[..], &[PermissionType::Write]].concat();
+        PermissionsParam(utopia_database::validator::permissions::Permissions::new(PERMISSIONS_LENGTH, &allowed))
+    }
+
+    /// `new Permissions()`: any number of them.
+    pub(crate) fn unlimited() -> Self {
+        let allowed = [&PermissionType::ALL[..], &[PermissionType::Write]].concat();
+        PermissionsParam(utopia_database::validator::permissions::Permissions::new(0, &allowed))
+    }
+
+    /// The refusal of a document's permissions as a bad request.
     pub(crate) fn check_value(&self, value: &Value) -> Result<()> {
         if self.0.is_valid(value) {
             return Ok(());
@@ -128,7 +137,7 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     let request = &context.request;
     let body = request.payload_params();
     let supplied = |key| body.contains_key(key) || request.query(key).is_some();
-    // Single creates, updates and deletes stage here when the body names the transaction.
+    // Single creates, updates, upserts and deletes stage here when the body names the transaction.
     // The action decides which relationship shapes can be staged.
     let staged_here = stages_here(context.route.name()) && body.get("transactionId").is_some_and(named);
     let reason = if supplied("transactionId") && !staged_here {
@@ -140,6 +149,30 @@ pub(crate) fn before_auth(context: &mut Context) -> Result<()> {
     } else if matches!(context.route.name(), "updateDocument" | "updateRow" | "upsertDocument" | "upsertRow")
         && body.get("data").is_some_and(has_operator)
     {
+        Unported::Operator
+    } else {
+        return Ok(());
+    };
+    Err(appwrite_core::unported::refuse(context, reason))
+}
+
+/// [`before_auth`] of the bulk writes: Cloud serves those outside a transaction and without
+/// operators. A value sent as a JSON string could hide an operator, so PHP reads it.
+pub(crate) fn bulk_before_auth(context: &mut Context) -> Result<()> {
+    if context.state.config.edition != "cloud" || context.state.is_shadow() {
+        return Ok(());
+    }
+    let request = &context.request;
+    let body = request.payload_params();
+    let documents = |value: &Json| value.as_array().is_some_and(|items| items.iter().all(Json::is_object));
+    let reason = if body.contains_key("transactionId") || request.query("transactionId").is_some() {
+        Unported::Transaction
+    } else if (body.is_empty() && !request.body().is_empty())
+        || body.get("data").is_some_and(|value| !value.is_object())
+        || ["documents", "rows"].iter().any(|key| body.get(*key).is_some_and(|value| !documents(value)))
+    {
+        Unported::WriteShape
+    } else if ["data", "documents", "rows"].iter().any(|key| body.get(*key).is_some_and(has_operator)) {
         Unported::Operator
     } else {
         return Ok(());
@@ -290,7 +323,7 @@ pub(crate) async fn check_relationships(context: &mut Context, api: Api) -> Resu
         let db = context.db()?;
         let uid = api::uid(&db);
         let database_id = context.required_str("databaseId", &uid)?;
-        let database = api::database(context, &db, &database_id).await?;
+        let database = api::database(context, api, &db, &database_id).await?;
         Ok((db, database))
     }
     .await;
@@ -345,7 +378,7 @@ pub(crate) async fn checked_parents(
     if let Some(CheckedParents(result)) = context.take_extension() {
         return result;
     }
-    let database = api::database(context, db, database_id).await?;
+    let database = api::database(context, api, db, database_id).await?;
     api::collection(context, api, db, database, collection_id).await
 }
 
@@ -354,9 +387,19 @@ fn named(value: &Json) -> bool {
     value.as_str().is_some_and(|id| !id.is_empty())
 }
 
-/// The single writes Rust stages into a transaction. Upserts and numeric updates stay with PHP.
+/// The single writes Rust stages into a transaction. Numeric updates stay with PHP.
 fn stages_here(route: &str) -> bool {
-    matches!(route, "createDocument" | "createRow" | "updateDocument" | "updateRow" | "deleteDocument" | "deleteRow")
+    matches!(
+        route,
+        "createDocument"
+            | "createRow"
+            | "updateDocument"
+            | "updateRow"
+            | "upsertDocument"
+            | "upsertRow"
+            | "deleteDocument"
+            | "deleteRow"
+    )
 }
 
 /// Check the envelope only. The action still validates field values and permissions.
@@ -796,10 +839,16 @@ pub(crate) fn validate_timestamps(api: Api, data: &Array, db: &Database) -> Resu
     Ok(())
 }
 
+/// Whether a single write failed because the database gave it up over a lock another writer
+/// held ([`Kind::Contention`]): the library reports it once the transaction is rolled back.
+pub(crate) fn lost_lock(error: &utopia_database::Error) -> bool {
+    error.is_a(Kind::Contention)
+}
+
 /// `getStructureException()`.
 pub(crate) fn structure(api: Api) -> ErrorType {
     match api {
-        Api::Collections => ErrorType::DocumentInvalidStructure,
+        Api::Collections | Api::Documents | Api::Vectors => ErrorType::DocumentInvalidStructure,
         Api::Tables => ErrorType::RowInvalidStructure,
     }
 }
@@ -820,7 +869,7 @@ pub(crate) struct Refusals<'a> {
 impl Refusals<'_> {
     pub(crate) async fn answer(&self, error: utopia_database::Error) -> Error {
         let api = self.api;
-        let pick = |document: ErrorType, row: ErrorType| if api == Api::Collections { document } else { row };
+        let pick = |document: ErrorType, row: ErrorType| if api != Api::Tables { document } else { row };
         if error.is_a(Kind::Conflict) {
             return Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict));
         }
@@ -927,17 +976,6 @@ pub(crate) async fn list_cache(db: &Database, database: &Document, collection_id
     ListCache::new(db.cache(), crate::list_cache::key(db, database, collection_id).await)
 }
 
-/// The `requestTimestamp` resource: `X-Appwrite-Timestamp` as `new \DateTime($header)`, `None`
-/// without it.
-pub(crate) fn parse_timestamp(header: &str) -> Result<Option<php_std::datetime::DateTime>> {
-    if header.is_empty() {
-        return Ok(None);
-    }
-    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc()).map(Some).map_err(
-        |_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"),
-    )
-}
-
 /// The keys of the collection's relationships: what realtime leaves out of the payload
 /// (`sensitive`).
 pub(crate) fn sensitive(collection: &Document) -> Vec<String> {
@@ -1006,5 +1044,23 @@ impl RouteInput for WriteDatabaseId {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         transaction_param(context)?;
         ProjectUid.read(context, name)
+    }
+}
+
+/// [`WriteDatabaseId`] checked by `new UID()`, as DocumentsDB and VectorsDB take it.
+pub struct ProductWriteDatabaseId;
+
+impl Parameter for ProductWriteDatabaseId {
+    fn metadata(&self) -> Json {
+        Uid.metadata()
+    }
+}
+
+impl RouteInput for ProductWriteDatabaseId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        transaction_param(context)?;
+        Uid.read(context, name)
     }
 }

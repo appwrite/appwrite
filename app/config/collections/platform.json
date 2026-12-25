@@ -219,6 +219,12 @@
                 "key": "status",
                 "type": "string",
                 "size": 100
+            },
+            {
+                "key": "encryptionKeyVersion",
+                "type": "integer",
+                "default": 0,
+                "signed": false
             }
         ],
         "indexes": [
@@ -302,6 +308,78 @@
                 ],
                 "orders": [
                     "ASC"
+                ]
+            }
+        ]
+    },
+    "projectKeys": {
+        "$collection": "_metadata",
+        "$id": "projectKeys",
+        "name": "Project Keys",
+        "attributes": [
+            {
+                "key": "projectInternalId",
+                "type": "string",
+                "size": 255,
+                "required": true
+            },
+            {
+                "key": "projectId",
+                "type": "string",
+                "size": 255
+            },
+            {
+                "key": "version",
+                "type": "integer",
+                "required": true,
+                "signed": false
+            },
+            {
+                "key": "wrappedKey",
+                "type": "string",
+                "size": 1024,
+                "required": true
+            },
+            {
+                "key": "wrapper",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "wrapperVersion",
+                "type": "string",
+                "size": 64,
+                "required": true
+            },
+            {
+                "key": "algorithm",
+                "type": "string",
+                "size": 32,
+                "required": true
+            },
+            {
+                "key": "status",
+                "type": "string",
+                "size": 16,
+                "required": true
+            },
+            {
+                "key": "retiredAt",
+                "type": "datetime",
+                "signed": false,
+                "filters": [
+                    "datetime"
+                ]
+            }
+        ],
+        "indexes": [
+            {
+                "key": "_key_project_version",
+                "type": "unique",
+                "attributes": [
+                    "projectInternalId",
+                    "version"
                 ]
             }
         ]

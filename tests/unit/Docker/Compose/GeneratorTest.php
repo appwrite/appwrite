@@ -42,9 +42,10 @@ final class GeneratorTest extends TestCase
         // The Rust API runs on MongoDB installations too, on the same module-prefix routing.
         $this->assertArrayHasKey('appwrite-rust', $compose['services']);
         $this->assertArrayHasKey('mongodb', $compose['services']['appwrite-rust']['depends_on']);
-        // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest.
+        // Only the modules the MongoDB lane tests run on Rust; PHP serves the rest that it still has.
+        // Teams has no PHP code left, so it stays on Rust.
         $this->assertContains(
-            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,teams,databases,messaging,functions,sites}',
+            '_APP_RUST_ROUTES_DISABLED=${_APP_RUST_ROUTES_DISABLED:-account,databases,messaging,functions,sites}',
             $compose['services']['appwrite-rust']['environment'],
         );
     }
@@ -92,7 +93,7 @@ final class GeneratorTest extends TestCase
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-worker-functions']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-task-scheduler-functions']);
 
-        foreach (['appwrite-worker-stats-usage', 'appwrite-worker-stats-resources', 'appwrite-task-stats-resources'] as $name) {
+        foreach (['appwrite-worker-stats-usage', 'appwrite-worker-stats-resources', 'appwrite-task-stats-resources', 'appwrite-task-schedule-maintenance'] as $name) {
             $this->assertArrayHasKey($name, $compose['services']);
             $this->assertArrayNotHasKey('extends', $compose['services'][$name]);
             $this->assertArrayNotHasKey('profiles', $compose['services'][$name]);

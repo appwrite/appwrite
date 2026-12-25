@@ -39,6 +39,8 @@ services:
       - appwrite
   appwrite:
     container_name: appwrite
+    # Running requests get time to finish when the container is stopped.
+    stop_grace_period: 70s
     logging:
       driver: json-file
       options:
@@ -138,6 +140,7 @@ services:
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -218,6 +221,8 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
+      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_COMPUTE_SIZE_LIMIT
@@ -226,6 +231,8 @@ services:
       - _APP_SITES_TIMEOUT
       - _APP_COMPUTE_STREAMING
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
       - _APP_FUNCTIONS_RUNTIMES
@@ -307,6 +314,8 @@ services:
     # defaults to uid 65532, which cannot write those volumes.
     user: "0:0"
     restart: unless-stopped
+    # It waits up to 65 seconds for running requests when it is stopped (crates/appwrite/core/src/process.rs).
+    stop_grace_period: 70s
     logging:
       driver: json-file
       options:
@@ -340,12 +349,12 @@ services:
       # Marks requests routed through Rust, including those Rust forwards to PHP.
       - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
       - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
-      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_http.priority=1000
       - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
       - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
-      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_https.priority=1000
       - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
@@ -353,6 +362,8 @@ services:
     environment:
       - _APP_ENV
       - _APP_MEMORY_LIMIT
+      - _APP_DNS
+      - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_CONSOLE_WHITELIST_ROOT
       - _APP_CONSOLE_WHITELIST_EMAILS
@@ -387,6 +398,14 @@ services:
       - _APP_EXECUTOR_HOST
       - _APP_EXECUTOR_SECRET
       - _APP_FUNCTIONS_RUNTIMES
+      - _APP_SITES_RUNTIMES
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
+      - _APP_COMPUTE_CPUS
+      - _APP_COMPUTE_MEMORY
+      - _APP_MAINTENANCE_RETENTION_EXECUTION
+      - _APP_VCS_GITHUB_WEBHOOK_SECRET
+      - _APP_LIMIT_DATABASE_BATCH
       # PHP serves unmatched paths and requests declined before commit. Without this endpoint
       # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).
       - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
@@ -401,6 +420,7 @@ services:
       - _APP_REGION
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -462,6 +482,22 @@ services:
       - _APP_DB_USER
       - _APP_DB_PASS
       - _APP_CONNECTIONS_DATABASE
+      - _APP_DOCUMENTSDB
+      - _APP_VECTORSDB
+      - _APP_DB_ADAPTER_VECTORSDB
+      - _APP_DB_HOST_VECTORSDB
+      - _APP_DB_PORT_VECTORSDB
+      - _APP_DB_SCHEMA_VECTORSDB
+      - _APP_DB_USER_VECTORSDB
+      - _APP_DB_PASS_VECTORSDB
+      - _APP_DB_ADAPTER_DOCUMENTSDB
+      - _APP_DB_HOST_DOCUMENTSDB
+      - _APP_DB_PORT_DOCUMENTSDB
+      - _APP_DB_SCHEMA_DOCUMENTSDB
+      - _APP_DB_USER_DOCUMENTSDB
+      - _APP_DB_PASS_DOCUMENTSDB
+      - _APP_CONNECTIONS_DATABASE_DOCUMENTSDB
+      - _APP_CONNECTIONS_DATABASE_VECTORSDB
       - _APP_DATABASE_SHARED_TABLES
       - _APP_DATABASE_SHARED_NAMESPACE
       - _APP_REDIS_HOST
@@ -470,6 +506,8 @@ services:
       - _APP_REDIS_PASS
       - _APP_LOCKING_ENABLED
       - _APP_USAGE_STATS
+      - _APP_USAGE_PASS
+      - _APP_CONNECTIONS_DB_USAGE
       - _APP_PWNED_PASSWORDS_DSN
       - _APP_FUNCTIONS_QUEUE_NAME
       - _APP_WEBHOOK_QUEUE_NAME
@@ -478,6 +516,8 @@ services:
       - _APP_AUDITS_QUEUE_NAME
       - _APP_MAILS_QUEUE_NAME
       - _APP_MESSAGING_QUEUE_NAME
+      - _APP_NOTIFICATIONS_QUEUE_NAME
+      - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_SMTP_HOST
       - _APP_SMS_PROVIDER
       - _APP_SYSTEM_EMAIL_ADDRESS
@@ -574,6 +614,7 @@ services:
       - _APP_LIMIT_REALTIME_QUERIES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -662,6 +703,7 @@ services:
       - _APP_REALTIME_TAIL_RATE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -743,6 +785,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -817,6 +860,8 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
+      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
@@ -825,6 +870,8 @@ services:
       - _APP_FUNCTIONS_TIMEOUT
       - _APP_SITES_TIMEOUT
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
       - _APP_OPEN_RUNTIMES_NFT
@@ -924,6 +971,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -950,7 +998,6 @@ services:
       - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
-      - _APP_MAINTENANCE_INACTIVE_INTERVAL
       - _APP_ALERTS_INTERVAL
 
   appwrite-worker-stats-usage:
@@ -1064,6 +1111,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1123,6 +1171,7 @@ services:
       - _APP_USAGE_STATS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1199,6 +1248,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1252,6 +1302,8 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
+      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
@@ -1286,6 +1338,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1352,6 +1405,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1397,6 +1451,8 @@ services:
       - _APP_FUNCTIONS_TIMEOUT
       - _APP_SITES_TIMEOUT
       - _APP_COMPUTE_BUILD_TIMEOUT
+      - _APP_COMPUTE_RUNTIME_STAGES
+      - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
       - _APP_OPEN_RUNTIMES_NFT
@@ -1431,6 +1487,8 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
+      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_DATABASE_SHARED_TABLES
       - _APP_DOMAIN_SITES
       - _APP_BUILDS_VOLUME
@@ -1468,6 +1526,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1497,6 +1556,8 @@ services:
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CODE
+      - _APP_CONNECTIONS_STORAGE_CODE_FALLBACK
       - _APP_JOBS_HOST
       - _APP_JOBS_SECRET
       - _APP_COMPUTE_BUILD_SIZE_LIMIT
@@ -1552,6 +1613,7 @@ services:
       - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1635,6 +1697,7 @@ services:
       - _APP_LOGGING_CONFIG
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1709,6 +1772,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1738,6 +1802,35 @@ services:
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_DATABASE_SHARED_TABLES
+
+  # The only scheduler of the inactive cohort's maintenance; appwrite-task-scheduler has the active cohort's.
+  appwrite-task-schedule-maintenance:
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    container_name: appwrite-task-schedule-maintenance
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-task-schedule-maintenance
+    networks:
+      - appwrite
+    depends_on:
+      - redis
+    environment:
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
+      - _APP_MEMORY_LIMIT
+      - _APP_MAINTENANCE_INACTIVE_INTERVAL
+      - _APP_MAINTENANCE_QUEUE_NAME
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_TELEMETRY_ENDPOINT_METRICS
 
   appwrite-worker-executions:
     restart: unless-stopped
@@ -1793,6 +1886,7 @@ services:
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_SIGNING_KEY_V1
       - _APP_SIGNING_KEY_V2
@@ -1902,6 +1996,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -1964,6 +2059,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2038,6 +2134,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2113,6 +2210,7 @@ services:
       - _APP_ROUTER_AUTO_CERTIFICATES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2170,6 +2268,7 @@ services:
       - _APP_DOMAIN_SITES
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2214,6 +2313,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2263,6 +2363,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1
@@ -2311,6 +2412,7 @@ services:
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_V3
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_SIGNING_KEY_V1

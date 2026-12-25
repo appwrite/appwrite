@@ -1,7 +1,18 @@
 //! Schema reads use the project catalog, including for dedicated databases. Only the
 //! database lookup on child routes and the index cursor bypass authorization.
 
+pub(super) mod collections;
+pub(super) mod columns;
+pub(super) mod databases;
+mod definitions;
+pub(super) mod formats;
+pub(super) mod indexes;
+mod job;
 mod model;
+pub(super) mod numbers;
+pub(super) mod relationships;
+pub(super) mod spatial;
+pub(super) mod vectors;
 
 use super::database_fields::Field;
 use appwrite_core::database::LIMIT_COUNT;
@@ -17,9 +28,9 @@ use utopia_database::validator::key::Key;
 use utopia_database::{Database, Document, Kind, PermissionType, Query};
 use utopia_http::Response;
 use utopia_query::schema::ColumnType::{Boolean, Integer, String as TextType};
+use utopia_query::{Array, Method, Object, Value};
 
 use crate::Api;
-use crate::api::ALLOWED_TYPES;
 use crate::unported::Unported;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,10 +48,10 @@ pub(super) fn database_route(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
-async fn database(db: &Database, id: &str, parent: bool) -> Result<Document> {
+async fn database(db: &Database, api: Api, id: &str, parent: bool) -> Result<Document> {
     let read = db.get_document("databases", id, vec![], false);
     let doc = if parent { db.authorization().skip(read).await? } else { read.await? };
-    if doc.is_empty() || !ALLOWED_TYPES.contains(&doc.string_or_empty("type").as_str()) {
+    if doc.is_empty() || !api.serves(&doc) {
         return Err(Error::with_params(ErrorType::DatabaseNotFound, &[id]));
     }
     Ok(doc)
@@ -72,8 +83,64 @@ impl Input for IndexKey {
     }
 }
 
+/// `new Key()`: a key of the default length.
+pub(super) struct ProductKey;
+
+impl Parameter for ProductKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::IndexKey.metadata()
+    }
+}
+
+impl Input for ProductKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        checked_key(context, name, &Key::default())
+    }
+}
+
+/// [`ProductKey`] of a route whose parameter has an empty default.
+pub(super) struct NamedKey;
+
+impl Parameter for NamedKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::KeyWithEmptyDefault.metadata()
+    }
+}
+
+impl Input for NamedKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        ProductKey.read(context, name)
+    }
+}
+
+pub(super) struct NewKey;
+
+impl Parameter for NewKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::NewKey.metadata()
+    }
+}
+
+impl Input for NewKey {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<String>> {
+        if context.param(name).is_none_or(serde_json::Value::is_null) {
+            return Ok(None);
+        }
+        IndexKey.read(context, name).map(Some)
+    }
+}
+
 fn read_key(context: &Context, db: &Database, name: &str) -> Result<String> {
-    let validator = Key::new(false, db.max_uid_length());
+    checked_key(context, name, &Key::new(false, db.max_uid_length()))
+}
+
+fn checked_key(context: &Context, name: &str, validator: &Key) -> Result<String> {
     context
         .param(name)
         .ok_or_else(|| Error::missing_param(name))?
@@ -83,23 +150,18 @@ fn read_key(context: &Context, db: &Database, name: &str) -> Result<String> {
         .ok_or_else(|| Error::invalid_param(name, &validator.description()))
 }
 
-pub(super) async fn get_database(db: &Database, id: &str) -> Result<Response> {
-    let doc = database(db, id, false).await?;
+pub(super) async fn get_database(db: &Database, api: Api, id: &str) -> Result<Response> {
+    let doc = database(db, api, id, false).await?;
     rules::json(&model::database(&doc)?)
 }
 
 pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, key: &str) -> Result<Response> {
-    let parent = database(db, id, true).await?;
+    let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
-    let index = doc.documents("indexes")?.into_iter().find(|i| i.string_or_empty("key") == key).ok_or_else(|| {
-        Error::with_params(
-            match api {
-                Api::Collections => ErrorType::IndexNotFound,
-                Api::Tables => ErrorType::ColumnIndexNotFound,
-            },
-            &[key],
-        )
-    })?;
+    let mut indexes = doc.documents("indexes")?.into_iter();
+    let index = indexes
+        .find(|index| index.string_or_empty("key") == key)
+        .ok_or_else(|| Error::with_params(api.index_not_found(), &[key]))?;
     rules::json(&model::index(api, &index)?)
 }
 
@@ -126,7 +188,7 @@ pub(super) async fn get_collection(
     id: &str,
     group: &str,
 ) -> Result<Response> {
-    let parent = database(db, id, true).await?;
+    let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
     rules::json(&model::collection(context, db, api, &doc)?)
 }
@@ -139,18 +201,12 @@ pub(super) async fn get_attribute(
     group: &str,
     key: &str,
 ) -> Result<Response> {
-    let parent = database(db, id, true).await?;
+    let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
     let attribute_id = format!("{}_{}_{key}", sequence_text(&parent), sequence_text(&doc));
     let attribute = db.get_document("attributes", &attribute_id, vec![], false).await?;
     if attribute.is_empty() {
-        return Err(Error::with_params(
-            match api {
-                Api::Collections => ErrorType::AttributeNotFound,
-                Api::Tables => ErrorType::ColumnNotFound,
-            },
-            &[key],
-        ));
+        return Err(Error::with_params(api.column_not_found(), &[key]));
     }
     rules::json(&model::attribute(context, api, attribute)?)
 }
@@ -161,9 +217,9 @@ impl Parameter for CatalogQueries {
     fn metadata(&self) -> serde_json::Value {
         let validator = match (self.0, self.1) {
             (Resource::Database, _) => "Databases",
-            (Resource::Collection, Api::Collections) => "Collections",
+            (Resource::Collection, Api::Collections | Api::Documents | Api::Vectors) => "Collections",
             (Resource::Collection, Api::Tables) => "Tables",
-            (Resource::Attribute, Api::Collections) => "Attributes",
+            (Resource::Attribute, Api::Collections | Api::Documents | Api::Vectors) => "Attributes",
             (Resource::Attribute, Api::Tables) => "Columns",
             (Resource::Index, _) => "Indexes",
         };
@@ -179,8 +235,30 @@ impl Input for CatalogQueries {
         if self.0 == Resource::Database {
             context.db()?;
         }
-        let queries = context.queries(&self.0.schema(self.1))?;
+        let mut queries = context.queries(&self.0.schema(self.1))?;
+        if self.0 == Resource::Collection && self.1 == Api::Tables {
+            queries.iter_mut().for_each(|query| map_table_columns(query));
+        }
         Ok(CatalogPage { resource: self.0, api: self.1, queries })
+    }
+}
+
+/// Name the stored attribute in a table list's filters and orders, also inside `and` and `or`.
+///
+/// PHP: `Collections\XList::mapTableColumns()`.
+fn map_table_columns(query: &mut utopia_query::Query) {
+    if matches!(query.method(), Method::And | Method::Or) {
+        let mut values = Array::with_capacity(query.values().len());
+        for (index, value) in query.values().iter() {
+            let mut value = value.clone();
+            if let Value::Ext(Object::Query(child)) = &mut value {
+                map_table_columns(child);
+            }
+            values.set(index.to_owned(), value);
+        }
+        query.set_values(values);
+    } else if query.attribute() == "rowSecurity" {
+        query.set_attribute("documentSecurity");
     }
 }
 
@@ -188,9 +266,9 @@ impl Resource {
     fn label(self, api: Api) -> &'static str {
         match (self, api) {
             (Self::Database, _) => "Database",
-            (Self::Collection, Api::Collections) => "Collection",
+            (Self::Collection, Api::Collections | Api::Documents | Api::Vectors) => "Collection",
             (Self::Collection, Api::Tables) => "Table",
-            (Self::Attribute, Api::Collections) => "Attribute",
+            (Self::Attribute, Api::Collections | Api::Documents | Api::Vectors) => "Attribute",
             (Self::Attribute, Api::Tables) => "Column",
             (Self::Index, _) => "Index",
         }
@@ -200,8 +278,10 @@ impl Resource {
         Schema {
             attributes: match self {
                 Self::Database => &[("name", TextType, false)],
-                // Queries\\Tables allows rowSecurity, but the config only defines documentSecurity.
-                Self::Collection if api == Api::Tables => &[("name", TextType, false), ("enabled", Boolean, false)],
+                // Stored as documentSecurity; see map_table_columns().
+                Self::Collection if api == Api::Tables => {
+                    &[("name", TextType, false), ("enabled", Boolean, false), ("rowSecurity", Boolean, false)]
+                }
                 Self::Collection => {
                     &[("name", TextType, false), ("enabled", Boolean, false), ("documentSecurity", Boolean, false)]
                 }
@@ -305,7 +385,7 @@ impl CatalogPage {
         let Self { resource, api, mut queries } = self;
         let db = context.db()?;
         let catalog = if let Some(id) = id {
-            let parent = database(&db, id, true).await?;
+            let parent = database(&db, api, id, true).await?;
             if let Some(group) = group {
                 let doc = collection(&db, api, &parent, group).await?;
                 let catalog = if resource == Resource::Index { "indexes" } else { "attributes" };
@@ -323,18 +403,16 @@ impl CatalogPage {
             }
         } else {
             resolve_cursor(&db, "databases", &mut queries, "Database").await?;
-            queries.push(Query::equal("type", ALLOWED_TYPES));
+            queries.push(Query::equal("type", api.allowed_types()));
             "databases".to_owned()
         };
-        let filters = Query::group_by_type(&queries)?.filters;
-        let count = async { if total { db.count(&catalog, filters, Some(LIMIT_COUNT)).await } else { Ok(0) } };
-        let find = db.find(&catalog, queries, PermissionType::Read);
         let failed = |e| resource.failed(api, e);
         let (docs, total) = if resource == Resource::Index {
-            let total = count.await.map_err(failed)?;
-            (find.await.map_err(failed)?, total)
+            let filters = Query::group_by_type(&queries)?.filters;
+            let total = if total { db.count(&catalog, filters, Some(LIMIT_COUNT)).await.map_err(failed)? } else { 0 };
+            (db.find(&catalog, queries, PermissionType::Read).await.map_err(failed)?, total)
         } else {
-            (find.await.map_err(failed)?, count.await.map_err(failed)?)
+            context.search(&db, &catalog, queries, total).await.map_err(failed)?
         };
         let mut items = Vec::with_capacity(docs.len());
         for doc in docs {

@@ -33,6 +33,7 @@ tests/playwright/screenshots
 auth.json
 .pi/
 src/Appwrite/Platform/Modules/Databases/_semgrep_prove/
+crates/appwrite/functions/src/_semgrep_prove/
 /packages/*/composer.linked.json
 /packages/*/composer.linked.lock
 

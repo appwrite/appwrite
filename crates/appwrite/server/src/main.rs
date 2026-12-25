@@ -5,13 +5,16 @@
 //! both share PostgreSQL, Redis, queues and caches.
 //!
 //! Usage:
-//!   appwrite-rust            start the server
+//!   appwrite-rust            start the server; a word that names no command exits with 1
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
+//!   appwrite-rust assets     exit 0 when the image has every file the server reads
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust spec-routes print route metadata for SDK generation
 //!   appwrite-rust specs --mode=normal|preview [--platform=client|server|console]
 //!   appwrite-rust specs --mode=mocks [--platform=client|server|console] print one OpenAPI document
 //!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
+//!   appwrite-rust vars       print the server's environment variables
+//!   appwrite-rust version    print the server's version
 
 mod spec;
 
@@ -19,6 +22,7 @@ use std::sync::Arc;
 
 use appwrite_core::config::Config;
 use appwrite_core::platform::{DefaultHooks, Module, Platform, State};
+use appwrite_core::task::Task;
 use appwrite_server::{Routing, runtime_modules};
 
 #[global_allocator]
@@ -28,6 +32,12 @@ fn main() {
     let command = std::env::args().nth(1).unwrap_or_default();
     match command.as_str() {
         "health" => std::process::exit(appwrite_health::probe()),
+        "assets" => {
+            if let Err(error) = appwrite_core::assets::verify(&appwrite_core::config::assets_root()) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
         "routes" => {
             for (method, path) in routes(runtime_modules().map(|(module, _)| module)) {
                 println!("{method} {path}");
@@ -41,7 +51,11 @@ fn main() {
             }
         }
         "traefik" => println!("{}", traefik()),
-        _ => serve(),
+        "" => serve(),
+        name => match appwrite_core::task::find(appwrite_server::task::TASKS, name) {
+            Some(task) => run(task),
+            None => unknown(name),
+        },
     }
 }
 
@@ -95,6 +109,33 @@ fn matcher(routes: &[(String, &str)]) -> String {
     lines.join("\n")
 }
 
+/// A word that names no command: the commands are listed and the process exits with 1.
+fn unknown(name: &str) {
+    eprintln!("Unknown command: {name}\n\nCommands:");
+    let builtin = [
+        ("health", "Exit 0 when the local server answers"),
+        ("assets", "Exit 0 when the image has every file the server reads"),
+        ("routes", "Print the routes served by this binary"),
+        ("spec-routes", "Print route metadata for SDK generation"),
+        ("specs", "Print one OpenAPI document"),
+        ("traefik", "Print the Traefik matcher of the routes the router sends here"),
+    ];
+    let tasks = appwrite_server::task::TASKS.iter().map(|task| (task.name(), task.description()));
+    for (name, description) in builtin.into_iter().chain(tasks) {
+        eprintln!("  {name:<12} {description}");
+    }
+    std::process::exit(1);
+}
+
+/// Runs an operator command to its end; an error is printed and exits with 1.
+fn run(task: &dyn Task) {
+    let arguments: Vec<String> = std::env::args().skip(2).collect();
+    if let Err(error) = appwrite_core::process::runtime(1).block_on(task.run(&arguments)) {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
+
 fn serve() {
     // SAFETY: the process has one thread until the runtime is built below.
     unsafe { appwrite_core::process::init() };
@@ -125,7 +166,8 @@ fn serve() {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use appwrite_server::MODULES;
+    use appwrite_core::platform::Route;
+    use appwrite_server::{MODULES, Routing};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -196,22 +238,26 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Proxy, Reviews, Console reads and Storage and accepts `localhost`.
+        // Development also routes DocumentsDB, VectorsDB, Locale, Project, Proxy, Reviews, Console reads, Storage, S3 and
+        // Webhooks, and the Advisor, Alerts and Migrations reads, and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`)) && {guard}",
-            prefixes(&modules)
+            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || Path(`/v1/migrations`) || PathRegexp(`^/v1/migrations/[^/]+$`)))) && {guard}",
+            prefixes(&[&modules[..5], &["documentsdb", "vectorsdb"], &modules[5..]].concat())
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Storage (retired from PHP) on the configured domains.
+        // The self-hosted file routes the same modules plus Storage, Locale and S3 (retired from PHP) on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
-        let expected = format!("{hosts} && ({} || PathPrefix(`/v1/storage`)) && {guard}", prefixes(&modules));
+        let expected = format!(
+            "{hosts} && ({} || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
+            prefixes(&modules)
+        );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_list_rule(&self_hosted, router)), expected, "{router}");
         }
@@ -229,9 +275,19 @@ mod tests {
             "/v1/functions",
             "/v1/sites",
             "/v1/health",
+            "/v1/project",
             "/v1/projects",
             "/v1/avatars",
-            "/v1/locale",
+            "/v1/notifications",
+            "/v1/reports",
+            "/v1/alerts",
+            "/v1/monitors",
+            "/v1/organization/escalations",
+            "/v1/migrations",
+            "/v1/webhooks",
+            "/v1/ping",
+            "/v1/presences",
+            "/v1/presences/:presenceId",
             "/v1/proxy",
             "/v1/reviews",
             "/v1/console/resources",
@@ -242,6 +298,17 @@ mod tests {
             "/v1/mock",
         ] {
             assert!(!live.contains(path), "{path} must stay out of the live matcher");
+        }
+    }
+
+    #[test]
+    fn every_module_has_its_own_order() {
+        let mut orders = std::collections::HashSet::new();
+        for (module, routing) in super::runtime_modules() {
+            let (Routing::Live(order) | Routing::Shadow(order) | Routing::Development(order)) = routing else {
+                continue;
+            };
+            assert!(orders.insert(order), "{} repeats order {order}", module.name());
         }
     }
 
@@ -271,6 +338,37 @@ mod tests {
         assert!(count > 0);
     }
 
+    /// `Platform::module` keeps a module's PHP paths without params from its Rust routes. Any other
+    /// PHP path a Rust route also matches would be answered by Rust.
+    #[test]
+    fn no_rust_route_takes_a_php_path() {
+        let catches = |rust: &str, php: &str| {
+            let (rust, php): (Vec<_>, Vec<_>) = (rust.split('/').collect(), php.split('/').collect());
+            rust.len() == php.len() && rust.iter().zip(&php).all(|(rust, php)| rust.starts_with(':') || rust == php)
+        };
+        assert!(catches("/v1/sites/:siteId", "/v1/sites/frameworks"));
+        // `_APP_RUST_MODULES=ready` serves the ready routes too.
+        for ready in [false, true] {
+            let served = |route: &Route| route.is_rust() || (ready && route.is_ready());
+            let paths = |route: &Route| std::iter::once(route.path()).chain(route.aliases().iter().copied());
+            let rust: Vec<_> = super::runtime_modules()
+                .flat_map(|(module, _)| module.routes())
+                .filter(served)
+                .flat_map(|route| paths(&route).map(|path| (route.method().to_string(), path)).collect::<Vec<_>>())
+                .collect();
+            for (module, routing) in MODULES {
+                for route in module.routes().into_iter().filter(|route| !served(route)) {
+                    for php in paths(&route) {
+                        let method = route.method().to_string();
+                        let kept = *routing != Routing::Php && !php.contains(':');
+                        let taken = rust.iter().find(|(m, path)| !kept && *m == method && catches(path, php));
+                        assert!(taken.is_none(), "{method} {php} is PHP's, but Rust's {taken:?} matches it");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_routes_command_lists_every_module_s_routes() {
         let routes = super::routes(super::runtime_modules().map(|(module, _)| module));
@@ -298,6 +396,13 @@ mod tests {
             "/v1/storage/buckets/:bucketId/files/:fileId",
             "/v1/health",
             "/v1/health/version",
+            "/v1/health/anti-virus",
+            "/v1/health/cache",
+            "/v1/health/pubsub",
+            "/v1/health/db",
+            "/v1/health/geo",
+            "/v1/health/time",
+            "/v1/health/usage",
             "/v1/functions/:functionId/executions",
             "/v1/reviews",
             "/v1/reviews/:reviewId",
