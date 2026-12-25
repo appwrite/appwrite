@@ -1,0 +1,10 @@
+# Build context for apps/worker-videos/Dockerfile: only the root Cargo
+# manifest (inherited by crates/*), the workspace crates, this app, and the language list it compiles in.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+!apps/worker-videos
+!app/config/locale/languages.json
+**/target

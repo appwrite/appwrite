@@ -72,7 +72,9 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-maintenance
           - worker-screenshots
+          - worker-videos
           - worker-webhooks
           - task-schedule-maintenance
         platform:
@@ -160,7 +162,9 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-maintenance
           - worker-screenshots
+          - worker-videos
           - worker-webhooks
           - task-schedule-maintenance
     env:

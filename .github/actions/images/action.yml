@@ -46,7 +46,9 @@ runs:
         exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
         functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
         mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+        worker_maintenance_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}"
         screenshots_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
+        videos_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}"
         webhooks_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
         (
           pull "$image" &
@@ -61,11 +63,15 @@ runs:
           p5=$!
           pull "$screenshots_image" &
           p6=$!
-          pull "$webhooks_image" &
+          pull "$videos_image" &
           p7=$!
-          pull "$maintenance_image" &
+          pull "$webhooks_image" &
           p8=$!
-          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8"
+          pull "$maintenance_image" &
+          p9=$!
+          pull "$worker_maintenance_image" &
+          p10=$!
+          wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6" && wait "$p7" && wait "$p8" && wait "$p9" && wait "$p10"
         ) &
         pull=$!
 
@@ -99,6 +105,8 @@ runs:
         docker tag "$exec_image" appwrite-worker-executions-dev
         docker tag "$functions_image" appwrite-worker-functions-dev
         docker tag "$mails_image" appwrite-worker-mails-dev
+        docker tag "$worker_maintenance_image" appwrite-worker-maintenance-dev
         docker tag "$screenshots_image" appwrite-worker-screenshots-dev
+        docker tag "$videos_image" appwrite-worker-videos-dev
         docker tag "$webhooks_image" appwrite-worker-webhooks-dev
         docker tag "$maintenance_image" appwrite-task-schedule-maintenance-dev

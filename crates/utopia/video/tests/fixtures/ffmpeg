@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stands in for ffmpeg: keeps its arguments beside the file it was asked to write,
+# then does what the file `script` there says.
+for last in "$@"; do :; done
+dir=$(dirname "$last")
+for argument in "$@"; do printf '%s\0' "$argument"; done > "$dir/.arguments"
+[ ! -f "$dir/script" ] || . "$dir/script"

@@ -405,6 +405,8 @@ pub struct Config {
     pub executor_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
+    /// `_APP_REVIEWS_SECRET`: what the review service proves itself with; empty when unset.
+    pub reviews_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
@@ -459,6 +461,14 @@ pub struct Config {
     pub queue_certificates: String,
     /// The databases worker's queue for a project without a database host.
     pub queue_databases: String,
+    /// `_APP_BUILDS_QUEUE_NAME`.
+    pub queue_builds: String,
+    /// `_APP_SCREENSHOTS_QUEUE_NAME`.
+    pub queue_screenshots: String,
+    /// `_APP_MIGRATIONS_QUEUE_NAME`.
+    pub queue_migrations: String,
+    /// `_APP_VIDEOS_QUEUE_NAME`.
+    pub queue_videos: String,
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
@@ -728,6 +738,7 @@ impl Config {
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
+            reviews_secret: env_or("_APP_REVIEWS_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
@@ -773,6 +784,10 @@ impl Config {
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
             queue_databases: env_or("_APP_DATABASE_QUEUE_NAME", "v1-database").into_owned(),
+            queue_builds: env_or("_APP_BUILDS_QUEUE_NAME", "v1-builds").into_owned(),
+            queue_screenshots: env_or("_APP_SCREENSHOTS_QUEUE_NAME", "v1-screenshots").into_owned(),
+            queue_migrations: env_or("_APP_MIGRATIONS_QUEUE_NAME", "v1-migrations").into_owned(),
+            queue_videos: env_or("_APP_VIDEOS_QUEUE_NAME", "v1-videos").into_owned(),
             // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()

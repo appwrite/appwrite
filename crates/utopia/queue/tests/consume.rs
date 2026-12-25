@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
+use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Publisher, Worker};
 
 /// A fresh queue, provisioned by its worker: each delivery gets `ack_wait`, three attempts, and
 /// retries on the same backoff.
@@ -48,6 +48,11 @@ async fn until(done: impl Fn() -> bool) {
     while !done() && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The queue's waiting and failed counts, as the publisher reads them.
+async fn sizes(publisher: &Publisher, queue: &str) -> (u64, u64) {
+    (publisher.size(queue, false).await.unwrap(), publisher.size(queue, true).await.unwrap())
 }
 
 /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
@@ -90,6 +95,8 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
 async fn each_message_is_settled_by_its_result() {
     let (js, queue, stream, worker) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+    assert_eq!(sizes(&publisher, &queue).await, (3, 0), "all three wait");
     let calls = Mutex::new(Vec::new());
 
     // 0 is committed, 1 given up on, and 2 retried once.
@@ -107,6 +114,7 @@ async fn each_message_is_settled_by_its_result() {
     calls.sort();
     assert_eq!(calls, [0, 1, 2, 2], "only 2 comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
+    assert_eq!(sizes(&publisher, &queue).await, (0, 1), "the publisher counts the same");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -147,6 +155,25 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
     assert_eq!(left(&js, &queue).await, (0, 0), "the call's message is committed");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_queue_consumed_until_empty_returns() {
+    let (js, queue, stream, worker) = queue("empty", Duration::from_secs(30)).await;
+    publish(&js, &queue, 2).await;
+    let calls = AtomicUsize::new(0);
+
+    let handler = async |_: &Delivery| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let consume = worker.consume(Consume::fixed(1, 0).until_empty(), std::future::pending::<()>(), handler);
+    tokio::time::timeout(Duration::from_secs(20), consume).await.expect("the queue is empty").unwrap();
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(left(&js, &queue).await, (0, 0), "every message is committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 

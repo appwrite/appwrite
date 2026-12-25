@@ -238,6 +238,7 @@ rustls = { version = "0.23.22", default-features = false, features = ["aws_lc_rs
 aws-lc-rs = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
+tokio-websockets = { version = "0.13.4", default-features = false, features = ["aws_lc_rs", "server"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # libzstd 1.5.7, built from source and linked statically, as PHP's ext-zstd links it. No
 # `zstdmt`: multithreaded compression would start threads in a process that forks.
@@ -279,6 +280,8 @@ tower = { version = "0.5", default-features = false }
 tracing = "0.1"
 # Mozilla's root certificates.
 webpki-roots = "1"
+# Reads the fields of a peer certificate for the certificate health check. It verifies nothing.
+x509-parser = "0.18.1"
 
 # The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures and the
 # dates it reads and writes.

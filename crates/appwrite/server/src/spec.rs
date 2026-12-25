@@ -120,28 +120,14 @@ fn every_users_action_is_exported() {
 }
 
 #[test]
-fn messaging_exports_every_action_and_serves_the_named_ones() {
+fn messaging_exports_and_serves_every_action() {
     use appwrite_core::platform::Module;
     let exported = routes();
     let entries = exported["messaging"].as_array().expect("Messaging SDK declarations");
     let routes = appwrite_messaging::Messaging.routes();
     assert_eq!(entries.len(), 54);
     assert_eq!(routes.len(), entries.len());
-    let served: Vec<_> = routes.iter().filter(|route| route.is_rust()).map(|route| route.name()).collect();
-    let expected = [
-        "listProviders",
-        "getProvider",
-        "listTopics",
-        "getTopic",
-        "createSubscriber",
-        "listSubscribers",
-        "getSubscriber",
-        "deleteSubscriber",
-        "listMessages",
-        "listTargets",
-        "getMessage",
-    ];
-    assert_eq!(served, expected);
+    assert!(routes.iter().all(|route| route.is_rust()));
     for (route, entry) in routes.iter().zip(entries) {
         assert_eq!(entry["name"], route.name());
         assert_eq!(entry["path"], route.path());

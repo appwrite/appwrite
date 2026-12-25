@@ -217,16 +217,8 @@ services:
   appwrite-worker-maintenance:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-maintenance/Dockerfile
+    image: appwrite-worker-maintenance-dev
   appwrite-worker-mails:
     build:
       context: .
@@ -332,19 +324,6 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-task-scheduler-messages:
-    build:
-      context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
-  appwrite-task-scheduler-maintenance:
     build:
       context: .
       target: development
@@ -730,6 +709,8 @@ services:
       # Avatars fetch the fixture sites.
       - fixtures
     environment:
+      # CI gives the screenshots worker a host that does not exist. Avatars need the real one.
+      - _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
       - _APP_CUSTOM_DOMAIN_DENY_LIST
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_A
