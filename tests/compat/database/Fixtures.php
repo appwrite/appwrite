@@ -50,6 +50,8 @@ namespace Tests\Compat\Database {
             'joinedSeal' => 'joinedSeal',
             // RelationshipTests: the decode spy of the nested slice fixture (createNestedSliceFixture())
             'nsSliceAuthorSpy' => 'nsSliceAuthorSpy',
+            // core-Undecoded: JSON, where any other text does not decode
+            'jsonOrFalse' => 'jsonOrFalse',
         ];
 
         /** The fixtures every `db.open` registers, under their own names. */
@@ -195,6 +197,21 @@ namespace Tests\Compat\Database {
             self::log('nsSliceAuthorSpy', 'decode');
 
             return $value;
+        }
+
+        /** Text is stored as it is given, so a case can store what does not decode. */
+        public static function jsonOrFalseEncode(mixed $value): mixed
+        {
+            self::log('jsonOrFalse', 'encode');
+
+            return $value === null || \is_string($value) ? $value : json_encode($value instanceof Document ? $value->getArrayCopy() : $value);
+        }
+
+        public static function jsonOrFalseDecode(mixed $value): mixed
+        {
+            self::log('jsonOrFalse', 'decode');
+
+            return \is_string($value) ? json_decode($value, true) ?? false : $value;
         }
     }
 
