@@ -75,7 +75,7 @@ impl Sql {
         }
         // One transaction: concurrent workers see the schema only once its extensions and collation are there too.
         match with_transaction(self, || self.create_schema_with_prerequisites(&name)).await {
-            Err(error) => {
+            Err(error) if error.kind() == Kind::Driver => {
                 if self.exists(&name).await? {
                     Ok(true)
                 } else {
