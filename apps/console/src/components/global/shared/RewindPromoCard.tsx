@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
@@ -6,15 +7,44 @@ import { consoleBannerFloatingCardShellClassName } from '@/lib/console-banners'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
+const GAP_PX = 16
+
+/** Keeps the card above the terminal docked under the page. */
+function useBottomOffset() {
+  const [bottom, setBottom] = useState(GAP_PX)
+  useLayoutEffect(() => {
+    const main = document.getElementById('main-content')
+    const content = main?.firstElementChild
+    if (!main || !content) return
+    const place = () => {
+      // A page that scrolls as a whole has nothing docked under it.
+      const isScrolling = main.scrollHeight > main.clientHeight
+      const below = isScrolling
+        ? 0
+        : window.innerHeight - content.getBoundingClientRect().bottom
+      setBottom(Math.max(0, below) + GAP_PX)
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(main)
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [])
+  return bottom
+}
+
 /** Rewind's floating card, for when a more important strip has the header. */
 export function RewindPromoCard({ onDismiss }: { onDismiss: () => void }) {
   const t = useT()
+  const bottom = useBottomOffset()
   // The header hides the strip this renders from, so the card lives outside it.
   return createPortal(
     <div
+      style={{ bottom }}
       className={cn(
         consoleBannerFloatingCardShellClassName(),
-        'animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none',
+        // On the end side, where it covers no navigation.
+        'start-auto end-4 animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none',
       )}
     >
       <Link
