@@ -187,17 +187,20 @@ foreach (array_keys($packages) as $package) {
     $steps[] = ['bin/monorepo', 'check', $package, ...($options['fix'] ? ['--fix'] : [])];
 }
 if ($sources !== []) {
-    $steps[] = ['vendor/bin/pint', '--config', 'pint.json', ...($options['fix'] ? [] : ['--test']), ...$sources];
     // phpstan.neon's own paths: PHPStan would analyse any other file it is given.
     $analysed = array_filter($sources, fn (string $file) => in_array(explode('/', $file)[0], ['src', 'app', 'bin', 'tests'], true));
+    $tests = array_filter($analysed, fn (string $file) => str_starts_with($file, 'tests/'));
     if ($analysed !== [] && !extension_loaded('utopia')) {
         $notes[] = 'PHPStan and Rector do not run: they need the utopia extension (crates/extension) in ' . PHP_BINARY;
-    } elseif ($analysed !== []) {
+        $analysed = $tests = [];
+    }
+    // Rector first, so that with --fix Pint formats and PHPStan analyses what it rewrote.
+    if ($tests !== []) {
+        $steps[] = ['vendor/bin/rector', 'process', '--config', 'tests/tools/rector.php', ...($options['fix'] ? [] : ['--dry-run']), ...$tests];
+    }
+    $steps[] = ['vendor/bin/pint', '--config', 'pint.json', ...($options['fix'] ? [] : ['--test']), ...$sources];
+    if ($analysed !== []) {
         $steps[] = ['vendor/bin/phpstan', 'analyse', '-c', 'phpstan.neon', '--memory-limit=2G', '--no-progress', ...$analysed];
-        $tests = array_filter($analysed, fn (string $file) => str_starts_with($file, 'tests/'));
-        if ($tests !== []) {
-            $steps[] = ['vendor/bin/rector', 'process', '--config', 'tests/tools/rector.php', ...($options['fix'] ? [] : ['--dry-run']), ...$tests];
-        }
     }
 }
 
