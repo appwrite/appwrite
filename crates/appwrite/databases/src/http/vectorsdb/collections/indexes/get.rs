@@ -1,15 +1,15 @@
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Labels, Route};
-use appwrite_core::{ok, param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok, params};
+use utopia_http::{Method, Response};
 
-use crate::http::database_fields::Field;
-use crate::{GROUPS, LABELS};
+use crate::http::schema::{self, ProductKey};
+use crate::{Api, GROUPS, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("databaseId", Uid, "Database ID."),
-    param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("key", Field::IndexKey, "Index Key."),
+params! { Params {
+    database_id: param!("databaseId", Uid, "Database ID."),
+    collection_id: param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    key: param!("key", ProductKey, "Index Key."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -19,12 +19,18 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "getIndex",
     scopes: &["vectorsdb.indexes.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..PRODUCT_LABELS },
     summary: "Get index",
     description: "/docs/references/vectorsdb/get-index.md",
     group: "indexes",
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[ok!("index")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key } = params;
+
+    schema::get_index(&context.db()?, Api::Vectors, &database_id, &collection_id, &key).await
+}

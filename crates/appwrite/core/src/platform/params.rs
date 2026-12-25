@@ -24,6 +24,7 @@ use crate::database::{
     collections::{self, Schema, StaticSchema},
     cursor,
     documents::{self, Device, Team, User},
+    filters,
 };
 use crate::locale::phones::Phones;
 use crate::locale::places::{Catalog, Places};
@@ -173,6 +174,11 @@ impl<'a> ActionContext<'a> {
         self.0.transaction_size_limit()
     }
 
+    /// The most documents a bulk write answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        self.0.database_batch_limit()
+    }
+
     /// Consume a value prepared by a request hook exactly once.
     pub fn take_extension<T: Send + Sync + 'static>(&mut self) -> Option<T> {
         self.0.extensions.remove::<T>()
@@ -227,6 +233,12 @@ impl<'a> ActionContext<'a> {
         claims.insert("userId".into(), Value::String(user_id.to_owned()));
         claims.insert("sessionId".into(), Value::String(session_id.to_owned()));
         crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration)
+    }
+
+    /// The `team` resource: the `$id` and `$sequence` of the organization the request acts on.
+    pub async fn team(&self) -> Result<Option<(String, String)>> {
+        let db = self.0.platform_db()?;
+        super::hooks::resources::team::load_team(&db, self.0).await
     }
 
     pub fn project(&self) -> &Project {
@@ -429,6 +441,23 @@ impl<'a> ActionContext<'a> {
         &self.0.state.runtime_stages
     }
 
+    /// The frameworks and templates of Functions; `None` when this server lacks their files.
+    pub fn compute(&self) -> Option<&crate::compute::Catalogs> {
+        self.0.state.compute.as_ref()
+    }
+
+    /// The plan of the request's project ([`super::Hooks::plan`]).
+    pub fn plan(&self) -> Option<serde_json::Map<String, Value>> {
+        self.0.state.hooks.plan(self.0)
+    }
+
+    /// The permissions of a function, a site or a variable of either in the request's project
+    /// ([`super::Hooks::compute_permissions`]).
+    pub fn compute_permissions(&self) -> Vec<String> {
+        let project = self.project();
+        self.0.state.hooks.compute_permissions(project.team_id.as_deref().unwrap_or_default(), &project.id)
+    }
+
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.organization_scopes.as_deref()
     }
@@ -439,6 +468,81 @@ impl<'a> ActionContext<'a> {
         locale: String,
     ) -> Option<crate::console::email::EmailTemplate> {
         crate::console::email::render(&self.0.state, template_id, locale).await
+    }
+
+    /// The built-in texts a project's email template falls back to.
+    pub async fn email_texts(&self, template_id: &str, locale: &str) -> Option<crate::console::email::Texts> {
+        crate::console::email::texts(&self.0.state, template_id, locale, true).await
+    }
+
+    /// The answer of every route that shows the project, `row` being it as stored. Formats before 1.9.5
+    /// have another shape, which PHP serves.
+    pub fn project_answer(&self, row: &Document) -> Result<serde_json::Map<String, Value>> {
+        let render = self.render();
+        let model = crate::response::project::ProjectModel::new(row, &self.0.state.switches, render);
+        let Value::Object(mut answer) =
+            serde_json::to_value(&model).map_err(|error| crate::Error::internal(error.to_string()))?
+        else {
+            return Err(crate::Error::internal("The project is not an object"));
+        };
+        self.0.state.hooks.project_model(self.0, row, &mut answer);
+        if render.before(2, 3, 0) {
+            answer.insert("devKeys".to_owned(), Value::Array(Vec::new()));
+        }
+
+        Ok(answer)
+    }
+
+    pub fn video_codec_enabled(&self, codec: &str) -> bool {
+        self.0.state.video_codecs.iter().any(|enabled| enabled == codec)
+    }
+
+    /// Write `updates` to the request's project. The next request of any process reads them.
+    /// The stored row after the update, without its platforms, keys and webhooks.
+    pub async fn update_project(&mut self, updates: Document) -> Result<Document> {
+        let db = self.platform_db()?;
+        let id = self.project().id.clone();
+        self.commit();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        let write = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, updates));
+        let project = db.authorization().skip(write).await?;
+        self.forget_project(&db).await?;
+        Ok(project)
+    }
+
+    /// Work the updates out from the locked row, so concurrent changes to the same attribute are kept.
+    pub async fn change_project<T: Send>(
+        &mut self,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<(Document, T)> {
+        let db = self.platform_db()?;
+        let id = self.project().id.clone();
+        self.commit();
+        let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+        let transaction = db.with_transaction(|| async {
+            let row = db.get_document("projects", &id, Vec::new(), true).await?;
+            if row.is_empty() {
+                return Ok(Err(crate::Error::new(crate::ErrorType::ProjectNotFound)));
+            }
+            let (updates, result) = match change(&row) {
+                Ok(changed) => changed,
+                Err(error) => return Ok(Err(error)),
+            };
+            let project = db.update_document("projects", &id, updates).await?;
+            Ok(Ok((project, result)))
+        });
+        let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
+        // A concurrent read can cache the old row before the transaction commits.
+        self.forget_project(&db).await?;
+        Ok(changed)
+    }
+
+    /// The project's document carries its platforms, keys and webhooks. Call this after changing one.
+    pub async fn forget_project(&self, db: &Database) -> Result<()> {
+        let id = &self.project().id;
+        db.purge_cached_document("projects", id).await?;
+        self.0.state.projects.forget(id);
+        Ok(())
     }
 
     pub async fn check_rule_domain(&self, domain: &str) -> Result<()> {
@@ -581,6 +685,36 @@ impl Parameter for ProjectUid {
     }
 }
 
+/// UID length depends on the platform database adapter.
+pub struct PlatformUid;
+impl Input for PlatformUid {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::uid_for(&db))
+    }
+}
+impl Parameter for PlatformUid {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "UID", "injections": ["dbForPlatform"]})
+    }
+}
+
+/// A [`CustomId`] whose length depends on the platform database adapter.
+pub struct PlatformCustomId;
+impl Input for PlatformCustomId {
+    type Output = String;
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &crate::validators::ProjectCustomId(db.max_uid_length()))
+    }
+}
+impl Parameter for PlatformCustomId {
+    fn metadata(&self) -> Value {
+        json!({"default": "", "validator": "CustomId", "injections": ["dbForPlatform"]})
+    }
+}
+
 /// A [`CustomId`] whose length depends on the project database adapter.
 pub struct ProjectCustomId;
 impl Input for ProjectCustomId {
@@ -699,6 +833,42 @@ impl Parameter for StaticQueries {
     }
 }
 
+/// Only `limit` and `offset`: `new Base([new Limit(), new Offset()])`.
+pub struct LimitOffset;
+
+impl Parameter for LimitOffset {
+    fn metadata(&self) -> Value {
+        StaticQueries("LimitOffset").metadata()
+    }
+}
+
+impl Input for LimitOffset {
+    type Output = Slice;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Slice> {
+        use utopia_database::validator::{queries::base, query};
+        let validator = base::Queries::new(
+            vec![Arc::new(query::limit::Limit::default()), Arc::new(query::offset::Offset::default())],
+            0,
+        );
+        let queries = Query::group_by_type(&context.named_queries(name, &validator)?)?;
+        let size = |value: i64| usize::try_from(value).unwrap_or_default();
+        Ok(Slice { offset: queries.offset.map_or(0, size), limit: queries.limit.map_or(usize::MAX, size) })
+    }
+}
+
+/// The part of a list a caller asked for.
+pub struct Slice {
+    offset: usize,
+    limit: usize,
+}
+
+impl Slice {
+    pub fn of<T>(&self, items: Vec<T>) -> Vec<T> {
+        items.into_iter().skip(self.offset).take(self.limit).collect()
+    }
+}
+
 /// Runtime counterpart of the PHP-only static query declaration.
 pub struct StaticQueryList(pub &'static StaticSchema, pub &'static str);
 
@@ -740,6 +910,25 @@ impl Parameter for ExtendedQueries {
     }
 }
 
+/// A [`QueryList`] whose fields the API names differently than the collection stores them, as
+/// `(name, stored)`. Both names are accepted.
+pub struct AliasedQueries(pub QueryList, pub &'static [(&'static str, &'static str)]);
+
+impl Input for AliasedQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), aliases) = self;
+        context.aliased_queries(name, &schema.validator(), aliases).map(Queries)
+    }
+}
+
+impl Parameter for AliasedQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
+    }
+}
+
 /// Accept select queries only for fields exposed by this route.
 pub struct SelectableQueries(pub QueryList, pub &'static [&'static str]);
 
@@ -768,6 +957,24 @@ impl Queries {
     pub fn search(&mut self, term: &str) {
         if !term.is_empty() {
             self.push(Query::search("search", term));
+        }
+    }
+
+    /// Name the stored attribute in filters and orders, also inside `and` and `or`.
+    pub fn rename(&mut self, public: &[&str], stored: &str) {
+        self.0.iter_mut().for_each(|query| rename(query, public, stored));
+    }
+
+    /// Convert the values of filters on `attributes`, also inside `and` and `or`. `convert` gets the
+    /// filter's method, the position of the value and the value.
+    pub fn convert(&mut self, attributes: &[&str], convert: fn(utopia_query::Method, usize, i64) -> i64) {
+        self.0.iter_mut().for_each(|query| convert_values(query, attributes, convert));
+    }
+
+    /// Apply a limit only when the caller supplied none.
+    pub fn default_limit(&mut self, limit: i64) {
+        if !self.0.iter().any(|query| query.method() == utopia_query::Method::Limit) {
+            self.push(Query::limit(limit));
         }
     }
 
@@ -805,6 +1012,50 @@ impl Queries {
         visible: impl FnOnce(&T) -> bool,
     ) -> Result<()> {
         cursor::resolve_visible_cursor(db, collection, &mut self.0, label, |doc| visible(&T::from(doc))).await
+    }
+}
+
+fn convert_values(
+    query: &mut utopia_query::Query,
+    attributes: &[&str],
+    convert: fn(utopia_query::Method, usize, i64) -> i64,
+) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    let method = query.method();
+    let nested = matches!(method, Method::And | Method::Or);
+    if !nested && !attributes.contains(&query.attribute()) {
+        return;
+    }
+
+    let mut values = Array::with_capacity(query.values().len());
+    for (position, (key, value)) in query.values().iter().enumerate() {
+        let mut value = value.clone();
+        match &mut value {
+            Value::Ext(Object::Query(child)) if nested => convert_values(child, attributes, convert),
+            Value::Int(number) if !nested => *number = convert(method, position, *number),
+            _ => {}
+        }
+        values.set(key.to_owned(), value);
+    }
+    query.set_values(values);
+}
+
+fn rename(query: &mut utopia_query::Query, public: &[&str], stored: &str) {
+    use utopia_query::{Array, Method, Object, Value};
+
+    if matches!(query.method(), Method::And | Method::Or) {
+        let mut values = Array::with_capacity(query.values().len());
+        for (index, value) in query.values().iter() {
+            let mut value = value.clone();
+            if let Value::Ext(Object::Query(child)) = &mut value {
+                rename(child, public, stored);
+            }
+            values.set(index.to_owned(), value);
+        }
+        query.set_values(values);
+    } else if public.contains(&query.attribute()) {
+        query.set_attribute(stored);
     }
 }
 

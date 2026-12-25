@@ -1,0 +1,2 @@
+<!-- A nested rule that loads files -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style>rect{fill:red;&amp;:not(.b){background:url(http://evil.test/a)}.a &amp;{mask:url(http://evil.test/b)}@media all{background:url(http://evil.test/c)}}</style><rect class="a" id="a" width="99" height="99"/><text y="50">x</text></svg>

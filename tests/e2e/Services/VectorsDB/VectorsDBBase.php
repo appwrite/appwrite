@@ -2632,6 +2632,19 @@ trait VectorsDBBase
         $this->assertEquals(200, $page2['headers']['status-code']);
         $this->assertSame(1, \count($page2['body']['documents'] ?? []));
 
+        $posted = $this->client->call(Client::METHOD_POST, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents/query", [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ], [
+            'queries' => [
+                Query::limit(1)->toString(),
+                Query::orderAsc('$id')->toString()
+            ]
+        ]);
+        $this->assertEquals(200, $posted['headers']['status-code']);
+        $this->assertSame($page1['body'], $posted['body']);
+
         return $data;
     }
 

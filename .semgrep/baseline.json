@@ -13,21 +13,14 @@
             "severity": "ERROR",
             "path": "app/controllers/general.php",
             "line": 1020,
-            "text": "$getProjectDB, Locale $locale, array $localeCodes, Geo $geo, Event $queueForEvents, Bus $bus, Executor $executor, array $platform, callable $getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params) {"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "app/controllers/general.php",
-            "line": 1020,
             "text": "$getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params) {"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/general.php",
-            "line": 1361,
-            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, Document $project, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+            "line": 1020,
+            "text": "$getProjectDB, Locale $locale, array $localeCodes, Geo $geo, Event $queueForEvents, Bus $bus, Executor $executor, array $platform, callable $getIsResourceBlocked, string $previewHostname, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock, array $params) {"
         },
         {
             "rule": "callable-injection",
@@ -40,8 +33,8 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/general.php",
-            "line": 1621,
-            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+            "line": 1361,
+            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, Document $project, ?Key $apiKey, Cors $cors, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
         },
         {
             "rule": "callable-injection",
@@ -54,7 +47,7 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/general.php",
-            "line": 1657,
+            "line": 1621,
             "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
         },
         {
@@ -67,30 +60,23 @@
         {
             "rule": "callable-injection",
             "severity": "ERROR",
+            "path": "app/controllers/general.php",
+            "line": 1657,
+            "text": "$getProjectDB, Event $queueForEvents, Bus $bus, Executor $executor, Geo $geo, callable $getIsResourceBlocked, array $platform, string $previewHostname, ?Key $apiKey, Authorization $authorization, DeletePublisher $publisherForDeletes, int $executionsRetentionCount, Lock $lock) {"
+        },
+        {
+            "rule": "callable-injection",
+            "severity": "ERROR",
             "path": "app/controllers/shared/api.php",
-            "line": 647,
+            "line": 633,
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "app/controllers/shared/api.php",
-            "line": 1044,
+            "line": 1030,
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
-        },
-        {
-            "rule": "guest-route-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "crates/appwrite/account/src/http/account/sessions/oauth2/callback/create.rs",
-            "line": 13,
-            "text": "const ROUTE: Route = route!( POST \"/v1/account/sessions/oauth2/callback/:provider/:projectId\","
-        },
-        {
-            "rule": "forwarded-header-read",
-            "severity": "ERROR",
-            "path": "crates/appwrite/core/src/fallback.rs",
-            "line": 265,
-            "text": "request.header_line(\"x-forwarded-for\");"
         },
         {
             "rule": "unshared-http-client",
@@ -740,7 +726,7 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/Reviews/Http/Repositories/Usage/Create.php",
-            "line": 73,
+            "line": 76,
             "text": "$getProjectDB,"
         },
         {
@@ -789,21 +775,7 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/Bitbucket/Events/Create.php",
-            "line": 70,
-            "text": "$getProjectDB,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/Bitbucket/Events/Create.php",
             "line": 71,
-            "text": "$deploymentsFactory,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/Entire/Events/Create.php",
-            "line": 73,
             "text": "$getProjectDB,"
         },
         {
@@ -811,13 +783,6 @@
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/Entire/Events/Create.php",
             "line": 74,
-            "text": "$deploymentsFactory,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitea/Events/Create.php",
-            "line": 71,
             "text": "$getProjectDB,"
         },
         {
@@ -825,13 +790,6 @@
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitea/Events/Create.php",
             "line": 72,
-            "text": "$deploymentsFactory,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Authorize/External/Update.php",
-            "line": 79,
             "text": "$getProjectDB,"
         },
         {
@@ -839,13 +797,6 @@
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Authorize/External/Update.php",
             "line": 80,
-            "text": "$deploymentsFactory,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events/Create.php",
-            "line": 72,
             "text": "$getProjectDB,"
         },
         {
@@ -853,13 +804,6 @@
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/GitHub/Events/Create.php",
             "line": 73,
-            "text": "$deploymentsFactory,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitlab/Events/Create.php",
-            "line": 70,
             "text": "$getProjectDB,"
         },
         {
@@ -867,7 +811,7 @@
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/Gitlab/Events/Create.php",
             "line": 71,
-            "text": "$deploymentsFactory,"
+            "text": "$getProjectDB,"
         },
         {
             "rule": "list-search-param",
@@ -901,15 +845,8 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/VCS/Http/Origin/Events/Create.php",
-            "line": 79,
-            "text": "$getProjectDB,"
-        },
-        {
-            "rule": "callable-injection",
-            "severity": "ERROR",
-            "path": "src/Appwrite/Platform/Modules/VCS/Http/Origin/Events/Create.php",
             "line": 80,
-            "text": "$deploymentsFactory,"
+            "text": "$getProjectDB,"
         },
         {
             "rule": "callable-injection",
@@ -944,14 +881,14 @@
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Encryption.php",
             "line": 59,
-            "text": "$getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): void"
+            "text": "$getDeviceForFiles = null): void"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Encryption.php",
             "line": 59,
-            "text": "$getDeviceForFiles = null): void"
+            "text": "$getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): void"
         },
         {
             "rule": "callable-injection",
@@ -971,14 +908,14 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Schedule.php",
-            "line": 47,
+            "line": 45,
             "text": "$getIsResourceBlocked,"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/Schedule.php",
-            "line": 49,
+            "line": 47,
             "text": "$getProjectDB,"
         },
         {
@@ -1013,14 +950,14 @@
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
-            "line": 48,
+            "line": 47,
             "text": "$getIsResourceBlocked, Database $dbForPlatform, callable $getProjectDB, Telemetry $telemetry, Locks $locks, Group $pools): void"
         },
         {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
-            "line": 48,
+            "line": 47,
             "text": "$getProjectDB, Telemetry $telemetry, Locks $locks, Group $pools): void"
         },
         {

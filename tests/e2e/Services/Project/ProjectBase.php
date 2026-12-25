@@ -7,6 +7,7 @@ use CURLFile;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Document;
@@ -17,6 +18,7 @@ use Utopia\Database\Validator\Datetime as DatetimeValidator;
 trait ProjectBase
 {
     use Async;
+    use WithoutHandover;
 
     /**
      * methodId => response field name exposed by the Project model.
@@ -4212,6 +4214,325 @@ trait ProjectBase
         $this->deletePlatform($platform['body']['$id']);
     }
 
+    public function testListPlatformsFilterByIdentifier(): void
+    {
+        $platforms = [
+            'bundleIdentifier' => $this->createApplePlatform(Id::unique(), 'Identifier Apple', 'com.example.identifierapple'),
+            'applicationId' => $this->createAndroidPlatform(Id::unique(), 'Identifier Android', 'com.example.identifierandroid'),
+            'packageIdentifierName' => $this->createWindowsPlatform(Id::unique(), 'Identifier Windows', 'com.example.identifierwindows'),
+            'packageName' => $this->createLinuxPlatform(Id::unique(), 'Identifier Linux', 'com.example.identifierlinux'),
+        ];
+
+        foreach ($platforms as $attribute => $platform) {
+            $this->assertSame(201, $platform['headers']['status-code']);
+
+            $filter = Query::equal($attribute, [$platform['body'][$attribute]]);
+            $nested = Query::or([$filter, Query::equal('name', ['No such platform'])]);
+
+            foreach ([$filter, $nested] as $query) {
+                $list = $this->listPlatforms([$query->toString()], true);
+
+                $this->assertSame(200, $list['headers']['status-code']);
+                $this->assertSame(1, $list['body']['total']);
+                $this->assertSame($platform['body'], $list['body']['platforms'][0]);
+            }
+        }
+
+        // Cleanup
+        foreach ($platforms as $platform) {
+            $this->deletePlatform($platform['body']['$id']);
+        }
+    }
+
+    public function testProjectPaths(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $this->ensureSMTPEnabled();
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Old path', 'old-path.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        $client = $this->client;
+        $this->client = $this->clientWithoutHandover();
+
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $projectId;
+
+        foreach (['/project/prefs', '/project/policies', '/project/policies/password-history', '/project/templates/email'] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+        }
+
+        $response = $this->updatePrefs(['path' => 'current']);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/platforms', $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertContains($platformId, \array_column($response['body']['platforms'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/platforms/' . $platformId, $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($platformId, $response['body']['$id']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, $oldPath . '/templates/email/otpSession/pt-br', $oldHeaders, [
+            'subject' => 'Old path subject',
+            'message' => 'Old path body',
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $oldPath . '/templates/email/otpSession/pt-br', $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Old path subject', $response['body']['subject']);
+        $this->assertSame('Old path subject', $this->getEmailTemplate('otpSession', 'pt-br')['body']['subject']);
+
+        $profiles = $oldPath . '/videos/profiles';
+        $profile = $this->client->call(Client::METHOD_POST, $profiles, $oldHeaders, [
+            'profileId' => Id::unique(),
+            'name' => 'Old path',
+            'videoBitRate' => 1000000,
+            'audioBitRate' => 64000,
+            'width' => 640,
+            'height' => 360,
+        ]);
+        $this->assertSame(201, $profile['headers']['status-code']);
+        $profileId = $profile['body']['$id'];
+
+        // The project's own path finds what the old path wrote.
+        $response = $this->client->call(Client::METHOD_GET, '/project/videos/profiles/' . $profileId, $headers);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $profiles, $oldHeaders);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertContains($profileId, \array_column($response['body']['profiles'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_PATCH, $profiles . '/' . $profileId, $oldHeaders, ['name' => 'Old path updated']);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('Old path updated', $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, $profiles . '/' . $profileId, $oldHeaders);
+        $this->assertSame(204, $response['headers']['status-code']);
+
+        // Cleanup
+        $this->client = $client;
+        $this->deletePlatform($platformId);
+    }
+
+    public function testWebPlatformBlankHostname(): void
+    {
+        $response = $this->createWebPlatform(Id::unique(), 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Blank hostname', 'blank.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        $response = $this->updateWebPlatform($platformId, 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+        $this->assertSame('blank.example.com', $this->getPlatform($platformId)['body']['hostname']);
+
+        $this->deletePlatform($platformId);
+    }
+
+    public function testPlatformRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            'web' => ['hostname' => 'routes.example.com'],
+            'apple' => ['bundleIdentifier' => 'com.example.routes'],
+            'android' => ['applicationId' => 'com.example.routes'],
+            'windows' => ['packageIdentifierName' => 'com.example.routes'],
+            'linux' => ['packageName' => 'com.example.routes'],
+        ] as $type => $identifier) {
+            $created = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, [
+                'platformId' => Id::unique(),
+                'name' => 'Routes',
+            ] + $identifier);
+            $this->assertSame(201, $created['headers']['status-code'], $type);
+            $platformId = $created['body']['$id'];
+
+            $updated = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, [
+                'name' => 'Routes updated',
+            ] + $identifier);
+            $this->assertSame(200, $updated['headers']['status-code'], $type);
+            $this->assertSame('Routes updated', $updated['body']['name'], $type);
+
+            $deleted = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(204, $deleted['headers']['status-code'], $type);
+
+            $unnamed = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, ['platformId' => Id::unique()] + $identifier);
+            $this->assertSame(400, $unnamed['headers']['status-code'], $type);
+            $this->assertSame('general_argument_invalid', $unnamed['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, ['name' => 'Routes'] + $identifier);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+        }
+
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'] . '/platforms';
+
+        $created = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $platformId = $created['body']['$id'];
+
+        $updated = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path updated',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('Old path updated', $this->getPlatform($platformId)['body']['name']);
+
+        $deleted = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $this->assertSame(404, $this->getPlatform($platformId)['headers']['status-code']);
+
+        $unnamed = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(400, $unnamed['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $unnamed['body']['type']);
+
+        $missing = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+
+        $missing = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+    }
+
+    public function testSettingsRoutes(): void
+    {
+        $guestHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+        $headers = \array_merge($guestHeaders, $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            [Client::METHOD_GET, '/project', []],
+            [Client::METHOD_PUT, '/project/labels', ['labels' => []]],
+            [Client::METHOD_PATCH, '/project/protocols/graphql', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/services/avatars', ['enabled' => true]],
+        ] as [$method, $path, $params]) {
+            $response = $client->call($method, $path, $headers, $params);
+            $this->assertSame(200, $response['headers']['status-code'], $path);
+            $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $path);
+
+            $guest = $client->call($method, $path, $guestHeaders, $params);
+            $this->assertSame(401, $guest['headers']['status-code'], $path);
+            $this->assertSame('general_unauthorized_scope', $guest['body']['type'], $path);
+        }
+
+        foreach ([
+            [Client::METHOD_PUT, '/project/labels', ['labels' => ['not-valid']]],
+            [Client::METHOD_PATCH, '/project/protocols/unknown', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/services/unknown', ['enabled' => true]],
+        ] as [$method, $path, $params]) {
+            $invalid = $client->call($method, $path, $headers, $params);
+            $this->assertSame(400, $invalid['headers']['status-code'], $path);
+            $this->assertSame('general_argument_invalid', $invalid['body']['type'], $path);
+        }
+    }
+
+    public function testSwitchesAreStoredOneByOne(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'];
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            ['protocols', 'protocolId', 'graphql', 'websocket', $oldPath . '/api'],
+            ['services', 'serviceId', 'avatars', 'teams', $oldPath . '/service'],
+        ] as [$map, $param, $id, $other, $oldAddress]) {
+            $path = '/project/' . $map . '/';
+
+            foreach ([
+                [$path . $id, $headers, $id, false, [$id => false, $other => true]],
+                [$path . $other . '/status', $headers, $other, false, [$id => false, $other => false]],
+                [$path . $id, $headers, $id, true, [$id => true, $other => false]],
+                [$oldAddress, $oldHeaders, $other, true, [$id => true, $other => true]],
+            ] as [$address, $sent, $changed, $enabled, $expected]) {
+                $params = $address === $oldAddress ? [$param => $changed, 'enabled' => $enabled] : ['enabled' => $enabled];
+                $response = $client->call(Client::METHOD_PATCH, $address, $sent, $params);
+                $this->assertSame(200, $response['headers']['status-code'], $address);
+
+                $stored = $client->call(Client::METHOD_GET, '/project', $headers);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                foreach ([$response, $stored] as $answer) {
+                    $switches = $this->switches($answer, $map);
+                    $this->assertSame($expected, [$id => $switches[$id], $other => $switches[$other]], $address);
+                }
+            }
+        }
+
+        $old = $client->call(Client::METHOD_GET, $oldPath, $oldHeaders);
+        $this->assertSame(200, $old['headers']['status-code']);
+        $this->assertSame($this->getProject()['$id'], $old['body']['$id']);
+    }
+
+    public function testProjectIsTheSameFromBothApis(): void
+    {
+        $headers = \array_merge([
+            'host' => (string) \parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $client = $this->clientWithoutHandover();
+
+        // Values unlike the defaults.
+        $this->assertSame(200, $this->updateLabels(['one', 'two'])['headers']['status-code']);
+        $this->assertSame(200, $this->updateProtocolStatus('websocket', false)['headers']['status-code']);
+        $this->assertSame(200, $this->updateServiceStatus('avatars', false)['headers']['status-code']);
+
+        foreach (['current', '2.2.0'] as $format) {
+            $sent = $format === 'current' ? $headers : \array_merge($headers, ['x-appwrite-response-format' => $format]);
+            // Compared before decoding: the order of the fields and `{}` count too.
+            $expected = $php->call(Client::METHOD_GET, '/project', $sent, [], false);
+            $actual = $client->call(Client::METHOD_GET, '/project', $sent, [], false);
+            $this->assertSame(200, $expected['headers']['status-code'], $format);
+            $this->assertSame(200, $actual['headers']['status-code'], $format);
+            $this->assertSame($expected['body'], $actual['body'], $format);
+        }
+
+        $this->updateLabels([]);
+        $this->updateProtocolStatus('websocket', true);
+        $this->updateServiceStatus('avatars', true);
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
@@ -6527,6 +6848,25 @@ trait ProjectBase
         $this->assertSame(400, $response['headers']['status-code']);
     }
 
+    public function testUpdatePrefsInvalidKeepsPrevious(): void
+    {
+        $response = $this->updatePrefs(['theme' => 'dark']);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        foreach (['$id' => 5, '$permissions' => 'invalid'] as $key => $value) {
+            $response = $this->updatePrefs(['theme' => 'light', $key => $value]);
+
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+            $response = $this->getPrefs();
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(['theme' => 'dark'], $response['body']);
+        }
+    }
+
     public function testUpdatePrefsMissing(): void
     {
         $response = $this->client->call(Client::METHOD_PUT, '/project/prefs', array_merge([
@@ -6649,7 +6989,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body']['protocolStatusFor' . ucfirst($protocol)]);
+            $this->assertSame(false, $this->switches($response, 'protocols')[$protocol]);
         }
 
         // Cleanup
@@ -6671,7 +7011,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body']['protocolStatusFor' . ucfirst($protocol)]);
+            $this->assertSame(true, $this->switches($response, 'protocols')[$protocol]);
         }
     }
 
@@ -6679,11 +7019,11 @@ trait ProjectBase
     {
         $first = $this->updateProtocolStatus('rest', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['protocolStatusForRest']);
+        $this->assertSame(false, $this->switches($first, 'protocols')['rest']);
 
         $second = $this->updateProtocolStatus('rest', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['protocolStatusForRest']);
+        $this->assertSame(false, $this->switches($second, 'protocols')['rest']);
 
         // Cleanup
         $this->updateProtocolStatus('rest', true);
@@ -6693,11 +7033,11 @@ trait ProjectBase
     {
         $first = $this->updateProtocolStatus('rest', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['protocolStatusForRest']);
+        $this->assertSame(true, $this->switches($first, 'protocols')['rest']);
 
         $second = $this->updateProtocolStatus('rest', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['protocolStatusForRest']);
+        $this->assertSame(true, $this->switches($second, 'protocols')['rest']);
     }
 
     public function testDisabledRestBlocksClientRequest(): void
@@ -6842,9 +7182,7 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForRest', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForGraphql', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForWebsocket', $response['body']);
+        $this->assertEqualsCanonicalizing(self::$protocols, \array_keys($this->switches($response, 'protocols')));
 
         // Cleanup
         $this->updateProtocolStatus('rest', true);
@@ -6903,6 +7241,16 @@ trait ProjectBase
 
     // Helpers
 
+    /**
+     * Whether each protocol or service of a project's answer is enabled, by ID.
+     *
+     * @return array<string, bool>
+     */
+    protected function switches(array $response, string $map): array
+    {
+        return \array_column($response['body'][$map], 'enabled', '$id');
+    }
+
     protected function updateProtocolStatus(string $protocolId, bool $enabled, bool $authenticated = true): mixed
     {
         $headers = [
@@ -6911,9 +7259,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(Client::METHOD_PATCH, '/project/protocols/' . $protocolId, $headers, [
@@ -8344,7 +8690,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body']['serviceStatusFor' . ucfirst($service)]);
+            $this->assertSame(false, $this->switches($response, 'services')[$service]);
         }
 
         // Cleanup
@@ -8366,7 +8712,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body']['serviceStatusFor' . ucfirst($service)]);
+            $this->assertSame(true, $this->switches($response, 'services')[$service]);
         }
     }
 
@@ -8374,11 +8720,11 @@ trait ProjectBase
     {
         $first = $this->updateServiceStatus('teams', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['serviceStatusForTeams']);
+        $this->assertSame(false, $this->switches($first, 'services')['teams']);
 
         $second = $this->updateServiceStatus('teams', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['serviceStatusForTeams']);
+        $this->assertSame(false, $this->switches($second, 'services')['teams']);
 
         // Cleanup
         $this->updateServiceStatus('teams', true);
@@ -8388,11 +8734,11 @@ trait ProjectBase
     {
         $first = $this->updateServiceStatus('teams', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['serviceStatusForTeams']);
+        $this->assertSame(true, $this->switches($first, 'services')['teams']);
 
         $second = $this->updateServiceStatus('teams', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['serviceStatusForTeams']);
+        $this->assertSame(true, $this->switches($second, 'services')['teams']);
     }
 
     public function testDisabledServiceBlocksClientRequest(): void
@@ -8534,7 +8880,7 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        $this->assertArrayHasKey('serviceStatusForTeams', $response['body']);
+        $this->assertArrayHasKey('teams', $this->switches($response, 'services'));
 
         // Cleanup
         $this->updateServiceStatus('teams', true);
@@ -8601,9 +8947,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(Client::METHOD_PATCH, '/project/services/' . $serviceId, $headers, [
@@ -9696,6 +10040,31 @@ trait ProjectBase
         ));
         $this->assertCount(1, $matches);
         $this->assertSame($secondSubject, $matches[0]['subject']);
+    }
+
+    public function testListEmailTemplatesKeepsOrderAfterUpdate(): void
+    {
+        $this->ensureSMTPEnabled();
+
+        foreach (['de', 'es', 'it'] as $locale) {
+            $response = $this->updateEmailTemplate('mfaChallenge', $locale, "Order {$locale}", 'Order body');
+            $this->assertSame(200, $response['headers']['status-code']);
+        }
+
+        $before = $this->listEmailTemplates([Query::limit(100)->toString()]);
+        $this->assertSame(200, $before['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(3, $before['body']['total']);
+
+        $first = $before['body']['templates'][0];
+        $response = $this->updateEmailTemplate($first['templateId'], $first['locale'], 'Order updated');
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $after = $this->listEmailTemplates([Query::limit(100)->toString()]);
+        $this->assertSame(200, $after['headers']['status-code']);
+        $this->assertSame('Order updated', $after['body']['templates'][0]['subject']);
+
+        $order = fn (array $list) => \array_map(fn ($template) => $template['templateId'] . '-' . $template['locale'], $list['body']['templates']);
+        $this->assertSame($order($before), $order($after));
     }
 
     public function testListEmailTemplatesTotalFalse(): void

@@ -1,0 +1,674 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "vcsNamespace": {
+            "title": "VcsNamespace",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "VCS (Version Control System) namespace ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "VCS (Version Control System) namespace display name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Appwrite"]
+                },
+                "path": {
+                    "description": "VCS (Version Control System) namespace path, used to filter repositories by namespace.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "type": {
+                    "description": "Namespace type. Either the user's personal namespace or a group/organization.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["user"]
+                },
+                "avatarUrl": {
+                    "description": "Namespace avatar URL.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://example.com/avatar.png"]
+                }
+            },
+            "required": ["$id", "name", "path", "type", "avatarUrl"]
+        },
+        "vcsNamespaceList": {
+            "title": "VCS Namespaces List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of namespaces that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "namespaces": {
+                    "description": "List of namespaces.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/vcsNamespace"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "namespaces"]
+        },
+        "installation": {
+            "title": "Installation",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Function ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Function creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Function update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "provider": {
+                    "description": "VCS (Version Control System) provider name.",
+                    "type": "string",
+                    "default": [],
+                    "examples": ["github"]
+                },
+                "organization": {
+                    "description": "VCS (Version Control System) organization name.",
+                    "type": "string",
+                    "default": [],
+                    "examples": ["appwrite"]
+                },
+                "providerInstallationId": {
+                    "description": "VCS (Version Control System) installation ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5322"]
+                },
+                "organizationUrl": {
+                    "description": "VCS (Version Control System) organization URL. Points at the configured instance, which is not the provider's own host for a self-hosted install.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["https://github.com/appwrite"]
+                },
+                "personal": {
+                    "description": "Whether the installation belongs to a personal account rather than an organization.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "reviewNewRepositories": {
+                    "description": "Whether code review is turned on for repositories added to the installation later.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "provider",
+                "organization",
+                "providerInstallationId",
+                "organizationUrl",
+                "personal",
+                "reviewNewRepositories"
+            ]
+        },
+        "installationList": {
+            "title": "Installations List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of installations that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "installations": {
+                    "description": "List of installations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/installation"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "installations"]
+        },
+        "providerRepository": {
+            "title": "ProviderRepository",
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "VCS (Version Control System) repository ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "VCS (Version Control System) repository name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "organization": {
+                    "description": "VCS (Version Control System) organization name",
+                    "type": "string",
+                    "default": [],
+                    "examples": ["appwrite"]
+                },
+                "provider": {
+                    "description": "VCS (Version Control System) provider name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "private": {
+                    "description": "Is VCS (Version Control System) repository private?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "defaultBranch": {
+                    "description": "VCS (Version Control System) repository's default branch name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "providerInstallationId": {
+                    "description": "VCS (Version Control System) installation ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["108104697"]
+                },
+                "authorized": {
+                    "description": "Is VCS (Version Control System) repository authorized for the installation?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "pushedAt": {
+                    "description": "Last commit date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "datetime",
+                    "examples": ["datetime"]
+                },
+                "variables": {
+                    "description": "Environment variables found in .env files",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["PORT", "NODE_ENV"]
+                    ]
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "organization",
+                "provider",
+                "private",
+                "defaultBranch",
+                "providerInstallationId",
+                "authorized",
+                "pushedAt",
+                "variables"
+            ]
+        },
+        "providerRepositoryFramework": {
+            "title": "ProviderRepositoryFramework",
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "VCS (Version Control System) repository ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "VCS (Version Control System) repository name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "organization": {
+                    "description": "VCS (Version Control System) organization name",
+                    "type": "string",
+                    "default": [],
+                    "examples": ["appwrite"]
+                },
+                "provider": {
+                    "description": "VCS (Version Control System) provider name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "private": {
+                    "description": "Is VCS (Version Control System) repository private?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "defaultBranch": {
+                    "description": "VCS (Version Control System) repository's default branch name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "providerInstallationId": {
+                    "description": "VCS (Version Control System) installation ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["108104697"]
+                },
+                "authorized": {
+                    "description": "Is VCS (Version Control System) repository authorized for the installation?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "pushedAt": {
+                    "description": "Last commit date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "datetime",
+                    "examples": ["datetime"]
+                },
+                "variables": {
+                    "description": "Environment variables found in .env files",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["PORT", "NODE_ENV"]
+                    ]
+                },
+                "framework": {
+                    "description": "Auto-detected framework. Empty if type is not \"framework\".",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["nextjs"]
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "organization",
+                "provider",
+                "private",
+                "defaultBranch",
+                "providerInstallationId",
+                "authorized",
+                "pushedAt",
+                "variables",
+                "framework"
+            ]
+        },
+        "providerRepositoryRuntime": {
+            "title": "ProviderRepositoryRuntime",
+            "type": "object",
+            "properties": {
+                "id": {
+                    "description": "VCS (Version Control System) repository ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "name": {
+                    "description": "VCS (Version Control System) repository name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite"]
+                },
+                "organization": {
+                    "description": "VCS (Version Control System) organization name",
+                    "type": "string",
+                    "default": [],
+                    "examples": ["appwrite"]
+                },
+                "provider": {
+                    "description": "VCS (Version Control System) provider name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "private": {
+                    "description": "Is VCS (Version Control System) repository private?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "defaultBranch": {
+                    "description": "VCS (Version Control System) repository's default branch name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                },
+                "providerInstallationId": {
+                    "description": "VCS (Version Control System) installation ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["108104697"]
+                },
+                "authorized": {
+                    "description": "Is VCS (Version Control System) repository authorized for the installation?",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "pushedAt": {
+                    "description": "Last commit date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "datetime",
+                    "examples": ["datetime"]
+                },
+                "variables": {
+                    "description": "Environment variables found in .env files",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["PORT", "NODE_ENV"]
+                    ]
+                },
+                "runtime": {
+                    "description": "Auto-detected runtime. Empty if type is not \"runtime\".",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node-22"]
+                }
+            },
+            "required": [
+                "id",
+                "name",
+                "organization",
+                "provider",
+                "private",
+                "defaultBranch",
+                "providerInstallationId",
+                "authorized",
+                "pushedAt",
+                "variables",
+                "runtime"
+            ]
+        },
+        "detectionFramework": {
+            "title": "DetectionFramework",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Repository detection type.",
+                    "type": "string",
+                    "const": "framework",
+                    "enum": ["framework"],
+                    "default": "framework",
+                    "examples": ["framework"]
+                },
+                "variables": {
+                    "description": "Environment variables found in .env files",
+                    "type": ["array", "null"],
+                    "items": {
+                        "$ref": "#/$defs/detectionVariable"
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "framework": {
+                    "description": "Framework",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["nuxt"]
+                },
+                "installCommand": {
+                    "description": "Site Install Command",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install"]
+                },
+                "buildCommand": {
+                    "description": "Site Build Command",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm run build"]
+                },
+                "outputDirectory": {
+                    "description": "Site Output Directory",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["dist"]
+                }
+            },
+            "required": ["type", "framework", "installCommand", "buildCommand", "outputDirectory"]
+        },
+        "detectionRuntime": {
+            "title": "DetectionRuntime",
+            "type": "object",
+            "properties": {
+                "type": {
+                    "description": "Repository detection type.",
+                    "type": "string",
+                    "const": "runtime",
+                    "enum": ["runtime"],
+                    "default": "runtime",
+                    "examples": ["runtime"]
+                },
+                "variables": {
+                    "description": "Environment variables found in .env files",
+                    "type": ["array", "null"],
+                    "items": {
+                        "$ref": "#/$defs/detectionVariable"
+                    },
+                    "default": [],
+                    "examples": [{}]
+                },
+                "runtime": {
+                    "description": "Runtime",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["node"]
+                },
+                "entrypoint": {
+                    "description": "Function Entrypoint",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["index.js"]
+                },
+                "commands": {
+                    "description": "Function install and build commands",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["npm install && npm run build"]
+                },
+                "framework": {
+                    "description": "Web framework the function code is an app of, such as `express`. Empty when none is detected.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["express"]
+                }
+            },
+            "required": ["type", "runtime", "entrypoint", "commands", "framework"]
+        },
+        "detectionVariable": {
+            "title": "DetectionVariable",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Name of environment variable",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["NODE_ENV"]
+                },
+                "value": {
+                    "description": "Value of environment variable",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["production"]
+                }
+            },
+            "required": ["name", "value"]
+        },
+        "vcsContent": {
+            "title": "VcsContents",
+            "type": "object",
+            "properties": {
+                "size": {
+                    "description": "Content size in bytes. Only files have size, and for directories, 0 is returned.",
+                    "type": ["integer", "null"],
+                    "default": 0,
+                    "examples": [1523]
+                },
+                "isDirectory": {
+                    "description": "If a content is a directory. Directories can be used to check nested contents.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [true]
+                },
+                "name": {
+                    "description": "Name of directory or file.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Main.java"]
+                }
+            },
+            "required": ["name"]
+        },
+        "vcsContentList": {
+            "title": "VCS Content List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of contents that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "contents": {
+                    "description": "List of contents.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/vcsContent"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "contents"]
+        },
+        "branch": {
+            "title": "Branch",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Branch Name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["main"]
+                }
+            },
+            "required": ["name"]
+        },
+        "branchList": {
+            "title": "Branches List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of branches that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "branches": {
+                    "description": "List of branches.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/branch"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "branches"]
+        },
+        "providerRepositoryFrameworkList": {
+            "title": "Framework Provider Repositories List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of frameworkProviderRepositories that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "frameworkProviderRepositories": {
+                    "description": "List of frameworkProviderRepositories.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/providerRepositoryFramework"
+                    },
+                    "default": []
+                },
+                "type": {
+                    "description": "Provider repository list type.",
+                    "type": "string",
+                    "const": "framework",
+                    "default": "framework",
+                    "examples": ["framework"]
+                }
+            },
+            "required": ["total", "frameworkProviderRepositories", "type"]
+        },
+        "providerRepositoryRuntimeList": {
+            "title": "Runtime Provider Repositories List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of runtimeProviderRepositories that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "runtimeProviderRepositories": {
+                    "description": "List of runtimeProviderRepositories.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/providerRepositoryRuntime"
+                    },
+                    "default": []
+                },
+                "type": {
+                    "description": "Provider repository list type.",
+                    "type": "string",
+                    "const": "runtime",
+                    "default": "runtime",
+                    "examples": ["runtime"]
+                }
+            },
+            "required": ["total", "runtimeProviderRepositories", "type"]
+        }
+    }
+}

@@ -760,6 +760,13 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
+    /// and billing fields, and names an environment by the project it belongs to.
+    fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// Adds what a project of the edition can switch on and off besides CE's.
+    fn switches(&self, _switches: &mut crate::switches::Switches) {}
+
     /// The attributes an edition's `account` model renders after CE's for `user`, in order.
     /// Cloud's console account (`consoleAccount`) adds the user's payment methods, which it
     /// reads. None by default.
@@ -869,6 +876,19 @@ pub trait Hooks: Send + Sync + 'static {
     /// (default `false`). None by default.
     fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
+    }
+
+    /// The permissions of a function, a site or a variable of either, for the project's `team`
+    /// (`Permission::getPermissions()`), CE's list by default. Only these ask the hook: other
+    /// resources with the same list in CE keep it in every edition.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        crate::compute::permissions(team, project)
+    }
+
+    /// The function templates an edition offers besides CE's, in the form of
+    /// `app/config/templates/function.json`. None by default.
+    fn function_templates(&self) -> Vec<crate::compute::templates::FunctionTemplate> {
+        Vec::new()
     }
 
     /// The attributes an edition's `site` model adds after CE's, each rendered as the site
@@ -987,6 +1007,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// before it is sent: an edition starts a task for what takes time. Not called for a request
     /// PHP served, one without a project, or in shadow mode.
     fn slow_answer(&self, _answer: SlowAnswer) {}
+
+    /// Runs for each request of this process once it is answered, or dropped by its client before
+    /// that, with the time its database connections were held. It runs before the answer is sent,
+    /// so it only takes note, and what tasks of the request do later is not in it. Not called for a
+    /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
+    fn answered(&self, _answered: &Answered<'_>) {}
 
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
@@ -1152,6 +1178,13 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A request that ended, as [`Hooks::answered`] sees it.
+pub struct Answered<'a> {
+    /// The project's id: the one the request names, when it was dropped. Empty without a project.
+    pub project: &'a str,
+    pub pools: &'a utopia_pools::Timings,
 }
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
@@ -1402,7 +1435,11 @@ impl Platform {
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
-            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::TelemetryLayer::new(
+                state.http.clone(),
+                state.config.slow_request,
+                (!state.is_shadow()).then(|| state.hooks.clone()),
+            ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))
