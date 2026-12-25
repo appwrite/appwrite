@@ -367,7 +367,7 @@ impl State {
         .await?;
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
-        let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
+        let executions = crate::executions::Store::new(&config.executions_dsn, config.executions_retention);
         let usage_health = usage_health_client(&config);
         let engines = connection_engines(&pools).await;
         let hostnames =

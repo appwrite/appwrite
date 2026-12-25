@@ -563,7 +563,12 @@ class GitHub extends Git
      */
     public function listRepositoryContents(string $owner, string $repositoryName, string $path = '', string $ref = ''): array
     {
-        $path = $this->encodeRepositoryPath($path);
+        try {
+            $path = $this->encodeRepositoryPath($path);
+        } catch (FileNotFound) {
+            return [];
+        }
+
         $url = "/repos/$owner/$repositoryName/contents";
         if ($path !== '' && $path !== '0') {
             $url .= "/$path";

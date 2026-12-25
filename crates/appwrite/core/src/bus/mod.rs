@@ -76,7 +76,12 @@ pub trait Listener: Send + Sync {
 
 /// CE's listeners, in the order of `app/listeners.php`.
 pub fn listeners() -> Vec<Box<dyn Listener>> {
-    vec![Box::new(listeners::Log), Box::new(listeners::Mails), Box::new(listeners::Usage)]
+    vec![
+        Box::new(listeners::ExecutionCancelledCleanup),
+        Box::new(listeners::Log),
+        Box::new(listeners::Mails),
+        Box::new(listeners::Usage),
+    ]
 }
 
 /// The listeners of a process, in the order they run.
@@ -126,17 +131,16 @@ mod tests {
 
     use super::*;
 
-    /// PHP's listeners and the events of each that Rust does not handle: PHP still serves the
-    /// route that cancels an execution, and the usage hook sends a request's usage itself.
-    const UNPORTED: [(&str, &str); 2] =
-        [("executionCancelledCleanup", "ExecutionCancelled"), ("usage", "RequestCompleted")];
+    /// PHP's listeners and the events of each that Rust does not handle: the usage hook sends a
+    /// request's usage itself.
+    const UNPORTED: [(&str, &str); 1] = [("usage", "RequestCompleted")];
 
     /// PHP's events with no Rust type yet.
-    const UNTYPED: [&str; 2] = ["ExecutionCancelled", "RequestCompleted"];
+    const UNTYPED: [&str; 1] = ["RequestCompleted"];
 
-    /// The type exists, no route dispatches it yet: one that updates or deletes a rule must,
-    /// with a test, before Rust serves it.
-    const UNDISPATCHED: [EventType; 2] = [event::<events::RuleDeleted>(), event::<events::RuleUpdated>()];
+    /// The type exists, no route dispatches it yet: one that deletes a rule must, with a test,
+    /// before Rust serves it.
+    const UNDISPATCHED: [EventType; 1] = [event::<events::RuleDeleted>()];
 
     fn php(path: &str) -> String {
         let path = format!("{}/../../../{path}", env!("CARGO_MANIFEST_DIR"));
@@ -190,9 +194,11 @@ mod tests {
             .collect();
         let dispatched = [
             event::<events::EmailVerified>(),
+            event::<events::ExecutionCancelled>(),
             event::<events::ExecutionCompleted>(),
             event::<events::ExecutionScheduled>(),
             event::<events::RuleCreated>(),
+            event::<events::RuleUpdated>(),
             event::<events::SessionCreated>(),
         ];
         let typed = dispatched.into_iter().chain(UNDISPATCHED).map(EventType::name);
