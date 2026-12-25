@@ -79,20 +79,6 @@
             "text": "$timelimit, Authorization $authorization, array $pathParams) {"
         },
         {
-            "rule": "guest-route-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "crates/appwrite/functions/src/http/executions/create.rs",
-            "line": 33,
-            "text": "const ROUTE: Route = appwrite_core::route! {"
-        },
-        {
-            "rule": "guest-route-without-abuse-limit",
-            "severity": "WARNING",
-            "path": "crates/appwrite/functions/src/http/executions/delete.rs",
-            "line": 19,
-            "text": "const ROUTE: Route = appwrite_core::route!("
-        },
-        {
             "rule": "callable-injection",
             "severity": "ERROR",
             "path": "src/Appwrite/Platform/Modules/Databases/Http/Databases/Collections/Attributes/BigInt/Create.php",

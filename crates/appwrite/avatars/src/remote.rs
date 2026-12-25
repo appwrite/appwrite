@@ -65,11 +65,7 @@ impl Remote {
                 .with_connect_timeout(Duration::from_secs(2))
                 .with_timeout(Duration::from_secs(5)),
             client: client.with_connect_timeout(Duration::from_secs(5)).with_timeout(Duration::from_secs(15)),
-            browser: installed
-                .cloned()
-                .unwrap_or_default()
-                .with_max_redirects(MAX_REDIRECTS)
-                .with_timeout(Duration::from_secs(30)),
+            browser: installed.cloned().unwrap_or_default().with_timeout(Duration::from_secs(30)),
             hostname: PublicHostname::new(destinations, lookup),
         })
     }

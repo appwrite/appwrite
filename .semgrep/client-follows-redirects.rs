@@ -11,6 +11,26 @@ fn clients() {
     let client = Client::new().with_destinations(Arc::new(PublicInternet::new()));
 }
 
+fn restricted(installed: Option<&Client>) -> Remote {
+    let client = installed.cloned().unwrap_or_else(|| {
+        Client::new().with_destinations(Arc::new(PublicInternet::new())).with_trace_propagation(false)
+    });
+    Remote {
+        // ok: rust.appwrite.client-follows-redirects
+        photos: client.with_max_redirects(5).with_timeout(Duration::from_secs(5)),
+        // ruleid: rust.appwrite.client-follows-redirects
+        browser: installed.cloned().unwrap_or_default().with_max_redirects(5),
+    }
+}
+
+fn unrestricted(installed: Option<&Client>) {
+    let client = installed.cloned().unwrap_or_default();
+    // ruleid: rust.appwrite.client-follows-redirects
+    let browser = client.with_max_redirects(5);
+    // ok: rust.appwrite.client-follows-redirects
+    let photos = Client::new().with_destinations(Arc::new(PublicInternet::new())).with_max_redirects(5);
+}
+
 #[cfg(test)]
 mod tests {
     fn upstream() {
