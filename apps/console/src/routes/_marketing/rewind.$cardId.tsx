@@ -36,7 +36,6 @@ export const Route = createFileRoute('/_marketing/rewind/$cardId')({
     if (!isRewindCardId(params.cardId)) {
       throw redirect({ to: '/rewind', replace: true })
     }
-    return { isOver: isRewindOver() }
   },
   head: ({ params }) => {
     const path = `/rewind/${encodeURIComponent(params.cardId)}`
@@ -59,7 +58,6 @@ function SharedCardPage() {
   const t = useT()
   const navigate = useNavigate()
   const { cardId } = Route.useParams()
-  const { isOver } = Route.useLoaderData()
   const image = useRef<HTMLImageElement>(null)
 
   const openRewind = useCallback(
@@ -84,7 +82,7 @@ function SharedCardPage() {
         className="h-auto max-h-[calc(100dvh-300px)] w-auto max-w-full rounded-xl md:rounded-2xl"
         onError={openRewind}
       />
-      {isOver ? null : (
+      {isRewindOver() ? null : (
         <div className="flex flex-col items-center gap-4 text-center md:gap-5">
           <h1 className="font-aeonik-pro text-balance text-[24px] font-medium leading-[1.1] tracking-[-0.02em] md:text-[32px]">
             {t('See your 2026 on Appwrite.')}
