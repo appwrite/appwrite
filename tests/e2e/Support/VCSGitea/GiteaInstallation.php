@@ -106,6 +106,9 @@ trait GiteaInstallation
 
         // Gitea stores client_id, state and redirect_uri in the session here; the grant must match them
         $authorizePath = \parse_url($loginUrl, PHP_URL_PATH) . '?' . \parse_url($loginUrl, PHP_URL_QUERY);
+        // Gitea fails when two processes create the first grant of a user and app at once
+        $lock = \fopen(\sys_get_temp_dir() . '/gitea-grant.lock', 'c');
+        \flock($lock, LOCK_EX);
         $consent = $this->giteaCallHelper($gitea, Client::METHOD_GET, $authorizePath);
 
         if (\in_array($consent['headers']['status-code'], [302, 303])) {
@@ -126,6 +129,7 @@ trait GiteaInstallation
 
             $redirect = $grant['headers']['location'] ?? '';
         }
+        \flock($lock, LOCK_UN);
 
         $this->assertStringContainsString('/v1/vcs/gitea/callback', (string) $redirect);
 
