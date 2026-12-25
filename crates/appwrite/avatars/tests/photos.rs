@@ -3,7 +3,10 @@
 mod support;
 
 use serde_json::json;
-use support::{ADA, BOB, EVE, GRAVATAR, WEB, clean, gravatar, key, photos, picture, queued, requests, serving};
+use support::{
+    ADA, BOB, EVE, GRAVATAR, LIBRAVATAR, LIBRAVATAR_PROXY, WEB, clean, gravatar, key, libravatar, photos, picture,
+    queued, requests, serving,
+};
 use support::{serving_with, settle};
 use utopia_database::Value;
 use utopia_image::OutputFormat;
@@ -59,6 +62,22 @@ async fn a_user_photo_falls_back_from_one_source_to_the_next() {
     let answer = served.get("/photo?userId=nobody", &key).await;
     assert_eq!(answer.refusal(), (404, "user_not_found"));
     clean("sources");
+}
+
+#[utopia_async::test]
+async fn libravatar_is_asked_once_for_a_photo_gravatar_does_not_have() {
+    let served = serving("libravatar").await;
+    let answer = served.get(&format!("/photo?emailHash={LIBRAVATAR}"), &[]).await;
+    assert_eq!(answer.image(), (200, "image/png", (256, 256), BLUE));
+
+    // Neither has this one, and Libravatar does not send the request on to Gravatar's again.
+    let nowhere = "2".repeat(64);
+    let answer = served.get(&format!("/photo?emailHash={nowhere}&name=Ada+Byron"), &[]).await;
+    assert_eq!(answer.bytes, served.get("/photo?name=Ada+Byron", &[]).await.bytes);
+    assert_eq!(requests(&gravatar(&nowhere)).len(), 1);
+    assert_eq!(requests(&libravatar(&nowhere)).len(), 1);
+    assert_eq!(requests(LIBRAVATAR_PROXY).len(), 0);
+    clean("libravatar");
 }
 
 #[utopia_async::test]
