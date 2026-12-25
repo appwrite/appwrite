@@ -36,7 +36,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin", "Key"],
     params: Params,
     responses: &[(200, "deployment")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 /// `APP_LOG_LENGTH_LIMIT`, in bytes.

@@ -1,0 +1,2 @@
+<!-- Attributes that load files -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="99" height="99" fill="url(http://evil.test/a#a)" stroke="url('http://evil.test/b#b')" filter="url(&quot;http://evil.test/c#c&quot;)" mask="url( http://evil.test/d#d )" clip-path="URL(http://evil.test/e#e)" marker-start="url(http://evil.test/f#f)" cursor="url(http://evil.test/g), auto"/></svg>

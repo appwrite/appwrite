@@ -13,10 +13,11 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
+use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
-use crate::database::{Connections, Databases};
+use crate::database::{Connections, Databases, Product};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
@@ -95,11 +96,15 @@ pub struct State {
     /// `None` when the image does not carry the catalog.
     pub site_frameworks: Option<Vec<crate::sites::Framework>>,
     pub(crate) site_templates: Option<Vec<crate::sites::Template>>,
+    pub(crate) compute: Option<crate::compute::Catalogs>,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,
     pub(crate) console_variables: Option<crate::console::variables::Settings>,
     pub project_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) locale_codes: Option<Vec<crate::locale::codes::Code>>,
+    /// The video codecs this instance encodes.
+    pub(crate) video_codecs: Vec<String>,
+    pub switches: crate::switches::Switches,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
     pub pwned: Pwned,
@@ -189,6 +194,7 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
         crate::config::signing_keys(&utopia_system::env_raw)?;
+        assets::verify(&config.asset(""))?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
         let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
@@ -229,6 +235,25 @@ impl State {
             pools.insert(format!("database_{}", dsn.name), connections);
         }
         let console = console.ok_or("no database configured")?;
+        let mut products = HashMap::new();
+        for product in &config.product_databases {
+            for dsn in &product.databases {
+                let name = format!("{}_{}", product.name, dsn.name);
+                let engine = backend_of(&dsn.scheme).ok_or_else(|| {
+                    format!("database '{name}' uses '{}', which the Rust API does not support", dsn.scheme)
+                })?;
+                products.insert(
+                    name.clone(),
+                    Product {
+                        connections: lazy(dsn, &name, engine, config.db_pool_size, &*telemetry)?,
+                        schema: (engine == Backend::Mongo && !dsn.database.is_empty()).then(|| dsn.database.clone()),
+                        shared_tables: product.shared_tables.contains(&name),
+                        schemaless: product.name == "documentsdb",
+                        warm: Default::default(),
+                    },
+                );
+            }
+        }
         pools.insert("console".to_owned(), console);
 
         let mut dedicated = None;
@@ -254,6 +279,7 @@ impl State {
         if let Some(dedicated) = dedicated {
             let _ = state.databases.dedicated_cache.set(dedicated);
         }
+        let _ = state.databases.products.set(products);
         let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
@@ -344,15 +370,15 @@ impl State {
         // The email domain lists are embedded in utopia-emails: parse them
         // now rather than on the first request that needs them.
         let _ = utopia_emails::Lists::global();
-        let translations = Translations::load(&config.asset("app/config/locale/translations")).await;
-        let dictionary = crate::validators::load_dictionary(&config.asset("app/assets/security/10k-common-passwords"));
+        let translations = Translations::load(&config.asset(assets::TRANSLATIONS)).await;
+        let dictionary = crate::validators::load_dictionary(&config.asset(assets::PASSWORDS));
         let geo = match &config.geo_endpoint {
             Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
             None => Geo::embedded(),
         };
         let runtime_stages = crate::runtimes::Stages::load(
             &config.runtime_stages,
-            &config.asset("app/config/runtime-stages.json"),
+            &config.asset(assets::RUNTIME_STAGES),
             &config.runtime_stages_overrides,
         )
         .await?;
@@ -401,20 +427,23 @@ impl State {
             pubsub,
             lock,
             abuse,
-            phone_codes: crate::locale::phones::load(&config.asset("app/config/locale/phones.json")).await,
-            country_codes: crate::locale::places::load(&config.asset("app/config/locale/countries.json")).await,
-            eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
-            continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
-            locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
+            phone_codes: crate::locale::phones::load(&config.asset(assets::PHONES)).await,
+            country_codes: crate::locale::places::load(&config.asset(assets::COUNTRIES)).await,
+            eu_codes: crate::locale::places::load_eu(&config.asset(assets::EUROPEAN_UNION)).await,
+            continent_codes: crate::locale::places::load(&config.asset(assets::CONTINENTS)).await,
+            locale_currencies: crate::locale::catalog::load(&config.asset(assets::CURRENCIES)).await,
             runtime_stages,
             site_frameworks: crate::sites::load_frameworks(&config).await,
             site_templates: crate::sites::load_templates(&config).await,
-            locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
-            organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
+            compute: crate::compute::Catalogs::load(&config, hooks.as_ref()).await,
+            locale_languages: crate::locale::catalog::load(&config.asset(assets::LANGUAGES)).await,
+            organization_scopes: crate::console::load(&config.asset(assets::ORGANIZATION_SCOPES)).await,
             avatars: crate::avatars::Catalogs::load(&config).await,
             console_variables: crate::console::variables::Settings::load(&config),
-            project_scopes: crate::console::load(&config.asset("app/config/scopes/project.json")).await,
-            locale_codes: crate::locale::catalog::load(&config.asset("app/config/locale/codes.json")).await,
+            project_scopes: crate::console::load(&config.asset(assets::PROJECT_SCOPES)).await,
+            locale_codes: crate::locale::catalog::load(&config.asset(assets::LOCALES)).await,
+            video_codecs: crate::videos::enabled_codecs(&config.asset(assets::VIDEO_CODECS)).await,
+            switches: crate::switches::Switches::load(&config, &*hooks).await,
             translations,
             dictionary,
             geo,
@@ -719,10 +748,8 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
 /// database, waiting up to 10 seconds for a connection (`_APP_CONNECTIONS_TIMEOUT`'s default)
-/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). Waits up to 30 seconds for the server, answers ahead what every
-/// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
-/// ([`fill`]) before the server listens.
-async fn connect(
+/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). It opens no connection yet.
+fn lazy(
     dsn: &DatabaseDsn,
     name: &str,
     backend: Backend,
@@ -751,6 +778,19 @@ async fn connect(
         telemetry,
     )?;
     pool.fail_fast();
+    Ok(Connections { pool })
+}
+
+/// [`lazy`], open before the server listens. Waits up to 30 seconds for the server, answers ahead
+/// what every connection answers alike ([`Pool::warm`]), then opens the rest of the pool ([`fill`]).
+async fn connect(
+    dsn: &DatabaseDsn,
+    name: &str,
+    backend: Backend,
+    size: usize,
+    telemetry: &dyn Telemetry,
+) -> Result<Connections, BootError> {
+    let Connections { pool } = lazy(dsn, name, backend, size, telemetry)?;
     let mut attempt = 0;
     loop {
         match Pool::new(pool.clone()).warm().await {

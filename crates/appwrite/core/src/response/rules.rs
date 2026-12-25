@@ -229,6 +229,15 @@ impl Serialize for Fields<'_> {
     }
 }
 
+/// A rendered model as the payload of an event, written as [`json`] writes it.
+pub struct Payload<'a>(pub &'a Content);
+
+impl Serialize for Payload<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        Fields { content: self.0, object: self.0.is_empty(), depth: 1 }.serialize(serializer)
+    }
+}
+
 struct FieldValue<'a>(&'a Plain, i64);
 
 impl Serialize for FieldValue<'_> {
@@ -253,11 +262,7 @@ impl Serialize for FieldValue<'_> {
 }
 
 pub fn json(content: &Content) -> Result<Response> {
-    Ok(Response::json_bytes(StatusCode::OK, bytes(content)?))
-}
-
-/// The JSON of `content`, as a response or an event carries it.
-pub fn bytes(content: &Content) -> Result<Vec<u8>> {
     let model = Fields { content, object: content.is_empty(), depth: 1 };
-    super::encode(&model).map_err(|error| Error::internal(format!("Failed to parse response: {error}")))
+    let body = super::encode(&model).map_err(|error| Error::internal(format!("Failed to parse response: {error}")))?;
+    Ok(Response::json_bytes(StatusCode::OK, body))
 }

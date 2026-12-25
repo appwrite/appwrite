@@ -36,6 +36,7 @@ final readonly class Limit
         public int $seconds,
         public bool $failures,
         public bool $everyone,
+        public bool $successes = false,
     ) {
         if ($by === [] || $limit < 1 || $seconds < 1) {
             throw new \InvalidArgumentException('An abuse limit needs at least one part, a limit and a window of at least 1.');
@@ -78,6 +79,18 @@ final readonly class Limit
     public static function failures(array $by, int $limit, int $seconds = 3600, bool $everyone = false): self
     {
         return new self($by, $limit, $seconds, true, $everyone);
+    }
+
+    /**
+     * Only requests that succeed count: each is refused once the window is full, and takes its hit only after it
+     * succeeded, so a failed attempt (a weak password, a taken address) costs nothing. Concurrent requests are not
+     * counted against each other until they finish, so a burst can overshoot by the requests in flight.
+     *
+     * @param list<string> $by
+     */
+    public static function successes(array $by, int $limit, int $seconds = 3600, bool $everyone = false): self
+    {
+        return new self($by, $limit, $seconds, false, $everyone, true);
     }
 
     /**

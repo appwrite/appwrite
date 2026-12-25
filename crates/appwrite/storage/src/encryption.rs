@@ -8,7 +8,6 @@ use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::http::buckets::files::contents::storage_error;
 use crate::schema::file as file_attr;
 
 /// Owned key material needed to decrypt a whole stored file on a blocking thread.
@@ -24,7 +23,7 @@ impl WholeCipher {
     /// `utopia_async::spawn_blocking`.
     pub(crate) fn decrypt(&self, data: &[u8]) -> Result<Vec<u8>> {
         match self {
-            Self::Segmented(cipher) => cipher.decrypt(data, 0, true).map_err(storage_error),
+            Self::Segmented(cipher) => Ok(cipher.decrypt(data, 0, true)?),
             Self::Legacy { key, iv, tag, file_id } => appwrite_core::crypto::open_encoded(key, data, iv, tag)
                 .ok_or_else(|| {
                     Error::with_message(ErrorType::GeneralServerError, format!("Failed to decrypt file {file_id}"))
@@ -51,7 +50,7 @@ pub(crate) fn create_envelope(context: &Context) -> Result<Json> {
             format!("Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V{version} in .env file."),
         ));
     }
-    let wrapped = Cipher::generate().wrap(key.as_bytes()).map_err(storage_error)?;
+    let wrapped = Cipher::generate().wrap(key.as_bytes())?;
     Ok(serde_json::json!({
         "key": php_std::encoding::base64_encode(&wrapped),
         "version": version,

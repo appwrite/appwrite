@@ -31,7 +31,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "application/json",
     params: Params,
     responses: &[(204, "none")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 /// A disabled site's logs can be deleted, though not read.
@@ -46,7 +46,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     Store::new(context).delete(&context.project().id, &log).await?;
     context.event_param("siteId", site.id());
     context.event_param("logId", log.id());
-    context.events().payload = Some(model::payload(context.render(), &EXECUTION, &log, &[])?.into());
+    let payload = model::payload(context.render(), &EXECUTION, &log, &[])?;
+    context.event_payload(&payload);
 
     Ok(context.no_content())
 }

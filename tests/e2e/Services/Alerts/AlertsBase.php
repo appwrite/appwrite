@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Alerts;
 use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\System\System;
 
 trait AlertsBase
 {
@@ -219,7 +220,7 @@ trait AlertsBase
 
         // Clients on 2.7.x still send and read the `critical` flag `severity` replaced.
         $legacy = \array_merge($this->headers(), ['x-appwrite-response-format' => '2.7.0']);
-        $older = $this->client->call(Client::METHOD_POST, '/monitors/usage', $legacy, [
+        $older = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $legacy, [
             'monitorId' => 'unique()',
             'name' => 'Legacy ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 1000000)->toString()],
@@ -230,21 +231,21 @@ trait AlertsBase
         $this->assertSame('critical', $this->getMonitor($older['body']['$id'])['body']['severity']);
 
         // Any `critical` other than true is dropped, so an older client cannot downgrade the severity.
-        $kept = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $older['body']['$id'], $legacy, ['critical' => false]);
+        $kept = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $older['body']['$id'], $legacy, ['critical' => false]);
         $this->assertSame(200, $kept['headers']['status-code']);
         $this->assertTrue($kept['body']['critical']);
         $this->assertSame('critical', $this->getMonitor($older['body']['$id'])['body']['severity']);
 
         $raised = $this->createMonitor(['severity' => 'info']);
-        $this->assertFalse($this->client->call(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $legacy)['body']['critical']);
-        $raised = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $raised['body']['$id'], $legacy, ['critical' => true]);
+        $this->assertFalse($this->callAlerts(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $legacy)['body']['critical']);
+        $raised = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $raised['body']['$id'], $legacy, ['critical' => true]);
         $this->assertSame(200, $raised['headers']['status-code']);
         $this->assertTrue($raised['body']['critical']);
         $this->assertSame('critical', $this->getMonitor($raised['body']['$id'])['body']['severity']);
 
         // 2.8.0 clients get the current shape, with no `critical` flag.
         $current = \array_merge($this->headers(), ['x-appwrite-response-format' => '2.8.0']);
-        $response = $this->client->call(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $current);
+        $response = $this->callAlerts(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $current);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('critical', $response['body']['severity']);
         $this->assertArrayNotHasKey('critical', $response['body']);
@@ -292,7 +293,7 @@ trait AlertsBase
         $this->assertSame(201, $created['headers']['status-code']);
         $monitorId = $created['body']['$id'];
 
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
 
         /**
          * Test for SUCCESS
@@ -306,7 +307,7 @@ trait AlertsBase
         /**
          * Test for FAILURE
          */
-        $again = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
+        $again = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
         $this->assertSame(404, $again['headers']['status-code']);
     }
 
@@ -354,7 +355,7 @@ trait AlertsBase
         $this->assertSame(200, $after['headers']['status-code']);
         $this->assertSame([$second['body']['$id']], \array_column($after['body']['monitors'], '$id'));
 
-        $untotaled = $this->client->call(Client::METHOD_GET, '/monitors', $this->headers(), [
+        $untotaled = $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers(), [
             'queries' => [Query::search('search', $name)->toString()],
             'total' => false,
         ]);
@@ -378,6 +379,31 @@ trait AlertsBase
     }
 
     /**
+     * Read requests of monitors, alerts and escalations go straight to Rust when the Rust endpoint is set.
+     *
+     * @param array<string, mixed> $headers
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    protected function callAlerts(string $method, string $path, array $headers, array $params = []): array
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return $this->client->call($method, $path, $headers, $params);
+        }
+
+        $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $headers['x-appwrite-fallback'] = '1';
+        $this->client->setEndpoint($rust);
+        try {
+            return $this->client->call($method, $path, $headers, $params);
+        } finally {
+            $this->client->setEndpoint($this->endpoint);
+        }
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function headers(): array
@@ -394,7 +420,7 @@ trait AlertsBase
      */
     protected function createMonitor(array $params = []): array
     {
-        return $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), \array_merge([
+        return $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), \array_merge([
             'monitorId' => 'unique()',
             'name' => 'Monitor ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 1000000)->toString()],
@@ -407,7 +433,7 @@ trait AlertsBase
      */
     protected function updateMonitor(string $monitorId, array $params): array
     {
-        return $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), $params);
+        return $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), $params);
     }
 
     /**
@@ -415,7 +441,7 @@ trait AlertsBase
      */
     protected function getMonitor(string $monitorId): array
     {
-        return $this->client->call(Client::METHOD_GET, '/monitors/' . $monitorId, $this->headers());
+        return $this->callAlerts(Client::METHOD_GET, '/monitors/' . $monitorId, $this->headers());
     }
 
     /**
@@ -424,7 +450,7 @@ trait AlertsBase
      */
     protected function listMonitors(array $queries = []): array
     {
-        return $this->client->call(Client::METHOD_GET, '/monitors', $this->headers(), [
+        return $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers(), [
             'queries' => $queries,
         ]);
     }
@@ -435,7 +461,7 @@ trait AlertsBase
      */
     protected function listAlerts(array $queries = []): array
     {
-        return $this->client->call(Client::METHOD_GET, '/alerts', $this->headers(), [
+        return $this->callAlerts(Client::METHOD_GET, '/alerts', $this->headers(), [
             'queries' => $queries,
         ]);
     }

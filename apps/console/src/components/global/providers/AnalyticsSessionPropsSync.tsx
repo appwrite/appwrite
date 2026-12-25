@@ -11,10 +11,12 @@ import {
   getAnalyticsSurface,
   noteAnalyticsRoute,
   setAnalyticsSessionProps,
+  trackEvent,
   trackPageView,
 } from '@/lib/analytics'
 import { loadPlausibleScript } from '@/lib/cookie-consent/load-tracking-scripts'
 import { LONG_STALE_TIME } from '@/lib/react-query/hooks/constants'
+import { REWIND_EVENTS, takeRewindSignUp } from '@/lib/rewind/analytics'
 import { getConsoleRouteIds } from '@/lib/utils/page-title'
 
 /**
@@ -121,6 +123,14 @@ export function AnalyticsSessionPropsSync() {
     // being configured; trackPageView skips Plausible itself when it isn't.
     trackPageView(routePath)
   }, [authGate, routePath])
+
+  // Wherever the sign-up ends up, not only back on Rewind.
+  const createdAt = isAuthenticated ? accountUser?.$createdAt : undefined
+  useEffect(() => {
+    if (!createdAt) return
+    const from = takeRewindSignUp(createdAt)
+    if (from) trackEvent(REWIND_EVENTS.signedUp, { from }, { routePath })
+  }, [createdAt, routePath])
 
   return null
 }

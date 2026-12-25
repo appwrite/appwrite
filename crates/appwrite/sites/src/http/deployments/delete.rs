@@ -35,7 +35,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 /// How often the delete runs when it is unknown whether it was stored.

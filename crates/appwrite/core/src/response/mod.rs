@@ -6,6 +6,7 @@
 //! built.
 
 mod models;
+pub(crate) mod project;
 pub mod rules;
 
 pub use models::*;
@@ -65,6 +66,7 @@ impl Version {
         Version(2, 4, 0),
         Version(2, 5, 0),
         Version(2, 8, 0),
+        Version(2, 9, 0),
     ];
 }
 

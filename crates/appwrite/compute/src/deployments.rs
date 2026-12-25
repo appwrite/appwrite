@@ -3,9 +3,9 @@ use appwrite_core::Result;
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::cursor::resolve_cursor;
 use appwrite_core::database::documents::{query_text, resource_internal_id};
+use appwrite_core::device::{self, Code};
 use appwrite_core::platform::params::{Input, Parameter, Queries};
 use appwrite_core::platform::{ActionContext, Context};
-use appwrite_core::storage::{self, Code};
 use appwrite_executor::jobs::{self, Jobs};
 use serde_json::{Value, json};
 use utopia_database::{Database, Document, PermissionType, Query};
@@ -78,7 +78,7 @@ pub async fn cancel(context: &ActionContext<'_>, deployment_id: &str) {
         tracing::warn!(deployment = deployment_id, error, "the build of a canceled deployment was not stopped");
         return;
     }
-    let Ok(device) = storage::code(Code::Builds, project) else { return };
+    let Ok(device) = device::code(Code::Builds, project) else { return };
     let staged = device.path(&format!("{deployment_id}/source.tar.gz"));
     // Deleting follows a parent directory the build made a link, so only one inside the builds.
     let directory = php_std::path::dirname(&staged);

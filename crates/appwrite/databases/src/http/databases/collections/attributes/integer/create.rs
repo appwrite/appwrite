@@ -1,21 +1,23 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Description, Int64, Required, StrictFlag};
+use crate::http::schema::numbers::{Kind, New};
+use crate::http::schema::{self, AttributeKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID."),
-    param!("key", Field::ProjectKey, "Attribute Key."),
-    param!("required", Field::RequiredFlag, "Is attribute required?"),
-    param!("min", Field::Int64Value { optional: true, example: "0" }, "Minimum value"),
-    param!("max", Field::Int64Value { optional: true, example: "100" }, "Maximum value"),
-    param!("default", Field::Int64Value { optional: true, example: "10" }, "Default value. Cannot be set when attribute is required."),
-    param!("array", Field::OptionalStrictFlag, "Is attribute an array?"),
-    param!("description", Field::Description, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    key: param!("key", AttributeKey, "Attribute Key."),
+    required: param!("required", Required, "Is attribute required?"),
+    min: param!("min", Int64(true, "0"), "Minimum value"),
+    max: param!("max", Int64(true, "100"), "Maximum value"),
+    default: param!("default", Int64(true, "10"), "Default value. Cannot be set when attribute is required."),
+    array: param!("array", StrictFlag, "Is attribute an array?"),
+    description: param!("description", Description, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -36,5 +38,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeInteger")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createIntegerColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key, required, min, max, default, array, description } = params;
+    let new = New { key, required, min, max, default, array, description };
+    schema::numbers::create(context, Api::Collections, &database_id, &collection_id, Kind::Integer, new).await
+}

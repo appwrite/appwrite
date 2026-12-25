@@ -9,7 +9,7 @@ pub mod specifications;
 pub mod templates;
 pub mod variables;
 
-use utopia_database::{Database, Document, Kind, Value};
+use utopia_database::{Database, Document, Kind};
 
 use appwrite_core::database::documents::{Attributes, is_text};
 use appwrite_core::platform::Route;
@@ -82,11 +82,4 @@ pub(crate) fn is_reported(site: &Document, deployment: &Document) -> bool {
 /// Whether a write may or may not have been stored, so that it has to be read again.
 pub(crate) fn is_uncertain(error: &utopia_database::Error) -> bool {
     matches!(error.kind(), Kind::Transaction | Kind::Unconfirmed)
-}
-
-/// Marks a site as changed since its active deployment was built.
-pub(crate) async fn outdate(db: &Database, site: &Document) -> Result<()> {
-    let update = Document::from_pairs([("live", Value::Bool(false))])?;
-    db.update_document("sites", site.id(), update).await?;
-    Ok(())
 }

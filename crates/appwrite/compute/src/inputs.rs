@@ -1,5 +1,5 @@
 //! What the configuration writes of Functions and Sites read, validated as the SDK metadata of
-//! [`Field`] and [`VariableField`] declares it. A `Kept` input is `None` when an update leaves the
+//! [`Field`] declares it. A `Kept` input is `None` when an update leaves the
 //! value as it is.
 
 use appwrite_core::Result;
@@ -15,7 +15,6 @@ use utopia_validators::object::{
 
 use crate::configuration::{Field, Nullable};
 use crate::specifications::{Allowed, DEFAULT_SITE_BUILD};
-use crate::variables::VariableField;
 
 /// `APP_LIMIT_ARRAY_SCOPES_SIZE`.
 const LIMIT_SCOPES: usize = 200;
@@ -164,16 +163,6 @@ input!(
         kept(context, key, allowed, text)
     }
 );
-input!(VariableKey -> String, VariableField::Key, |context, key| {
-    context.required_str(key, &VariableName)
-});
-input!(KeptVariableKey -> Option<String>, VariableField::UpdatedKey, |context, key| {
-    kept(context, key, VariableName, text)
-});
-input!(VariableValue -> String, VariableField::Value, |context, key| {
-    context.required_str(key, &TextRule::with_min(8192, 0))
-});
-
 fn patterns() -> ArrayList<TextRule> {
     ArrayList::new(TextRule::new(128), LIMIT_ARRAY_PARAMS_SIZE)
 }
@@ -216,31 +205,6 @@ impl Validator for DirectoryRule {
     }
 }
 
-/// `Compute\Validator\VariableKey`: a name a container takes as an environment variable.
-struct VariableName;
-
-impl VariableName {
-    const LENGTH: usize = 255;
-}
-
-impl Validator for VariableName {
-    fn description(&self) -> String {
-        format!(
-            "Value must contain only letters, digits and underscores and must not start with a digit, and be at most {} chars.",
-            Self::LENGTH
-        )
-    }
-
-    fn is_valid(&self, value: &Value) -> bool {
-        value.as_str().is_some_and(|value| {
-            !value.is_empty()
-                && value.len() <= Self::LENGTH
-                && !value.as_bytes()[0].is_ascii_digit()
-                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,28 +219,5 @@ mod tests {
             assert!(!DirectoryRule.is_valid(&json!(invalid)), "{invalid}");
         }
         assert!(!DirectoryRule.is_valid(&json!(1)));
-    }
-
-    #[test]
-    fn a_variable_name_is_an_identifier() {
-        for valid in ["A", "_", "API_KEY_2", &"a".repeat(255)] {
-            assert!(VariableName.is_valid(&json!(valid)), "{valid}");
-        }
-        for invalid in ["", "2A", "MY-VAR", "a.b", "é", "A\t", &"a".repeat(256)] {
-            assert!(!VariableName.is_valid(&json!(invalid)), "{invalid}");
-        }
-    }
-    /// A variable's inputs say what [`VariableField`] declares.
-    #[test]
-    fn a_variable_s_inputs_keep_its_metadata() {
-        for (input, field) in [
-            (Flag(true).metadata(), VariableField::Secret),
-            (OptionalText(1024).metadata(), VariableField::Description),
-            (KeptText(8192).metadata(), VariableField::UpdatedValue),
-            (KeptFlag.metadata(), VariableField::UpdatedSecret),
-            (KeptText(1024).metadata(), VariableField::UpdatedDescription),
-        ] {
-            assert_eq!(input, field.metadata());
-        }
     }
 }

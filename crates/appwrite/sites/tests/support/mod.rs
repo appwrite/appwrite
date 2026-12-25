@@ -585,7 +585,8 @@ pub async fn platform_with(
     platform_configured(pools, clickhouse, redis_port, shadow, hooks, telemetry, |_| {}).await
 }
 
-/// [`platform_with`], with changes to its configuration.
+/// [`platform_with`], with changes to its configuration. It also serves the routes whose Rust handler
+/// is complete while PHP still serves them.
 pub async fn platform_configured(
     pools: &HashMap<String, Connections>,
     clickhouse: Option<&ClickHouse>,
@@ -603,6 +604,7 @@ pub async fn platform_configured(
     config.signing_key = OPENSSL_KEY.to_owned();
     config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     config.executions_dsn = clickhouse.map(ClickHouse::dsn).unwrap_or_default();
+    (config.development, config.ready_routes) = (true, true);
     configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();

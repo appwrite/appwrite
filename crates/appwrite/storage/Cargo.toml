@@ -12,7 +12,6 @@ publish = false
 appwrite-core.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
-crc32fast.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 http.workspace = true

@@ -2496,6 +2496,8 @@ enum Fault {
 /// A broker that takes every message but a function's.
 struct Stuck {
     fault: Fault,
+    /// The only function's message the fault concerns, counted from one. Zero for every one.
+    only: AtomicUsize,
     released: AtomicBool,
     functions: AtomicUsize,
 }
@@ -2508,7 +2510,10 @@ impl appwrite_core::queue::Broker for Stuck {
     ) -> appwrite_core::platform::BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             if queue == "v1-functions" {
-                self.functions.fetch_add(1, SeqCst);
+                let message = self.functions.fetch_add(1, SeqCst) + 1;
+                if ![0, message].contains(&self.only.load(SeqCst)) {
+                    return Ok(());
+                }
                 assert!(self.fault != Fault::Panics, "the broker panicked");
                 if self.fault == Fault::Refused {
                     return Err("refused by the broker".to_owned());
@@ -2557,7 +2562,12 @@ async fn stuck(
         );
         seeded.db.create_document("functions", listener).await.unwrap();
     }
-    let broker = Arc::new(Stuck { fault, released: AtomicBool::new(false), functions: AtomicUsize::new(0) });
+    let broker = Arc::new(Stuck {
+        fault,
+        only: AtomicUsize::new(0),
+        released: AtomicBool::new(false),
+        functions: AtomicUsize::new(0),
+    });
     let sent = support::Arguments::default();
     let redis = support::recording_redis(Default::default(), sent.clone());
     let hooks = Arc::new(StuckEdition(broker.clone()));
@@ -2641,6 +2651,53 @@ async fn a_commit_answers_when_its_events_cannot_be_published() {
         assert_eq!(checks(&telemetry), ["match"], "{test}: checked once");
         assert_eq!(stack.get(&target, &keyed).await.body["status"], "committed", "{test}");
         assert_eq!(stack.get(&format!("{BOOKS}/b1"), &keyed).await.body["title"], "stored", "{test}");
+        remove_databases(test);
+    }
+}
+
+/// A commit whose events could not all be sent logs once how many are missing: those that failed, and
+/// those left when the process ends. One whose events were all sent logs nothing.
+#[test]
+fn a_commit_logs_how_many_of_its_events_were_not_sent() {
+    let log = CommitLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    // With a single subscriber, another test's thread could turn a log line off for this one too.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    for (test, fault, only, missing) in [
+        ("tx-unsent-none", Fault::Waits, 4, None),
+        ("tx-unsent-one", Fault::Refused, 2, Some("unsent=1 sent=2")),
+        ("tx-unsent-rest", Fault::Waits, 2, Some("unsent=2 sent=1")),
+    ] {
+        log.0.lock().unwrap().clear();
+        let runtime = utopia_async::Builder::current_thread().build().unwrap();
+        runtime.block_on(async {
+            let (_state, broker, stack) = stuck(test, fault, 0, Arc::new(MemoryTelemetry::new())).await;
+            broker.only.store(only, SeqCst);
+            let updates = ["b1", "b2", "b1"].map(|id| ("update", Some(id), json!({"title": "stored"})));
+            stage(&stack, "t3", "pending", &[], &updates).await;
+            let key = key(&["documents.read", "documents.write"]);
+            let keyed = [("x-appwrite-key", key.as_str())];
+            let target = format!("{}/t3", TRANSACTIONS[0]);
+            let body = json!({"commit": true});
+            let commit = send_json(&stack.platform, "PATCH", &target, &keyed, Some(&body));
+            let waits = only == 2 && fault == Fault::Waits;
+            match utopia_async::timeout(Duration::from_secs(3), commit).await {
+                Ok(answer) => assert!(!waits && answer.status == 200, "{test}: {}", answer.raw),
+                Err(_) => assert!(waits, "{test}: no answer"),
+            }
+            assert_eq!(broker.functions.load(SeqCst), if waits { 2 } else { 3 }, "{test}");
+        });
+        // What still runs is dropped with the runtime, as at the end of a process.
+        drop(runtime);
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let lines = log.lines().filter(|line| line.contains("a commit's events were not all sent")).collect::<Vec<_>>();
+        assert_eq!(lines.len(), usize::from(missing.is_some()), "{test}: {log}");
+        if let Some(missing) = missing {
+            let expected = format!("project=\"p1\" transaction=\"t3\" {missing}");
+            assert!(lines[0].contains("ERROR") && lines[0].ends_with(&expected), "{test}: {}", lines[0]);
+        }
         remove_databases(test);
     }
 }

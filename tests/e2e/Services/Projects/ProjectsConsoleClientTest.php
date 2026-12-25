@@ -7543,6 +7543,14 @@ final class ProjectsConsoleClientTest extends Scope
         $response = $this->client->call(Client::METHOD_GET, '/projects/' . Id::unique() . "/schedules/$scheduleId", $headers);
         $this->assertSame(401, $response['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $response['body']['type']);
+
+        // Only in the console's context, not in the project's own.
+        $headers = \array_merge($headers, ['x-appwrite-project' => $id, 'x-appwrite-mode' => 'admin']);
+        foreach (["/projects/$id/schedules/$scheduleId", "/projects/$id/schedules"] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $headers);
+            $this->assertSame(401, $response['headers']['status-code'], $path);
+            $this->assertSame('general_access_forbidden', $response['body']['type'], $path);
+        }
     }
 
     public function testScheduleProjectIsolation(): void
