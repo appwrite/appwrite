@@ -5,9 +5,9 @@
 //! connection from that moment, the open ones closed spread over the drain time. [`health`] is
 //! the container's check.
 //!
-//! This is the server's frame: the listener, the upgrade, the `connected` greeting of a guest,
-//! `ping`, the limits on a frame and on silence, and the stop. Sign-in, subscriptions and events
-//! are not in it yet.
+//! So far: the listener, the upgrade, who may open a connection and with which channels, the
+//! `connected` greeting, `ping`, the limits on a frame and on silence, and the stop. Events and
+//! the messages that change a connection's subscriptions or its user are not in it yet.
 
 mod caller;
 mod channels;

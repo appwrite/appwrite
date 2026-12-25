@@ -33,8 +33,6 @@ const ORIGIN_HEADER: &str = "origin";
 /// `general_access_forbidden`'s status.
 const FORBIDDEN: u16 = 401;
 const SERVER_ERROR: u16 = 500;
-/// The close code of a refusal whose code is an HTTP status: this plus the status. A status is
-/// no close code a client may be sent.
 const PROJECT_HEADER: &str = "x-appwrite-project";
 const PROJECT_PARAMETER: &str = "project";
 const CHANNELS_PARAMETER: &str = "channels";
@@ -87,15 +85,12 @@ async fn project(state: &State, id: &str) -> Result<Arc<Project>, Refusal> {
     if id.is_empty() || id == Project::CONSOLE {
         return Ok(state.projects.console());
     }
-    let failed = |error: &dyn std::fmt::Display| {
-        tracing::error!(%error, "realtime open: the project could not be read");
-        Refusal { code: SERVER_ERROR, message: "Error: Server Error".to_owned() }
-    };
-    let platform = state.databases.platform(Arc::new(Authorization::default())).map_err(|error| failed(&error))?;
+    let platform =
+        state.databases.platform(Arc::new(Authorization::default())).map_err(|error| refused(state, &error))?;
     match state.projects.get(&platform, id).await {
         Ok(Some(project)) => Ok(project),
         Ok(None) => Err(Refusal::policy("Missing or unknown project ID")),
-        Err(error) => Err(failed(&error)),
+        Err(error) => Err(refused(state, &error)),
     }
 }
 
@@ -150,7 +145,8 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
             "user": caller.acting().map(|user| AccountModel {
                 user,
                 render: Render::default(),
-                impersonator_user_id: caller.target.as_ref().and(caller.user.as_ref()).map(|actor| actor.id.as_str()),
+                // PHP renders the greeting's account without naming an impersonator.
+                impersonator_user_id: None,
                 extension: &[],
             }),
         }

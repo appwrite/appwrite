@@ -152,7 +152,9 @@ pub(crate) async fn caller(state: &State, request: &Request, project: &Arc<Proje
             if caller.session.as_ref().is_none_or(|session| identity::factors_owed(user, Some(session))) {
                 return Err(Error::new(ErrorType::UserMoreFactorsRequired));
             }
-            identity::standing(&target)?;
+            if target.status == Some(false) {
+                return Err(Error::new(ErrorType::UserBlocked));
+            }
             caller.target = Some(target);
         }
     }
