@@ -71,8 +71,6 @@ impl Sql {
             return Ok(true);
         }
         let schema = self.schema();
-        let sql = schema.create_database(&name).map_err(query_error)?.query;
-        let created = self.execute_statement(&sql, Event::DatabaseCreate).await?;
         if let SqlSchema::PostgreSql(pg) = &schema {
             for extension in ["postgis", "vector", "pg_trgm"] {
                 let sql = pg.create_extension(extension).map_err(query_error)?.query;
@@ -93,7 +91,18 @@ impl Sql {
                 return Err(e);
             }
         }
-        Ok(created)
+        // Last: a schema that exists tells concurrent workers that its extensions and collation do too.
+        let sql = schema.create_database(&name).map_err(query_error)?.query;
+        match self.execute_statement(&sql, Event::DatabaseCreate).await {
+            Err(error) if self.engine == Engine::Postgres => {
+                if self.exists(&name).await? {
+                    Ok(true)
+                } else {
+                    Err(error)
+                }
+            }
+            created => created,
+        }
     }
 
     /// `update()`: renames a database. Postgres renames the schema;
