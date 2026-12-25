@@ -573,6 +573,7 @@ dependencies = [
  "serde",
  "serde_json",
  "utopia-database",
+ "utopia-domains",
  "utopia-emails",
  "utopia-http",
  "utopia-php-std",

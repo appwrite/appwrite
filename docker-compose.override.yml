@@ -759,6 +759,7 @@ services:
         || PathPrefix(`/v1/sites`)
         || PathPrefix(`/v1/avatars`)
         || PathPrefix(`/v1/locale`)
+        || Path(`/v1/project`)
         || PathPrefix(`/v1/project/`)
         || PathPrefix(`/v1/proxy`)
         || PathPrefix(`/v1/reviews`)

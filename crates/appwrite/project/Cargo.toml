@@ -15,6 +15,7 @@ php-std.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 utopia-database.workspace = true
+utopia-domains = { workspace = true, features = ["validators"] }
 utopia-emails = { workspace = true, features = ["service"] }
 utopia-http.workspace = true
 utopia-query.workspace = true
