@@ -475,26 +475,46 @@ impl<'a> ActionContext<'a> {
         crate::console::email::texts(&self.0.state, template_id, locale, true).await
     }
 
+    /// The answer of every route that shows the project, `row` being it as stored. Formats before 1.9.5
+    /// have another shape, which PHP serves.
+    pub fn project_answer(&self, row: &Document) -> Result<serde_json::Map<String, Value>> {
+        let render = self.render();
+        let model = crate::response::project::ProjectModel::new(row, &self.0.state.switches, render);
+        let Value::Object(mut answer) =
+            serde_json::to_value(&model).map_err(|error| crate::Error::internal(error.to_string()))?
+        else {
+            return Err(crate::Error::internal("The project is not an object"));
+        };
+        self.0.state.hooks.project_model(self.0, row, &mut answer);
+        if render.before(2, 3, 0) {
+            answer.insert("devKeys".to_owned(), Value::Array(Vec::new()));
+        }
+
+        Ok(answer)
+    }
+
     pub fn video_codec_enabled(&self, codec: &str) -> bool {
         self.0.state.video_codecs.iter().any(|enabled| enabled == codec)
     }
 
     /// Write `updates` to the request's project. The next request of any process reads them.
-    pub async fn update_project(&mut self, updates: Document) -> Result<()> {
+    /// The stored row after the update, without its platforms, keys and webhooks.
+    pub async fn update_project(&mut self, updates: Document) -> Result<Document> {
         let db = self.platform_db()?;
         let id = self.project().id.clone();
         self.commit();
         let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
         let write = db.skip_filters(Some(skipped.as_slice()), db.update_document("projects", &id, updates));
-        db.authorization().skip(write).await?;
-        self.forget_project(&db).await
+        let project = db.authorization().skip(write).await?;
+        self.forget_project(&db).await?;
+        Ok(project)
     }
 
     /// Work the updates out from the locked row, so concurrent changes to the same attribute are kept.
     pub async fn change_project<T: Send>(
         &mut self,
         change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
-    ) -> Result<T> {
+    ) -> Result<(Document, T)> {
         let db = self.platform_db()?;
         let id = self.project().id.clone();
         self.commit();
@@ -508,8 +528,8 @@ impl<'a> ActionContext<'a> {
                 Ok(changed) => changed,
                 Err(error) => return Ok(Err(error)),
             };
-            db.update_document("projects", &id, updates).await?;
-            Ok(Ok(result))
+            let project = db.update_document("projects", &id, updates).await?;
+            Ok(Ok((project, result)))
         });
         let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
         // A concurrent read can cache the old row before the transaction commits.
