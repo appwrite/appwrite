@@ -284,8 +284,8 @@ export const heRewindDictionary: Record<string, string> = {
     'הרצף הארוך ביותר הביא {count} ימים רצופים של בקשות.',
   'Share on X': 'שיתוף ב-X',
   'Share on LinkedIn': 'שיתוף ב-LinkedIn',
-  'I just got my Appwrite Rewind 2026.':
-    'קיבלתי את ה-Appwrite Rewind 2026 שלי.',
+  'I just got my Appwrite Rewind 2026!':
+    'קיבלתי את ה-Appwrite Rewind 2026 שלי!',
   'Creating share link...': 'יוצר קישור לשיתוף...',
   'Share link copied': 'קישור השיתוף הועתק',
   "Couldn't create your share link. Try again.":

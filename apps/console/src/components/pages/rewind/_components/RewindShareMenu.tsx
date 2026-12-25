@@ -82,7 +82,7 @@ export function RewindShareMenu({
         }
         const href = getPostUrl(network, {
           url: await createShareUrl(card, renderCard),
-          text: t('I just got my Appwrite Rewind 2026.'),
+          text: t('I just got my Appwrite Rewind 2026!'),
         })
         if (tab) tab.location.replace(href)
         else window.open(href, '_blank', 'noopener')

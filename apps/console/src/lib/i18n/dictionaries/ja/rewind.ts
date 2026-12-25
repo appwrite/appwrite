@@ -296,8 +296,8 @@ export const jaRewindDictionary: Record<string, string> = {
     '最長で{count}日連続でリクエストが届きました。',
   'Share on X': 'Xでシェア',
   'Share on LinkedIn': 'LinkedInでシェア',
-  'I just got my Appwrite Rewind 2026.':
-    'Appwrite Rewind 2026を受け取りました。',
+  'I just got my Appwrite Rewind 2026!':
+    'Appwrite Rewind 2026を受け取りました！',
   'Creating share link...': '共有リンクを作成しています...',
   'Share link copied': '共有リンクをコピーしました',
   "Couldn't create your share link. Try again.":
