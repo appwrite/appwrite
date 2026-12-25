@@ -257,3 +257,25 @@ async fn racing_uploads_keep_the_photo_in_use() {
     assert!(files.iter().any(|path| path.ends_with(&photo_id)), "{photo_id}: {files:?}");
     clean("race");
 }
+
+/// Initials and the placeholder come in the format and size asked for, as a photo does.
+#[utopia_async::test]
+async fn a_drawn_photo_is_sent_as_asked_for() {
+    /// `render::SURFACE`, which both are drawn on.
+    const SURFACE: [u8; 3] = [0x4F; 3];
+    let served = serving("drawn").await;
+    // `eve` has no name, so no initials either.
+    for (target, caller) in
+        [("/photo?name=Ada+Byron", ADA), ("/photo?userId=current()", EVE), ("/teams/crew/photo?", ADA)]
+    {
+        for (output, mime_type) in [("jpg", "image/jpeg"), ("webp", "image/webp")] {
+            let answer = served.get(&format!("{target}&width=60&height=40&output={output}"), &[caller]).await;
+            let (status, sent, size, _) = answer.image();
+            assert_eq!((status, sent, size), (200, mime_type, (60, 40)), "{target}");
+            assert_eq!(utopia_storage::mime::detect(&answer.bytes), mime_type, "{target}");
+            let corner = image::load_from_memory(&answer.bytes).unwrap().to_rgb8().get_pixel(0, 0).0;
+            assert!(corner.iter().zip(SURFACE).all(|(a, b)| a.abs_diff(b) <= 3), "{target}: {corner:?}");
+        }
+    }
+    clean("drawn");
+}
