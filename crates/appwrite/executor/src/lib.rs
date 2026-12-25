@@ -75,8 +75,8 @@ pub struct ExecutionResponse {
     pub headers: Map<String, Value>,
     pub logs: String,
     pub errors: String,
-    /// The `body` part: the function's response body, as text.
-    pub body: String,
+    /// The `body` part: the function's response body, byte for byte.
+    pub body: Vec<u8>,
 }
 
 impl std::fmt::Debug for ExecutionResponse {
@@ -187,33 +187,35 @@ impl Executor {
         let status = response.status().as_u16();
         let resp_ct = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
         let resp_bytes = response.into_body();
-        let resp_text = String::from_utf8_lossy(&resp_bytes);
+        let resp_text = || String::from_utf8_lossy(&resp_bytes);
+        let mut body = None;
 
         let mime = resp_ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
         let parsed: HashMap<String, Value> = match mime.as_str() {
             "multipart/form-data" => {
                 let boundary = extract_boundary(&resp_ct).unwrap_or_default();
-                let parts = parse_multipart(&boundary, &resp_bytes);
+                let mut parts = parse_multipart(&boundary, &resp_bytes);
+                body = parts.remove("body");
                 parts.into_iter().map(|(k, v)| (k, Value::String(String::from_utf8_lossy(&v).into_owned()))).collect()
             }
             "application/json" => {
                 let value: Value = serde_json::from_slice(&resp_bytes).map_err(|_| ExecutorError::Http {
                     status,
-                    message: format!("Failed to parse response: {resp_text}"),
+                    message: format!("Failed to parse response: {}", resp_text()),
                 })?;
                 match value {
                     Value::Object(map) => map.into_iter().collect(),
                     _ => {
                         return Err(ExecutorError::Http {
                             status,
-                            message: format!("Failed to parse response: {resp_text}"),
+                            message: format!("Failed to parse response: {}", resp_text()),
                         });
                     }
                 }
             }
             _ => {
                 if status >= 400 {
-                    return Err(ExecutorError::Http { status, message: resp_text.into_owned() });
+                    return Err(ExecutorError::Http { status, message: resp_text().into_owned() });
                 }
                 HashMap::new()
             }
@@ -224,7 +226,7 @@ impl Executor {
                 .get("message")
                 .and_then(Value::as_str)
                 .map(str::to_owned)
-                .unwrap_or_else(|| resp_text.into_owned());
+                .unwrap_or_else(|| resp_text().into_owned());
             return Err(ExecutorError::Http { status, message });
         }
 
@@ -240,7 +242,8 @@ impl Executor {
         let logs = parsed.get("logs").and_then(Value::as_str).unwrap_or("").to_owned();
         let errors = parsed.get("errors").and_then(Value::as_str).unwrap_or("").to_owned();
 
-        let body = parsed.get("body").and_then(Value::as_str).unwrap_or("").to_owned();
+        let body =
+            body.unwrap_or_else(|| parsed.get("body").and_then(Value::as_str).unwrap_or_default().as_bytes().to_vec());
 
         Ok(ExecutionResponse { status_code, headers, logs, errors, body })
     }
@@ -528,7 +531,7 @@ mod tests {
 
         assert_eq!(res.status_code, 201);
         assert_eq!(res.logs, "hello log");
-        assert_eq!(res.body, "  hello ê\r\n");
+        assert_eq!(res.body, "  hello ê\r\n".as_bytes());
         assert_eq!(res.headers.get("content-type").and_then(Value::as_str), Some("application/json"));
 
         let raw_req = captured.lock().unwrap().clone();

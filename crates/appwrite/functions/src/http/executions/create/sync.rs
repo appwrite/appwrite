@@ -9,6 +9,7 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::{Error, ErrorType, Result};
 use appwrite_executor::{ExecutionRequest, Executor, ExecutorError};
 use appwrite_runtimes::specification;
+use php_std::json::ErrorCode;
 use serde_json::{Map, Value, json};
 use utopia_database::{Document, datetime};
 use utopia_http::{Response, StatusCode};
@@ -197,6 +198,7 @@ pub(super) async fn run(
     let mut execution = job["execution"].take();
     execution["duration"] = json!(duration);
     let mut reply = Map::new();
+    let mut body = Vec::new();
     let mut timeout = false;
     match result {
         Ok(answer) => {
@@ -207,7 +209,7 @@ pub(super) async fn run(
             execution["logs"] = json!(truncate("Logs", &answer.logs));
             execution["errors"] = json!(truncate("Errors", &answer.errors));
             reply = answer.headers;
-            execution["responseBody"] = json!(answer.body);
+            body = answer.body;
         }
         Err(error) => {
             timeout = matches!(error, ExecutorError::Timeout(_));
@@ -222,7 +224,9 @@ pub(super) async fn run(
         }
     }
     // ExecutionCompleted carries the execution as it stands before the body and headers below.
-    let body = execution.as_object_mut().and_then(|e| e.remove("responseBody")).unwrap_or_else(|| json!(""));
+    if let Some(execution) = execution.as_object_mut() {
+        execution.remove("responseBody");
+    }
     execution["$updatedAt"] = json!(datetime::now());
     let project = job["project"].take();
     let completed = ExecutionCompleted { project, execution, memory: spec.memory, cpus: spec.cpus };
@@ -231,15 +235,24 @@ pub(super) async fn run(
         return Err(Error::new(ErrorType::FunctionSynchronousTimeout));
     }
 
+    retain_executions(context, function).await;
+
+    // The function has run and is recorded: output JSON cannot carry fails the answer only.
+    let body = String::from_utf8(body).map_err(|_| {
+        Error::with_code(
+            ErrorType::GeneralUnknown,
+            format!("Failed to parse response: {}", ErrorCode::Utf8.message()),
+            400,
+        )
+    })?;
     reply.insert("x-appwrite-execution-id".into(), json!(id));
     let mut execution = completed.execution;
-    execution["responseBody"] = body;
+    execution["responseBody"] = json!(body);
     execution["responseHeaders"] = Value::Array(name_values(&reply, None));
     let utopia_database::Value::Array(fields) = utopia_database::Value::from_json(&execution) else {
         return Err(Error::internal("Invalid execution document"));
     };
     let document = Document::new(fields)?;
-    retain_executions(context, function).await;
     let mut response = model::render_one(context.render(), &EXECUTION, &document, &[])?;
     response.set_status(StatusCode::CREATED);
     Ok(response)
