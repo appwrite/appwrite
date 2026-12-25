@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\MockPhone;
 
 use Appwrite\Auth\Validator\Phone;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event as QueueEvent;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -59,6 +60,7 @@ class Update extends Action
             ->inject('project')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -70,6 +72,7 @@ class Update extends Action
         Document $project,
         Database $dbForPlatform,
         Authorization $authorization,
+        AuditContext $auditContext,
     ) {
         $number = Phone::normalize($number);
         $mockNumber = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $number, $otp): array {
@@ -107,6 +110,8 @@ class Update extends Action
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents->setParam('number', $number);
+        // Old response formats leave out the number the label names
+        $auditContext->resource = 'project.mock-phone/' . $number;
 
         $response
             ->setStatusCode(Response::STATUS_CODE_OK)

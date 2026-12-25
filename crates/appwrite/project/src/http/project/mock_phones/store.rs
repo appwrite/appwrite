@@ -51,6 +51,7 @@ pub(super) async fn change<T: Send>(
     };
     let (_, result) = ctx.change_project(updates).await?;
     ctx.event_param("number", phone);
+    ctx.events().audit_resource = Some(format!("project.mock-phone/{phone}"));
 
     Ok(result)
 }

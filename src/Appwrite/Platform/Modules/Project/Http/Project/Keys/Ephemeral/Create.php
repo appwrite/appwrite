@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Project\Http\Project\Keys\Ephemeral;
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event as QueueEvent;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -73,6 +74,7 @@ class Create extends Base
             ->inject('project')
             ->inject('apiKey')
             ->inject('request')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -84,6 +86,7 @@ class Create extends Base
         Document $project,
         ?Key $apiKey,
         Request $request,
+        AuditContext $auditContext,
     ) {
         $now = new \DateTime();
         $expire = $now->add(new \DateInterval('PT' . $duration . 'S'))->format('Y-m-d\TH:i:s.u\Z');
@@ -124,6 +127,8 @@ class Create extends Base
         ]);
 
         $queueForEvents->setParam('keyId', $key->getId());
+        // Old response formats leave out the ID the label names
+        $auditContext->resource = 'project.key/' . $key->getId();
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)

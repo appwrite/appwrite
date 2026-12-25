@@ -34,6 +34,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
 
     let id = unique_id();
     ctx.event_param("keyId", id.as_str());
+    ctx.events().audit_resource = Some(format!("project.key/{id}"));
     let secret = ctx.ephemeral_project_key(&scopes, duration);
     let key = EphemeralKey::new(id, &ctx.project().id, scopes, expire, secret, ctx.render());
 
