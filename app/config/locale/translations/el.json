@@ -26,7 +26,7 @@
     "emails.invitation.body": "Αυτό το email στάλθηκε επειδή ο/η {{owner}} θέλει να σας προσκαλέσει να γίνετε μέλος της ομάδας {{team}} του {{project}}.",
     "emails.invitation.footer": "Εάν δεν ενδιαφέρεστε, μπορείτε να αγνοήσετε αυτό το μήνυμα.",
     "emails.invitation.thanks": "Ευχαριστούμε,",
-    "emails.invitation.buttonText": "Αποδεχόμενος την πρόσκληση στην {{team}}",
+    "emails.invitation.buttonText": "Αποδοχή πρόσκλησης στην ομάδα {{team}}",
     "emails.invitation.signature": "Η ομάδα του {{project}}",
     "locale.country.unknown": "Άγνωστο",
     "countries.af": "Αφγανιστάν",
