@@ -265,7 +265,8 @@ jobs:
           fi
 
       # PHPStan and Pint check a file's content (and PHPStan its dependencies') before they reuse a
-      # result. Rector tracks only a file's parents, interfaces and traits, so main runs it uncached.
+      # result. Rector tracks only a file's parents, interfaces and traits, so
+      # it reuses results only for a pull request that changes no PHP.
       - name: Restore the check caches
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -298,7 +299,7 @@ jobs:
 
           - name: Run Rector
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-            run: composer refactor:check -- ${{ github.event_name != 'pull_request' && '--clear-cache' || '' }}
+            run: composer refactor:check -- ${{ (github.event_name != 'pull_request' || steps.caches.outputs.scope == 'pr') && '--clear-cache' || '' }}
 
           - name: Run PHPStan
             if: ${{ !cancelled() && steps.install.outcome == 'success' }}
