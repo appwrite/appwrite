@@ -13,6 +13,7 @@ import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
 import { ProductHuntPromoBanner } from '@/components/global/shared/ProductHuntPromoBanner'
 import { Mcp1LaunchBanner } from '@/components/global/shared/Mcp1LaunchBanner'
+import { RewindPromoBanner } from '@/components/global/shared/RewindPromoBanner'
 import { StartPromoBanner } from '@/components/global/shared/StartPromoBanner'
 import { NetworkOfflineCurtain } from '@/components/global/shared/NetworkOfflineCurtain'
 import { SkipToContent } from './SkipToContent'
@@ -223,7 +224,10 @@ export function ConsoleLayout({
   return (
     <div
       ref={containerRef}
-      className={cn('flex h-full flex-col bg-background', layoutContainerClass)}
+      className={cn(
+        'group/console flex h-full flex-col bg-background',
+        layoutContainerClass,
+      )}
     >
       {/* Sticky header section - takes space in flex layout */}
       {/* z-[110]: above PausedProjectCurtain (z-100) so alerts / exit impersonation stay reachable */}
@@ -244,26 +248,37 @@ export function ConsoleLayout({
               <NativeAppBarLazy />
             </Suspense>
           ) : null}
-          {isOperator ? (
-            <Suspense fallback={null}>
-              <CloudStatusBannerLazy />
-            </Suspense>
-          ) : null}
-          <ConsoleImpersonationBanner />
-          {isAuthenticated ? (
-            <Suspense fallback={null}>
-              <ZeroBannerLazy />
-            </Suspense>
-          ) : null}
-          {!hideHeader ? <ProductHuntPromoBanner /> : null}
-          {!hideHeader ? <Mcp1LaunchBanner /> : null}
-          {!hideHeader ? <StartPromoBanner /> : null}
-          {isAuthenticated && !hideHeader ? (
-            <Suspense fallback={null}>
-              <RoadmapFeedbackBannerLazy />
-            </Suspense>
-          ) : null}
-          {headerBanner}
+          <div className="shrink-0">
+            {isOperator ? (
+              <Suspense fallback={null}>
+                <CloudStatusBannerLazy />
+              </Suspense>
+            ) : null}
+            <ConsoleImpersonationBanner />
+            {isAuthenticated ? (
+              <Suspense fallback={null}>
+                <ZeroBannerLazy />
+              </Suspense>
+            ) : null}
+            {headerBanner}
+            {/* Promos never share the screen with another strip. Only the
+                first one shows, and none does while an alert is up, here or in
+                the page. A strip that is not showing renders no element.
+                Rewind turns into a floating card when it loses its place. */}
+            {!hideHeader ? (
+              <div className="[&>*+*]:hidden [*+&]:hidden group-has-[main_[data-header-alert]]/console:hidden">
+                <RewindPromoBanner />
+                <ProductHuntPromoBanner />
+                <Mcp1LaunchBanner />
+                <StartPromoBanner />
+                {isAuthenticated ? (
+                  <Suspense fallback={null}>
+                    <RoadmapFeedbackBannerLazy />
+                  </Suspense>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           {showAppHeader ? (
             <ConsoleHeader
               onMenuClick={sidebar?.onMenuClick ?? leftSidebar?.onMenuClick}

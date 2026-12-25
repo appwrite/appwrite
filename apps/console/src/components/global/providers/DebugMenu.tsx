@@ -119,6 +119,7 @@ import { DebugMenuPrefsPanel } from '@/components/global/providers/DebugMenuPref
 import { DebugMenuConsoleBannersPanel } from '@/components/global/providers/DebugMenuConsoleBannersPanel'
 import { DebugMenuInitEventPanel } from '@/components/global/providers/DebugMenuInitEventPanel'
 import { DebugMenuInitDayPanel } from '@/components/global/providers/DebugMenuInitDayPanel'
+import { DebugMenuRewindPanel } from '@/components/global/providers/DebugMenuRewindPanel'
 import { DebugMenuInitTicketPanel } from '@/components/global/providers/DebugMenuInitTicketPanel'
 import { DebugMenuSeedResourcesPanel } from '@/components/global/providers/DebugMenuSeedResourcesPanel'
 import { DebugMenuTerminalPanel } from '@/components/global/providers/DebugMenuTerminalPanel'
@@ -229,6 +230,7 @@ interface MenuItem {
     | 'initEventMock'
     | 'initDayMock'
     | 'initTicketMock'
+    | 'rewindRig'
     | 'seedResources'
     | 'terminalSettings'
     | 'recentResources'
@@ -702,6 +704,7 @@ function isDebugPanelSubmenuVariant(
     variant === 'initEventMock' ||
     variant === 'initDayMock' ||
     variant === 'initTicketMock' ||
+    variant === 'rewindRig' ||
     variant === 'seedResources' ||
     variant === 'terminalSettings' ||
     variant === 'recentResources' ||
@@ -829,6 +832,7 @@ function menuItemHasSubmenu(item: MenuItem): boolean {
     item.submenuVariant === 'initEventMock' ||
     item.submenuVariant === 'initDayMock' ||
     item.submenuVariant === 'initTicketMock' ||
+    item.submenuVariant === 'rewindRig' ||
     item.submenuVariant === 'seedResources' ||
     item.submenuVariant === 'terminalSettings' ||
     item.submenuVariant === 'recentResources' ||
@@ -1774,6 +1778,13 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <Split className="h-3 w-3" />,
             submenuVariant: 'abTests',
           },
+          {
+            label: 'Rewind',
+            description:
+              'Play Rewind 2026 with your account, or rig every slide.',
+            icon: <History className="h-3 w-3" />,
+            submenuVariant: 'rewindRig',
+          },
           ...(features.init
             ? [
                 {
@@ -2501,6 +2512,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               : currentSubmenu?.submenuVariant === 'targetPicker'
                 ? 'w-[min(92vw,520px)]'
                 : currentSubmenu?.submenuVariant === 'onboarding' ||
+                    currentSubmenu?.submenuVariant === 'rewindRig' ||
                     currentSubmenu?.submenuVariant === 'abTests'
                   ? 'w-[min(92vw,440px)]'
                   : 'w-80',
@@ -2631,6 +2643,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 <DebugMenuInitDayPanel />
               ) : currentSubmenu.submenuVariant === 'initTicketMock' ? (
                 <DebugMenuInitTicketPanel />
+              ) : currentSubmenu.submenuVariant === 'rewindRig' ? (
+                <DebugMenuRewindPanel />
               ) : currentSubmenu.submenuVariant === 'terminalSettings' ? (
                 <DebugMenuTerminalPanel />
               ) : currentSubmenu.submenuVariant === 'recentResources' ? (

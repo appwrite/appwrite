@@ -1,0 +1,25 @@
+rules:
+  - id: rust.appwrite.tls-verification-off
+    message: >
+      TLS certificate verification is turned off for an outgoing client
+      (with_ssl_verification(false), http_client_with_tls(true)). Anyone on
+      the path can then read and change the exchange. Keep verification on,
+      trust a private CA with Client::with_custom_ca, or pass the setting a
+      project owner configured (a webhook's security flag, a self-signed
+      VCS host) as a value, not a literal.
+    languages: [rust]
+    severity: ERROR
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+        - "**/apps/**"
+    patterns:
+      - pattern-either:
+          - pattern: $CLIENT.with_ssl_verification(false)
+          - pattern: $CONFIG.set_ssl_verification(false)
+          - pattern: http_client_with_tls(true)
+          - pattern: $MODULE::http_client_with_tls(true)
+      - pattern-not-inside: mod tests { ... }

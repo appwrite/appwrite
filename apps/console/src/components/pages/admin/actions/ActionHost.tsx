@@ -15,6 +15,7 @@ import {
 import { MemberAction, MemberRolesAction } from './MemberActions'
 import { NotificationAction } from './NotificationAction'
 import { AggregateAction, CacheAction, RoleAction, StaffAction } from './PlatformActions'
+import { RuleAction } from './RuleAction'
 import { ThreatAction } from './ThreatAction'
 
 /**
@@ -96,6 +97,8 @@ export function AdminActionHost() {
         return <AccountAction {...props} action={search.action} />
       case 'verification':
         return <VerificationAction {...props} />
+      case 'rule':
+        return <RuleAction search={search} onClose={closeAction} />
       default:
         return null
     }

@@ -28,6 +28,8 @@ export interface RuntimeConfig {
   browserApi: string
   /** Override for the profile's browserAlerts feature ('' = profile default). */
   browserAlerts: string
+  /** Pop-up banners; `false` hides them ('' = shown). */
+  popupBanners: string
   /** Override for the profile's blogDrafts feature ('' = profile default). */
   blogDrafts: string
   /** Default screenshot mode when the browser has no saved preference. */
@@ -128,6 +130,7 @@ export function readRuntimeConfigFromEnv(env: EnvRecord): RuntimeConfig {
     cookieBanner: read('VITE_CONSOLE_COOKIE_BANNER'),
     browserApi: read('VITE_CONSOLE_BROWSER_API'),
     browserAlerts: read('VITE_CONSOLE_BROWSER_ALERTS'),
+    popupBanners: read('VITE_CONSOLE_POPUP_BANNERS'),
     blogDrafts: read('VITE_CONSOLE_BLOG_DRAFTS'),
     screenshotMode: read('VITE_CONSOLE_SCREENSHOT_MODE'),
     databasePitrRestore: read('VITE_CONSOLE_DATABASE_PITR_RESTORE'),

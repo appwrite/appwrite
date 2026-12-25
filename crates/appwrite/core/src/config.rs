@@ -544,32 +544,37 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
 
 /// A product's databases as `app/init/registers.php` reads them: the named ones, else the one of
 /// its own `_APP_DB_*` settings, whose credentials and schema default to the main database's.
-fn product(name: &'static str, suffix: &str, engine: &str) -> ProductDatabases {
-    let own = |setting: &str, default: &str| env_or(&format!("_APP_DB_{setting}_{suffix}"), default).into_owned();
-    let shared = |setting: &str| match own(setting, "") {
-        value if value.is_empty() || value == "0" => env_or(&format!("_APP_DB_{setting}"), "").into_owned(),
-        value => value,
+/// `var(name)` is each variable, as [`env`] reads it.
+fn product(name: &'static str, suffix: &str, engine: &str, var: impl Fn(&str) -> Option<String>) -> ProductDatabases {
+    let own = |setting: &str, default: &str| {
+        var(&format!("_APP_DB_{setting}_{suffix}")).unwrap_or_else(|| default.to_owned())
     };
-    let databases = match env(&format!("_APP_CONNECTIONS_DATABASE_{suffix}")) {
+    let shared = |setting: &str| {
+        var(&format!("_APP_DB_{setting}_{suffix}")).or_else(|| var(&format!("_APP_DB_{setting}"))).unwrap_or_default()
+    };
+    let port = var(&format!("_APP_DB_PORT_{suffix}")).and_then(|port| port.trim().parse::<i64>().ok());
+    let databases = match var(&format!("_APP_CONNECTIONS_DATABASE_{suffix}")) {
         Some(connections) => named_databases(&connections),
         None => vec![DatabaseDsn {
             name: "db_main".to_owned(),
             scheme: own("ADAPTER", engine),
             host: own("HOST", engine),
-            port: env_int(&format!("_APP_DB_PORT_{suffix}"), default_port(engine).into()) as u16,
+            port: port.unwrap_or_else(|| default_port(engine).into()) as u16,
             user: shared("USER"),
             password: shared("PASS"),
             database: shared("SCHEMA"),
         }],
     };
-    let setting = |name: &str| env(&format!("_APP_DATABASE_{suffix}_{name}"));
+    let setting = |name: &str| var(&format!("_APP_DATABASE_{suffix}_{name}"));
     ProductDatabases {
         name,
         databases,
         shared_tables: list(setting("SHARED_TABLES")),
         keys: list(setting("KEYS")),
-        preferred: setting("OVERRIDE").unwrap_or_default().to_string(),
-        scheme: own("HOST", engine),
+        preferred: setting("OVERRIDE").unwrap_or_default(),
+        // `Pool::dsn()`: the engine, which a new database's DSN starts with. Not the host: a
+        // server under a name of its own is still that engine.
+        scheme: own("ADAPTER", engine),
     }
 }
 
@@ -665,8 +670,8 @@ impl Config {
             databases,
             shared_tables: list(env("_APP_DATABASE_SHARED_TABLES")),
             product_databases: vec![
-                product("documentsdb", "DOCUMENTSDB", "mongodb"),
-                product("vectorsdb", "VECTORSDB", "postgresql"),
+                product("documentsdb", "DOCUMENTSDB", "mongodb", env),
+                product("vectorsdb", "VECTORSDB", "postgresql", env),
             ],
             redis: RedisServers::new(
                 RedisDsn {
@@ -1080,6 +1085,30 @@ mod tests {
         let info = url.into_connection_info().unwrap();
         let redis = info.redis_settings();
         (redis.username().map(str::to_owned), redis.password().map(str::to_owned))
+    }
+
+    /// A new database's DSN starts with the product's engine, whatever its server is called.
+    #[test]
+    fn product_scheme_is_the_engine() {
+        let product_of = |vars: &[(&str, &str)]| {
+            let vars: HashMap<String, String> =
+                vars.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+            product("documentsdb", "DOCUMENTSDB", "mongodb", |name| utopia_system::env_value(vars.get(name).cloned()))
+        };
+
+        let default = product_of(&[]);
+        assert_eq!((default.scheme.as_str(), default.databases[0].host.as_str()), ("mongodb", "mongodb"));
+
+        let hosted = product_of(&[("_APP_DB_HOST_DOCUMENTSDB", "documents.internal")]);
+        assert_eq!(hosted.scheme, "mongodb");
+        assert_eq!(hosted.databases[0].scheme, "mongodb");
+        assert_eq!(hosted.databases[0].host, "documents.internal");
+
+        let other = product_of(&[
+            ("_APP_DB_HOST_DOCUMENTSDB", "documents.internal"),
+            ("_APP_DB_ADAPTER_DOCUMENTSDB", "postgresql"),
+        ]);
+        assert_eq!(other.scheme, "postgresql");
     }
 
     fn main_dsn() -> DatabaseDsn {

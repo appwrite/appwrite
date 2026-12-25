@@ -349,12 +349,12 @@ services:
       # Marks requests routed through Rust, including those Rust forwards to PHP.
       - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
       - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
-      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_http.priority=1000
       - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
       - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
-      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`)) && (PathPrefix(`/v1/account`) || PathPrefix(`/v1/users`) || PathPrefix(`/v1/teams`) || PathPrefix(`/v1/databases`) || PathPrefix(`/v1/tablesdb`) || PathPrefix(`/v1/messaging`) || PathPrefix(`/v1/functions`) || PathPrefix(`/v1/sites`) || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_https.priority=1000
       - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
@@ -461,6 +461,13 @@ services:
       - _APP_STORAGE_CACHE_PERCENT
       - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
       - _APP_AUTOGRAVITY_HOST
+      # What avatars fetch: the browser that takes screenshots, the resolvers that check a URL's
+      # host, and the contact in the favicon client's user agent.
+      - _APP_BROWSER_HOST
+      - _APP_DNS
+      - _APP_DNS_EXTERNAL
+      - _APP_EMAIL_SECURITY
+      - _APP_SYSTEM_SECURITY_EMAIL_ADDRESS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
       - _APP_DOMAIN_SITES

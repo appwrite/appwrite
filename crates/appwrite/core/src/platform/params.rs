@@ -451,6 +451,13 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.plan(self.0)
     }
 
+    /// The permissions of a function, a site or a variable of either in the request's project
+    /// ([`super::Hooks::compute_permissions`]).
+    pub fn compute_permissions(&self) -> Vec<String> {
+        let project = self.project();
+        self.0.state.hooks.compute_permissions(project.team_id.as_deref().unwrap_or_default(), &project.id)
+    }
+
     pub fn organization_scopes(&self) -> Option<&[crate::console::Scope]> {
         self.0.state.organization_scopes.as_deref()
     }
@@ -554,15 +561,11 @@ impl<'a> ActionContext<'a> {
         self.0.state.avatars.font.clone()
     }
 
-    pub fn generated_avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
-        self.0.response_headers.push(("cache-control", "private, max-age=3888000".to_owned()));
-        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
-    }
-
-    pub fn avatar_png(&mut self, data: Vec<u8>) -> super::Reply {
+    /// An image, kept by clients as `cache_control` says.
+    pub fn image(&mut self, mime_type: &str, data: impl Into<bytes::Bytes>, cache_control: &str) -> super::Reply {
         // PHP appends this after the cache hook's miss headers.
-        self.0.response_headers.push(("cache-control", "private, max-age=2592000".to_owned()));
-        super::Reply::with_body(utopia_http::StatusCode::OK, "image/png", data)
+        self.0.response_headers.push(("cache-control", cache_control.to_owned()));
+        super::Reply::with_body(utopia_http::StatusCode::OK, mime_type, data)
     }
 
     pub fn console_variables(&self) -> Option<&crate::console::variables::Settings> {
@@ -1056,6 +1059,7 @@ pub struct Param<K> {
     pub name: &'static str,
     pub input: K,
     pub description: &'static str,
+    pub example: Option<&'static str>,
 }
 
 impl<K: Input> Param<K> {
@@ -1069,6 +1073,9 @@ impl<K: Parameter> Param<K> {
         let mut value = self.input.metadata();
         value["name"] = self.name.into();
         value["description"] = self.input.description(self.description).into();
+        if let Some(example) = self.example {
+            value["example"] = example.into();
+        }
         value
     }
 }
@@ -1076,7 +1083,15 @@ impl<K: Parameter> Param<K> {
 #[macro_export]
 macro_rules! param {
     ($name:literal, $input:expr, $description:literal) => {
-        $crate::platform::params::Param { name: $name, input: $input, description: $description }
+        $crate::platform::params::Param { name: $name, input: $input, description: $description, example: None }
+    };
+    ($name:literal, $input:expr, $description:literal, example: $example:literal) => {
+        $crate::platform::params::Param {
+            name: $name,
+            input: $input,
+            description: $description,
+            example: Some($example),
+        }
     };
 }
 
@@ -1091,7 +1106,7 @@ macro_rules! param {
 /// params! { Params {
 ///     team_id: param!("teamId", Uid, "Team ID."),
 ///     queries: param!("queries", QueryList(&collections::MEMBERSHIPS, "Memberships"), "Filters."),
-///     search: param!("search", Text(256, ""), "Search term."),
+///     search: param!("search", Text(256, ""), "Search term.", example: "admins"),
 ///     total: param!("total", Bool(true), "Count results."),
 /// } }
 /// async fn action(_: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -1109,6 +1124,7 @@ macro_rules! param {
 /// let spec = ROUTE.spec().unwrap();
 /// assert_eq!(spec["params"][0]["name"], "teamId");
 /// assert_eq!(spec["params"][2]["max"], 256);
+/// assert_eq!(spec["params"][2]["example"], "admins");
 /// assert_eq!(spec["params"][3]["default"], true);
 /// assert_eq!(spec["responses"][0]["model"], "membershipList");
 /// ```
@@ -1127,17 +1143,17 @@ macro_rules! params {
             const FIELDS: &'static [$crate::platform::params::Field] = &[$(|| $param.metadata(),)*];
         }
     };
-    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal)),* $(,)? }) => {
+    ($params:ident { $($field:ident: param!($name:literal, $kind:ident $(($($arg:expr),*))?, $doc:literal $(, example: $example:literal)?)),* $(,)? }) => {
         pub struct $params {
             $(pub $field: <$kind as $crate::platform::params::Input>::Output,)*
         }
         impl $params {
             pub fn read(context: &mut $crate::platform::Context) -> $crate::Result<Self> {
                 let _ = context;
-                Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc).read(context)?,)* })
+                Ok(Self { $($field: $crate::param!($name, $kind $(($($arg),*))?, $doc $(, example: $example)?).read(context)?,)* })
             }
             pub const FIELDS: &'static [$crate::platform::params::Field] = &[
-                $(|| $crate::param!($name, $kind $(($($arg),*))?, $doc).metadata(),)*
+                $(|| $crate::param!($name, $kind $(($($arg),*))?, $doc $(, example: $example)?).metadata(),)*
             ];
         }
     };
@@ -1269,6 +1285,7 @@ impl Route {
                     "limit": limit.limit,
                     "seconds": limit.seconds,
                     "failures": limit.failures,
+                    "successes": limit.successes,
                     "everyone": limit.everyone,
                 })
             })

@@ -50,18 +50,15 @@ const CACHE_PARAMS: &[&str] = &[
     "project",
 ];
 
-/// `storage-outputs-auto`, in preference order.
-const OUTPUTS_AUTO: &[(&str, &str)] = &[("avif", "image/avif"), ("webp", "image/webp")];
-
 /// `storage-outputs`.
-const OUTPUTS: &[(&str, OutputFormat, &str)] = &[
-    ("jpg", OutputFormat::Jpeg, "image/jpeg"),
-    ("jpeg", OutputFormat::Jpeg, "image/jpeg"),
-    ("png", OutputFormat::Png, "image/png"),
-    ("webp", OutputFormat::Webp, "image/webp"),
-    ("heic", OutputFormat::Heic, "image/heic"),
-    ("avif", OutputFormat::Avif, "image/avif"),
-    ("gif", OutputFormat::Gif, "image/gif"),
+const OUTPUTS: &[(&str, OutputFormat)] = &[
+    ("jpg", OutputFormat::Jpeg),
+    ("jpeg", OutputFormat::Jpeg),
+    ("png", OutputFormat::Png),
+    ("webp", OutputFormat::Webp),
+    ("heic", OutputFormat::Heic),
+    ("avif", OutputFormat::Avif),
+    ("gif", OutputFormat::Gif),
 ];
 
 /// `storage-inputs`: the types previewed from the file itself.
@@ -158,7 +155,7 @@ pub const ROUTE: Route = appwrite_core::route!(
         // The action keeps its cache itself (see `response_cache`); `cache.negotiate` still
         // resolves `output=auto` (`Context::negotiated_params`).
         contract: Some(&SDK),
-        cache_negotiate: &[("output", OUTPUTS_AUTO)],
+        cache_negotiate: &[("output", response_cache::NEGOTIATED)],
         ..LABELS
     },
     action: action,
@@ -221,7 +218,7 @@ impl PreviewRequest {
         )?);
         let rotation = int(context, "rotation", 0, &Range::new(-360, 360))?;
         let background = context.optional_str("background", "", &HexColor)?.unwrap_or_default();
-        let outputs: Vec<&str> = OUTPUTS.iter().map(|(name, _, _)| *name).chain(["auto"]).collect();
+        let outputs: Vec<&str> = OUTPUTS.iter().map(|(name, _)| *name).chain(["auto"]).collect();
         let output = context.optional_str("output", "", &WhiteList::strict(&outputs))?.unwrap_or_default();
         // Read by the `resourceToken` resource; validated as declared.
         context.optional_str("token", "", &Text::new(512))?;
@@ -282,23 +279,23 @@ fn resolve_output(
     if name.is_empty() {
         let mut ext = extension(source_path);
         // An extension that is not an output, and none at all, fall back to `jpg`.
-        if !ext.is_empty() && !OUTPUTS.iter().any(|(candidate, _, _)| *candidate == ext) {
+        if !ext.is_empty() && !OUTPUTS.iter().any(|(candidate, _)| *candidate == ext) {
             ext = "jpg".to_owned();
         }
         name = if ext.is_empty() {
-            OUTPUTS.iter().find(|(_, _, mime)| *mime == source_mime).map_or("jpg", |(n, _, _)| *n).to_owned()
+            OUTPUTS.iter().find(|(_, format)| format.mime_type() == source_mime).map_or("jpg", |(n, _)| *n).to_owned()
         } else {
             ext
         };
     }
 
-    let (_, format, mime) = OUTPUTS
+    let (_, format) = OUTPUTS
         .iter()
-        .find(|(candidate, _, _)| *candidate == name)
+        .find(|(candidate, _)| *candidate == name)
         .copied()
         .ok_or_else(|| Error::new(ErrorType::StorageFileTypeUnsupported))?;
 
-    Ok(OutputSpec { format, mime, negotiated: is_negotiated })
+    Ok(OutputSpec { format, mime: format.mime_type(), negotiated: is_negotiated })
 }
 
 /// The action, noting in `load` whether the cache entry was a hit or a miss.
@@ -310,7 +307,7 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
     let key = response_cache::identifier(
         context.request.uri(),
         &response_cache::keyed(context.request.params(), &negotiated),
-        CACHE_PARAMS,
+        Some(CACHE_PARAMS),
         context.request.header_or_empty("x-appwrite-project"),
     );
     let store = Store::of(&context.state.config.storage_cache, &context.project.id, &key)?;
@@ -390,7 +387,7 @@ async fn load_source(
         })?;
         return Ok(Bytes::from(bytes));
     }
-    let device = crate::device::files(&context.project.id).map_err(contents::storage_error)?;
+    let device = crate::device::files(&context.project.id)?;
     contents::whole(context, device, file, file_path).await
 }
 
