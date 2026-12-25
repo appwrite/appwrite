@@ -397,23 +397,6 @@ impl Input for Service {
     }
 }
 
-pub(super) struct AuthMethod;
-
-impl Parameter for AuthMethod {
-    fn metadata(&self) -> Value {
-        Field::MethodId.metadata()
-    }
-}
-
-impl Input for AuthMethod {
-    type Output = Switch;
-
-    fn read(&self, context: &mut Context, name: &str) -> Result<Switch> {
-        let state = context.state.clone();
-        one_of(context, name, &state.switches.auth_methods)
-    }
-}
-
 fn one_of(context: &mut Context, name: &str, switches: &[Switch]) -> Result<Switch> {
     let ids: Vec<&str> = switches.iter().map(|switch| switch.id.as_str()).collect();
     let validator = WhiteList::strict(&ids);

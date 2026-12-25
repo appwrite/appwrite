@@ -1,4 +1,4 @@
-//! The write the auth methods, services and protocols share.
+//! The write the services and protocols share.
 use appwrite_core::Result;
 use appwrite_core::platform::ActionContext;
 use utopia_database::{Document, Value};

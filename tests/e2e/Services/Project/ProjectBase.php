@@ -4440,7 +4440,6 @@ trait ProjectBase
             [Client::METHOD_PUT, '/project/labels', ['labels' => []]],
             [Client::METHOD_PATCH, '/project/protocols/graphql', ['enabled' => true]],
             [Client::METHOD_PATCH, '/project/services/avatars', ['enabled' => true]],
-            [Client::METHOD_PATCH, '/project/auth-methods/anonymous', ['enabled' => true]],
         ] as [$method, $path, $params]) {
             $response = $client->call($method, $path, $headers, $params);
             $this->assertSame(200, $response['headers']['status-code'], $path);
@@ -4455,7 +4454,6 @@ trait ProjectBase
             [Client::METHOD_PUT, '/project/labels', ['labels' => ['not-valid']]],
             [Client::METHOD_PATCH, '/project/protocols/unknown', ['enabled' => true]],
             [Client::METHOD_PATCH, '/project/services/unknown', ['enabled' => true]],
-            [Client::METHOD_PATCH, '/project/auth-methods/unknown', ['enabled' => true]],
         ] as [$method, $path, $params]) {
             $invalid = $client->call($method, $path, $headers, $params);
             $this->assertSame(400, $invalid['headers']['status-code'], $path);
