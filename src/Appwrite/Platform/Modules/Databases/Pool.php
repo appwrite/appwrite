@@ -22,14 +22,14 @@ final class Pool
                 $databases = Config::getParam('pools-documentsdb', []);
                 $keys = System::getEnv('_APP_DATABASE_DOCUMENTSDB_KEYS', '');
                 $override = System::getEnv('_APP_DATABASE_DOCUMENTSDB_OVERRIDE');
-                $scheme = System::getEnv('_APP_DB_HOST_DOCUMENTSDB', 'mongodb');
+                $scheme = System::getEnv('_APP_DB_ADAPTER_DOCUMENTSDB', 'mongodb');
                 $sharedTables = \array_filter(\explode(',', System::getEnv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES', '')));
                 break;
             case DATABASE_TYPE_VECTORSDB:
                 $databases = Config::getParam('pools-vectorsdb', []);
                 $keys = System::getEnv('_APP_DATABASE_VECTORSDB_KEYS', '');
                 $override = System::getEnv('_APP_DATABASE_VECTORSDB_OVERRIDE');
-                $scheme = System::getEnv('_APP_DB_HOST_VECTORSDB', 'postgresql');
+                $scheme = System::getEnv('_APP_DB_ADAPTER_VECTORSDB', 'postgresql');
                 $sharedTables = \array_filter(\explode(',', System::getEnv('_APP_DATABASE_VECTORSDB_SHARED_TABLES', '')));
                 break;
             default:
