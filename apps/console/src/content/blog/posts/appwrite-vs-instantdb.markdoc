@@ -6,7 +6,7 @@ description: "Compare Appwrite vs InstantDB on database, auth, realtime, and pri
 date: 2026-12-14
 cover: /images/blog/appwrite-vs-instantdb/cover.avif
 timeToRead: 9
-author: aishwari
+author: atharva
 category: comparisons
 featured: false
 unlisted: false
@@ -183,10 +183,6 @@ Choose Appwrite when:
 - You want **SQL features** such as joins, transactions, aggregations, or managed PostgreSQL
 - You build **native mobile apps** with Flutter, Swift, or Kotlin
 - You want **passkeys, phone auth, MFA, and Teams** without building them yourself
-
-# When InstantDB can still make sense
-
-InstantDB can still fit teams that are comfortable running and maintaining their own infrastructure. If your app depends on InstantDB's client-side query model and you are ready to self-host it, its open-source code and migration guide give you that option.
 
 # How to migrate from InstantDB to Appwrite
 
