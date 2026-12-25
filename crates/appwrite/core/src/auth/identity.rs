@@ -7,7 +7,7 @@
 //! and a server without routes resolve the same credentials the same way. Which credentials may
 //! be combined, the order of the checks and the roles a caller ends up with are the caller's.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Query};
 use utopia_http::Request;
@@ -20,7 +20,7 @@ use crate::error::{Error, ErrorType};
 
 /// The `id` and `secret` of a session store (`Utopia\Auth\Store::decode()`),
 /// empty when missing.
-pub fn session_store(data: &str) -> (String, String) {
+pub(crate) fn session_store(data: &str) -> (String, String) {
     let mut store = utopia_auth::Store::new();
     store.decode(data.as_bytes());
     let field = |key: &[u8]| match store.property(key) {
@@ -83,34 +83,62 @@ const TOKEN_AGE: i64 = 3600;
 /// The user a verified JWT names.
 pub struct Token {
     pub user: User,
-    /// The `sessionId` claim, empty when the token is bound to no session.
-    pub session: String,
+    /// The session the token is bound to, `None` when it is bound to none.
+    pub session: Option<Session>,
     /// The `exp` claim.
     pub expire: Option<i64>,
 }
 
-/// The user `token` names in `users`, when it is signed by one of `keys` and bound to
-/// `project`.
+/// The user `token` names in `users`, when it is signed by one of `keys`, bound to `project`
+/// and, if it names a session, that session still stands. `invalidated_at` is
+/// `auths.sessionsInvalidatedAt` of the project whose users these are.
 ///
 /// Every project shares the signing key, and a user ID can be chosen at signup, so a token is
 /// only good for the project that minted it. One minted before the `projectId` claim existed is
-/// accepted only when bound to a session. An unbound token names nobody rather than failing.
-/// Whether the session it names still stands is the caller's check.
-pub async fn token_user(keys: &[String], token: &str, project: &str, users: &Database) -> Result<Option<Token>> {
+/// accepted only when bound to a session. An unbound token, and one whose session has ended,
+/// name nobody rather than failing.
+pub async fn token_user(
+    keys: &[String],
+    token: &str,
+    project: &str,
+    users: &Database,
+    invalidated_at: Option<&str>,
+) -> Result<Option<Token>> {
     let claims = jwt::decode_accepted(keys, token, TOKEN_AGE, 0)
         .map_err(|e| Error::with_message(ErrorType::UserJwtInvalid, format!("Failed to verify JWT. {e}")))?;
+    let Some((user_id, session_id)) = named(&claims, project) else {
+        return Ok(None);
+    };
+    let Some(user) = documents::load_user(users, &user_id).await? else {
+        return Ok(None);
+    };
+    let Some(session) = token_session(&user, &session_id, invalidated_at) else {
+        return Ok(None);
+    };
+    Ok(Some(Token { user, session, expire: claims.get("exp").and_then(Value::as_i64) }))
+}
+
+/// The user and the session (empty when none) a token's claims name, when they bind it to
+/// `project`: by its `projectId` claim, else by naming a session.
+fn named(claims: &Map<String, Value>, project: &str) -> Option<(String, String)> {
     let claim = |k: &str| claims.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
     let project_claim = claim("projectId");
     let session = claim("sessionId");
     let bound = if !project_claim.is_empty() { project_claim == project } else { !session.is_empty() };
-    let user_id = claim("userId");
-    if !bound || user_id.is_empty() {
-        return Ok(None);
+    let user = claim("userId");
+    (bound && !user.is_empty()).then_some((user, session))
+}
+
+/// The session `id` of `user` a token is bound to: `Some(None)` when it names none, and `None`
+/// when the one it names no longer stands (`User::sessionActive()`).
+fn token_session(user: &User, id: &str, invalidated_at: Option<&str>) -> Option<Option<Session>> {
+    if id.is_empty() {
+        return Some(None);
     }
-    let Some(user) = documents::load_user(users, &user_id).await? else {
-        return Ok(None);
-    };
-    Ok(Some(Token { user, session, expire: claims.get("exp").and_then(Value::as_i64) }))
+    if !auth::session_active(user, id, invalidated_at) {
+        return None;
+    }
+    Some(user.sessions.matching(|session| session.id() == id).next())
 }
 
 /// The console user `user_id` and its keys, when `key` is one of them (PHP: "Account based on
@@ -216,7 +244,48 @@ pub fn factors_owed(user: &User, session: Option<&Session>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use utopia_database::Document;
+
     use super::*;
+    use crate::database::documents::Sessions;
+
+    fn user(session: &str, created: &str, expire: &str) -> User {
+        let mut document = Document::default();
+        document.put("$id", utopia_database::Value::from(session));
+        document.put("$createdAt", utopia_database::Value::from(created));
+        document.put("provider", utopia_database::Value::from("email"));
+        document.put("expire", utopia_database::Value::from(expire));
+        User { sessions: Sessions::from(vec![Session::from(&document)]), ..User::default() }
+    }
+
+    #[test]
+    fn a_token_names_a_user_only_when_bound_and_its_session_stands() {
+        let claims = |value: Value| match value {
+            Value::Object(claims) => claims,
+            _ => unreachable!(),
+        };
+        let bound = claims(json!({ "userId": "u1", "sessionId": "s1", "projectId": "p1" }));
+        assert_eq!(named(&bound, "p1"), Some(("u1".to_owned(), "s1".to_owned())));
+        assert_eq!(named(&bound, "p2"), None);
+        let project_only = claims(json!({ "userId": "u1", "projectId": "p1" }));
+        assert_eq!(named(&project_only, "p1"), Some(("u1".to_owned(), String::new())));
+        let session_only = claims(json!({ "userId": "u1", "sessionId": "s1" }));
+        assert_eq!(named(&session_only, "p2"), Some(("u1".to_owned(), "s1".to_owned())));
+        assert_eq!(named(&claims(json!({ "userId": "u1" })), "p1"), None);
+        assert_eq!(named(&claims(json!({ "sessionId": "s1", "projectId": "p1" })), "p1"), None);
+
+        const CREATED: &str = "2026-01-01T00:00:00.000+00:00";
+        let standing = user("s1", CREATED, "2099-01-01T00:00:00.000+00:00");
+        let kept = token_session(&standing, "s1", None).expect("stands");
+        assert_eq!(kept.map(|session| session.id), Some("s1".to_owned()));
+        assert!(token_session(&standing, "", None).expect("bound to no session").is_none());
+        assert!(token_session(&standing, "s2", None).is_none());
+        assert!(token_session(&standing, "s1", Some("2026-06-01T00:00:00.000+00:00")).is_none());
+        assert!(token_session(&standing, "s1", Some("2025-12-31T23:59:59.999+00:00")).is_some());
+        let ended = user("s1", CREATED, "2026-02-01T00:00:00.000+00:00");
+        assert!(token_session(&ended, "s1", None).is_none());
+    }
 
     fn names(membership: &[&str], project_id: &str) -> Vec<String> {
         let membership: Vec<String> = membership.iter().map(|name| (*name).to_owned()).collect();

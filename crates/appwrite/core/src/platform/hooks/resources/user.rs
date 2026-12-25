@@ -6,7 +6,6 @@
 use serde_json::Value;
 
 use crate::Result;
-use crate::auth;
 use crate::auth::identity;
 pub(in crate::platform) use crate::auth::identity::{session_in, session_store};
 use crate::database::Project;
@@ -87,13 +86,11 @@ async fn load(context: &mut Context) -> Result<()> {
         }
         let expected =
             if context.mode == Mode::Admin { Project::CONSOLE.to_owned() } else { context.project.id.clone() };
-        if let Some(token) = identity::token_user(&state.config.signing_keys, &jwt, &expected, &users_db).await? {
-            if !token.session.is_empty() && !auth::session_active(&token.user, &token.session, invalidated_at) {
-                // Session gone: authenticate nobody.
-            } else {
-                context.session = token.user.sessions.matching(|s| s.id() == token.session).next();
-                context.user = Some(token.user);
-            }
+        if let Some(token) =
+            identity::token_user(&state.config.signing_keys, &jwt, &expected, &users_db, invalidated_at).await?
+        {
+            context.session = token.session;
+            context.user = Some(token.user);
         }
     }
 
