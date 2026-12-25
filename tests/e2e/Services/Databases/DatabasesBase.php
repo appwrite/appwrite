@@ -24417,15 +24417,20 @@ trait DatabasesBase
     public function testBulkUpsertOfARepeatedIdNamesTheId(): void
     {
         $this->assertBulkWriteOfARepeatedIdNamesTheId(Client::METHOD_PUT, 'bulkUpsertRepeated');
+        $this->assertBulkWriteOfARepeatedIdNamesTheId(Client::METHOD_PUT, 'bulkUpsertRepeatedAfterNew', [['count' => 3], ['count' => 4]]);
     }
 
-    private function assertBulkWriteOfARepeatedIdNamesTheId(string $method, string $name): void
+    /**
+     * @param list<array<string, mixed>> $recordsWithoutId
+     */
+    private function assertBulkWriteOfARepeatedIdNamesTheId(string $method, string $name, array $recordsWithoutId = []): void
     {
         [$databaseId, $collectionId] = $this->createErrorMessagesCollection($name);
         $repeatedId = Id::unique();
 
         $response = $this->client->call($method, $this->getRecordUrl($databaseId, $collectionId), $this->getErrorMessagesHeaders(), [
             $this->getRecordResource() => [
+                ...$recordsWithoutId,
                 ['$id' => $repeatedId, 'count' => 1],
                 ['$id' => $repeatedId, 'count' => 2],
             ],

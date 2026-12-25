@@ -79,6 +79,22 @@ pub(crate) fn check(
     if expired(transaction)? {
         return Err(Error::new(ErrorType::TransactionExpired));
     }
+    room(context, transaction, adding)
+}
+
+/// [`check`] for one bulk operation, whose actions answer a transaction they can't use as a bad request.
+pub(crate) fn check_bulk(context: &impl api::Caller, transaction: &Document, id: &str) -> Result<i64> {
+    if !transaction.is_empty() && transaction::mismatch(transaction) {
+        return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
+    }
+    if transaction.is_empty() || !pending(transaction) {
+        return Err(Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction"));
+    }
+    room(context, transaction, 1)
+}
+
+/// The most operations `transaction` may hold, refused when `adding` would pass it.
+fn room(context: &impl api::Caller, transaction: &Document, adding: usize) -> Result<i64> {
     let max = context.transaction_limit().unwrap_or(MAX_OPERATIONS);
     if operations(transaction) + adding as i64 > max {
         return Err(limit_exceeded(operations(transaction), adding, max));
