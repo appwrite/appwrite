@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Tests\E2E\Services\VCSGitea;
+namespace Tests\E2E\Support\VCSGitea;
 
 use Tests\E2E\Client;
 use Utopia\System\System;
