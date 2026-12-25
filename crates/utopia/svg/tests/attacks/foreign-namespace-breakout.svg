@@ -1,0 +1,2 @@
+<!-- A namespace that is not escaped when it is written -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;" width="9"><x:g/><g x:a="1"/></svg>

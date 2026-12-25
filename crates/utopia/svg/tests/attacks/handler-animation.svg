@@ -1,0 +1,2 @@
+<!-- Handlers of an animation -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect width="9" height="9"><animate attributeName="x" from="0" to="9" dur="1ms" onbegin="alert(1)" onend="alert(1)" onrepeat="alert(1)"/><set attributeName="x" to="1" onbegin="alert(1)"/></rect></svg>
