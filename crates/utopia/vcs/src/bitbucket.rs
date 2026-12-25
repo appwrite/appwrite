@@ -9,7 +9,9 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope};
 use crate::error::{Error, Result};
-use crate::git::{self, normalize_repository_path};
+use crate::git::{
+    self, encode_reference, encode_repository, encode_repository_path, encode_segment, normalize_repository_path,
+};
 use crate::github::{concat, joined, settle};
 use crate::php::{self, at, each, empty, object, or, path, s};
 use crate::smart_http::SmartHttpRemote;
@@ -88,7 +90,7 @@ pub struct Bitbucket {
 impl Bitbucket {
     /// An adapter on `https://api.bitbucket.org/2.0`.
     pub fn new(cache: Arc<Cache>) -> Self {
-        let mut transport = Transport::new("https://api.bitbucket.org/2.0");
+        let mut transport = Transport::new("bitbucket", "https://api.bitbucket.org/2.0");
         // Bitbucket runs an XSRF check on writes whose User-Agent looks like a
         // browser; `X-Atlassian-Token: no-check` opts API calls out of it.
         transport.headers = vec![("x-atlassian-token", "no-check")];
@@ -151,8 +153,9 @@ impl Bitbucket {
         }
         let response = self
             .get(format!(
-                "/repositories/{owner}/{repository_name}/refs/branches/{}",
-                crate::git::encode_path(reference)
+                "/repositories/{}/refs/branches/{}",
+                encode_repository(owner, repository_name)?,
+                encode_reference(reference)?
             ))
             .await?;
         let hash = match &response.body {
@@ -179,8 +182,9 @@ impl Bitbucket {
         for _ in 0..20 {
             let response = self
                 .get(format!(
-                    "/repositories/{owner}/{repository_name}/pullrequests/{pull_request_number}/comments/{}",
-                    php::rawurlencode(&id)
+                    "/repositories/{}/pullrequests/{pull_request_number}/comments/{}",
+                    encode_repository(owner, repository_name)?,
+                    encode_segment(&id, "Comment")?
                 ))
                 .await?;
             if response.status >= 400 {
@@ -211,8 +215,9 @@ impl Bitbucket {
     pub async fn collaborator_permission(&self, owner: &str, repository_name: &str, user_id: &str) -> Result<String> {
         let response = self
             .get(format!(
-                "/repositories/{owner}/{repository_name}/permissions-config/users/{}",
-                php::rawurlencode(user_id)
+                "/repositories/{}/permissions-config/users/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(user_id, "User")?
             ))
             .await?;
         if response.status == 403 || response.status == 404 {
@@ -252,14 +257,11 @@ impl Bitbucket {
             }
         }
         let reference = self.resolve_ref(owner, repository_name, &reference).await?;
-        let path = normalize_repository_path(path)
-            .split('/')
-            .map(|segment| php_std::encoding::rawurlencode(segment.as_bytes()))
-            .collect::<Vec<_>>()
-            .join("/");
+        let path = encode_repository_path(path)?;
         Ok(format!(
-            "/repositories/{owner}/{repository_name}/src/{}/{path}",
-            php_std::encoding::rawurlencode(reference.as_bytes())
+            "/repositories/{}/src/{}/{path}",
+            encode_repository(owner, repository_name)?,
+            encode_segment(&reference, "Reference")?
         ))
     }
 
@@ -314,7 +316,10 @@ impl Bitbucket {
         let mut page = 1;
         loop {
             let response = self
-                .get(format!("/repositories/{owner}/{repository_name}/refs/{kind}?pagelen={PAGE_SIZE}&page={page}"))
+                .get(format!(
+                    "/repositories/{}/refs/{kind}?pagelen={PAGE_SIZE}&page={page}",
+                    encode_repository(owner, repository_name)?
+                ))
                 .await?;
             if response.status >= 400 {
                 return Ok(if page == 1 { Vec::new() } else { names });
@@ -367,8 +372,9 @@ impl Bitbucket {
         let response = self
             .call(
                 Call::post(format!(
-                    "/repositories/{owner}/{repository_name}/commit/{}/statuses/build",
-                    php_std::encoding::rawurlencode(commit_hash.as_bytes())
+                    "/repositories/{}/commit/{}/statuses/build",
+                    encode_repository(owner, repository_name)?,
+                    encode_segment(commit_hash, "Reference")?
                 ))
                 .params(Value::Array(body)),
             )
@@ -718,7 +724,7 @@ impl Adapter for Bitbucket {
     }
 
     async fn user(&self, username: &str) -> Result<Value> {
-        let response = self.get(format!("/users/{}", php_std::encoding::rawurlencode(username.as_bytes()))).await?;
+        let response = self.get(format!("/users/{}", encode_segment(username, "User")?)).await?;
         if response.status >= 400 {
             return Err(Error::exception(format!("Failed to get user: HTTP {}", response.status), response.status));
         }
@@ -757,13 +763,14 @@ impl Adapter for Bitbucket {
     }
 
     async fn search_repositories(&self, owner: &str, page: i64, per_page: i64, search: &str) -> Result<Value> {
+        let empty_result = || object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]);
+        let Ok(owner) = encode_segment(owner, "Owner") else { return Ok(empty_result()) };
         let mut url = format!("/repositories/{owner}?page={page}&pagelen={per_page}");
         if php::filled(search) {
             let filter = format!("name~\"{}\"", escape_filter(search));
             url.push_str(&format!("&q={}", php_std::encoding::urlencode(filter.as_bytes())));
         }
         let response = self.get(url).await?;
-        let empty_result = || object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]);
         if response.status >= 400 || !php::is_array(&response.body) {
             return Ok(empty_result());
         }
@@ -787,7 +794,7 @@ impl Adapter for Bitbucket {
     }
 
     async fn repository(&self, owner: &str, repository_name: &str) -> Result<Value> {
-        let response = self.get(format!("/repositories/{owner}/{repository_name}")).await?;
+        let response = self.get(format!("/repositories/{}", encode_repository(owner, repository_name)?)).await?;
         if response.status >= 400 {
             return Err(Error::RepositoryNotFound("Repository not found".into()));
         }
@@ -795,12 +802,10 @@ impl Adapter for Bitbucket {
     }
 
     async fn create_repository(&self, owner: &str, repository_name: &str, private: bool) -> Result<Value> {
-        let response = self
-            .call(Call::post(format!("/repositories/{owner}/{repository_name}")).params(object([
-                ("scm", s("git")),
-                ("name", s(repository_name)),
-                ("is_private", Value::Bool(private)),
-            ])))
+        let response =
+            self.call(Call::post(format!("/repositories/{}", encode_repository(owner, repository_name)?)).params(
+                object([("scm", s("git")), ("name", s(repository_name)), ("is_private", Value::Bool(private))]),
+            ))
             .await?;
         if response.status >= 400 {
             let error = or(path(&response.body, &["error", "message"]), "");
@@ -817,7 +822,9 @@ impl Adapter for Bitbucket {
     }
 
     async fn delete_repository(&self, owner: &str, repository_name: &str) -> Result<bool> {
-        let response = self.call(Call::new(Method::Delete, format!("/repositories/{owner}/{repository_name}"))).await?;
+        let response = self
+            .call(Call::new(Method::Delete, format!("/repositories/{}", encode_repository(owner, repository_name)?)))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Deleting repository {repository_name} failed with status code {}", response.status),
@@ -829,8 +836,12 @@ impl Adapter for Bitbucket {
 
     async fn pull_request_from_branch(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
         let query = php_std::encoding::urlencode(format!("source.branch.name=\"{branch}\"").as_bytes());
-        let response =
-            self.get(format!("/repositories/{owner}/{repository_name}/pullrequests?state=OPEN&q={query}")).await?;
+        let response = self
+            .get(format!(
+                "/repositories/{}/pullrequests?state=OPEN&q={query}",
+                encode_repository(owner, repository_name)?
+            ))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to list pull requests: HTTP {}", response.status),
@@ -850,7 +861,9 @@ impl Adapter for Bitbucket {
     }
 
     async fn pull_request(&self, owner: &str, repository_name: &str, number: i64) -> Result<Value> {
-        let response = self.get(format!("/repositories/{owner}/{repository_name}/pullrequests/{number}")).await?;
+        let response = self
+            .get(format!("/repositories/{}/pullrequests/{number}", encode_repository(owner, repository_name)?))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to get pull request: HTTP {}", response.status),
@@ -867,7 +880,8 @@ impl Adapter for Bitbucket {
         loop {
             let response = self
                 .get(format!(
-                    "/repositories/{owner}/{repository_name}/pullrequests/{number}/diffstat?pagelen={PAGE_SIZE}&page={page}"
+                    "/repositories/{}/pullrequests/{number}/diffstat?pagelen={PAGE_SIZE}&page={page}",
+                    encode_repository(owner, repository_name)?
                 ))
                 .await?;
             if response.status >= 400 {
@@ -903,8 +917,11 @@ impl Adapter for Bitbucket {
     async fn create_comment(&self, owner: &str, repository_name: &str, number: i64, comment: &str) -> Result<String> {
         let response = self
             .call(
-                Call::post(format!("/repositories/{owner}/{repository_name}/pullrequests/{number}/comments"))
-                    .params(object([("content", object([("raw", s(comment))]))])),
+                Call::post(format!(
+                    "/repositories/{}/pullrequests/{number}/comments",
+                    encode_repository(owner, repository_name)?
+                ))
+                .params(object([("content", object([("raw", s(comment))]))])),
             )
             .await?;
         if response.status >= 400 {
@@ -922,8 +939,13 @@ impl Adapter for Bitbucket {
 
     async fn comment(&self, owner: &str, repository_name: &str, comment_id: &str) -> Result<String> {
         let Some((number, id)) = comment_id.split_once(':') else { return Ok(String::new()) };
-        let response =
-            self.get(format!("/repositories/{owner}/{repository_name}/pullrequests/{number}/comments/{id}")).await?;
+        let response = self
+            .get(format!(
+                "/repositories/{}/pullrequests/{number}/comments/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(id, "Comment")?
+            ))
+            .await?;
         php::return_string(or(path(&response.body, &["content", "raw"]), ""), &format!("{CLASS}::getComment"))
     }
 
@@ -941,7 +963,11 @@ impl Adapter for Bitbucket {
             .call(
                 Call::new(
                     Method::Put,
-                    format!("/repositories/{owner}/{repository_name}/pullrequests/{number}/comments/{id}"),
+                    format!(
+                        "/repositories/{}/pullrequests/{number}/comments/{}",
+                        encode_repository(owner, repository_name)?,
+                        encode_segment(id, "Comment")?
+                    ),
                 )
                 .params(object([("content", object([("raw", s(comment))]))])),
             )
@@ -1134,7 +1160,7 @@ impl Adapter for Bitbucket {
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
         let id = php::text(&php_std::encoding::rawurldecode(repository_id.as_bytes()));
-        let Some((workspace, slug)) = id.split_once('/') else {
+        let Some((workspace, slug)) = id.split_once('/').filter(|(_, slug)| !slug.contains('/')) else {
             return Err(Error::RepositoryNotFound(format!("Repository {id} not found")));
         };
         let repository = self.repository(workspace, slug).await?;
@@ -1171,8 +1197,9 @@ impl Adapter for Bitbucket {
         let response = self
             .call(
                 Call::post(format!(
-                    "/repositories/{owner}/{repository_name}/commit/{}/statuses/build",
-                    php_std::encoding::rawurlencode(sha.as_bytes())
+                    "/repositories/{}/commit/{}/statuses/build",
+                    encode_repository(owner, repository_name)?,
+                    encode_segment(sha, "Reference")?
                 ))
                 .params(payload),
             )
@@ -1237,9 +1264,10 @@ impl Adapter for Bitbucket {
         let (commit, key) = split_check_run_id(check_run_id)?;
         let response = self
             .get(format!(
-                "/repositories/{owner}/{repository_name}/commit/{}/statuses/build/{}",
-                php_std::encoding::rawurlencode(commit.as_bytes()),
-                php_std::encoding::rawurlencode(key.as_bytes())
+                "/repositories/{}/commit/{}/statuses/build/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(commit, "Reference")?,
+                encode_segment(key, "Check run")?
             ))
             .await?;
         if response.status >= 400 {
@@ -1386,8 +1414,9 @@ impl Adapter for Bitbucket {
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
         let response = self
             .get(format!(
-                "/repositories/{owner}/{repository_name}/commit/{}",
-                php_std::encoding::rawurlencode(commit_hash.as_bytes())
+                "/repositories/{}/commit/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(commit_hash, "Reference")?
             ))
             .await?;
         if response.status >= 400 {
@@ -1401,8 +1430,9 @@ impl Adapter for Bitbucket {
         let branch = self.resolve_ref(owner, repository_name, branch).await?;
         let response = self
             .get(format!(
-                "/repositories/{owner}/{repository_name}/commits/{}?pagelen=1",
-                php_std::encoding::rawurlencode(branch.as_bytes())
+                "/repositories/{}/commits/{}?pagelen=1",
+                encode_repository(owner, repository_name)?,
+                encode_segment(&branch, "Reference")?
             ))
             .await?;
         if response.status == 404 {
@@ -1477,7 +1507,7 @@ impl Git for Bitbucket {
         if php::filled(&branch) {
             form.push((b"branch".to_vec(), branch.as_bytes().to_vec()));
         }
-        let mut call = Call::post(format!("/repositories/{owner}/{repository_name}/src"));
+        let mut call = Call::post(format!("/repositories/{}/src", encode_repository(owner, repository_name)?));
         call.params = Params::Form(form);
         let response = self.call(call).await?;
         if response.status >= 400 {
@@ -1500,7 +1530,7 @@ impl Git for Bitbucket {
     ) -> Result<Value> {
         let response = self
             .call(
-                Call::post(format!("/repositories/{owner}/{repository_name}/refs/branches"))
+                Call::post(format!("/repositories/{}/refs/branches", encode_repository(owner, repository_name)?))
                     .params(object([("name", s(new_branch)), ("target", object([("hash", s(old_branch))]))])),
             )
             .await?;
@@ -1531,7 +1561,10 @@ impl Git for Bitbucket {
             php::set(&mut payload, "description", s(body));
         }
         let response = self
-            .call(Call::post(format!("/repositories/{owner}/{repository_name}/pullrequests")).params(payload))
+            .call(
+                Call::post(format!("/repositories/{}/pullrequests", encode_repository(owner, repository_name)?))
+                    .params(payload),
+            )
             .await?;
         if response.status >= 400 {
             return Err(Error::exception(
@@ -1585,8 +1618,12 @@ impl Git for Bitbucket {
         if php::filled(secret) {
             php::set(&mut payload, "secret", s(secret));
         }
-        let response =
-            self.call(Call::post(format!("/repositories/{owner}/{repository_name}/hooks")).params(payload)).await?;
+        let response = self
+            .call(
+                Call::post(format!("/repositories/{}/hooks", encode_repository(owner, repository_name)?))
+                    .params(payload),
+            )
+            .await?;
         if response.status >= 400 {
             let body = php::json_encode(&response.body).unwrap_or_default();
             return Err(Error::exception(
@@ -1613,8 +1650,12 @@ impl Git for Bitbucket {
         if php::filled(message) {
             php::set(&mut payload, "message", s(message));
         }
-        let response =
-            self.call(Call::post(format!("/repositories/{owner}/{repository_name}/refs/tags")).params(payload)).await?;
+        let response = self
+            .call(
+                Call::post(format!("/repositories/{}/refs/tags", encode_repository(owner, repository_name)?))
+                    .params(payload),
+            )
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to create tag {tag}: HTTP {}", response.status),
@@ -1674,8 +1715,9 @@ impl Git for Bitbucket {
     async fn commit_statuses(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Vec<Value>> {
         let response = self
             .get(format!(
-                "/repositories/{owner}/{repository_name}/commit/{}/statuses?pagelen={PAGE_SIZE}",
-                php_std::encoding::rawurlencode(commit_hash.as_bytes())
+                "/repositories/{}/commit/{}/statuses?pagelen={PAGE_SIZE}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(commit_hash, "Reference")?
             ))
             .await?;
         if response.status >= 400 || !php::is_array(&response.body) {

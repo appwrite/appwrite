@@ -9,7 +9,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state, unsupported};
 use crate::error::{Error, Result};
-use crate::git::{self, encode_path, normalize_repository_path};
+use crate::git::{self, encode_reference, encode_repository, encode_repository_path, encode_segment, is_path_segment};
 use crate::github::{concat_if_both, contents_listing, joined};
 use crate::gitlab::return_array;
 use crate::php::{self, at, each, empty, object, or, path, s};
@@ -83,7 +83,7 @@ impl Gitea {
         Gitea {
             flavor,
             cache,
-            transport: Transport::new(format!("{url}/api/v1")),
+            transport: Transport::new(flavor.name(), format!("{url}/api/v1")),
             gitea_url: url,
             access_token: None,
             refresh_token: None,
@@ -145,7 +145,7 @@ impl Gitea {
         pull_request_number: i64,
         comment_id: &str,
     ) -> Result<String> {
-        let base = format!("/repos/{owner}/{repository_name}/pulls/{pull_request_number}/reviews");
+        let base = format!("/repos/{}/pulls/{pull_request_number}/reviews", encode_repository(owner, repository_name)?);
         let mut reviews: Vec<Value> = Vec::new();
         for page in 1..=20 {
             let response = self.get(format!("{base}?limit=50&page={page}")).await?;
@@ -215,7 +215,11 @@ impl Gitea {
     /// PHP: `getCollaboratorPermission()`.
     pub async fn collaborator_permission(&self, owner: &str, repository_name: &str, username: &str) -> Result<String> {
         let response = self
-            .get(format!("/repos/{owner}/{repository_name}/collaborators/{}/permission", php::rawurlencode(username)))
+            .get(format!(
+                "/repos/{}/collaborators/{}/permission",
+                encode_repository(owner, repository_name)?,
+                encode_segment(username, "User")?
+            ))
             .await?;
         if response.status == 404 || response.status == 403 {
             return Ok(String::new());
@@ -308,7 +312,13 @@ impl Gitea {
         let mut names = Vec::new();
         for page in 1..=100 {
             let response = self
-                .call(Call::get(format!("/repos/{owner}/{repository_name}/{kind}?page={page}&limit={per_page}")).raw())
+                .call(
+                    Call::get(format!(
+                        "/repos/{}/{kind}?page={page}&limit={per_page}",
+                        encode_repository(owner, repository_name)?
+                    ))
+                    .raw(),
+                )
                 .await?;
             if response.status == 404 {
                 return Ok(Vec::new());
@@ -341,7 +351,7 @@ impl Gitea {
 
     /// Gogs' unpaged branch and tag lists.
     async fn gogs_names(&self, kind: &str, owner: &str, repository_name: &str) -> Result<Vec<Value>> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/{kind}")).await?;
+        let response = self.get(format!("/repos/{}/{kind}", encode_repository(owner, repository_name)?)).await?;
         if response.status == 404 {
             return Ok(Vec::new());
         }
@@ -403,8 +413,9 @@ impl Gitea {
         Box::pin(async move {
             let response = self
                 .get(format!(
-                    "/repos/{owner}/{repository_name}/git/trees/{}",
-                    php_std::encoding::urlencode(branch.as_bytes())
+                    "/repos/{}/git/trees/{}",
+                    encode_repository(owner, repository_name)?,
+                    encode_segment(&branch, "Reference")?
                 ))
                 .await?;
             if response.status == 404 {
@@ -490,7 +501,7 @@ impl Adapter for Gitea {
     }
 
     async fn user(&self, username: &str) -> Result<Value> {
-        let response = self.get(format!("/users/{}", php_std::encoding::rawurlencode(username.as_bytes()))).await?;
+        let response = self.get(format!("/users/{}", encode_segment(username, "User")?)).await?;
         if response.status >= 400 {
             return Err(Error::exception(format!("Failed to get user: HTTP {}", response.status), response.status));
         }
@@ -530,8 +541,11 @@ impl Adapter for Gitea {
 
     async fn search_repositories(&self, owner: &str, page: i64, per_page: i64, search: &str) -> Result<Value> {
         if self.is_gogs() && !php::filled(search) {
+            if !is_path_segment(owner) {
+                return Ok(object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]));
+            }
             // Gogs' search API finds nothing without a query: list the organization instead.
-            let response = self.get(format!("/orgs/{owner}/repos")).await?;
+            let response = self.get(format!("/orgs/{}/repos", encode_segment(owner, "Owner")?)).await?;
             let listed = match response.body {
                 Value::Array(a) => a.values().cloned().collect::<Vec<_>>(),
                 _ => Vec::new(),
@@ -623,7 +637,7 @@ impl Adapter for Gitea {
     }
 
     async fn repository(&self, owner: &str, repository_name: &str) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}")).await?;
+        let response = self.get(format!("/repos/{}", encode_repository(owner, repository_name)?)).await?;
         if response.status >= 400 {
             return Err(Error::RepositoryNotFound("Repository not found".into()));
         }
@@ -635,14 +649,14 @@ impl Adapter for Gitea {
 
     async fn create_repository(&self, owner: &str, repository_name: &str, private: bool) -> Result<Value> {
         let call = if self.is_gogs() {
-            Call::post(format!("/org/{owner}/repos")).params(object([
+            Call::post(format!("/org/{}/repos", encode_segment(owner, "Owner")?)).params(object([
                 ("name", s(repository_name)),
                 ("private", Value::Bool(private)),
                 ("auto_init", Value::Bool(true)),
                 ("readme", s("Default")),
             ]))
         } else {
-            Call::post(format!("/orgs/{owner}/repos"))
+            Call::post(format!("/orgs/{}/repos", encode_segment(owner, "Owner")?))
                 .params(object([("name", s(repository_name)), ("private", Value::Bool(private))]))
         };
         let response = self.call(call).await?;
@@ -659,7 +673,9 @@ impl Adapter for Gitea {
     }
 
     async fn delete_repository(&self, owner: &str, repository_name: &str) -> Result<bool> {
-        let response = self.call(Call::new(Method::Delete, format!("/repos/{owner}/{repository_name}"))).await?;
+        let response = self
+            .call(Call::new(Method::Delete, format!("/repos/{}", encode_repository(owner, repository_name)?)))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Deleting repository {repository_name} failed with status code {}", response.status),
@@ -675,7 +691,8 @@ impl Adapter for Gitea {
         }
         let response = self
             .get(format!(
-                "/repos/{owner}/{repository_name}/pulls?state=open&head={}",
+                "/repos/{}/pulls?state=open&head={}",
+                encode_repository(owner, repository_name)?,
                 php_std::encoding::urlencode(branch.as_bytes())
             ))
             .await?;
@@ -696,7 +713,8 @@ impl Adapter for Gitea {
         if self.is_gogs() {
             return Err(Error::exception("Pull request API is not supported by Gogs", 0));
         }
-        let response = self.get(format!("/repos/{owner}/{repository_name}/pulls/{number}")).await?;
+        let response =
+            self.get(format!("/repos/{}/pulls/{number}", encode_repository(owner, repository_name)?)).await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to get pull request: HTTP {}", response.status),
@@ -714,7 +732,10 @@ impl Adapter for Gitea {
         let mut all = Value::Array(Array::new());
         for page in 1..=100 {
             let response = self
-                .get(format!("/repos/{owner}/{repository_name}/pulls/{number}/files?page={page}&limit={limit}"))
+                .get(format!(
+                    "/repos/{}/pulls/{number}/files?page={page}&limit={limit}",
+                    encode_repository(owner, repository_name)?
+                ))
                 .await?;
             if response.status >= 400 {
                 return Err(Error::exception(
@@ -741,7 +762,7 @@ impl Adapter for Gitea {
     async fn create_comment(&self, owner: &str, repository_name: &str, number: i64, comment: &str) -> Result<String> {
         let response = self
             .call(
-                Call::post(format!("/repos/{owner}/{repository_name}/issues/{number}/comments"))
+                Call::post(format!("/repos/{}/issues/{number}/comments", encode_repository(owner, repository_name)?))
                     .params(object([("body", s(comment))])),
             )
             .await?;
@@ -760,7 +781,13 @@ impl Adapter for Gitea {
     }
 
     async fn comment(&self, owner: &str, repository_name: &str, comment_id: &str) -> Result<String> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/issues/comments/{comment_id}")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/issues/comments/{}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(comment_id, "Comment")?
+            ))
+            .await?;
         let body = or(response.body, Value::Array(Array::new()));
         php::return_string(or(at(&body, "body"), ""), &format!("{CLASS}::getComment"))
     }
@@ -774,8 +801,15 @@ impl Adapter for Gitea {
     ) -> Result<String> {
         let response = self
             .call(
-                Call::new(Method::Patch, format!("/repos/{owner}/{repository_name}/issues/comments/{comment_id}"))
-                    .params(object([("body", s(comment))])),
+                Call::new(
+                    Method::Patch,
+                    format!(
+                        "/repos/{}/issues/comments/{}",
+                        encode_repository(owner, repository_name)?,
+                        encode_segment(comment_id, "Comment")?
+                    ),
+                )
+                .params(object([("body", s(comment))])),
             )
             .await?;
         if response.status >= 400 {
@@ -936,7 +970,7 @@ impl Adapter for Gitea {
             let repository = self.find_repository_by_id(php::int(&s(repository_id))).await?;
             return php::return_string(at(&repository, "name"), "Utopia\\VCS\\Adapter\\Git\\Gogs::getRepositoryName");
         }
-        let response = self.get(format!("/repositories/{repository_id}")).await?;
+        let response = self.get(format!("/repositories/{}", encode_segment(repository_id, "Repository")?)).await?;
         let body = or(response.body, Value::Array(Array::new()));
         let fields = php::expect_array(&body, "array_key_exists", "#2 ($array)")?;
         if !fields.contains_key(&ArrayKey::from("name")) {
@@ -984,8 +1018,16 @@ impl Adapter for Gitea {
         if php::filled(context) {
             php::set(&mut body, "context", s(context));
         }
-        let response =
-            self.call(Call::post(format!("/repos/{owner}/{repository_name}/statuses/{sha}")).params(body)).await?;
+        let response = self
+            .call(
+                Call::post(format!(
+                    "/repos/{}/statuses/{}",
+                    encode_repository(owner, repository_name)?,
+                    encode_reference(sha)?
+                ))
+                .params(body),
+            )
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to update commit status: HTTP {}", response.status),
@@ -1032,8 +1074,9 @@ impl Adapter for Gitea {
         let suffix = if recursive { "?recursive=1" } else { "" };
         let response = self
             .get(format!(
-                "/repos/{owner}/{repository_name}/git/trees/{}{suffix}",
-                php_std::encoding::urlencode(branch.as_bytes())
+                "/repos/{}/git/trees/{}{suffix}",
+                encode_repository(owner, repository_name)?,
+                encode_segment(branch, "Reference")?
             ))
             .await?;
         if response.status == 404 {
@@ -1046,7 +1089,7 @@ impl Adapter for Gitea {
         if self.is_gogs() {
             return Err(Error::exception("Listing repository languages is not supported by Gogs", 0));
         }
-        let response = self.get(format!("/repos/{owner}/{repository_name}/languages")).await?;
+        let response = self.get(format!("/repos/{}/languages", encode_repository(owner, repository_name)?)).await?;
         let body = or(response.body, Value::Array(Array::new()));
         if !empty(&body) {
             return Ok(php::array_keys(php::expect_array(&body, "array_keys", "#1 ($array)")?));
@@ -1061,10 +1104,10 @@ impl Adapter for Gitea {
         path: &str,
         reference: &str,
     ) -> Result<Vec<Value>> {
-        let path = normalize_repository_path(path);
-        let mut url = format!("/repos/{owner}/{repository_name}/contents");
+        let Ok(path) = encode_repository_path(path) else { return Ok(Vec::new()) };
+        let mut url = format!("/repos/{}/contents", encode_repository(owner, repository_name)?);
         if php::filled(&path) {
-            url.push_str(&format!("/{}", encode_path(&path)));
+            url.push_str(&format!("/{}", path));
         }
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
@@ -1084,7 +1127,7 @@ impl Adapter for Gitea {
         reference: &str,
     ) -> Result<Value> {
         let mut url =
-            format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(&normalize_repository_path(path)));
+            format!("/repos/{}/contents/{}", encode_repository(owner, repository_name)?, encode_repository_path(path)?);
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
         }
@@ -1107,7 +1150,13 @@ impl Adapter for Gitea {
 
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
         let path = if self.is_gogs() { "commits" } else { "git/commits" };
-        let response = self.get(format!("/repos/{owner}/{repository_name}/{path}/{commit_hash}")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/{path}/{}",
+                encode_repository(owner, repository_name)?,
+                encode_reference(commit_hash)?
+            ))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception("Commit not found or inaccessible", 0));
         }
@@ -1128,19 +1177,25 @@ impl Adapter for Gitea {
             None,
             php_std::encoding::QueryEncoding::Rfc1738,
         );
-        let response =
-            self.get(format!("/repos/{owner}/{repository_name}/commits?{}", String::from_utf8_lossy(&query))).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/commits?{}",
+                encode_repository(owner, repository_name)?,
+                String::from_utf8_lossy(&query)
+            ))
+            .await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound(format!("Branch not found: {branch}")));
         }
         if response.status >= 500 {
             // Some versions answer a missing branch with a server error, so the branch itself is checked.
-            let path = branch
-                .split('/')
-                .map(|segment| php_std::encoding::rawurlencode(segment.as_bytes()))
-                .collect::<Vec<_>>()
-                .join("/");
-            let lookup = self.get(format!("/repos/{owner}/{repository_name}/branches/{path}")).await?;
+            let lookup = self
+                .get(format!(
+                    "/repos/{}/branches/{}",
+                    encode_repository(owner, repository_name)?,
+                    encode_reference(branch)?
+                ))
+                .await?;
             if lookup.status == 404 {
                 return Err(Error::RepositoryNotFound(format!("Branch not found: {branch}")));
             }
@@ -1225,7 +1280,7 @@ impl Git for Gitea {
             let confined = git::confined_path(filepath)?;
             let filepath = confined.as_str();
             if php::filled(branch) {
-                let response = self.get(format!("/repos/{owner}/{repository_name}")).await?;
+                let response = self.get(format!("/repos/{}", encode_repository(owner, repository_name)?)).await?;
                 let default = or(response.at("default_branch"), "master");
                 if !php::identical(&s(branch), &default) {
                     return self
@@ -1237,7 +1292,11 @@ impl Git for Gitea {
                 .call(
                     Call::new(
                         Method::Put,
-                        format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(filepath)),
+                        format!(
+                            "/repos/{}/contents/{}",
+                            encode_repository(owner, repository_name)?,
+                            encode_repository_path(filepath)?
+                        ),
                     )
                     .params(object([
                         ("content", s(php_std::encoding::base64_encode(content))),
@@ -1260,8 +1319,12 @@ impl Git for Gitea {
         }
         let response = self
             .call(
-                Call::post(format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(filepath)))
-                    .params(payload),
+                Call::post(format!(
+                    "/repos/{}/contents/{}",
+                    encode_repository(owner, repository_name)?,
+                    encode_repository_path(filepath)?
+                ))
+                .params(payload),
             )
             .await?;
         if response.status >= 400 {
@@ -1289,7 +1352,7 @@ impl Git for Gitea {
         }
         let response = self
             .call(
-                Call::post(format!("/repos/{owner}/{repository_name}/branches"))
+                Call::post(format!("/repos/{}/branches", encode_repository(owner, repository_name)?))
                     .params(object([("new_branch_name", s(new_branch)), ("old_branch_name", s(old_branch))])),
             )
             .await?;
@@ -1318,7 +1381,9 @@ impl Git for Gitea {
         if php::filled(body) {
             php::set(&mut payload, "body", s(body));
         }
-        let response = self.call(Call::post(format!("/repos/{owner}/{repository_name}/pulls")).params(payload)).await?;
+        let response = self
+            .call(Call::post(format!("/repos/{}/pulls", encode_repository(owner, repository_name)?)).params(payload))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to create pull request: HTTP {}", response.status),
@@ -1341,7 +1406,7 @@ impl Git for Gitea {
         events: &[&str],
     ) -> Result<WebhookId> {
         let response = self
-            .call(Call::post(format!("/repos/{owner}/{repository_name}/hooks")).params(object([
+            .call(Call::post(format!("/repos/{}/hooks", encode_repository(owner, repository_name)?)).params(object([
                 ("type", s(self.flavor.name())),
                 ("active", Value::Bool(true)),
                 ("events", php::list(events.iter().map(s).collect())),
@@ -1376,7 +1441,9 @@ impl Git for Gitea {
         if php::filled(message) {
             php::set(&mut payload, "message", s(message));
         }
-        let response = self.call(Call::post(format!("/repos/{owner}/{repository_name}/tags")).params(payload)).await?;
+        let response = self
+            .call(Call::post(format!("/repos/{}/tags", encode_repository(owner, repository_name)?)).params(payload))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to create tag {tag}: HTTP {}", response.status),
@@ -1390,7 +1457,13 @@ impl Git for Gitea {
         if self.is_gogs() {
             return Err(Error::exception("Commit status API is not supported by Gogs", 0));
         }
-        let response = self.get(format!("/repos/{owner}/{repository_name}/commits/{commit_hash}/statuses")).await?;
+        let response = self
+            .get(format!(
+                "/repos/{}/commits/{}/statuses",
+                encode_repository(owner, repository_name)?,
+                encode_reference(commit_hash)?
+            ))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to get commit statuses: HTTP {}", response.status),
