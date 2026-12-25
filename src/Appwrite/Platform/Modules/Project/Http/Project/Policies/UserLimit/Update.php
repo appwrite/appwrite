@@ -68,19 +68,21 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $total): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        if (\is_null($total)) {
-            $auths['limit'] = 0;
-        } else {
-            $auths['limit'] = $total;
-        }
+            $auths = $project->getAttribute('auths', []);
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            if (\is_null($total)) {
+                $auths['limit'] = 0;
+            } else {
+                $auths['limit'] = $total;
+            }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents

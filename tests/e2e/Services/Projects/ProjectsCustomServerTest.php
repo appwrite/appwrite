@@ -312,11 +312,7 @@ final class ProjectsCustomServerTest extends Scope
         $this->assertSame(204, $response['headers']['status-code']);
     }
 
-    private const string SCHEDULER = 'appwrite-task-scheduler';
-
-    private const string RUST_SCHEDULER = 'appwrite-task-schedule-maintenance';
-
-    private const string WORKER = 'appwrite-worker';
+    private const string SCHEDULER = 'appwrite-task-schedule-maintenance';
 
     private const int TIMEOUT = 300;
 
@@ -332,19 +328,24 @@ final class ProjectsCustomServerTest extends Scope
 
     private function assertMaintained(Cohort $cohort): void
     {
-        [$container, $variable, $default] = match ($cohort) {
-            Cohort::Active => [self::SCHEDULER, '_APP_MAINTENANCE_INTERVAL', '86400'],
-            Cohort::Inactive => [self::RUST_SCHEDULER, '_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
+        [$variable, $default] = match ($cohort) {
+            Cohort::Active => ['_APP_MAINTENANCE_INTERVAL', '86400'],
+            Cohort::Inactive => ['_APP_MAINTENANCE_INACTIVE_INTERVAL', '604800'],
         };
 
-        $scheduler = $this->containerEnvironment($container);
+        $scheduler = $this->containerEnvironment(self::SCHEDULER);
         if ($scheduler === null) {
-            $this->requireContainer('The ' . $container . ' container is not running, so nothing schedules ' . $cohort->value . ' project maintenance');
+            $this->requireContainer('The ' . self::SCHEDULER . ' container is not running, so nothing schedules ' . $cohort->value . ' project maintenance');
         }
 
-        $worker = $this->containerEnvironment(self::WORKER);
+        // The active projects' maintenance goes to the deletes queue directly, the inactive ones' through its own worker.
+        $container = match ($cohort) {
+            Cohort::Active => 'appwrite-worker',
+            Cohort::Inactive => 'appwrite-worker-maintenance',
+        };
+        $worker = $this->containerEnvironment($container);
         if ($worker === null) {
-            $this->requireContainer('The ' . self::WORKER . ' container is not running, so nothing consumes the maintenance queue');
+            $this->requireContainer('The ' . $container . ' container is not running, so nothing maintains ' . $cohort->value . ' projects');
         }
         $queue = match ($cohort) {
             Cohort::Active => ($worker['_APP_DELETE_QUEUE_NAME'] ?? '') ?: Event::DELETE_QUEUE_NAME,
@@ -358,7 +359,7 @@ final class ProjectsCustomServerTest extends Scope
 
         // For the inactive cohort, keep the presence unexpired past one active snapshot after backdating accessedAt so
         // the active scheduler evicts the newly created project before the row becomes eligible for deletion.
-        $activeInterval = (int) (($this->containerEnvironment(self::SCHEDULER)['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
+        $activeInterval = (int) (($scheduler['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
         $evictionWait = $cohort === Cohort::Inactive && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
         $settleSeconds = $cohort === Cohort::Inactive ? 4 : 0;
 

@@ -339,16 +339,12 @@ dependencies = [
  "hmac 0.12.1",
  "http",
  "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
  "indexmap",
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
  "mimalloc",
  "pprof",
- "rustls",
  "serde",
  "serde_json",
  "sha1 0.10.7",
@@ -564,6 +560,7 @@ dependencies = [
  "serde",
  "serde_json",
  "utopia-database",
+ "utopia-domains",
  "utopia-emails",
  "utopia-http",
  "utopia-php-std",
@@ -7021,6 +7018,18 @@ dependencies = [
  "utopia-cache",
  "utopia-client",
  "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-video"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "rustix",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "utopia-async",
 ]
 
 [[package]]

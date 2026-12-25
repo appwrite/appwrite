@@ -74,17 +74,19 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
-        $auths['passwordDictionary'] = $enabled;
-        if ($denyList !== null) {
-            $auths['passwordDictionaryDenyList'] = $denyList;
-        }
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $enabled, $denyList): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        $updates = new Document([
-            'auths' => $auths,
-        ]);
+            $auths = $project->getAttribute('auths', []);
+            $auths['passwordDictionary'] = $enabled;
+            if ($denyList !== null) {
+                $auths['passwordDictionaryDenyList'] = $denyList;
+            }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), $updates));
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents
