@@ -1875,7 +1875,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Webhooks \
-            --filter 'testGetWebhook|testListWebhooks|testDeleteWebhook|testWebhookOldPaths|testWebhookSecretNotExposed|testWebhookAuthPasswordNotExposed|testReadOnlyKey' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testGetWebhook|testListWebhooks|testDeleteWebhook|testWebhookOldPaths|testWebhookSignIns|testWebhookSecretNotExposed|testWebhookAuthPasswordNotExposed|testReadOnlyKey' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

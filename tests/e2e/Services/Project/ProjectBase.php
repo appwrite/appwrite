@@ -13,7 +13,6 @@ use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
-use Utopia\System\System;
 
 trait ProjectBase
 {
@@ -6387,21 +6386,6 @@ trait ProjectBase
         }
 
         return $headers;
-    }
-
-    /**
-     * A client whose requests Rust answers itself or fails, instead of handing them to PHP.
-     */
-    protected function clientWithoutHandover(): Client
-    {
-        $client = clone $this->client;
-        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
-        if ($rust !== '') {
-            $client->setEndpoint($rust);
-            $client->addHeader('x-appwrite-fallback', '1');
-        }
-
-        return $client;
     }
 
     protected function getProjectDocument(): array

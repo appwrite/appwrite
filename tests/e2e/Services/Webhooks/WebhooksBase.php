@@ -2344,15 +2344,17 @@ trait WebhooksBase
         ], $this->getHeaders(), $this->getSide() === 'console' ? ['x-appwrite-project' => 'console'] : []);
         $path = '/projects/' . $projectId . '/webhooks';
 
-        $list = $this->client->call(Client::METHOD_GET, $path, $headers);
+        $client = $this->clientWithoutHandover();
+
+        $list = $client->call(Client::METHOD_GET, $path, $headers);
         $this->assertSame(200, $list['headers']['status-code']);
         $this->assertContains($webhookId, \array_column($list['body']['webhooks'], '$id'));
 
-        $get = $this->client->call(Client::METHOD_GET, $path . '/' . $webhookId, $headers);
+        $get = $client->call(Client::METHOD_GET, $path . '/' . $webhookId, $headers);
         $this->assertSame(200, $get['headers']['status-code']);
         $this->assertSame($webhookId, $get['body']['$id']);
 
-        $delete = $this->client->call(Client::METHOD_DELETE, $path . '/' . $webhookId, $headers);
+        $delete = $client->call(Client::METHOD_DELETE, $path . '/' . $webhookId, $headers);
         $this->assertSame(204, $delete['headers']['status-code']);
         $this->assertSame(404, $this->getWebhook($webhookId)['headers']['status-code']);
     }
@@ -2776,7 +2778,7 @@ trait WebhooksBase
      */
     protected function listWebhooks(?array $queries, ?bool $total): mixed
     {
-        $webhooks = $this->client->call(Client::METHOD_GET, '/webhooks', array_merge([
+        $webhooks = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/webhooks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -2789,7 +2791,7 @@ trait WebhooksBase
 
     protected function getWebhook(string $webhookId): mixed
     {
-        $webhook = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
@@ -2882,7 +2884,7 @@ trait WebhooksBase
 
     protected function deleteWebhook(string $webhookId): mixed
     {
-        $webhook = $this->client->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
