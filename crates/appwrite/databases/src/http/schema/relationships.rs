@@ -35,7 +35,7 @@ pub(in crate::http) async fn create(
     new: New,
 ) -> Result<Response> {
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     check_supported(&data)?;
     let doc = collection(&db, api, &parent, group).await?;
@@ -110,7 +110,7 @@ async fn schema(data: &Database, api: Api, owner: Owner<'_>) -> Result<Collectio
 /// Whether the relationship can have its keys beside the ones the collection already has.
 fn check_unused(api: Api, schema: &Collection, related: &str, key: &str, group: &str, new: &New) -> Result<()> {
     let parent = match api {
-        Api::Collections => "collection",
+        Api::Collections | Api::Documents | Api::Vectors => "collection",
         Api::Tables => "table",
     };
     let two_way_key = new.two_way_key.as_deref().unwrap_or(group);
@@ -190,7 +190,7 @@ pub(in crate::http) async fn update(
 ) -> Result<Response> {
     let Changes { on_delete, new_key, description } = changes;
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     check_supported(&data)?;
     let doc = collection(&db, api, &parent, group).await?;

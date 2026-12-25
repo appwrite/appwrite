@@ -24,9 +24,6 @@ params! { spec GetVariableParams {
 params! { spec GetKeyParams {
     param!("keyId", Field::PlatformId, "Key ID."),
 } }
-params! { spec GetPlatformParams {
-    param!("platformId", Field::PlatformId, "Platform ID."),
-} }
 params! { spec GetMockPhoneParams {
     param!("number", Field::NormalizedPhone, "Phone number associated with the mock phone. Must be a valid E.164 formatted phone number."),
 } }

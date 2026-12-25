@@ -44,7 +44,6 @@ pub(super) enum Field {
     DocumentOperations { example: Option<&'static str> },
     TransactionTtl,
     OptionalStrictFlag,
-    Queries,
     DocumentQueries { example: bool },
     DocumentData,
     CreateDocumentId,
@@ -52,8 +51,6 @@ pub(super) enum Field {
     CreateDocuments(&'static str),
     DocumentPermissions,
     DocumentBatch(&'static str),
-    CollectionQueries,
-    IndexQueries,
     IndexKey,
     IndexCreateKey,
     IndexType(&'static str, &'static [IndexType]),
@@ -100,7 +97,6 @@ impl Parameter for Field {
             Self::OptionalStrictFlag => {
                 json!({"default": false, "validator": "Boolean", "loose": false, "optional": true})
             }
-            Self::Queries => json!({"default": [], "validator": "Databases", "optional": true}),
             Self::DocumentQueries { example } => {
                 let mut field = json!({
                     "default": [], "optional": true, "validator": "Text", "max": 4096,
@@ -131,8 +127,6 @@ impl Parameter for Field {
             Self::DocumentBatch(example) => json!({
                 "default": [], "validator": "DocumentBatch", "injections": ["plan"], "example": example,
             }),
-            Self::CollectionQueries => json!({"default": [], "validator": "Collections", "optional": true}),
-            Self::IndexQueries => json!({"default": [], "validator": "Indexes", "optional": true}),
             Self::IndexCreateKey => json!({"default": null, "validator": "Key", "injections": ["dbForProject"]}),
             Self::IndexType(name, types) => json!({
                 "default": null, "validator": "WhiteList", "enum": {"name": name},
@@ -209,30 +203,6 @@ impl Parameter for Field {
         }
     }
 }
-
-macro_rules! create_database_params {
-    ($id:expr) => {
-        appwrite_core::params! { spec Params {
-            appwrite_core::param!("databaseId", $id, "Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
-            appwrite_core::param!("name", appwrite_core::platform::params::RequiredText(128), "Database name. Max length: 128 chars."),
-            appwrite_core::param!("enabled", $crate::http::database_fields::Field::Enabled, "Is the database enabled? When set to 'disabled', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled."),
-            appwrite_core::param!("description", $crate::http::database_fields::Field::Description, "Optional description for the database."),
-        } }
-    };
-}
-
-macro_rules! update_database_params {
-    ($id:expr, name_optional: $optional:literal) => {
-        appwrite_core::params! { spec Params {
-            appwrite_core::param!("databaseId", $id, "Database ID."),
-            appwrite_core::param!("name", $crate::http::database_fields::Field::UpdateName { optional: $optional }, "Database name. Max length: 128 chars."),
-            appwrite_core::param!("enabled", $crate::http::database_fields::Field::UpdateEnabled, "Is database enabled? When set to 'disabled', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled. By default, the current setting is kept."),
-            appwrite_core::param!("description", $crate::http::database_fields::Field::UpdateDescription, "Optional description for the database."),
-        } }
-    };
-}
-
-pub(super) use {create_database_params, update_database_params};
 
 /// An optional boolean with a default that only `true` and `false` satisfy.
 pub(super) struct Enabled;
@@ -664,6 +634,74 @@ impl Input for UpdateName {
     }
 }
 
+/// The name an update of DocumentsDB and VectorsDB cannot leave out.
+pub(super) struct NewName;
+
+impl Parameter for NewName {
+    fn metadata(&self) -> Value {
+        Field::UpdateName { optional: false }.metadata()
+    }
+}
+
+impl Input for NewName {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        context.required_str(name, &utopia_validators::object::Text::new(128))
+    }
+}
+
+/// The dimension of a vector collection to create.
+pub(super) struct Dimension;
+
+impl Parameter for Dimension {
+    fn metadata(&self) -> Value {
+        Field::Dimension { optional: false }.metadata()
+    }
+}
+
+impl Input for Dimension {
+    type Output = i64;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<i64> {
+        Size(utopia_database::database::MAX_VECTOR_DIMENSIONS).read(context, name)
+    }
+}
+
+/// The dimension an update may leave as it is.
+pub(super) struct UpdateDimension;
+
+impl Parameter for UpdateDimension {
+    fn metadata(&self) -> Value {
+        Field::Dimension { optional: true }.metadata()
+    }
+}
+
+impl Input for UpdateDimension {
+    type Output = Option<i64>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Option<i64>> {
+        UpdateSize(utopia_database::database::MAX_VECTOR_DIMENSIONS).read(context, name)
+    }
+}
+
+/// [`CollectionPermissions`] whose validator PHP does not wrap in `Nullable`.
+pub(super) struct ProductPermissions;
+
+impl Parameter for ProductPermissions {
+    fn metadata(&self) -> Value {
+        Field::CollectionPermissions { nullable: false }.metadata()
+    }
+}
+
+impl Input for ProductPermissions {
+    type Output = Option<Vec<String>>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        CollectionPermissions.read(context, name)
+    }
+}
+
 /// The document or row security of a collection an update may leave as it is.
 pub(super) struct UpdateSecurity;
 
@@ -801,9 +839,31 @@ impl Input for IndexColumns {
 
     fn read(&self, context: &mut Context, name: &str) -> Result<Vec<String>> {
         let key = ColumnKey(utopia_database::validator::key::Key::new(true, context.db()?.max_uid_length()));
-        let validator = utopia_validators::object::ArrayList::new(key, LIMIT_ARRAY_PARAMS_SIZE);
-        let columns = context.required(name, &validator)?;
-        Ok(columns.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect())
+        index_columns(context, name, key)
+    }
+}
+
+fn index_columns(context: &mut Context, name: &str, key: ColumnKey) -> Result<Vec<String>> {
+    let validator = utopia_validators::object::ArrayList::new(key, LIMIT_ARRAY_PARAMS_SIZE);
+    let columns = context.required(name, &validator)?;
+    Ok(columns.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect())
+}
+
+/// [`IndexColumns`] with keys of the default length, as VectorsDB takes them.
+pub(super) struct ProductIndexColumns(pub &'static str);
+
+impl Parameter for ProductIndexColumns {
+    fn metadata(&self) -> Value {
+        Field::IndexAttributes { project: false, example: self.0 }.metadata()
+    }
+}
+
+impl Input for ProductIndexColumns {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Vec<String>> {
+        let key = ColumnKey(utopia_database::validator::key::Key::new(true, utopia_database::database::LENGTH_KEY));
+        index_columns(context, name, key)
     }
 }
 
@@ -847,17 +907,39 @@ impl Input for IndexLengths {
     }
 }
 
-macro_rules! list_database_params {
-    () => {
-        appwrite_core::params! { spec Params {
-            appwrite_core::param!("queries", $crate::http::database_fields::Field::Queries, "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following columns: name"),
-            appwrite_core::param!("search", appwrite_core::platform::params::Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
-            appwrite_core::param!("total", appwrite_core::platform::params::Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
-        } }
-    };
+/// [`DocumentData`] as DocumentsDB and VectorsDB describe it: without an example.
+pub(super) struct ProductData;
+
+impl Parameter for ProductData {
+    fn metadata(&self) -> Value {
+        Field::DocumentData.metadata()
+    }
 }
 
-pub(super) use list_database_params;
+impl Input for ProductData {
+    type Output = <DocumentData as Input>::Output;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        DocumentData("").read(context, name)
+    }
+}
+
+/// [`DocumentPermissions`] whose validator PHP does not wrap in `Nullable`.
+pub(super) struct ProductDocumentPermissions;
+
+impl Parameter for ProductDocumentPermissions {
+    fn metadata(&self) -> Value {
+        Field::DocumentPermissions.metadata()
+    }
+}
+
+impl Input for ProductDocumentPermissions {
+    type Output = <DocumentPermissions as Input>::Output;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        DocumentPermissions.read(context, name)
+    }
+}
 
 pub struct DocumentData(pub &'static str);
 

@@ -7,6 +7,7 @@
 //! Usage:
 //!   appwrite-rust            start the server; a word that names no command exits with 1
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
+//!   appwrite-rust assets     exit 0 when the image has every file the server reads
 //!   appwrite-rust routes     print the routes served by this binary
 //!   appwrite-rust spec-routes print route metadata for SDK generation
 //!   appwrite-rust specs --mode=normal|preview [--platform=client|server|console]
@@ -31,6 +32,12 @@ fn main() {
     let command = std::env::args().nth(1).unwrap_or_default();
     match command.as_str() {
         "health" => std::process::exit(appwrite_health::probe()),
+        "assets" => {
+            if let Err(error) = appwrite_core::assets::verify(&appwrite_core::config::assets_root()) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
         "routes" => {
             for (method, path) in routes(runtime_modules().map(|(module, _)| module)) {
                 println!("{method} {path}");
@@ -107,6 +114,7 @@ fn unknown(name: &str) {
     eprintln!("Unknown command: {name}\n\nCommands:");
     let builtin = [
         ("health", "Exit 0 when the local server answers"),
+        ("assets", "Exit 0 when the image has every file the server reads"),
         ("routes", "Print the routes served by this binary"),
         ("spec-routes", "Print route metadata for SDK generation"),
         ("specs", "Print one OpenAPI document"),
@@ -230,14 +238,14 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Project, Proxy, Reviews, Console reads, Storage and S3, and the Advisor,
-        // Alerts and Migrations reads, and accepts `localhost`.
+        // Development also routes DocumentsDB, VectorsDB, Locale, Project, Proxy, Reviews, Console reads, Storage and S3,
+        // and the Advisor, Alerts and Migrations reads, and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
             "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || Path(`/v1/migrations`) || PathRegexp(`^/v1/migrations/[^/]+$`)))) && {guard}",
-            prefixes(&modules)
+            prefixes(&[&modules[..5], &["documentsdb", "vectorsdb"], &modules[5..]].concat())
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
