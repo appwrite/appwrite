@@ -9,6 +9,7 @@ use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Extend\Exception;
 use Appwrite\Vcs\Factory;
 use Appwrite\Vcs\InstallationTokens;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Cache;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
@@ -16,6 +17,8 @@ use Utopia\Client\Client;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 
 final class InstallationTokensTest extends TestCase
@@ -106,8 +109,7 @@ final class InstallationTokensTest extends TestCase
 
     public function testExpiredTokenIsRefreshedAndPersisted(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db = $this->stored($this->expired());
 
         $db->expects($this->once())
             ->method('updateDocument')
@@ -128,8 +130,7 @@ final class InstallationTokensTest extends TestCase
 
     public function testTokenAboutToExpireIsRefreshed(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db = $this->stored($this->expired());
         $db->expects($this->once())->method('updateDocument')->willReturnArgument(2);
 
         $oauth2 = $this->fakeOAuth2();
@@ -187,14 +188,12 @@ final class InstallationTokensTest extends TestCase
 
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Failed to refresh OAuth2 access token');
-        (new InstallationTokens())->refresh($this->expired(), $this->db(), $oauth2);
+        (new InstallationTokens())->refresh($this->expired(), $this->stored($this->expired()), $oauth2);
     }
 
     public function testRotatedTokenIsPersistedWhenVerificationFails(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
+        $db = $this->stored($this->expired());
 
         // The provider rotated the family, so the new pair has to land even though the call after it failed.
         $db->expects($this->once())
@@ -217,9 +216,7 @@ final class InstallationTokensTest extends TestCase
 
     public function testRefusedRefreshTokenIsCleared(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
+        $db = $this->stored($this->expired());
 
         $db->expects($this->once())
             ->method('updateDocument')
@@ -239,9 +236,7 @@ final class InstallationTokensTest extends TestCase
 
     public function testInvalidGrantIsCleared(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
+        $db = $this->stored($this->expired());
 
         $db->expects($this->once())
             ->method('updateDocument')
@@ -259,9 +254,7 @@ final class InstallationTokensTest extends TestCase
 
     public function testEmptyTokenResponseIsNotPersisted(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
+        $db = $this->stored($this->expired());
 
         // A provider that answers without a token leaves nothing worth writing, and the stored
         // pair may still be good, so it has to survive.
@@ -275,9 +268,7 @@ final class InstallationTokensTest extends TestCase
 
     public function testFailedRefreshCallIsNotPersisted(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
+        $db = $this->stored($this->expired());
 
         $db->expects($this->never())->method('updateDocument');
 
@@ -289,18 +280,12 @@ final class InstallationTokensTest extends TestCase
 
     public function testTokenRefreshedByLockHolderIsReused(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-
-        $db->expects($this->once())
-            ->method('getDocument')
-            ->with('installations', 'installation1')
-            ->willReturn(new Document([
-                '$id' => 'installation1',
-                'personalAccessToken' => 'already-refreshed-token',
-                'personalRefreshToken' => 'already-refreshed-refresh',
-                'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), 3600),
-            ]));
+        $db = $this->stored(new Document([
+            '$id' => 'installation1',
+            'personalAccessToken' => 'already-refreshed-token',
+            'personalRefreshToken' => 'already-refreshed-refresh',
+            'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), 3600),
+        ]));
         $db->expects($this->never())->method('updateDocument');
 
         $oauth2 = $this->fakeOAuth2();
@@ -313,23 +298,12 @@ final class InstallationTokensTest extends TestCase
 
     public function testRefreshIsSerializedByLock(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
+        $db = $this->stored($this->expired());
         $db->method('updateDocument')->willReturnArgument(2);
-
+        $db->expects($this->once())->method('createDocument')->with('vcsCommentLocks');
         $db->expects($this->once())
-            ->method('createDocument')
-            ->with('vcsCommentLocks', $this->callback(function (Document $lock) {
-                $this->assertSame('installation-installation1', $lock->getId());
-                return true;
-            }))
-            ->willReturnArgument(1);
-
-        $db->expects($this->once())
-            ->method('deleteDocument')
-            ->with('vcsCommentLocks', 'installation-installation1')
-            ->willReturn(true);
+            ->method('deleteDocuments')
+            ->with('vcsCommentLocks', [Query::equal('$sequence', ['1'])]);
 
         $oauth2 = $this->fakeOAuth2();
 
@@ -340,21 +314,126 @@ final class InstallationTokensTest extends TestCase
 
     public function testLockIsReleasedWhenRefreshFails(): void
     {
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
-        $db->method('getDocument')->willReturn(new Document());
-        $db->method('createDocument')->willReturnArgument(1);
-
-        $db->expects($this->once())
-            ->method('deleteDocument')
-            ->with('vcsCommentLocks', 'installation-installation1')
-            ->willReturn(true);
+        $db = $this->stored($this->expired());
+        $db->expects($this->once())->method('deleteDocuments')->with('vcsCommentLocks');
 
         $oauth2 = $this->fakeOAuth2(refresh: 'throw');
 
         $this->expectException(Exception::class);
         $this->expectExceptionMessage('Failed to refresh OAuth2 access token');
         (new InstallationTokens())->refresh($this->expired(), $db, $oauth2);
+    }
+
+    public function testLockLeftBehindIsTakenOver(): void
+    {
+        $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db->method('getDocument')->willReturn($this->expired());
+        $db->method('withTransaction')->willReturnCallback(fn (callable $callback) => $callback());
+        $db->method('updateDocument')->willReturnArgument(2);
+        $db->method('findOne')->willReturnOnConsecutiveCalls($this->lock('1', -InstallationTokens::LOCK_ABANDONED_AFTER - 1), $this->lock('2'));
+
+        $attempts = 0;
+        $db->expects($this->exactly(2))
+            ->method('createDocument')
+            ->willReturnCallback(function () use (&$attempts) {
+                return ++$attempts === 1 ? throw new Duplicate('Document already exists') : $this->lock('2');
+            });
+
+        $removed = [];
+        $db->method('deleteDocuments')->willReturnCallback(function (string $collection, array $queries) use (&$removed) {
+            $removed[] = $queries[0]->getValue();
+            return 1;
+        });
+
+        $oauth2 = $this->fakeOAuth2();
+        $result = (new InstallationTokens())->refresh($this->expired(), $db, $oauth2);
+
+        $this->assertSame('fresh-token', $result->getAttribute('personalAccessToken'));
+        $this->assertSame(1, $oauth2->refreshCalls);
+        // The lock left behind by its own sequence, then the one taken
+        $this->assertSame(['1', '2'], $removed);
+    }
+
+    public function testPairOfTheIdentityIsStoredOnAnInstallationWithoutTokens(): void
+    {
+        $installation = new Document(['$id' => 'installation1']);
+        $identity = new Document([
+            'providerAccessToken' => 'identity-token',
+            'providerRefreshToken' => 'identity-refresh',
+            'providerAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), -3600),
+        ]);
+
+        $db = $this->stored($installation);
+        $db->expects($this->once())->method('updateDocument')->with('installations', 'installation1')->willReturnArgument(2);
+
+        $oauth2 = $this->fakeOAuth2();
+        $result = (new InstallationTokens())->refresh($installation, $db, $oauth2, $identity);
+
+        $this->assertSame('fresh-token', $result->getAttribute('personalAccessToken'));
+        $this->assertSame('identity-refresh', $oauth2->refreshToken);
+    }
+
+    public function testPairStoredSinceIsKept(): void
+    {
+        $stored = new Document([
+            '$id' => 'installation1',
+            'personalAccessToken' => 'newer-token',
+            'personalRefreshToken' => 'newer-refresh',
+            'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), 3600),
+        ]);
+
+        $db = $this->stored($this->expired(), $stored, $stored);
+        $db->expects($this->never())->method('updateDocument');
+
+        $result = (new InstallationTokens())->refresh($this->expired(), $db, $this->fakeOAuth2());
+
+        $this->assertSame('newer-token', $result->getAttribute('personalAccessToken'));
+    }
+
+    public function testUnreadableTokenIsKept(): void
+    {
+        $db = $this->stored($this->expired()->setAttribute('personalRefreshToken', false));
+        $db->expects($this->never())->method('updateDocument');
+
+        $oauth2 = $this->fakeOAuth2();
+
+        try {
+            (new InstallationTokens())->refresh($this->expired(), $db, $oauth2);
+            $this->fail('Expected an Exception');
+        } catch (Exception $e) {
+            $this->assertSame(Exception::GENERAL_PROVIDER_FAILURE, $e->getType());
+        }
+
+        $this->assertSame(0, $oauth2->refreshCalls);
+    }
+
+    /**
+     * @param Document ...$installations What each read of the installation returns
+     */
+    private function stored(Document ...$installations): Database&MockObject
+    {
+        $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db->method('createDocument')->willReturn($this->lock('1'));
+        $db->method('findOne')->willReturn($this->lock('1'));
+        $db->method('withTransaction')->willReturnCallback(fn (callable $callback) => $callback());
+
+        $reads = \count($installations);
+        $db->method('getDocument')->willReturnCallback(function () use (&$installations, &$reads) {
+            return $reads-- > 1 ? \array_shift($installations) : $installations[0];
+        });
+
+        return $db;
+    }
+
+    private function lock(string $sequence, int $age = 0): Document
+    {
+        return new Document([
+            '$id' => 'installation-installation1',
+            '$sequence' => $sequence,
+            '$createdAt' => DateTime::addSeconds(new \DateTime(), $age),
+        ]);
     }
 
     protected function expired(): Document
@@ -397,8 +476,7 @@ final class InstallationTokensTest extends TestCase
             ],
         ]);
 
-        $db = $this->createMock(Database::class);
-        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db = $this->stored($this->expired());
         $db->expects($this->once())->method('updateDocument')->willReturnArgument(2);
 
         $installation = new Document([
@@ -423,6 +501,7 @@ final class InstallationTokensTest extends TestCase
     {
         return new class ($emptyUserId, $refresh) extends OAuth2 {
             public int $refreshCalls = 0;
+            public string $refreshToken = '';
             protected array $tokens = [];
 
             public function __construct(protected bool $emptyUserId, protected string $refresh)
@@ -448,6 +527,7 @@ final class InstallationTokensTest extends TestCase
             public function refreshTokens(string $refreshToken): array
             {
                 $this->refreshCalls++;
+                $this->refreshToken = $refreshToken;
 
                 // GitHub states a refused token in a 200 body; GitLab and Gitea answer 400.
                 // A request that never completed states nothing at all.
