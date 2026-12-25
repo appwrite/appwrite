@@ -142,10 +142,11 @@ pub(crate) async fn save(
     // Only PATCH requires an existing document. PUT reads it only to inherit permissions.
     let caller_provided = permissions.is_some();
     let mut transaction = Document::empty();
+    let mut known = Vec::new();
     let document = if let Some(transaction_id) = &transaction_id {
         transaction = staging::transaction(context, &db, transaction_id).await?;
         if operation == Operation::Update || !caller_provided {
-            let known = staging::known(&db, &transaction).await?;
+            known = staging::known(&db, &transaction).await?;
             staging::staged_document(context, &databases_db, &known, &parents.table, &document_id).await?
         } else {
             Document::default()
@@ -197,7 +198,11 @@ pub(crate) async fn save(
             // An upsert's right to create or update the document is left to the commit, as in PHP.
             match operation {
                 Operation::Update => {
-                    databases_db.authorize_update(&parents.table, &document, &new_document, None).await
+                    let owner = (api, collection_id.as_str());
+                    let view =
+                        staging::staged_view(context, &databases_db, &known, &parents, owner, &document_id).await?;
+                    let old = view.as_ref().unwrap_or(&document);
+                    databases_db.authorize_update(&parents.table, old, &new_document, None).await
                 }
                 Operation::Upsert => databases_db.authorize_grants(&parents.table, &new_document, None).await,
             }
