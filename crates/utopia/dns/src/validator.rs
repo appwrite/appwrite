@@ -226,6 +226,37 @@ pub struct DnsCheck {
     pub count: usize,
     /// Why validation failed when it is known ahead of the records.
     pub reason: String,
+    /// The step that failed, when the lookup did.
+    pub failure: Option<Failure>,
+}
+
+/// Which step of a DNS lookup failed. Carries nothing of the query or the answer
+/// but the response code, so it is safe to log and to label a metric with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// The query could not be sent.
+    Unsent,
+    /// The server did not answer in time.
+    NoAnswer,
+    /// The answer was empty, did not decode or belonged to another query.
+    Undecodable,
+    /// The server answered with a code other than `NOERROR` and `NXDOMAIN`.
+    ResponseCode(u8),
+    /// The answer was truncated and asking again over TCP failed.
+    Tcp,
+}
+
+impl Failure {
+    /// A fixed word for the step.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Failure::Unsent => "unsent",
+            Failure::NoAnswer => "noAnswer",
+            Failure::Undecodable => "undecodable",
+            Failure::ResponseCode(_) => "responseCode",
+            Failure::Tcp => "tcp",
+        }
+    }
 }
 
 impl DnsCheck {
@@ -296,18 +327,19 @@ impl Dns {
     /// Queries the resolver for records of the validated type.
     ///
     /// PHP: `query()` (private).
-    async fn query(&self, value: &str) -> Result<Vec<Record>, Error> {
-        let client = Client::new(&self.server, self.port, TIMEOUT, false)?.with_udp_retry(self.udp_retry);
+    async fn query(&self, value: &str) -> Result<Vec<Record>, (Failure, Error)> {
+        let client = |tcp| Client::new(&self.server, self.port, TIMEOUT, tcp).map_err(|error| (Failure::Unsent, error));
         let query = Message::query(Question::new(value, self.ty), None, true);
-        let mut response = client.query(&query).await?;
+        let mut response = client(false)?.with_udp_retry(self.udp_retry).exchange(&query).await?;
         // A truncated answer may be missing the record being validated.
         if response.header().truncated {
-            response = Client::new(&self.server, self.port, TIMEOUT, true)?.query(&query).await?;
+            response = client(true)?.exchange(&query).await?;
         }
         // Only these two mean the name was looked up; anything else says nothing about its records.
         let code = response.header().response_code;
         if code != RCODE_NOERROR && code != RCODE_NXDOMAIN {
-            return Err(Error::exception(format!("DNS query failed with response code {code}.")));
+            let error = Error::exception(format!("DNS query failed with response code {code}."));
+            return Err((Failure::ResponseCode(code), error));
         }
         // Some DNS servers return all records, not only the type asked for,
         // likely when no records of that type are found.
@@ -318,10 +350,11 @@ impl Dns {
         let mut check = DnsCheck { value: value.to_owned(), ..DnsCheck::default() };
         let answers = match self.query(value).await {
             Ok(answers) => answers,
-            Err(Error::Value(message)) => return Err(Error::Value(message)),
-            Err(_) => {
+            Err((_, Error::Value(message))) => return Err(Error::Value(message)),
+            Err((failure, _)) => {
                 let ty = Record::type_code_to_name(self.ty).map_or_else(|| self.ty.to_string(), str::to_owned);
                 check.reason = format!("DNS {ty} query to {} failed.", self.server);
+                check.failure = Some(failure);
                 return Ok(Step::Done(check));
             }
         };
