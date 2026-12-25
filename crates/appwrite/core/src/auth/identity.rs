@@ -197,6 +197,23 @@ pub fn reads(project: &Project, roles: &[String]) -> bool {
     project.read_roles().iter().any(|role| roles.contains(role))
 }
 
+/// Refuses a user who is blocked or has to reset the password first.
+pub fn standing(user: &User) -> Result<()> {
+    if user.status == Some(false) {
+        return Err(Error::new(ErrorType::UserBlocked));
+    }
+    if user.reset == Some(true) {
+        return Err(Error::new(ErrorType::UserPasswordResetRequired));
+    }
+    Ok(())
+}
+
+/// Whether `session` has passed fewer factors than `user` has to (`User::sessionFactorsMet()`,
+/// negated). Without a session nothing is owed.
+pub fn factors_owed(user: &User, session: Option<&Session>) -> bool {
+    session.is_some_and(|session| session.factors.len() < user.minimum_factors())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -303,23 +303,17 @@ fn authorize(context: &Context, key_actor: bool, actor_email: Option<String>) ->
     }
 
     if let Some(u) = context.roles_user().filter(|_| !key_actor) {
-        if u.status == Some(false) {
-            return Err(Error::new(ErrorType::UserBlocked));
-        }
-        if u.reset == Some(true) {
-            return Err(Error::new(ErrorType::UserPasswordResetRequired));
-        }
+        identity::standing(u)?;
     }
 
     // MFA.
-    if let Some(user) = context.user.as_ref().filter(|_| !key_actor) {
-        let minimum = user.minimum_factors();
-        if !context.route.has_group(Group::Mfa) {
-            let impersonating = context.target_user.is_some();
-            let factors = context.session.as_ref().map(|s| s.factors.len());
-            if (impersonating && factors.is_none()) || factors.is_some_and(|f| f < minimum) {
-                return Err(Error::new(ErrorType::UserMoreFactorsRequired));
-            }
+    if let Some(user) = context.user.as_ref().filter(|_| !key_actor)
+        && !context.route.has_group(Group::Mfa)
+    {
+        let impersonating = context.target_user.is_some();
+        let session = context.session.as_ref();
+        if (impersonating && session.is_none()) || identity::factors_owed(user, session) {
+            return Err(Error::new(ErrorType::UserMoreFactorsRequired));
         }
     }
     Ok(())
