@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1.7
+#
+# Appwrite schedule-messages scheduler task (apps/task-schedule-messages).
+#
+#   docker build -f apps/task-schedule-messages/Dockerfile -t appwrite/appwrite:dev-task-schedule-messages .
+#
+# The build context is filtered by apps/task-schedule-messages/Dockerfile.dockerignore.
+
+ARG RUST_VERSION=1.100.0
+
+FROM rust:${RUST_VERSION}-alpine AS builder
+
+WORKDIR /usr/src/appwrite
+
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps/task-schedule-messages ./apps/task-schedule-messages
+
+# Unset, apps/task-schedule-messages/Cargo.toml's release profile applies. CI sets these on pull requests.
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=private \
+    --mount=type=cache,target=/usr/src/appwrite/apps/task-schedule-messages/target \
+    cargo build --release --locked --manifest-path apps/task-schedule-messages/Cargo.toml \
+    && cp apps/task-schedule-messages/target/release/task-schedule-messages /usr/local/bin/task-schedule-messages
+
+FROM gcr.io/distroless/static-debian12:nonroot AS production
+
+LABEL maintainer="team@appwrite.io"
+
+ARG VERSION=dev
+ENV _APP_VERSION=$VERSION
+
+COPY --from=builder /usr/local/bin/task-schedule-messages /usr/local/bin/task-schedule-messages
+
+ENTRYPOINT ["/usr/local/bin/task-schedule-messages"]

@@ -10,6 +10,7 @@ Deployable applications that live in this repository but are not part of the PHP
 | [task-schedule-alerts](task-schedule-alerts) | The `v1-alerts` monitor & escalation scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-alerts` |
 | [task-schedule-executions](task-schedule-executions) | The `v1-functions` one-shot delayed execution scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-executions` |
 | [task-schedule-functions](task-schedule-functions) | The `v1-functions` cron & interval function scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-functions` |
+| [task-schedule-messages](task-schedule-messages) | The `v1-messaging` one-shot message scheduler, Rust | `appwrite/appwrite:<version>-task-schedule-messages` |
 | [task-stats-resources](task-stats-resources) | The `v1-stats-resources` scheduler & realtime concurrency sampler, Rust | `appwrite/appwrite:<version>-task-stats-resources` |
 | [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
 | [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |

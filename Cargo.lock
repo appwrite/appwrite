@@ -168,6 +168,7 @@ dependencies = [
  "task-schedule-alerts",
  "task-schedule-executions",
  "task-schedule-functions",
+ "task-schedule-messages",
  "task-stats-resources",
  "utopia-abuse",
  "utopia-async",
@@ -5683,6 +5684,27 @@ dependencies = [
 
 [[package]]
 name = "task-schedule-functions"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "serde_json",
+ "time",
+ "tokio",
+ "utopia-cache",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-queue",
+ "utopia-schedule",
+ "utopia-span",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
+name = "task-schedule-messages"
 version = "0.1.0"
 dependencies = [
  "appwrite-worker",

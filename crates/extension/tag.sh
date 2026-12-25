@@ -32,7 +32,7 @@ fi
     echo "$base"
     if [ -n "$recipe" ]; then
         echo "$recipe"
-        for app in task-schedule-alerts task-schedule-executions task-schedule-functions task-stats-resources; do
+        for app in task-schedule-alerts task-schedule-executions task-schedule-functions task-schedule-messages task-stats-resources; do
             $sum "apps/$app/Cargo.toml" "apps/$app/src/lib.rs"
         done
     fi

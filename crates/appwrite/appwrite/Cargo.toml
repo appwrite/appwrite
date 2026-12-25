@@ -39,6 +39,7 @@ php-std = ["dep:php-std"]
 task-schedule-alerts = ["dep:task-schedule-alerts"]
 task-schedule-executions = ["dep:task-schedule-executions"]
 task-schedule-functions = ["dep:task-schedule-functions"]
+task-schedule-messages = ["dep:task-schedule-messages"]
 task-stats-resources = ["dep:task-stats-resources"]
 utopia-abuse = ["dep:utopia-abuse"]
 utopia-async = ["dep:utopia-async"]
@@ -74,6 +75,7 @@ utopia-validators = ["dep:utopia-validators"]
 task-schedule-alerts-mysql = ["task-schedule-alerts", "task-schedule-alerts/mysql"]
 task-schedule-executions-mysql = ["task-schedule-executions", "task-schedule-executions/mysql"]
 task-schedule-functions-mysql = ["task-schedule-functions", "task-schedule-functions/mysql"]
+task-schedule-messages-mysql = ["task-schedule-messages", "task-schedule-messages/mysql"]
 utopia-auth-jwt = ["utopia-auth", "utopia-auth/jwt"]
 utopia-auth-service = ["utopia-auth", "utopia-auth/service"]
 utopia-cache-default = ["utopia-cache", "utopia-cache/default"]
@@ -130,6 +132,7 @@ php-std = { workspace = true, optional = true, default-features = true }
 task-schedule-alerts = { path = "../../../apps/task-schedule-alerts", optional = true, default-features = false }
 task-schedule-executions = { path = "../../../apps/task-schedule-executions", optional = true, default-features = false }
 task-schedule-functions = { path = "../../../apps/task-schedule-functions", optional = true, default-features = false }
+task-schedule-messages = { path = "../../../apps/task-schedule-messages", optional = true, default-features = false }
 task-stats-resources = { path = "../../../apps/task-stats-resources", optional = true }
 utopia-abuse = { workspace = true, optional = true, default-features = true }
 utopia-async = { workspace = true, optional = true }

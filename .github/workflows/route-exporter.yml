@@ -13,6 +13,8 @@ on:
       - 'apps/task-schedule-executions/src/lib.rs'
       - 'apps/task-schedule-functions/Cargo.toml'
       - 'apps/task-schedule-functions/src/lib.rs'
+      - 'apps/task-schedule-messages/Cargo.toml'
+      - 'apps/task-schedule-messages/src/lib.rs'
       - 'apps/task-stats-resources/Cargo.toml'
       - 'apps/task-stats-resources/src/lib.rs'
       - 'Cargo.toml'
