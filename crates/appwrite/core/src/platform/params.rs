@@ -1269,6 +1269,7 @@ impl Route {
                     "limit": limit.limit,
                     "seconds": limit.seconds,
                     "failures": limit.failures,
+                    "successes": limit.successes,
                     "everyone": limit.everyone,
                 })
             })

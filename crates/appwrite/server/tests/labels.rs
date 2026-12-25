@@ -280,7 +280,7 @@ fn texts(value: &Value) -> Vec<String> {
     }
 }
 
-/// `Limit::attempts($by, $limit, $seconds = 3600, $everyone = false)`, and `failures`.
+/// `Limit::attempts($by, $limit, $seconds = 3600, $everyone = false)`, `failures` and `successes`.
 fn limit(value: &Value) -> String {
     let Value::Call(callee, arguments) = value else { return format!("{value:?}") };
     let parameters = ["by", "limit", "seconds", "everyone"];
@@ -300,7 +300,13 @@ fn limit(value: &Value) -> String {
 }
 
 fn rust_limit(limit: &Limit) -> String {
-    let kind = if limit.failures { "failures" } else { "attempts" };
+    let kind = if limit.failures {
+        "failures"
+    } else if limit.successes {
+        "successes"
+    } else {
+        "attempts"
+    };
     let by: Vec<String> = limit.by.iter().map(ToString::to_string).collect();
     format!(
         "{kind}({by:?}, {:?}, {:?}, everyone: {:?})",

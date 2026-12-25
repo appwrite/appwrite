@@ -546,7 +546,7 @@ trait AccountBase
             $aliases[] = $local . '+' . $i . ($i % 3 === 0 ? '@googlemail.com' : '@gmail.com');
         }
 
-        $create = fn (string $email): array => $this->client->call(Client::METHOD_POST, '/account', [
+        $create = fn (string $email, string $password = 'password'): array => $this->client->call(Client::METHOD_POST, '/account', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             // Inbox aliases share a count on the console only
@@ -556,10 +556,12 @@ trait AccountBase
         ], [
             'userId' => Id::unique(),
             'email' => $email,
-            'password' => 'password',
+            'password' => $password,
         ]);
 
         // Test for SUCCESS
+        // A failed signup costs nothing: only accounts created count
+        $this->assertEquals(400, $create($aliases[1], 'short')['headers']['status-code']);
         $this->assertEquals(201, $create($aliases[0])['headers']['status-code']);
 
         // Test for FAILURE

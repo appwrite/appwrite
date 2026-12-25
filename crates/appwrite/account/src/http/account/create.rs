@@ -20,8 +20,8 @@ use crate::http::inputs::{EmailInput, NewPassword, NewUserId};
 use crate::{GROUPS_AUTH, SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[
-    // Every alias of one inbox counts as its canonical address, so one inbox cannot open an account per alias
-    Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("email")], 1, 7 * 24 * 60 * 60),
+    // One account a week per address; on the console every alias of one inbox counts as one address
+    Limit::successes(&[Part::ProjectId, Part::Url, Part::Param("email")], 1, 604800),
     Limit::attempts(&[Part::Url, Part::Ip], 10, 3600),
 ];
 
