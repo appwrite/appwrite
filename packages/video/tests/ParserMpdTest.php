@@ -510,6 +510,8 @@ final class ParserMpdTest extends TestCase
             'on a timeline' => ['<SegmentTemplate media="part.m4s" timescale="1">'
                 .'<SegmentTimeline><S d="4" r="1"/></SegmentTimeline></SegmentTemplate>'],
             'without one' => ['<SegmentTemplate media="part.m4s" timescale="1" duration="4"/>'],
+            'in a list' => ['<SegmentList timescale="1" duration="4">'
+                .'<SegmentURL media="part.m4s"/><SegmentURL media="part.m4s"/></SegmentList>'],
         ];
     }
 

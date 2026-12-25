@@ -200,9 +200,17 @@ final class Mpd
         }
 
         $number = $start;
+        $seen = [];
 
         foreach ($list->getElementsByTagName('SegmentURL') as $url) {
-            $segments[] = self::segment($id, $dir, $url->getAttribute('media'), $duration, false, $number, $shipped);
+            $segment = self::segment($id, $dir, $url->getAttribute('media'), $duration, false, $number, $shipped);
+
+            if (isset($seen[$segment->file])) {
+                throw self::repeated($id, $segment->file);
+            }
+
+            $seen[$segment->file] = true;
+            $segments[] = $segment;
             $number++;
         }
 
