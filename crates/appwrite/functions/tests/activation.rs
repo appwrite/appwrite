@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex};
 use appwrite_core::bus::events::RuleUpdated;
 use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::platform::{BoxFuture, Context, Hooks};
-use support::{Commands, configured_platform, document, fake_redis, key, pools, remove_databases, seed, send_body};
-use utopia_database::{Document, Value};
+use support::{
+    Commands, collection, configured_platform, document, fake_redis, key, pools, remove_databases, seed, send_body,
+};
+use utopia_database::{Attribute, Document, Value};
 use utopia_telemetry::NoTelemetry;
 
 /// The rules announced as updated.
@@ -43,6 +45,26 @@ impl Hooks for Announced {
 async fn each_rule_that_moves_is_announced_once_as_it_is_stored() {
     let pools = pools("activation").await;
     let seeded = seed(&pools).await;
+    for attribute in [
+        Attribute::datetime("deploymentCreatedAt"),
+        Attribute::string("scheduleId", 64),
+        Attribute::integer("interval"),
+    ] {
+        seeded.project.create_attribute("functions", attribute).await.unwrap();
+    }
+    let schedules = vec![
+        Attribute::string("schedule", 128),
+        Attribute::integer("interval"),
+        Attribute::datetime("resourceUpdatedAt"),
+        Attribute::boolean("active"),
+    ];
+    seeded.platform.create_collection(collection("schedules", schedules)).await.unwrap();
+    seeded.platform.create_document("schedules", document("sc1", &[], &[("active", true.into())])).await.unwrap();
+    seeded
+        .project
+        .update_document("functions", "fn1", document("", &[], &[("scheduleId", "sc1".into())]))
+        .await
+        .unwrap();
     let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
     let project = utopia_database::value::to_text(project.sequence().unwrap());
     for (id, trigger, branch, resource) in [
