@@ -1373,27 +1373,42 @@ final class ReviewsConsoleClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        foreach (['', 'wrong-secret'] as $secret) {
-            $response = $this->client->call(Client::METHOD_PATCH, '/reviews/unknown/status', [
-                'content-type' => 'application/json',
-                'x-appwrite-reviews-secret' => $secret,
-            ], [
-                'projectId' => $projectId,
-                'status' => 'failed',
-                'reason' => 'Nope.',
-            ]);
+        $review = '/reviews/unknown';
+        $repository = '/reviews/repositories/unknown';
+        $calls = [
+            [Client::METHOD_PATCH, $review . '/status', ['status' => 'failed', 'reason' => 'Nope.'], 'review_not_found'],
+            [Client::METHOD_PATCH, $review . '/tier', ['tier' => 'A'], 'review_not_found'],
+            [Client::METHOD_POST, $review . '/events', ['events' => []], 'review_not_found'],
+            [Client::METHOD_POST, $review . '/usage', ['usage' => []], 'review_not_found'],
+            [Client::METHOD_POST, $repository . '/usage', ['pullNumber' => 1, 'commentId' => 1, 'usage' => []], 'review_chat_not_found'],
+            [Client::METHOD_POST, $repository . '/learnings', ['body' => 'Prefer early returns.', 'author' => 'appwrite-test'], 'repository_not_found'],
+            [Client::METHOD_GET, $repository . '/learnings', [], 'repository_not_found'],
+            [Client::METHOD_GET, $repository . '/pulls/1/reviews', [], 'repository_not_found'],
+            [Client::METHOD_GET, $repository . '/pulls/1/findings', [], 'repository_not_found'],
+            [Client::METHOD_PATCH, $repository . '/pulls/1/findings/status', ['findingIds' => [], 'status' => 'resolved'], 'repository_not_found'],
+        ];
+        $headers = $this->rustHeaders(['content-type' => 'application/json']);
+        $valid = \array_merge($headers, ['x-appwrite-reviews-secret' => System::getEnv('_APP_REVIEWS_SECRET', '')]);
 
-            $this->assertSame(401, $response['headers']['status-code']);
-            $this->assertSame('user_unauthorized', $response['body']['type']);
+        foreach ($calls as [$method, $path, $params, $type]) {
+            foreach (['', 'wrong-secret'] as $secret) {
+                $response = $this->client->call($method, $path, \array_merge($headers, ['x-appwrite-reviews-secret' => $secret]), [
+                    'projectId' => $projectId,
+                    ...$params,
+                ]);
+
+                $this->assertSame(401, $response['headers']['status-code'], $path);
+                $this->assertSame('user_unauthorized', $response['body']['type'], $path);
+            }
+
+            $response = $this->client->call($method, $path, $valid, ['projectId' => \uniqid('missing'), ...$params]);
+            $this->assertSame(404, $response['headers']['status-code'], $path);
+            $this->assertSame('project_not_found', $response['body']['type'], $path);
+
+            $response = $this->client->call($method, $path, $valid, ['projectId' => $projectId, ...$params]);
+            $this->assertSame(404, $response['headers']['status-code'], $path);
+            $this->assertSame($type, $response['body']['type'], $path);
         }
-
-        $response = $this->callService(Client::METHOD_PATCH, '/reviews/unknown/status', [
-            'projectId' => $projectId,
-            'status' => 'failed',
-            'reason' => 'Nope.',
-        ]);
-        $this->assertSame(404, $response['headers']['status-code']);
-        $this->assertSame('review_not_found', $response['body']['type']);
     }
 
     public function testRepositoryTokenNeedsCodeReview(): void

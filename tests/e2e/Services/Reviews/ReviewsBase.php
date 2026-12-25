@@ -18,7 +18,12 @@ trait ReviewsBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
 
-        // Finish project setup before directing reads to Rust without PHP fallback.
+        return $this->rustHeaders($headers);
+    }
+
+    private function rustHeaders(array $headers): array
+    {
+        // Finish project setup before directing requests to Rust without PHP fallback.
         $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
         if ($rust !== '') {
             $this->client->setEndpoint($rust);
@@ -48,6 +53,29 @@ trait ReviewsBase
         $this->assertSame('review_not_found', $missing['body']['type']);
 
         $invalid = $this->client->call(Client::METHOD_GET, '/reviews/-invalid', $headers);
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+    }
+
+    public function testUpdateReviewResourcesMissing(): void
+    {
+        $headers = $this->reviewHeaders();
+        $missing = \uniqid('missing');
+
+        foreach ([
+            [Client::METHOD_PATCH, '/reviews/repositories/' . $missing . '/strength', ['strength' => 'expert'], 'repository_not_found'],
+            [Client::METHOD_DELETE, '/reviews/repositories/' . $missing, [], 'repository_not_found'],
+            [Client::METHOD_PATCH, '/reviews/installations/' . $missing, ['newRepositories' => true], 'installation_not_found'],
+            [Client::METHOD_DELETE, '/reviews/learnings/' . $missing, [], 'review_learning_not_found'],
+        ] as [$method, $path, $params, $type]) {
+            $response = $this->client->call($method, $path, $headers, $params);
+            $this->assertSame(404, $response['headers']['status-code'], $path);
+            $this->assertSame($type, $response['body']['type'], $path);
+        }
+
+        $invalid = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $missing . '/strength', $headers, [
+            'strength' => 'unknown',
+        ]);
         $this->assertSame(400, $invalid['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $invalid['body']['type']);
     }

@@ -1022,6 +1022,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
 
+    /// Runs before an action writes to the database of a project the request names itself
+    /// ([`Context::project_db`]), which no step of the request's own project covers: Cloud leaves
+    /// the write to PHP while that project moves databases. Nothing by default.
+    fn project_write<'a>(&'a self, _context: &'a mut Context, _project: &'a Project) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Runs after a file upload completes (`createFile`), before the response is sent:
     /// Cloud queues a threat scan (`v1-threats`) with the completed file document (including
     /// `$sequence`, which the response model omits). Nothing by default.

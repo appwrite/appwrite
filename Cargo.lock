@@ -304,6 +304,7 @@ dependencies = [
  "utopia-client",
  "utopia-config",
  "utopia-database",
+ "utopia-dns",
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
@@ -503,11 +504,14 @@ name = "appwrite-reviews"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "hex",
  "indexmap",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "utopia-database",
  "utopia-http",
+ "utopia-php-std",
  "utopia-validators",
 ]
 

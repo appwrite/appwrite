@@ -774,7 +774,7 @@ pub fn delete_resource_message(project: &Value, kind: &str, resource: &str, reso
 }
 
 /// One usage metric with its request context (23 fields, PHP order).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Metric {
     pub key: String,
     pub value: i64,

@@ -350,6 +350,14 @@ impl Context {
         Ok(self.platform_db.get_or_init(|| db).clone())
     }
 
+    /// `getProjectDB($project)`: the database of a project the request names itself, rather than
+    /// the one it acts in ([`Context::db`]).
+    pub fn project_db(&self, project: &Project) -> Result<Database> {
+        let db = self.state.databases.project(project, self.authorization.clone())?;
+        Databases::scope(&db, &self.scope());
+        Ok(db)
+    }
+
     /// The `scope` of the databases opened for this request, `api.<method>.<uri>`, as PHP's
     /// `dbForProject` sets it ([`Databases::scope`]).
     pub(crate) fn scope(&self) -> String {

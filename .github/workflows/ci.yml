@@ -1601,6 +1601,8 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
+            /v1/reviews/repositories/unknown/learnings /v1/reviews/repositories/unknown/pulls/1/reviews \
+            /v1/reviews/repositories/unknown/pulls/1/findings \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
@@ -1627,6 +1629,12 @@ jobs:
             "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
             "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
             "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "PATCH /v1/reviews/unknown/status" "PATCH /v1/reviews/unknown/tier" \
+            "POST /v1/reviews/unknown/events" "POST /v1/reviews/unknown/usage" \
+            "POST /v1/reviews/repositories/unknown/usage" "POST /v1/reviews/repositories/unknown/learnings" \
+            "PATCH /v1/reviews/repositories/unknown/pulls/1/findings/status" \
+            "PATCH /v1/reviews/repositories/unknown/strength" "DELETE /v1/reviews/repositories/unknown" \
+            "PATCH /v1/reviews/installations/unknown" "DELETE /v1/reviews/learnings/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -1797,7 +1805,7 @@ jobs:
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Account \
             --exclude-group abuseEnabled
 
-      - name: Run review reads on Rust
+      - name: Run review routes on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
@@ -1805,7 +1813,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
-            --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testListReview|testGetReview|testUpdateReviewResourcesMissing|testServiceNeedsTheSecret' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
