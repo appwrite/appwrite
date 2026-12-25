@@ -224,6 +224,7 @@ pub(super) async fn run(
     // ExecutionCompleted carries the execution as it stands before the body and headers below.
     let body = execution.as_object_mut().and_then(|e| e.remove("responseBody")).unwrap_or_else(|| json!(""));
     execution["$updatedAt"] = json!(datetime::now());
+    context.execution_ended(if execution["status"] == "completed" { "completed" } else { "failed" });
     let project = job["project"].take();
     let completed = ExecutionCompleted { project, execution, memory: spec.memory, cpus: spec.cpus };
     context.dispatch(&completed).await;

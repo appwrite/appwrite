@@ -1026,6 +1026,14 @@ pub trait Hooks: Send + Sync + 'static {
     /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
     fn answered(&self, _answered: &Answered<'_>) {}
 
+    /// What to record of an `api` request once its answer is known, a failed one too, taken while
+    /// its context exists: keep small owned values, not the context. Called on every request, so it
+    /// does nothing for a route the edition does not measure. Not called for a declined request, which
+    /// PHP serves and measures, or in shadow mode. Nothing by default.
+    fn measure(&self, _context: &Context) -> Option<Measure> {
+        None
+    }
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
@@ -1213,6 +1221,15 @@ pub struct Answered<'a> {
     pub project: &'a str,
     pub pools: &'a utopia_pools::Timings,
 }
+
+/// Records a request with its answer's status and the time from its arrival to the answer
+/// ([`Hooks::measure`]).
+pub type Measure = Arc<dyn Fn(u16, std::time::Duration) + Send + Sync>;
+
+/// The status a synchronous execution ended with, `completed` or `failed`, in
+/// [`Context::extensions`] for [`Hooks::measure`].
+#[derive(Clone, Copy)]
+pub struct ExecutionStatus(pub &'static str);
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
 pub struct SlowAnswer {
