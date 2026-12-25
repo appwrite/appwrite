@@ -81,6 +81,7 @@ class Create extends Base
             ->inject('timelimit')
             ->inject('queueForEvents')
             ->inject('publisherForVideos')
+            ->inject('targetUser')
             ->callback($this->action(...));
     }
 
@@ -98,7 +99,8 @@ class Create extends Base
         Authorization $authorization,
         callable $timelimit,
         Event $queueForEvents,
-        VideoPublisher $publisherForVideos
+        VideoPublisher $publisherForVideos,
+        User $targetUser,
     ): void {
         $file = $this->assertFileAccess($dbForProject, $authorization, $user, $request->getScopes(), $bucketId, $fileId);
 
@@ -135,9 +137,9 @@ class Create extends Base
             $permissions = [];
             // Privileged console creates still need a document ACL — playback URLs
             // authorize against `$permissions`, not admin mode.
-            if (!empty($user->getId())) {
+            if (!empty($targetUser->getId())) {
                 foreach ($allowedPermissions as $permission) {
-                    $permissions[] = (new Permission($permission->value, 'user', $user->getId()))->toString();
+                    $permissions[] = (new Permission($permission->value, 'user', $targetUser->getId()))->toString();
                 }
             }
         }

@@ -11,6 +11,7 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
 use Tests\E2E\Support\VectorsDB\DatabasesPermissionsScope;
+use Tests\E2E\Traits\Impersonation;
 use Utopia\Database\Database;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
@@ -19,6 +20,7 @@ use Utopia\Database\Validator\Authorization;
 
 final class VectorsDBCustomClientTest extends Scope
 {
+    use Impersonation;
     use ProjectCustom;
     use SideClient;
     use VectorsDBBase;
@@ -1320,5 +1322,49 @@ final class VectorsDBCustomClientTest extends Scope
             // 401 if user is a part of team, 404 otherwise
             $this->assertContains($documents['headers']['status-code'], [401, 404]);
         }
+    }
+
+    public function testImpersonatedUpsertsGiveDefaultPermissionsToTheImpersonatedUser(): void
+    {
+        $database = $this->client->call(Client::METHOD_POST, '/vectorsdb', $this->getServerHeader(), [
+            'databaseId' => Id::unique(),
+            'name' => 'Impersonated writes',
+        ]);
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $collection = $this->client->call(Client::METHOD_POST, '/vectorsdb/' . $database['body']['$id'] . '/collections', $this->getServerHeader(), [
+            'collectionId' => Id::unique(),
+            'name' => 'Notes',
+            'dimension' => 3,
+            'documentSecurity' => true,
+            'permissions' => [Permission::create(Role::users())],
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $path = '/vectorsdb/' . $database['body']['$id'] . '/collections/' . $collection['body']['$id'] . '/documents';
+
+        ['headers' => $headers, 'userId' => $userId] = $this->impersonate();
+        $own = Role::user($userId);
+        $default = [Permission::read($own), Permission::update($own), Permission::delete($own)];
+        $data = ['embeddings' => [1.0, 0.0, 0.0]];
+
+        $created = $this->client->call(Client::METHOD_POST, $path, $headers, ['documentId' => 'created', 'data' => $data]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+        $this->assertEquals($default, $created['body']['$permissions']);
+
+        $upserted = $this->client->call(Client::METHOD_PUT, $path . '/upserted', $headers, ['data' => $data]);
+        $this->assertEquals(200, $upserted['headers']['status-code']);
+        $this->assertEquals($default, $upserted['body']['$permissions']);
+
+        $transaction = $this->client->call(Client::METHOD_POST, '/vectorsdb/transactions', $headers);
+        $this->assertEquals(201, $transaction['headers']['status-code']);
+        $staged = $this->client->call(Client::METHOD_PUT, $path . '/staged', $headers, [
+            'data' => $data,
+            'transactionId' => $transaction['body']['$id'],
+        ]);
+        $this->assertEquals(201, $staged['headers']['status-code']);
+        $committed = $this->client->call(Client::METHOD_PATCH, '/vectorsdb/transactions/' . $transaction['body']['$id'], $headers, ['commit' => true]);
+        $this->assertEquals(200, $committed['headers']['status-code']);
+        $read = $this->client->call(Client::METHOD_GET, $path . '/staged', $headers);
+        $this->assertEquals(200, $read['headers']['status-code']);
+        $this->assertEquals($default, $read['body']['$permissions']);
     }
 }
