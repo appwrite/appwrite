@@ -2221,6 +2221,8 @@ jobs:
             /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
             /v1/project projectFormat
+            /v1/project/auth-methods/:methodId projectFormat
+            /v1/project/policies/session-limit projectFormat
             /v1/project/protocols/:protocolId projectFormat
             /v1/project/services/:serviceId projectFormat
         run: |
