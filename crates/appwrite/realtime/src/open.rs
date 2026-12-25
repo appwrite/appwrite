@@ -2,10 +2,11 @@
 //! with the resources of `app/init/realtime/connection.php`): the project it names is read,
 //! its channels and subscriptions are checked, and it gets its greeting or a refusal.
 //!
-//! Admin mode, impersonation, the limits on connections and the origin check are not in it yet.
+//! The rate limit, the limits on connections and the origin check are not in it yet.
 
 use std::sync::Arc;
 
+use appwrite_core::ErrorType;
 use appwrite_core::config::env_int;
 use appwrite_core::database::Project;
 use appwrite_core::platform::State;
@@ -108,12 +109,15 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
     }
 
     let caller = caller(state, request, &project).await.map_err(|error| refused(state, &error))?;
-    let user = caller.user.as_ref().map_or("", |user| user.id.as_str());
+    if websocket_disabled(&project) && !caller.privileged() {
+        return Err(refused(state, &appwrite_core::Error::new(ErrorType::GeneralApiDisabled)));
+    }
+    let user = caller.subscriber();
 
     let limits = limits();
     let requested = channels::requested(request.query(CHANNELS_PARAMETER), limits).map_err(Refusal::policy)?;
     let names = channels::convert(requested, user);
-    if !names.is_empty() && caller.user.is_none() && guests_refused(&project) {
+    if !names.is_empty() && caller.acting().is_none() && guests_refused(&project) {
         return Err(Refusal::policy("This project does not allow guests to subscribe. Sign in first."));
     }
     let subscriptions = channels::subscriptions(&names, |name| request.query(name), limits).map_err(Refusal::policy)?;
@@ -131,15 +135,22 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
         "data": {
             "channels": names.iter().map(|name| key(name)).collect::<Vec<_>>(),
             "subscriptions": mapping(&identified),
-            "user": caller.user.as_ref().map(|user| AccountModel {
+            "user": caller.acting().map(|user| AccountModel {
                 user,
                 render: Render::default(),
-                impersonator_user_id: None,
+                impersonator_user_id: caller.target.as_ref().and(caller.user.as_ref()).map(|actor| actor.id.as_str()),
                 extension: &[],
             }),
         }
     });
     Ok(Opened { project: project.id.clone(), greeting: greeting.to_string(), subscriptions: identified })
+}
+
+/// Whether the project switched websockets off: `apis.websocket`, or `apis.realtime` as it was
+/// once called.
+fn websocket_disabled(project: &Project) -> bool {
+    let name = if project.apis.get("websocket").is_some() { "websocket" } else { "realtime" };
+    project.api_disabled(name)
 }
 
 /// Whether the project lets only signed-in users subscribe (`auths.realtimeGuests`).

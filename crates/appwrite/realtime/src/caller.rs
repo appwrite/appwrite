@@ -4,11 +4,13 @@
 //! The lookups are the API's ([`appwrite_core::auth::identity`]). What differs from a request
 //! is decided here, as PHP's realtime server decides it: a JWT may also come in the URL, a
 //! session that still owes a factor signs nobody in, an account key counts on the console
-//! project only, and a blocked user connects as a guest.
+//! project only, and a blocked user connects as a guest. An impersonator acts as the user it
+//! names, and admin mode gives a member of the project's organization the roles of that
+//! membership in place of the user's own.
 
 use std::sync::Arc;
 
-use appwrite_core::auth::identity;
+use appwrite_core::auth::{identity, roles};
 use appwrite_core::database::Project;
 use appwrite_core::database::documents::{Session, User};
 use appwrite_core::platform::State;
@@ -25,6 +27,12 @@ const TOKEN_HEADER: &str = "x-appwrite-jwt";
 const KEY_HEADER: &str = "x-appwrite-key";
 const KEY_USER_HEADER: &str = "x-appwrite-user";
 const INVALIDATED: &str = "sessionsInvalidatedAt";
+/// What names the user to act as: the header, then the two spellings of the parameter.
+const IMPERSONATED: [[&str; 3]; 3] = [
+    ["x-appwrite-impersonate-user-id", "impersonateuserid", "impersonateUserId"],
+    ["x-appwrite-impersonate-user-email", "impersonateemail", "impersonateEmail"],
+    ["x-appwrite-impersonate-user-phone", "impersonatephone", "impersonatePhone"],
+];
 
 /// The one a connection acts as. A guest has no user.
 #[derive(Default)]
@@ -34,6 +42,40 @@ pub(crate) struct Caller {
     pub(crate) session: Option<Session>,
     /// When the JWT it was opened with expires.
     pub(crate) token_expire: Option<i64>,
+    /// The user an impersonator acts as, in place of `user`.
+    pub(crate) target: Option<User>,
+    /// The roles of admin mode, `None` outside it.
+    pub(crate) admin: Option<Vec<String>>,
+}
+
+impl Caller {
+    /// The user the connection sees and is seen as.
+    pub(crate) fn acting(&self) -> Option<&User> {
+        self.target.as_ref().or(self.user.as_ref())
+    }
+
+    /// The user ID its account channels are converted with. A console user in admin mode is
+    /// no user of the project.
+    pub(crate) fn subscriber(&self) -> &str {
+        match (&self.admin, self.acting()) {
+            (None, Some(user)) => &user.id,
+            _ => "",
+        }
+    }
+
+    /// Whether it may use an API the project switched off.
+    pub(crate) fn privileged(&self) -> bool {
+        self.admin.as_ref().is_some_and(|granted| roles::is_privileged(granted) || roles::is_key(granted))
+    }
+}
+
+/// One of [`IMPERSONATED`] as `request` gives it.
+fn named(request: &Request, [header, lower, camel]: [&str; 3]) -> String {
+    if let Some(value) = request.header(header) {
+        return value.to_owned();
+    }
+    let filled = |name: &str| request.query_value(name).filter(|value| !value.is_empty() && *value != "0");
+    filled(lower).or_else(|| request.query_value(camel)).unwrap_or("").to_owned()
 }
 
 /// Whether `request` asks for admin mode (PHP's `Request::getMode()`).
@@ -99,6 +141,34 @@ pub(crate) async fn caller(state: &State, request: &Request, project: &Arc<Proje
     // A blocked user is refused by the API; here it connects as a guest.
     if caller.user.as_ref().is_some_and(|user| user.status == Some(false)) {
         return Ok(Caller::default());
+    }
+
+    if let Some(user) = caller.user.as_ref().filter(|user| user.impersonator == Some(true)) {
+        let [id, email, phone] = IMPERSONATED.map(|names| named(request, names));
+        if let Some(target) = identity::impersonated(&users, &id, &email, &phone).await? {
+            // It needs a session to count factors on, and a blocked user cannot be impersonated.
+            if caller.session.as_ref().is_none_or(|session| identity::factors_owed(user, Some(session))) {
+                return Err(Error::new(ErrorType::UserMoreFactorsRequired));
+            }
+            identity::standing(&target)?;
+            caller.target = Some(target);
+        }
+    }
+
+    if let Some(user) = caller.acting().filter(|_| admin && !project.is_console()) {
+        let memberships = identity::membership_roles(user, project.team_id.as_deref().unwrap_or(""));
+        if memberships.is_empty() {
+            return Err(Error::new(ErrorType::UserUnauthorized));
+        }
+        if !identity::reads(project, &user.roles()) {
+            return Err(Error::new(ErrorType::ProjectNotFound));
+        }
+        let scopes = |role: &str| {
+            let scopes = state.hooks.role_scopes(role);
+            scopes.unwrap_or_else(|| roles::scopes(role).into_iter().map(str::to_owned).collect())
+        };
+        let granted = identity::granted(&memberships, &project.id, scopes);
+        caller.admin = Some(granted.into_iter().map(|(role, _)| role).collect());
     }
     Ok(caller)
 }
