@@ -768,6 +768,14 @@ services:
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
         || PathPrefix(`/v1/s3`)
+        || (Method(`GET`) && (
+        PathPrefix(`/v1/reports`)
+        || PathPrefix(`/v1/alerts`)
+        || PathPrefix(`/v1/monitors`)
+        || PathPrefix(`/v1/organization/escalations`)
+        || Path(`/v1/migrations`)
+        || PathRegexp(`^/v1/migrations/[^/]+$`)
+        ))
         )
         && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       traefik.http.routers.appwrite_rust_https.rule: *rust_rule

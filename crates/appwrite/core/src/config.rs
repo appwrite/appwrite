@@ -354,6 +354,8 @@ pub struct Config {
     pub telemetry_endpoint: Option<String>,
     /// `_APP_TELEMETRY_SERVICE_NAME`.
     pub telemetry_service: String,
+    /// `_APP_LIMIT_DATABASE_BATCH`: the most documents a bulk write takes or answers with, without a plan.
+    pub database_batch: i64,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
     /// Temporary Cloud create and PATCH verification fraction. Zero disables readback.
@@ -392,6 +394,9 @@ pub struct Config {
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
+    /// `_APP_COMPUTE_CPUS` and `_APP_COMPUTE_MEMORY`: the largest specification offered; 0 is no limit.
+    pub compute_cpus: f64,
+    pub compute_memory: f64,
     pub queue_webhooks: String,
     pub queue_deletes: String,
     pub queue_usage: String,
@@ -645,6 +650,7 @@ impl Config {
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            database_batch: env_int("_APP_LIMIT_DATABASE_BATCH", 100).max(1),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             // Read raw so the literal "0" disables sampling.
             create_readback_rate: env_raw("_APP_RUST_CREATE_READBACK_RATE")
@@ -672,6 +678,10 @@ impl Config {
                 .unwrap_or_default(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
+            compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
+            compute_memory: env("_APP_COMPUTE_MEMORY")
+                .and_then(|memory| memory.trim().parse().ok())
+                .unwrap_or_default(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
             queue_usage: env_or("_APP_STATS_USAGE_QUEUE_NAME", "v1-stats-usage").into_owned(),

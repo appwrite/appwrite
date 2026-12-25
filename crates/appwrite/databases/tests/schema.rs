@@ -116,6 +116,55 @@ async fn cloud_database_models_are_declined_before_authentication() {
     remove_databases("schema-cloud");
 }
 
+#[utopia_async::test]
+async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authentication() {
+    let pools = support::pools("bulk-cloud").await;
+    support::seed(&pools).await;
+    let platform = support::platform_configured(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        support::fake_redis(support::Commands::default()),
+        None,
+        "cloud",
+        Arc::new(DefaultHooks),
+        |config| {
+            config.development = true;
+            config.ready_routes = true;
+        },
+    )
+    .await
+    .module(&appwrite_databases::Databases);
+    let operator = json!({"method": "increment", "attribute": "", "values": [1]});
+    for (path, items) in [
+        ("/v1/databases/legacy/collections/books/documents", "documents"),
+        ("/v1/tablesdb/legacy/tables/books/rows", "rows"),
+    ] {
+        let staged = format!("{path}?transactionId=staged");
+        let plain = json!({"$id": "a", "count": 1});
+        for (method, target, body, reason) in [
+            ("DELETE", path, json!({"transactionId": "staged"}), Some("transaction")),
+            ("PATCH", staged.as_str(), json!({"data": {"count": 1}}), Some("transaction")),
+            ("PATCH", path, json!({"data": {"count": operator}}), Some("operator")),
+            ("PATCH", path, json!({"data": {"count": operator.to_string()}}), Some("operator")),
+            ("PUT", path, json!({items: [plain, {"$id": "b", "count": operator}]}), Some("operator")),
+            ("PATCH", path, json!({"data": json!({"count": operator}).to_string()}), Some("writeShape")),
+            ("PUT", path, json!({items: [json!({"$id": "b", "count": operator}).to_string()]}), Some("writeShape")),
+            ("PATCH", path, json!({"data": {"count": 1}, "queries": []}), None),
+            ("PUT", path, json!({items: [plain]}), None),
+            ("PATCH", path, json!({"queries": [operator.to_string()]}), None),
+            ("PUT", path, json!({items: []}), None),
+            ("DELETE", path, json!({"queries": []}), None),
+        ] {
+            let response = support::send_json(&platform, method, target, &[], Some(&body)).await;
+            assert_eq!(response.headers.get(HEADER).map(String::as_str), reason, "{method} {target} {body}");
+            // The project has the tables service disabled: its access check answers 403.
+            let checked = matches!(response.status, 401 | 403);
+            assert!(reason.is_some() || checked, "{method} {target}: {}", response.raw);
+        }
+    }
+    remove_databases("bulk-cloud");
+}
+
 /// Recorded with PHP Response::output at a92fdd5605 and SQLite::getAttributeWidth
 /// from utopia-php/database 10.5.1. Single, list and nested outputs matched. Only
 /// the relationship differed between APIs. Rust reads the undecoded catalog inputs.

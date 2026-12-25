@@ -875,6 +875,47 @@ impl Input for DocumentData {
     }
 }
 
+/// The filters of a bulk write, as `Field` describes them.
+pub(super) struct BulkQueries(pub Field);
+
+impl Parameter for BulkQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
+    }
+}
+
+impl Input for BulkQueries {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Vec<String>> {
+        use crate::http::databases::collections::documents::get::{QUERY_LENGTH, ReadQueries};
+        ReadQueries(QUERY_LENGTH).read(context, name)
+    }
+}
+
+/// The documents of a bulk upsert, at most as many as the plan takes.
+pub struct DocumentBatch(pub &'static str);
+
+impl Parameter for DocumentBatch {
+    fn metadata(&self) -> Value {
+        Field::DocumentBatch(self.0).metadata()
+    }
+}
+
+impl Input for DocumentBatch {
+    type Output = Vec<Value>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Vec<Value>> {
+        let limit = usize::try_from(context.database_batch_limit()).unwrap_or_default();
+        let object = utopia_validators::object::json::Object::default();
+        Ok(match context.required(name, &utopia_validators::object::ArrayList::new(object, limit))? {
+            Value::Array(documents) => documents,
+            Value::Object(documents) => documents.into_iter().map(|(_, document)| document).collect(),
+            _ => Vec::new(),
+        })
+    }
+}
+
 pub struct DocumentPermissions;
 
 impl Parameter for DocumentPermissions {
