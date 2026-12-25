@@ -271,6 +271,7 @@ error_types! {
     VideoProfileAlreadyExists => ("video_profile_already_exists", 409, "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists."),
     VideoCodecDisabled => ("video_codec_disabled", 400, "The requested video codec is not enabled on this instance."),
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
+    ExecutionInProgress => ("execution_in_progress", 400, "Can't delete ongoing execution. Please wait for execution to finish before deleting it."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
     VariableAlreadyExists => ("variable_already_exists", 409, "Variable with the same ID already exists in this project. Try again with a different ID."),
     VariableCannotUnsetSecret => ("variable_cannot_unset_secret", 400, "Secret variables cannot be marked as non-secret. Please re-create the variable if this is your intention."),

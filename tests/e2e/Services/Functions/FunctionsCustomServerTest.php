@@ -1970,6 +1970,8 @@ final class FunctionsCustomServerTest extends Scope
             'execute' => [Role::any()->toString()],
         ]);
 
+        $this->useRust();
+
         /**
          * Test for FAILURE — activating through a function that does not own
          * the deployment must not succeed.
@@ -3092,6 +3094,8 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(201, $function['headers']['status-code']);
         $functionId = $function['body']['$id'] ?? '';
 
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -3103,6 +3107,14 @@ final class FunctionsCustomServerTest extends Scope
         $function = $this->getFunction($functionId);
 
         $this->assertEquals(404, $function['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $function = $this->deleteFunction($functionId);
+
+        $this->assertSame(404, $function['headers']['status-code']);
+        $this->assertSame('function_not_found', $function['body']['type']);
     }
 
     public function testDeleteFunctionBuildCache(): void
@@ -5416,6 +5428,8 @@ final class FunctionsCustomServerTest extends Scope
                 'entrypoint' => 'index.js',
                 'execute' => [Role::any()->toString()],
             ]);
+
+            $this->useRust();
 
             /**
              * Test for FAILURE
