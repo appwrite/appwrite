@@ -16,6 +16,7 @@ import {
 } from '@/lib/console-banners/beep-header-promo'
 import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
+import { useIsRewindPromoVisible } from '@/lib/console-banners/use-rewind-promo-visibility'
 
 // The phone carries its animation, card and sheet; it loads only for people
 // who will see it, so the header stays light the rest of the year.
@@ -44,6 +45,7 @@ function reportShown() {
 export function BeepHeaderPromo() {
   const { account } = useAuth()
   const { isScreenshotModeActive } = useScreenshotMode()
+  const isRewindPromoVisible = useIsRewindPromoVisible()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
   const dismissBanner = useLazyDismissConsoleBanner()
   const [optimisticDismissed, setOptimisticDismissed] = useState(false)
@@ -76,6 +78,8 @@ export function BeepHeaderPromo() {
   const visible =
     !!user &&
     !isScreenshotModeActive &&
+    // One promotion at a time.
+    !isRewindPromoVisible &&
     isBeepHeaderPromoVisible({
       preview: isPreviewEnabled(BEEP_HEADER_PROMO_BANNER_ID),
       dismissed: optimisticDismissed || dismissedFromPrefs,

@@ -24,6 +24,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { trackEvent } from '@/lib/analytics'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { isFullscreenWizardPath } from '@/lib/console-banners/init-recap-promo-path'
+import { useIsRewindPromoVisible } from '@/lib/console-banners/use-rewind-promo-visibility'
 import { canShowGetStartedSection } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import { hasAccountMcpAgentConnected } from '@/lib/mcp-adoption'
@@ -87,13 +88,16 @@ const SOURCE_DETAIL: Record<ProjectActivationSource, string> = {
  */
 export function ProjectActivationBar({
   projectId,
-  suppressed = false,
+  suppressed: isSuppressed = false,
 }: {
   projectId: string
   /** Hide while a billing alert, curtain or other blocking state is up. */
   suppressed?: boolean
 }) {
   const t = useT()
+  // One strip at a time: Rewind stays until it is dismissed.
+  const isRewindPromoVisible = useIsRewindPromoVisible()
+  const suppressed = isSuppressed || isRewindPromoVisible
   // The page on screen, not the one loading: hiding for a wizard before it
   // shows moved the whole page up for a moment.
   const pathname = useRouterState({

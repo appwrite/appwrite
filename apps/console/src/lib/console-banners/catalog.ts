@@ -60,6 +60,8 @@ export const BEEP_HEADER_PROMO_BANNER_ID = 'beep-header-promo-2026-12'
 export const ROADMAP_FEEDBACK_BANNER_ID = 'roadmap-feedback-2026-12'
 /** GPU compute for video renditions, on a video's Renditions page. */
 export const VIDEOS_GPU_BANNER_ID = 'videos-gpu-renditions-2026-11'
+/** Header strip that opens Appwrite Rewind, the 2026 year in review. */
+export const REWIND_PROMO_BANNER_ID = 'rewind-2026-12'
 export const HALLOWEEN_BANNER_ID = 'halloween-2026-10'
 export const HANUKKAH_BANNER_ID = 'hanukkah-2026-12'
 export const CHRISTMAS_BANNER_ID = 'christmas-2026-12'
@@ -349,8 +351,21 @@ export const FOURTH_OF_JULY_BANNER_END_MS = Date.UTC(
   999,
 )
 
+/** Appwrite Rewind 2026: stays until someone dismisses it, or until the next Rewind is near. */
+export const REWIND_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 24, 0, 0, 0, 0)
+export const REWIND_PROMO_BANNER_END_MS = Date.UTC(2027, 10, 30, 23, 59, 59, 999)
+
 /** Registered console promo banners (header strips, floating cards, takeovers). */
 export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [
+  {
+    id: REWIND_PROMO_BANNER_ID,
+    title: 'Appwrite Rewind 2026',
+    scope: 'console',
+    placement: 'header',
+    startMs: REWIND_PROMO_BANNER_START_MS,
+    endMs: REWIND_PROMO_BANNER_END_MS,
+    cloudOnly: true,
+  },
   {
     id: INIT_RECAP_PROMO_BANNER_ID,
     title: 'Catch up on Init',
