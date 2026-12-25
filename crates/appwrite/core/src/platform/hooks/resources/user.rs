@@ -8,6 +8,8 @@ use utopia_database::datetime::Timestamp;
 
 use crate::Result;
 use crate::auth;
+use crate::auth::identity;
+pub(in crate::platform) use crate::auth::identity::{session_in, session_store};
 use crate::database::project;
 use crate::database::{Project, documents};
 use crate::error::{Error, ErrorType};
@@ -24,20 +26,6 @@ pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<()> {
         return Err(e);
     }
     Ok(())
-}
-
-/// The `id` and `secret` of a session store (`Utopia\Auth\Store::decode()`),
-/// empty when missing.
-pub(in crate::platform) fn session_store(data: &str) -> (String, String) {
-    let mut store = utopia_auth::Store::new();
-    store.decode(data.as_bytes());
-    let field = |key: &[u8]| match store.property(key) {
-        Some(php_std::Value::Str(s)) => String::from_utf8_lossy(s).into_owned(),
-        Some(php_std::Value::Int(i)) => i.to_string(),
-        Some(php_std::Value::Float(f)) => php_std::number::to_string(*f),
-        _ => String::new(),
-    };
-    (field(b"id"), field(b"secret"))
 }
 
 /// The name of the session cookie the request is read for: the served project's, the console's
@@ -65,37 +53,6 @@ pub(in crate::platform) fn session_from_request(context: &mut Context) -> (Strin
     store
 }
 
-/// The session `request` carries as `(id, secret)`: the `cookie_name` cookie (when `cookies`),
-/// `X-Appwrite-Session`, then `X-Fallback-Cookies`; and whether neither of the first two had
-/// one, so the fallback header was read.
-pub(in crate::platform) fn session_in(
-    request: &utopia_http::Request,
-    cookie_name: &str,
-    cookies: bool,
-) -> ((String, String), bool) {
-    let cookie = if cookies {
-        request.cookie(cookie_name).or_else(|| request.cookie(&format!("{cookie_name}_legacy")))
-    } else {
-        None
-    };
-    let mut store = cookie.map(session_store).unwrap_or_default();
-    if store.0.is_empty()
-        && store.1.is_empty()
-        && let Some(h) = request.header("x-appwrite-session")
-    {
-        store = session_store(h);
-    }
-    let fallback = store.0.is_empty() && store.1.is_empty();
-    if fallback
-        && let Some(raw) = request.header("x-fallback-cookies")
-        && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw)
-        && let Some(Value::String(v)) = map.get(cookie_name)
-    {
-        store = session_store(v);
-    }
-    (store, fallback)
-}
-
 async fn load(context: &mut Context) -> Result<()> {
     let state = context.state.clone();
     let store = session_from_request(context);
@@ -119,10 +76,7 @@ async fn load(context: &mut Context) -> Result<()> {
     let sessions_project = if context.mode == Mode::Admin { state.projects.console() } else { context.project.clone() };
     let invalidated_at = sessions_project.auth("sessionsInvalidatedAt").and_then(Value::as_str);
 
-    if !store.0.is_empty()
-        && let Some(user) = documents::load_user(&users_db, &store.0).await?
-        && let Some(session) = auth::session_verify(&user.sessions, &store.1, invalidated_at)
-    {
+    if let Some((user, session)) = identity::session_user(&users_db, &store.0, &store.1, invalidated_at).await? {
         context.session = Some(session);
         context.user = Some(user);
     }

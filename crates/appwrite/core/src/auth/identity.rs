@@ -1,0 +1,75 @@
+//! Who a request's credentials name: the session it carries, a JWT's user, an account API key's
+//! user and the user an impersonator names, and what that user may do in a project (PHP: the
+//! `store`, `user` and `targetUser` resources of `app/init/resources/request.php` and of
+//! `app/init/realtime/connection.php`, and the auth hook of `app/controllers/shared/api.php`).
+//!
+//! Each piece takes the request's parts and the database the users are in, so the API's hooks
+//! and a server without routes resolve the same credentials the same way. Which credentials may
+//! be combined, the order of the checks and the roles a caller ends up with are the caller's.
+
+use serde_json::Value;
+use utopia_database::Database;
+use utopia_http::Request;
+
+use crate::Result;
+use crate::auth;
+use crate::database::documents::{self, Session, User};
+
+/// The `id` and `secret` of a session store (`Utopia\Auth\Store::decode()`),
+/// empty when missing.
+pub fn session_store(data: &str) -> (String, String) {
+    let mut store = utopia_auth::Store::new();
+    store.decode(data.as_bytes());
+    let field = |key: &[u8]| match store.property(key) {
+        Some(php_std::Value::Str(s)) => String::from_utf8_lossy(s).into_owned(),
+        Some(php_std::Value::Int(i)) => i.to_string(),
+        Some(php_std::Value::Float(f)) => php_std::number::to_string(*f),
+        _ => String::new(),
+    };
+    (field(b"id"), field(b"secret"))
+}
+
+/// The session `request` carries as `(id, secret)`: the `cookie_name` cookie (when `cookies`),
+/// `X-Appwrite-Session`, then `X-Fallback-Cookies`; and whether neither of the first two had
+/// one, so the fallback header was read.
+pub fn session_in(request: &Request, cookie_name: &str, cookies: bool) -> ((String, String), bool) {
+    let cookie = if cookies {
+        request.cookie(cookie_name).or_else(|| request.cookie(&format!("{cookie_name}_legacy")))
+    } else {
+        None
+    };
+    let mut store = cookie.map(session_store).unwrap_or_default();
+    if store.0.is_empty()
+        && store.1.is_empty()
+        && let Some(h) = request.header("x-appwrite-session")
+    {
+        store = session_store(h);
+    }
+    let fallback = store.0.is_empty() && store.1.is_empty();
+    if fallback
+        && let Some(raw) = request.header("x-fallback-cookies")
+        && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw)
+        && let Some(Value::String(v)) = map.get(cookie_name)
+    {
+        store = session_store(v);
+    }
+    (store, fallback)
+}
+
+/// The user `id` of `users` and the session of theirs that `secret` opens, when it still stands
+/// (`User::sessionVerify()`). `invalidated_at` is `auths.sessionsInvalidatedAt` of the project
+/// whose users these are.
+pub async fn session_user(
+    users: &Database,
+    id: &str,
+    secret: &str,
+    invalidated_at: Option<&str>,
+) -> Result<Option<(User, Session)>> {
+    if id.is_empty() {
+        return Ok(None);
+    }
+    let Some(user) = documents::load_user(users, id).await? else {
+        return Ok(None);
+    };
+    Ok(auth::session_verify(&user.sessions, secret, invalidated_at).map(|session| (user, session)))
+}
