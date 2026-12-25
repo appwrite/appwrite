@@ -1060,6 +1060,13 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(None) })
     }
 
+    /// Runs before an action writes to the database of a project the request names itself
+    /// ([`Context::project_db`]), which no step of the request's own project covers: Cloud leaves
+    /// the write to PHP while that project moves databases. Nothing by default.
+    fn project_write<'a>(&'a self, _context: &'a mut Context, _project: &'a Project) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// The databases of `product` (a database's `type`) as an edition's `database` model renders
     /// them, one for each of `documents` in their order, for the routes that read databases. `db`
     /// is the handle that read them. `None`, the default, renders CE's model, which an edition with
