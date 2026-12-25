@@ -174,6 +174,11 @@ impl<'a> ActionContext<'a> {
         self.0.transaction_size_limit()
     }
 
+    /// The most documents a bulk write answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        self.0.database_batch_limit()
+    }
+
     /// Consume a value prepared by a request hook exactly once.
     pub fn take_extension<T: Send + Sync + 'static>(&mut self) -> Option<T> {
         self.0.extensions.remove::<T>()
@@ -228,6 +233,12 @@ impl<'a> ActionContext<'a> {
         claims.insert("userId".into(), Value::String(user_id.to_owned()));
         claims.insert("sessionId".into(), Value::String(session_id.to_owned()));
         crate::auth::jwt::encode(&self.0.state.config.signing_key, claims, duration)
+    }
+
+    /// The `team` resource: the `$id` and `$sequence` of the organization the request acts on.
+    pub async fn team(&self) -> Result<Option<(String, String)>> {
+        let db = self.0.platform_db()?;
+        super::hooks::resources::team::load_team(&db, self.0).await
     }
 
     pub fn project(&self) -> &Project {

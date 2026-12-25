@@ -1,0 +1,446 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "escalation": {
+            "title": "Escalation",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Escalation ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Escalation creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Escalation update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Escalation name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Platform"]
+                },
+                "steps": {
+                    "description": "Who is notified of a firing alert, in order, until a member acknowledges it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/escalationStep"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                },
+                "repeat": {
+                    "description": "How many more times the steps run from the first, a monitor's cooldown after the last step, while nobody has acknowledged the alert.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [2]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "name", "steps", "repeat"]
+        },
+        "escalationList": {
+            "title": "Escalations List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of escalations that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "escalations": {
+                    "description": "List of escalations.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/escalation"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "escalations"]
+        },
+        "escalationStep": {
+            "title": "Escalation Step",
+            "type": "object",
+            "properties": {
+                "delay": {
+                    "description": "Seconds to wait before notifying this step: after the alert fires for the first step, after the previous step for the others.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [600]
+                },
+                "roles": {
+                    "description": "Organization roles whose confirmed members this step notifies.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["developer"]
+                    ]
+                },
+                "userIds": {
+                    "description": "IDs of the organization's members this step notifies, whatever their role.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["5e5ea5c16897e"]
+                    ]
+                }
+            },
+            "required": ["delay", "roles", "userIds"]
+        },
+        "transfer": {
+            "title": "Transfer",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Transfer ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Transfer creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Transfer update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "resourceType": {
+                    "description": "Type of the resource being transferred.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["projects"]
+                },
+                "resourceId": {
+                    "description": "ID of the resource being transferred.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "resourceName": {
+                    "description": "Name of the resource being transferred, so the recipient can see what they are claiming.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Project"]
+                },
+                "senderType": {
+                    "description": "Type of the sender that owns the resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["teams"]
+                },
+                "senderId": {
+                    "description": "ID of the sender that owns the resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "senderName": {
+                    "description": "Name of the sender that owns the resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My Organization"]
+                },
+                "recipientType": {
+                    "description": "Type of the recipient that can claim the resource.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["teams"]
+                },
+                "recipientId": {
+                    "description": "ID of the only recipient that can claim the resource. Empty when any recipient of the recipient type can claim it.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "recipientName": {
+                    "description": "Name of the only recipient that can claim the resource. Empty when any recipient of the recipient type can claim it.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Their Organization"]
+                },
+                "status": {
+                    "description": "Transfer status. Possible values: pending, accepted. An accepted transfer can't be claimed again.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["pending"]
+                },
+                "expire": {
+                    "description": "Transfer expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "secret": {
+                    "description": "Secret the recipient uses to claim the resource. Only returned to the sender.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["919c2d18fb5d4...a2ae413da83346ad2"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "resourceType",
+                "resourceId",
+                "resourceName",
+                "senderType",
+                "senderId",
+                "senderName",
+                "recipientType",
+                "recipientId",
+                "recipientName",
+                "status",
+                "expire",
+                "secret"
+            ]
+        },
+        "transferList": {
+            "title": "Transfers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of transfers that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "transfers": {
+                    "description": "List of transfers.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/transfer"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "transfers"]
+        },
+        "key": {
+            "title": "Key",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Key ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Key creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Key update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Key name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My API Key"]
+                },
+                "description": {
+                    "description": "Optional description for the key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Used by the nightly backup job."]
+                },
+                "expire": {
+                    "description": "Key expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "scopes": {
+                    "description": "Allowed permission scopes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users.read"]
+                },
+                "secret": {
+                    "description": "Secret key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["919c2d18fb5d4...a2ae413da83346ad2"]
+                },
+                "accessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "sdks": {
+                    "description": "List of SDK user agents that used this key.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": null,
+                    "examples": ["appwrite:flutter"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "description",
+                "expire",
+                "scopes",
+                "secret",
+                "accessedAt",
+                "sdks"
+            ]
+        },
+        "keyList": {
+            "title": "API Keys List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of keys that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "keys": {
+                    "description": "List of keys.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/key"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "keys"]
+        },
+        "ephemeralKey": {
+            "title": "Ephemeral Key",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Key ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Key creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Key update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "name": {
+                    "description": "Key name.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["My API Key"]
+                },
+                "description": {
+                    "description": "Optional description for the key.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Used by the nightly backup job."]
+                },
+                "expire": {
+                    "description": "Key expiration date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "scopes": {
+                    "description": "Allowed permission scopes.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": ["users.read"]
+                },
+                "secret": {
+                    "description": "Secret key.",
+                    "type": "string",
+                    "format": "password",
+                    "default": "",
+                    "examples": ["919c2d18fb5d4...a2ae413da83346ad2"]
+                },
+                "accessedAt": {
+                    "description": "Most recent access date in ISO 8601 format. This attribute is only updated again after 24 hours.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "sdks": {
+                    "description": "List of SDK user agents that used this key.",
+                    "type": ["array", "null"],
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": null,
+                    "examples": ["appwrite:flutter"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "name",
+                "description",
+                "expire",
+                "scopes",
+                "secret",
+                "accessedAt",
+                "sdks"
+            ]
+        }
+    }
+}

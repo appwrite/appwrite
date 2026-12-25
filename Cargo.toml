@@ -79,6 +79,8 @@ verbose_file_reads = "warn"
 # The version is what a published crate asks crates.io for; this checkout uses the path.
 # Appwrite's Rust services (crates/appwrite), not published.
 appwrite-account = { path = "crates/appwrite/account" }
+appwrite-advisor = { path = "crates/appwrite/advisor" }
+appwrite-alerts = { path = "crates/appwrite/alerts" }
 appwrite-compute = { path = "crates/appwrite/compute" }
 appwrite-avatars = { path = "crates/appwrite/avatars" }
 appwrite-console = { path = "crates/appwrite/console" }
@@ -91,6 +93,7 @@ appwrite-health = { path = "crates/appwrite/health" }
 appwrite-locale = { path = "crates/appwrite/locale" }
 appwrite-logging = { path = "crates/appwrite/logging" }
 appwrite-messaging = { path = "crates/appwrite/messaging" }
+appwrite-migrations = { path = "crates/appwrite/migrations" }
 appwrite-notifications = { path = "crates/appwrite/notifications" }
 appwrite-ping = { path = "crates/appwrite/ping" }
 appwrite-presences = { path = "crates/appwrite/presences" }
@@ -301,8 +304,13 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
 hmac = "0.12"
-# XML parsing for utopia-cdn's CloudFront responses.
+# XML parsing for utopia-cdn's CloudFront responses and the drawings utopia-svg sanitizes.
 quick-xml = "0.41"
+# utopia-svg: the encodings a drawing may be in, and the parsers its tests read the result with.
+encoding_rs = "0.8"
+html5ever = "0.40"
+markup5ever_rcdom = "0.40"
+roxmltree = "0.21"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
 brotli = { version = "9", default-features = false, features = ["std"] }
 
