@@ -234,10 +234,11 @@ class Action extends AppwriteAction
     /**
      * Hash field for a single variation of a cached list response.
      *
-     * Scoped by the collection schema (attributes + indexes), its permissions
-     * and documentSecurity, the caller's authorization roles, the exact query
-     * set, and the field type — so users with different permissions never
-     * share entries and permission changes take effect immediately.
+     * Scoped by the API (the legacy and TablesDB APIs serve the same collection
+     * under other attribute names), the collection schema (attributes + indexes),
+     * its permissions and documentSecurity, the caller's authorization roles, the
+     * exact query set, and the field type — so users with different permissions
+     * never share entries and permission changes take effect immediately.
      *
      * @param Document $collection Collection document (for schema and permissions hash)
      * @param array<mixed> $roles Caller authorization roles
@@ -259,7 +260,8 @@ class Action extends AppwriteAction
         );
 
         return \sprintf(
-            '%s:%s:%s:%s',
+            '%s:%s:%s:%s:%s',
+            $this->getDatabaseType(),
             $schemaHash,
             \md5(\json_encode($roles)),
             \md5(\json_encode($serialized)),
