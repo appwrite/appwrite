@@ -222,6 +222,32 @@ abstract class Arguments
             $args[] = $rep->audio.'k';
         }
 
+        foreach ($this->metadata() as $arg) {
+            $args[] = $arg;
+        }
+
+        return $args;
+    }
+
+    /**
+     * Drops what the source says about itself, and names its languages again.
+     *
+     * A package describes its own streams, so of the source's tags only the
+     * languages belong in it, and only in the form a manifest can carry.
+     *
+     * @return list<string>
+     */
+    protected function metadata(): array
+    {
+        $args = ['-map_metadata', '-1'];
+
+        foreach ($this->sound() as $position => $track) {
+            if ($track['language'] !== '') {
+                $args[] = '-metadata:s:a:'.$position;
+                $args[] = 'language='.$track['language'];
+            }
+        }
+
         return $args;
     }
 

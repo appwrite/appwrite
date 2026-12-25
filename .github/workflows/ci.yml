@@ -239,8 +239,18 @@ jobs:
       - name: Validate composer.json
         run: composer validate
 
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-
+
       - name: Install dependencies
         id: install
+        env:
+          COMPOSER_CACHE_FILES_DIR: ~/.cache/composer/files
         run: composer install --prefer-dist --no-progress --ignore-platform-reqs
 
       - parallel:
@@ -717,6 +727,7 @@ jobs:
       # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
       # nextest runs the tests with the ignored ones, with the workspace's features so nothing
       # builds twice; it runs no doctests, so cargo test runs those.
+      # utopia-video's ignored tests drive a real ffmpeg.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -739,6 +750,7 @@ jobs:
             --env CARGO_INCREMENTAL=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
             --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
+            apk add --no-cache ffmpeg &&
             /opt/kache/kache doctor || true
             case "$TASK" in
             checks)
@@ -1462,7 +1474,7 @@ jobs:
       matrix:
         engine: [postgresql, mariadb, mysql]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust
+      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust,gitea
       _APP_DOCUMENTSDB: enabled
       _APP_VECTORSDB: enabled
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
@@ -1651,6 +1663,17 @@ jobs:
           done
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
 
+      - name: Provision Gitea
+        timeout-minutes: 5
+        run: |
+          docker compose up -d --wait gitea
+          docker compose exec -T gitea /setup.sh
+          CREDS=$(docker compose exec -T gitea cat /data/gitea/oauth.json)
+          CLIENT_SECRET=$(echo "$CREDS" | jq -r .client_secret)
+          echo "::add-mask::$CLIENT_SECRET"
+          echo "_APP_VCS_GITEA_CLIENT_ID=$(echo "$CREDS" | jq -r .client_id)" >> $GITHUB_ENV
+          echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
+
       - name: Start Appwrite
         id: start
         timeout-minutes: 10
@@ -1715,6 +1738,8 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
+            /v1/reviews/repositories/unknown/learnings /v1/reviews/repositories/unknown/pulls/1/reviews \
+            /v1/reviews/repositories/unknown/pulls/1/findings \
             /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
@@ -1746,6 +1771,12 @@ jobs:
             "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
             "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
             "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "PATCH /v1/reviews/unknown/status" "PATCH /v1/reviews/unknown/tier" \
+            "POST /v1/reviews/unknown/events" "POST /v1/reviews/unknown/usage" \
+            "POST /v1/reviews/repositories/unknown/usage" "POST /v1/reviews/repositories/unknown/learnings" \
+            "PATCH /v1/reviews/repositories/unknown/pulls/1/findings/status" \
+            "PATCH /v1/reviews/repositories/unknown/strength" "DELETE /v1/reviews/repositories/unknown" \
+            "PATCH /v1/reviews/installations/unknown" "DELETE /v1/reviews/learnings/unknown" \
             "POST /v1/messaging/providers/appwrite" "PATCH /v1/messaging/providers/appwrite/unknown" \
             "POST /v1/messaging/providers/apns" "PATCH /v1/messaging/providers/apns/unknown" \
             "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
@@ -1880,7 +1911,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Health/HealthCustomServerTest.php \
-            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess)$/' \
+            --filter '/::test(HTTPSuccess|GetUsage|AntiVirus|PubSubSuccess|CacheSuccess|DBSuccess|GetGeo|TimeSuccess|GetFailedJobs|StorageLocal|CertificateValidity)$/' \
             --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run GraphQL Users reads on Rust
@@ -1984,15 +2015,15 @@ jobs:
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Account \
             --exclude-group abuseEnabled
 
-      - name: Run review reads on Rust
+      - name: Run review routes on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
-            --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Reviews \
+            --filter '/::(testListReview.*|testGetReview.*|testUpdateReviewResourcesMissing|testServiceNeedsTheSecret|testReviewLifecycle|testSeveralProjectsReviewOneRepository|testMentionReviewAndBodyFindings|testLearnings|testAuthors|testListCategories|testGetSummary)$/' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run webhook reads and deletes on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2069,8 +2100,9 @@ jobs:
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
-            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(CreateExecutionWithJWT|DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

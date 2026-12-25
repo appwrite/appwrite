@@ -36,6 +36,12 @@ pub trait Broker: Send + Sync + 'static {
     fn publish_owned<'a>(&'a self, queue: &'a str, payload: serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move { self.publish(queue, &payload).await })
     }
+
+    /// `getQueueSize(new Queue($queue), $failed)`: the jobs waiting on `queue`, or those it could
+    /// not get through. `None` from a broker that cannot count.
+    fn size<'a>(&'a self, _queue: &'a str, _failed: bool) -> BoxFuture<'a, Result<Option<u64>, String>> {
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// Publishes jobs through a [`Broker`], or refuses them.
@@ -92,6 +98,11 @@ impl Publisher {
         broker.publish_owned(queue, payload).await
     }
 
+    /// [`Broker::size`]. It reads only, so a shadow process may ask.
+    pub async fn size(&self, queue: &str, failed: bool) -> Result<Option<u64>, String> {
+        self.broker.as_ref().map_err(Clone::clone)?.size(queue, failed).await
+    }
+
     /// Refuses the job of a shadow process outside a dry run.
     fn refuse_shadow(&self, queue: &str) -> Result<(), String> {
         match &self.shadow {
@@ -129,6 +140,24 @@ impl Broker for Redis {
                 .await
                 .map(|_| ())
                 .map_err(|e| e.to_string())
+        })
+    }
+
+    /// `Broker\Redis::getQueueSize()`: the waiting list, or the sum of the three lists a job
+    /// leaves the queue for (`getFailedCount()`).
+    fn size<'a>(&'a self, queue: &'a str, failed: bool) -> BoxFuture<'a, Result<Option<u64>, String>> {
+        Box::pin(async move {
+            let kinds: &[&str] = if failed { &["failed", "dead", "poison"] } else { &["queue"] };
+            let mut redis = self.connection.clone();
+            let mut size = 0;
+            for kind in kinds {
+                size += utopia_cache::redis::cmd("LLEN")
+                    .arg(format!("{}.{kind}.{queue}", self.namespace))
+                    .query_async::<u64>(&mut redis)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(Some(size))
         })
     }
 }

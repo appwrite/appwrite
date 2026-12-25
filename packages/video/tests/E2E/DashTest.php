@@ -10,8 +10,10 @@ use Utopia\Video\Manifest;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Package;
 use Utopia\Video\Packager;
+use Utopia\Video\Process;
 use Utopia\Video\Representation;
 use Utopia\Video\Track;
+use Utopia\Video\Variant;
 
 final class DashTest extends Base
 {
@@ -135,6 +137,33 @@ final class DashTest extends Base
 
         $this->assertNotEmpty($init);
         $this->assertWritten($init[0]->path);
+    }
+
+    public function testOnlyTheLanguageOfTheSourceReachesTheManifest(): void
+    {
+        $source = $this->dir.'/tagged.mp4';
+
+        Process::run([
+            'ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+            '-i', self::video(),
+            '-c', 'copy',
+            '-metadata', 'title=Holiday',
+            '-metadata:s:a:0', 'language=deu',
+            $source,
+        ]);
+
+        $package = new Packager()
+            ->open($source)
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->add(new Representation(320, 240, 400, 64))
+            ->output(new Dash()->segment(2))
+            ->pack($this->dir);
+
+        $this->assertStringNotContainsString('Holiday', (string) \file_get_contents($this->dir.'/manifest.mpd'));
+        $this->assertSame([null, 'deu'], \array_map(
+            static fn (Variant $variant): ?string => $variant->language,
+            $package->variants(),
+        ));
     }
 
     public function testCarriesManifestMetadata(): void

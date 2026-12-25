@@ -108,7 +108,7 @@ class Update extends PlatformAction
             ->param('purge', false, new Boolean(true), 'When true, purge cached responses used by list presences endpoint.', true)
             ->inject('response')
             ->inject('dbForProject')
-            ->inject('user')
+            ->inject('targetUser')
             ->inject('authorization')
             ->inject('queueForEvents')
             ->callback($this->action(...));
