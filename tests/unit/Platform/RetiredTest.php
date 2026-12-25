@@ -152,6 +152,24 @@ final class RetiredTest extends TestCase
         $this->assertSame($cookies, $log['headers']['set-cookie']);
     }
 
+    public function testForwardsRepeatedHeadersSeparately(): void
+    {
+        $incoming = new SwooleRequest();
+        $incoming->server = ['request_method' => 'GET', 'request_uri' => '/v1/avatars/flags/us'];
+        $directives = ['no-cache, no-store, must-revalidate', 'private, max-age=2592000'];
+        $client = new CapturingClient([
+            (new HttpResponse(200))->withHeader('Cache-Control', $directives)->withHeader('Content-Type', 'image/png'),
+        ]);
+        $log = [];
+        $response = $this->recordingResponse($log);
+
+        $status = (new Retired('http://rust.test', $client))->forward(new Request($incoming), $response);
+
+        $this->assertSame(200, $status);
+        $this->assertSame($directives, $log['headers']['cache-control']);
+        $this->assertSame('image/png', $log['headers']['content-type']);
+    }
+
     public function testReconstructsMultipartUploadsAndChunksLargeResponses(): void
     {
         $tmpFile = \tempnam(\sys_get_temp_dir(), 'retired-upload-');

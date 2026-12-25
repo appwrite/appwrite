@@ -253,9 +253,9 @@ final class Retired
             if (\in_array($name, self::HOP, true) && !($preserveContentLength && $name === 'content-length')) {
                 continue;
             }
-            // Preserve each Set-Cookie line, including attributes and commas in Expires.
+            // A header sent more than once stays on lines of its own.
             $values = \array_map('strval', (array) $values);
-            $response->header($name, $name === 'set-cookie' ? $values : \implode(', ', $values));
+            $response->header($name, \count($values) === 1 ? $values[0] : $values);
         }
     }
 
