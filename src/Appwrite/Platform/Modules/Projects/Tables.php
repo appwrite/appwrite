@@ -1,0 +1,109 @@
+<?php
+
+namespace Appwrite\Platform\Modules\Projects;
+
+use Appwrite\Database\Provisioner;
+use Utopia\Audit\Adapter\Database as AdapterDatabase;
+use Utopia\Audit\Audit;
+use Utopia\Config\Config;
+use Utopia\Console\Console;
+use Utopia\Database\Collection;
+use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Exception\NotFound;
+use Utopia\Database\Query;
+
+/**
+ * The tables of a project that does not share them with others.
+ */
+trait Tables
+{
+    /**
+     * Create the tables of a project that was just stored. If that fails, the project is removed again.
+     */
+    protected function createTables(Database $dbForPlatform, Provisioner $databaseFactory, Document $project): void
+    {
+        $dbForProject = null;
+        $created = [];
+
+        try {
+            $dbForProject = $databaseFactory->provisioning($project);
+            if (!$dbForProject->collectionExists(Database::METADATA)) {
+                $created[] = Database::METADATA;
+            }
+            $dbForProject->create();
+
+            $adapter = new AdapterDatabase($dbForProject);
+            $created[] = $adapter->getCollectionName();
+            $audit = new Audit($adapter);
+            $audit->setup();
+
+            /** @var array $collections */
+            $collections = Config::getParam('collections', [])['projects'] ?? [];
+
+            foreach ($collections as $key => $collection) {
+                if (($collection['$collection'] ?? '') !== Database::METADATA) {
+                    continue;
+                }
+
+                $created[] = (string) $key;
+
+                try {
+                    $dbForProject->createCollection(Collection::create(
+                        id: $key,
+                        attributes: $collection['attributes'],
+                        indexes: $collection['indexes'],
+                    ));
+                } catch (Duplicate) {
+                    \array_pop($created);
+                }
+            }
+        } catch (\Throwable $error) {
+            $this->removeProject($dbForPlatform, $dbForProject, $project, $created);
+
+            throw $error;
+        }
+    }
+
+    /**
+     * The project goes first: tables left behind belong to nobody, a project left behind has no tables.
+     *
+     * @param list<string> $created the collections to remove, in the order they were created
+     */
+    private function removeProject(Database $dbForPlatform, ?Database $dbForProject, Document $project, array $created): void
+    {
+        $remove = function () use ($dbForPlatform, $project): void {
+            $stored = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+
+            // Another project can have the ID by now
+            if ($stored->getSequence() !== $project->getSequence()) {
+                return;
+            }
+
+            $dbForPlatform->deleteDocuments('projectKeys', [
+                Query::equal('projectInternalId', [$project->getSequence()]),
+                Query::orderAsc(),
+            ]);
+            $dbForPlatform->deleteDocument('projects', $project->getId());
+        };
+
+        try {
+            $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->skipFilters(
+                fn () => $dbForPlatform->withTransaction($remove),
+                [...APP_PROJECTS_SUBQUERIES, 'encrypt'],
+            ));
+            $dbForPlatform->purgeCachedDocument('projects', $project->getId());
+
+            foreach (\array_reverse($created) as $collection) {
+                try {
+                    $dbForProject?->deleteCollection($collection);
+                } catch (NotFound) {
+                    // The failed create left nothing
+                }
+            }
+        } catch (\Throwable $error) {
+            Console::error('Failed to remove project ' . $project->getSequence() . ' after its tables could not be created: ' . $error->getMessage());
+        }
+    }
+}
