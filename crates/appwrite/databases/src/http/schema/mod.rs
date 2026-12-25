@@ -12,6 +12,7 @@ mod model;
 pub(super) mod numbers;
 pub(super) mod relationships;
 pub(super) mod spatial;
+pub(super) mod vectors;
 
 use super::database_fields::Field;
 use appwrite_core::database::LIMIT_COUNT;
@@ -30,7 +31,6 @@ use utopia_query::schema::ColumnType::{Boolean, Integer, String as TextType};
 use utopia_query::{Array, Method, Object, Value};
 
 use crate::Api;
-use crate::api::ALLOWED_TYPES;
 use crate::unported::Unported;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,15 +48,10 @@ pub(super) fn database_route(context: &mut Context) -> Result<()> {
     Ok(())
 }
 
-/// Whether the database exists and is of a type both APIs serve (`isDatabaseTypeMismatch()`).
-fn served(database: &Document) -> bool {
-    !database.is_empty() && ALLOWED_TYPES.contains(&database.string_or_empty("type").as_str())
-}
-
-async fn database(db: &Database, id: &str, parent: bool) -> Result<Document> {
+async fn database(db: &Database, api: Api, id: &str, parent: bool) -> Result<Document> {
     let read = db.get_document("databases", id, vec![], false);
     let doc = if parent { db.authorization().skip(read).await? } else { read.await? };
-    if !served(&doc) {
+    if doc.is_empty() || !api.serves(&doc) {
         return Err(Error::with_params(ErrorType::DatabaseNotFound, &[id]));
     }
     Ok(doc)
@@ -88,6 +83,40 @@ impl Input for IndexKey {
     }
 }
 
+/// `new Key()`: a key of the default length.
+pub(super) struct ProductKey;
+
+impl Parameter for ProductKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::IndexKey.metadata()
+    }
+}
+
+impl Input for ProductKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        checked_key(context, name, &Key::default())
+    }
+}
+
+/// [`ProductKey`] of a route whose parameter has an empty default.
+pub(super) struct NamedKey;
+
+impl Parameter for NamedKey {
+    fn metadata(&self) -> serde_json::Value {
+        Field::KeyWithEmptyDefault.metadata()
+    }
+}
+
+impl Input for NamedKey {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        ProductKey.read(context, name)
+    }
+}
+
 pub(super) struct NewKey;
 
 impl Parameter for NewKey {
@@ -108,7 +137,10 @@ impl Input for NewKey {
 }
 
 fn read_key(context: &Context, db: &Database, name: &str) -> Result<String> {
-    let validator = Key::new(false, db.max_uid_length());
+    checked_key(context, name, &Key::new(false, db.max_uid_length()))
+}
+
+fn checked_key(context: &Context, name: &str, validator: &Key) -> Result<String> {
     context
         .param(name)
         .ok_or_else(|| Error::missing_param(name))?
@@ -118,13 +150,13 @@ fn read_key(context: &Context, db: &Database, name: &str) -> Result<String> {
         .ok_or_else(|| Error::invalid_param(name, &validator.description()))
 }
 
-pub(super) async fn get_database(db: &Database, id: &str) -> Result<Response> {
-    let doc = database(db, id, false).await?;
+pub(super) async fn get_database(db: &Database, api: Api, id: &str) -> Result<Response> {
+    let doc = database(db, api, id, false).await?;
     rules::json(&model::database(&doc)?)
 }
 
 pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, key: &str) -> Result<Response> {
-    let parent = database(db, id, true).await?;
+    let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
     let mut indexes = doc.documents("indexes")?.into_iter();
     let index = indexes
@@ -156,7 +188,7 @@ pub(super) async fn get_collection(
     id: &str,
     group: &str,
 ) -> Result<Response> {
-    let parent = database(db, id, true).await?;
+    let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
     rules::json(&model::collection(context, db, api, &doc)?)
 }
@@ -169,7 +201,7 @@ pub(super) async fn get_attribute(
     group: &str,
     key: &str,
 ) -> Result<Response> {
-    let parent = database(db, id, true).await?;
+    let parent = database(db, api, id, true).await?;
     let doc = collection(db, api, &parent, group).await?;
     let attribute_id = format!("{}_{}_{key}", sequence_text(&parent), sequence_text(&doc));
     let attribute = db.get_document("attributes", &attribute_id, vec![], false).await?;
@@ -185,9 +217,9 @@ impl Parameter for CatalogQueries {
     fn metadata(&self) -> serde_json::Value {
         let validator = match (self.0, self.1) {
             (Resource::Database, _) => "Databases",
-            (Resource::Collection, Api::Collections) => "Collections",
+            (Resource::Collection, Api::Collections | Api::Documents | Api::Vectors) => "Collections",
             (Resource::Collection, Api::Tables) => "Tables",
-            (Resource::Attribute, Api::Collections) => "Attributes",
+            (Resource::Attribute, Api::Collections | Api::Documents | Api::Vectors) => "Attributes",
             (Resource::Attribute, Api::Tables) => "Columns",
             (Resource::Index, _) => "Indexes",
         };
@@ -234,9 +266,9 @@ impl Resource {
     fn label(self, api: Api) -> &'static str {
         match (self, api) {
             (Self::Database, _) => "Database",
-            (Self::Collection, Api::Collections) => "Collection",
+            (Self::Collection, Api::Collections | Api::Documents | Api::Vectors) => "Collection",
             (Self::Collection, Api::Tables) => "Table",
-            (Self::Attribute, Api::Collections) => "Attribute",
+            (Self::Attribute, Api::Collections | Api::Documents | Api::Vectors) => "Attribute",
             (Self::Attribute, Api::Tables) => "Column",
             (Self::Index, _) => "Index",
         }
@@ -353,7 +385,7 @@ impl CatalogPage {
         let Self { resource, api, mut queries } = self;
         let db = context.db()?;
         let catalog = if let Some(id) = id {
-            let parent = database(&db, id, true).await?;
+            let parent = database(&db, api, id, true).await?;
             if let Some(group) = group {
                 let doc = collection(&db, api, &parent, group).await?;
                 let catalog = if resource == Resource::Index { "indexes" } else { "attributes" };
@@ -371,7 +403,7 @@ impl CatalogPage {
             }
         } else {
             resolve_cursor(&db, "databases", &mut queries, "Database").await?;
-            queries.push(Query::equal("type", ALLOWED_TYPES));
+            queries.push(Query::equal("type", api.allowed_types()));
             "databases".to_owned()
         };
         let failed = |e| resource.failed(api, e);
