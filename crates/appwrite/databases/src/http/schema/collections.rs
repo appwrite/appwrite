@@ -45,7 +45,7 @@ pub(in crate::http) async fn create(
 ) -> Result<Response> {
     let New { id, name, permissions, security, enabled, columns, indexes, description } = new;
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let id = if id == "unique()" { appwrite_core::database::unique_id() } else { id };
     let permissions = permissions.unwrap_or_default();
     // Opened before the write: a database this process does not reach is PHP's to create in.
@@ -199,6 +199,8 @@ pub(in crate::http) struct Changes {
     pub security: Option<bool>,
     pub enabled: Option<bool>,
     pub description: Option<String>,
+    /// Of a vector collection.
+    pub dimension: Option<i64>,
     /// Purge the cached list responses of the collection.
     pub purge: bool,
 }
@@ -210,18 +212,21 @@ pub(in crate::http) async fn update(
     id: &str,
     changes: Changes,
 ) -> Result<Response> {
-    let Changes { name, permissions, security, enabled, description, purge } = changes;
+    let Changes { name, permissions, security, enabled, description, dimension, purge } = changes;
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     // Opened before the write: a database this process does not reach is PHP's to update.
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let catalog = format!("database_{}", sequence_text(&parent));
-    // PHP's `$name ?: null`.
-    let name = name.filter(|name| !name.is_empty() && name != "0");
+    // PHP's `$name ?: null`, which VectorsDB's own action does not have.
+    let name = name.filter(|name| api == Api::Vectors || !name.is_empty() && name != "0");
 
     let mut updates = Document::empty();
     if let Some(name) = &name {
         updates.put("name", Value::from(name.as_str()));
+    }
+    if let Some(dimension) = dimension {
+        updates.put("dimension", Value::Int(dimension));
     }
     if let Some(description) = &description {
         updates.put("description", Value::from(description.as_str()));
@@ -266,6 +271,9 @@ pub(in crate::http) async fn update(
     if purge {
         crate::write::purge_before(&crate::write::list_cache(&db, &parent, id).await).await?;
     }
+    if api == Api::Vectors {
+        return rules::json(&model::unmeasured_collection(context, api, &document)?);
+    }
     rules::json(&model::collection(context, &db, api, &document)?)
 }
 
@@ -276,7 +284,7 @@ pub(in crate::http) async fn delete(
     id: &str,
 ) -> Result<Response> {
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let document = collection(&db, api, &parent, id).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let catalog = format!("database_{}", sequence_text(&parent));

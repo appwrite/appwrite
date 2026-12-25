@@ -1,14 +1,14 @@
-use appwrite_core::platform::{Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
 use crate::http::databases::transactions::GROUPS;
+use crate::http::databases::transactions::create::{Ttl, create};
 use crate::write::WRITE_LIMITS;
+use crate::{Api, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("ttl", Field::TransactionTtl, "Seconds before the transaction expires."),
+params! { Params {
+    ttl: param!("ttl", Ttl, "Seconds before the transaction expires."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -18,12 +18,16 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "createTransaction",
     scopes: &["documentsdb.documents.write"],
     groups: GROUPS,
-    labels: Labels { abuse: WRITE_LIMITS, ..LABELS },
+    labels: Labels { abuse: WRITE_LIMITS, ..PRODUCT_LABELS },
     summary: "Create transaction",
     description: "/docs/references/documentsdb/create-transaction.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[(201, "transaction")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    create(context, Api::Documents, params.ttl).await
+}
