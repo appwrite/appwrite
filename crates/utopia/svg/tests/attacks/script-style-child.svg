@@ -1,0 +1,2 @@
+<!-- GHSA-g55m-q82j-v95j: markup in a stylesheet -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><style><script>alert(1)</script><a title="&lt;/style>&lt;img src=x onerror=alert(1)>"/></style></svg>
