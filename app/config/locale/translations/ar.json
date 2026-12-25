@@ -238,7 +238,7 @@
     "emails.magicSession.clientInfo": "تم طلب هذا الدخول باستخدام {{agentClient}} على {{agentDevice}} {{agentOs}}. إذا لم تطلب الدخول، يمكنك تجاهل هذا البريد الإلكتروني بأمان.",
     "emails.magicSession.clientInfoUnknown": "إذا لم تطلب الدخول، يمكنك تجاهل هذا البريد الإلكتروني بأمان.",
     "sms.verification.body": "{{secret}}",
-    "emails.magicSession.securityPhrase": "عبارة الأمان لهذا البريد الإلكتروني هي {{phrase}}. يمكنك الوثوق بهذا البريد الإلكتروني إذا كانت هذه العبارة تطابق العبارة التي تظهر أثناء التسجيل.",
+    "emails.magicSession.securityPhrase": "عبارة الأمان لهذا البريد الإلكتروني هي {{b}}{{phrase}}{{/b}}. يمكنك الوثوق بهذا البريد الإلكتروني إذا كانت هذه العبارة تطابق العبارة التي تظهر أثناء تسجيل الدخول.",
     "emails.magicSession.optionUrl": "إذا لم تتمكن من تسجيل الدخول باستخدام الزر أعلاه، يرجى زيارة الرابط التالي:",
     "emails.otpSession.subject": "تسجيل دخول {{project}}",
     "emails.otpSession.hello": "مرحبا،",
