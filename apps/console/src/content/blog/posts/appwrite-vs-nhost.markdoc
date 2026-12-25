@@ -207,9 +207,7 @@ Appwrite is the better choice for teams looking for a complete open-source backe
 | **Appwrite** | A complete backend with REST, GraphQL, and Realtime, functions in 10+ language runtimes, messaging, and hosting, managed or self-hosted |
 | **Nhost** | A PostgreSQL and Hasura GraphQL stack with Node.js functions |
 
-# Get started with your Nhost to Appwrite migration
-
-Already on Nhost? The migration tool moves your users, data, and files in a few steps. [Create a free Appwrite project](https://appwrite.io/console) and run your first migration today.
+# Resources
 
 - [Migrate from Nhost to Appwrite](/docs/advanced/migrations/nhost)
 - [Appwrite Functions runtimes](/docs/products/functions/runtimes)
