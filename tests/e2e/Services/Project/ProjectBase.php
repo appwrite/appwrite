@@ -4475,8 +4475,11 @@ trait ProjectBase
      */
     private function isRefusedByPlan(array $response): bool
     {
+        $message = $response['body']['message'] ?? '';
+
         return $response['headers']['status-code'] === 401
-            && \preg_match('/^Your plan does not support \w+ email validation\.$/', $response['body']['message'] ?? '') === 1;
+            && \str_starts_with($message, 'Your plan does not support ')
+            && \str_ends_with($message, ' email validation.');
     }
 
     public function testPolicyRoutes(): void
