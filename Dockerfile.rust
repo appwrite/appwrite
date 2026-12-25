@@ -71,8 +71,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=bind,from=kache,target=/opt/kache \
     --mount=type=bind,from=kache-config,target=/opt/kache-config \
     --mount=type=secret,id=kache-env,required=false \
-    envfile=/run/secrets/kache-env; [ -f "$envfile" ] || envfile=/dev/null; \
-    xargs -d '\n' -a "$envfile" sh -c 'exec env "$@" cargo build --release --locked -p appwrite-server' sh \
+    if [ -f /run/secrets/kache-env ]; then while IFS= read -r line; do export "$line"; done < /run/secrets/kache-env; fi \
+    && export KACHE_CACHE_DIR=/usr/src/appwrite/target/kache \
+    && cargo build --release --locked -p appwrite-server \
+    && { [ -z "${RUSTC_WRAPPER:-}" ] || "$RUSTC_WRAPPER" daemon stop || true; } \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
 FROM gcr.io/distroless/cc-debian13:nonroot AS production
