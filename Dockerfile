@@ -222,7 +222,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/queue-retry && \
     chmod +x /usr/local/bin/worker && \
     chmod +x /usr/local/bin/worker-alerts && \
-    chmod +x /usr/local/bin/worker-builds && \
     chmod +x /usr/local/bin/worker-jobs && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \

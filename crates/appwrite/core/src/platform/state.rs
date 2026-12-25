@@ -79,7 +79,7 @@ pub struct State {
     pub(crate) continent_codes: Option<Vec<String>>,
     pub(crate) locale_currencies: Option<Vec<crate::locale::currencies::Currency>>,
     pub(crate) locale_languages: Option<Vec<crate::locale::languages::Language>>,
-    pub(crate) runtime_stages: crate::runtimes::Stages,
+    pub runtime_stages: crate::runtimes::Stages,
     pub(crate) compute: Option<crate::compute::Catalogs>,
     pub(crate) organization_scopes: Option<Vec<crate::console::Scope>>,
     pub(crate) avatars: crate::avatars::Catalogs,

@@ -313,9 +313,16 @@ impl Adapter for GitLab {
 
     async fn search_repositories(&self, owner: &str, page: i64, per_page: i64, search: &str) -> Result<Value> {
         let owner_path = owner_path(owner);
+        if !git::is_path_segment(owner_path) {
+            return Ok(object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]));
+        }
         let search_query = if php::filled(search) { format!("&search={}", enc(search)) } else { String::new() };
-        let mut response =
-            self.get(format!("/groups/{owner_path}/projects?page={page}&per_page={per_page}{search_query}")).await?;
+        let mut response = self
+            .get(format!(
+                "/groups/{}/projects?page={page}&per_page={per_page}{search_query}",
+                php::rawurlencode(owner_path)
+            ))
+            .await?;
 
         // No group by that name: the user's own projects, filtered to the owner below.
         let filter = response.status == 404;
@@ -682,7 +689,7 @@ impl Adapter for GitLab {
     }
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
-        let response = self.get(format!("/projects/{repository_id}")).await?;
+        let response = self.get(format!("/projects/{}", git::encode_repository_id(repository_id)?)).await?;
         if response.status >= 400 {
             return Err(Error::exception(format!("Repository {repository_id} not found"), 0));
         }

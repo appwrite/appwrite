@@ -69,6 +69,7 @@ jobs:
           - task-schedule-executions
           - task-schedule-functions
           - task-stats-resources
+          - worker-builds
           - worker-executions
           - worker-functions
           - worker-mails
@@ -157,6 +158,7 @@ jobs:
           - task-schedule-executions
           - task-schedule-functions
           - task-stats-resources
+          - worker-builds
           - worker-executions
           - worker-functions
           - worker-mails

@@ -1,0 +1,11 @@
+# Build context for apps/worker-builds/Dockerfile: only the root Cargo
+# manifest (inherited by crates/utopia/*), the workspace crates, and this app.
+*
+!rust-toolchain.toml
+!Cargo.toml
+!Cargo.lock
+!crates
+!app/config/frameworks.json
+!app/config/runtime-stages.json
+!apps/worker-builds
+**/target

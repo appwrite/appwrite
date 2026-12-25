@@ -249,6 +249,7 @@ readonly class Deployments
         string $repository,
         string $ref,
         string $rootDirectory = '',
+        ?Document $installation = null,
     ): Document {
         // Values stored before root directories were validated may still leave the repository
         if (!(new Directory(\PHP_INT_MAX))->isValid($rootDirectory)) {
@@ -282,6 +283,7 @@ readonly class Deployments
             // The worker reads the ref off the deployment, the way the
             // template push does
             $deployment = $this->upload($resource, $deployment->setAttribute('status', 'waiting'));
+            $this->enforceAdmission($resource, $deployment);
 
             try {
                 $queued = $this->publisherForBuilds->enqueue(new BuildMessage(
@@ -292,6 +294,7 @@ readonly class Deployments
                     template: new Document(),
                     platform: $this->platform,
                     timeout: $timeout,
+                    installation: $installation,
                 ));
                 if ($queued === false) {
                     throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to queue the build.');
@@ -322,17 +325,12 @@ readonly class Deployments
         ]);
     }
 
-    private function submit(Document $resource, Document $deployment, int $timeout, ?array $source): Document
+    /**
+     * Runs admit() synchronously before queueing or submitting a build, marking
+     * the deployment failed with the refusal reason on rejection.
+     */
+    public function enforceAdmission(Document $resource, Document $deployment): void
     {
-        // The caller may have been holding this deployment for a while (the
-        // Builds worker pushes a template commit first), so its status is stale
-        // by now — dropping it keeps upload() from writing a cancel away, and
-        // the queued transition below is guarded instead.
-        $deployment->removeAttribute('status');
-        $deployment = $this->upload($resource, $deployment);
-
-        // Refused before it is queued: the deployment is left failed with the
-        // reason, the active deployment stays live and no job is submitted.
         try {
             static::assertBuildable($resource);
             $this->admit($resource, $deployment);
@@ -352,6 +350,20 @@ readonly class Deployments
 
             throw $error;
         }
+    }
+
+    private function submit(Document $resource, Document $deployment, int $timeout, ?array $source): Document
+    {
+        // The caller may have been holding this deployment for a while (the
+        // Builds worker pushes a template commit first), so its status is stale
+        // by now — dropping it keeps upload() from writing a cancel away, and
+        // the queued transition below is guarded instead.
+        $deployment->removeAttribute('status');
+        $deployment = $this->upload($resource, $deployment);
+
+        // Refused before it is queued: the deployment is left failed with the
+        // reason, the active deployment stays live and no job is submitted.
+        $this->enforceAdmission($resource, $deployment);
 
         $queued = $this->dbForProject->updateDocuments('deployments', new Document([
             'status' => 'waiting',

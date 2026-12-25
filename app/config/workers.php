@@ -47,11 +47,6 @@ return [
         // Leave the next schema job in the broker until this one is confirmed.
         'maxInFlight' => 1,
     ],
-    'builds' => [
-        'queue' => Event::BUILDS_QUEUE_NAME,
-        'queueEnv' => '_APP_BUILDS_QUEUE_NAME',
-        'coroutines' => 8,
-    ],
     'jobs' => [
         'queue' => Event::JOBS_QUEUE_NAME,
         'queueEnv' => '_APP_JOBS_QUEUE_NAME',

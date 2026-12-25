@@ -40,7 +40,8 @@ final class RegistrationTest extends TestCase
 
         $registered = \array_keys($names);
         \sort($registered);
-        $expected = \array_keys(Config::getParam('workers'));
+        // Cloud still runs the PHP builds worker; here apps/worker-builds consumes the queue.
+        $expected = [...\array_keys(Config::getParam('workers')), 'builds'];
         \sort($expected);
 
         $this->assertSame($expected, $registered);

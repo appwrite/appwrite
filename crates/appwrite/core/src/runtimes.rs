@@ -80,14 +80,27 @@ impl Lifecycle {
             .find(|(_, date)| date.is_some_and(|date| date <= at))
             .map_or("supported", |((stage, _), _)| stage)
     }
+
+    /// The day a stage starts, such as `February 1, 2027`.
+    fn day(&self, stage: &str) -> Option<String> {
+        let date = STAGES.iter().zip(&self.dates).find(|((name, _), _)| *name == stage)?.1.as_ref()?;
+        String::from_utf8(php_std::datetime::gmdate(b"F j, Y", date.unix())).ok()
+    }
+
+    fn suggestion(&self) -> String {
+        self.replacement.as_ref().map(|name| format!(", such as \"{name}\"")).unwrap_or_default()
+    }
 }
 
 /// The schedule `_APP_COMPUTE_RUNTIME_STAGES` selects: none when `disabled`, otherwise
 /// `app/config/runtime-stages.json` with the versions of `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES`
 /// in place of the file's. `announce` and `enabled` list the same stages; only `enabled` refuses
-/// anything, which PHP does.
+/// anything: new builds here ([`Stages::refusal`]), the rest in PHP.
 #[derive(Debug, Default)]
-pub struct Stages(HashMap<String, Lifecycle>);
+pub struct Stages {
+    schedule: HashMap<String, Lifecycle>,
+    enforced: bool,
+}
 
 impl Stages {
     /// Fails on an unknown mode, a missing file or an invalid schedule, so that a bad configuration
@@ -109,13 +122,57 @@ impl Stages {
         })?;
 
         let mut schedule = Self::parse("runtime-stages.json", &contents)?;
-        schedule.0.extend(Self::parse("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", overrides)?.0);
-        Ok(schedule)
+        schedule.extend(Self::parse("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", overrides)?);
+        Ok(Self { schedule, enforced: mode == "enabled" })
     }
 
-    fn parse(source: &str, json: &str) -> std::result::Result<Self, BootError> {
+    /// Why a version may not be built on at `at`: it is frozen, and stages are enforced
+    /// (`RuntimeStages::assertBuildable()`). `resource` is `functions` or `sites`.
+    pub fn refusal(&self, runtime: &str, at: Timestamp, resource: &str) -> Option<String> {
+        let lifecycle = self.schedule.get(runtime).filter(|_| self.enforced)?;
+        let stage = lifecycle.stage(at);
+        if matches!(stage, "supported" | "deprecated") {
+            return None;
+        }
+
+        let since = lifecycle.day(stage).map(|day| format!(" since {day}")).unwrap_or_default();
+        Some(format!(
+            "Runtime \"{runtime}\" is {stage}{since} because it has reached its end of life. \
+             Switch to a supported version to build again{}. {}",
+            lifecycle.suggestion(),
+            docs(resource),
+        ))
+    }
+
+    /// The line a build on a version past its end of life prints first
+    /// (`RuntimeStages::buildNotice()`).
+    pub fn build_notice(&self, runtime: &str, at: Timestamp, resource: &str) -> Option<String> {
+        let lifecycle = self.schedule.get(runtime)?;
+        let (suggestion, docs) = (lifecycle.suggestion(), docs(resource));
+        match lifecycle.stage(at) {
+            "supported" => None,
+            "deprecated" => {
+                let refused = match lifecycle.day("frozen") {
+                    Some(day) => format!("From {day}, new builds on it will be refused."),
+                    None => "New builds on it will be refused once it is frozen.".to_owned(),
+                };
+                Some(format!(
+                    "Warning: runtime \"{runtime}\" has reached its end of life and is deprecated. {refused} \
+                     Switch to a supported version{suggestion}, before then. {docs}"
+                ))
+            }
+            _ if self.enforced => None,
+            // Announced stages refuse nothing, so a version past its freeze date still builds.
+            _ => Some(format!(
+                "Warning: runtime \"{runtime}\" has reached its end of life and is frozen, so new builds on it \
+                 will soon be refused. Switch to a supported version{suggestion}, now. {docs}"
+            )),
+        }
+    }
+
+    fn parse(source: &str, json: &str) -> std::result::Result<HashMap<String, Lifecycle>, BootError> {
         if json.trim().is_empty() {
-            return Ok(Self::default());
+            return Ok(HashMap::new());
         }
 
         let entries =
@@ -128,9 +185,14 @@ impl Stages {
         entries
             .iter()
             .map(|(runtime, entry)| Ok((runtime.clone(), Lifecycle::parse(source, runtime, entry)?)))
-            .collect::<std::result::Result<_, _>>()
-            .map(Self)
+            .collect()
     }
+}
+
+/// The page that explains the stages.
+fn docs(resource: &str) -> String {
+    let page = if resource == "sites" { "sites/runtime-lifecycle" } else { "functions/runtimes/lifecycle" };
+    format!("See https://appwrite.io/docs/products/{page}")
 }
 
 /// A runtime version, as `Response\Model\Runtime` shows it.
@@ -157,7 +219,7 @@ struct Item {
 impl Item {
     fn new(runtime: Runtime, stages: &Stages, at: Timestamp) -> Self {
         let id = runtime.id();
-        let lifecycle = stages.0.get(&id).cloned().unwrap_or_default();
+        let lifecycle = stages.schedule.get(&id).cloned().unwrap_or_default();
         let stage = lifecycle.stage(at);
         let Lifecycle { dates, replacement } = lifecycle;
         let [deprecated_at, frozen_at, migrated_at, removed_at] = dates.map(|date| date.map(|date| date.format_tz()));
@@ -251,6 +313,10 @@ mod tests {
         "python-3.9": {"deprecatedAt": "2026-12-22"}
     }"#;
 
+    fn schedule(enforced: bool) -> Stages {
+        Stages { schedule: Stages::parse("test", SCHEDULE).unwrap(), enforced }
+    }
+
     fn item(stages: &Stages, id: &str, at: &str) -> Value {
         let runtime = Runtime::all(None).find(|runtime| runtime.id() == id).unwrap();
         serde_json::to_value(Item::new(runtime, stages, Timestamp::parse(at).unwrap())).unwrap()
@@ -259,7 +325,7 @@ mod tests {
     /// `RuntimeStagesTest::stages()`.
     #[test]
     fn a_stage_starts_on_its_date() {
-        let stages = Stages::parse("test", SCHEDULE).unwrap();
+        let stages = schedule(true);
         for (runtime, at, stage) in [
             ("node-16.0", "2026-12-21T23:59:59", "supported"),
             ("node-16.0", "2026-12-22T00:00:00", "deprecated"),
@@ -275,7 +341,7 @@ mod tests {
 
     #[test]
     fn an_item_has_every_field_php_shows() {
-        let stages = Stages::parse("test", SCHEDULE).unwrap();
+        let stages = schedule(true);
         assert_eq!(
             item(&stages, "node-16.0", "2027-01-01"),
             serde_json::json!({
@@ -294,6 +360,42 @@ mod tests {
                 "removedAt": null,
                 "replacement": "node-26",
             })
+        );
+    }
+
+    /// `RuntimeStagesTest::testFrozenVersionCannotBuild()` and
+    /// `testAnnounceReportsStagesWithoutRefusingAnything()`.
+    #[test]
+    fn a_frozen_version_is_refused_only_when_stages_are_enforced() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        let stages = schedule(true);
+        assert_eq!(
+            stages.refusal("node-16.0", at("2027-02-01"), "functions").unwrap(),
+            "Runtime \"node-16.0\" is frozen since February 1, 2027 because it has reached its end of life. Switch to a supported version to build again, such as \"node-26\". See https://appwrite.io/docs/products/functions/runtimes/lifecycle"
+        );
+        assert!(stages.refusal("node-16.0", at("2027-06-01"), "sites").unwrap().contains("is migrated since April 1"));
+        assert_eq!(stages.refusal("node-16.0", at("2027-01-31"), "functions"), None);
+        assert_eq!(stages.refusal("node-26", at("2030-01-01"), "functions"), None);
+        assert_eq!(schedule(false).refusal("node-16.0", at("2027-03-01"), "functions"), None);
+    }
+
+    /// `RuntimeStagesTest::testBuildNoticeOnlyWhileDeprecated()` and
+    /// `testAnnouncedBuildNoticeOnAFrozenVersion()`.
+    #[test]
+    fn a_build_warns_of_its_version_s_end_of_life() {
+        let at = |date| Timestamp::parse(date).unwrap();
+        let stages = schedule(true);
+        assert_eq!(stages.build_notice("node-16.0", at("2026-12-21"), "functions"), None);
+        assert_eq!(
+            stages.build_notice("node-16.0", at("2027-01-15"), "sites").unwrap(),
+            "Warning: runtime \"node-16.0\" has reached its end of life and is deprecated. From February 1, 2027, new builds on it will be refused. Switch to a supported version, such as \"node-26\", before then. See https://appwrite.io/docs/products/sites/runtime-lifecycle"
+        );
+        let undated = stages.build_notice("python-3.9", at("2027-01-15"), "functions").unwrap();
+        assert!(undated.contains("New builds on it will be refused once it is frozen. Switch"), "{undated}");
+        assert_eq!(stages.build_notice("node-16.0", at("2027-03-01"), "functions"), None);
+        assert_eq!(
+            schedule(false).build_notice("node-16.0", at("2027-03-01"), "functions").unwrap(),
+            "Warning: runtime \"node-16.0\" has reached its end of life and is frozen, so new builds on it will soon be refused. Switch to a supported version, such as \"node-26\", now. See https://appwrite.io/docs/products/functions/runtimes/lifecycle"
         );
     }
 

@@ -70,6 +70,44 @@ pub(crate) fn confined_path(filepath: &str) -> Result<String> {
     Ok(segments.join("/"))
 }
 
+/// Whether a value can stand for something of its own in a request path.
+///
+/// PHP: `Git::isPathSegment()`.
+pub(crate) fn is_path_segment(value: &str) -> bool {
+    !matches!(value, "" | "." | "..")
+}
+
+/// A repository id, or one part of it, as a single segment of a request path.
+///
+/// PHP: `Git::encodeRepositoryId()`.
+pub(crate) fn encode_repository_id(id: &str) -> Result<String> {
+    if !is_path_segment(id) {
+        return Err(Error::RepositoryNotFound("Repository not found".into()));
+    }
+    Ok(crate::php::rawurlencode(id))
+}
+
+/// A branch, tag or commit for a request path. The slashes of a nested name stay.
+///
+/// PHP: `Git::encodeReference()`.
+pub(crate) fn encode_reference(reference: &str) -> Result<String> {
+    if reference.split('/').any(|segment| matches!(segment, "." | "..")) {
+        return Err(Error::RepositoryNotFound("Reference not found".into()));
+    }
+    Ok(encode_path(reference))
+}
+
+/// A file or directory for a request path, each segment encoded.
+///
+/// PHP: `Git::encodeRepositoryPath()`.
+pub(crate) fn encode_repository_path(path: &str) -> Result<String> {
+    let path = normalize_repository_path(path);
+    if path.split('/').any(|segment| segment == "..") {
+        return Err(Error::file_not_found());
+    }
+    Ok(encode_path(&path))
+}
+
 /// A path or ref for a URL: each segment is encoded, so a space, `#` or `?` in one stays part of it.
 pub(crate) fn encode_path(path: &str) -> String {
     path.split('/').map(crate::php::rawurlencode).collect::<Vec<_>>().join("/")
