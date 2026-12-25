@@ -4428,10 +4428,11 @@ trait ProjectBase
 
     public function testSettingsRoutes(): void
     {
-        $headers = \array_merge([
+        $guestHeaders = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders());
+        ];
+        $headers = \array_merge($guestHeaders, $this->getHeaders());
         $client = $this->clientWithoutHandover();
 
         foreach ([
@@ -4444,6 +4445,21 @@ trait ProjectBase
             $response = $client->call($method, $path, $headers, $params);
             $this->assertSame(200, $response['headers']['status-code'], $path);
             $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $path);
+
+            $guest = $client->call($method, $path, $guestHeaders, $params);
+            $this->assertSame(401, $guest['headers']['status-code'], $path);
+            $this->assertSame('general_unauthorized_scope', $guest['body']['type'], $path);
+        }
+
+        foreach ([
+            [Client::METHOD_PUT, '/project/labels', ['labels' => ['not-valid']]],
+            [Client::METHOD_PATCH, '/project/protocols/unknown', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/services/unknown', ['enabled' => true]],
+            [Client::METHOD_PATCH, '/project/auth-methods/unknown', ['enabled' => true]],
+        ] as [$method, $path, $params]) {
+            $invalid = $client->call($method, $path, $headers, $params);
+            $this->assertSame(400, $invalid['headers']['status-code'], $path);
+            $this->assertSame('general_argument_invalid', $invalid['body']['type'], $path);
         }
     }
 
