@@ -80,8 +80,7 @@ const LOGOS: &[(&str, &str)] = &[
     ("video/x-ms-wmv", "storage/logos/video.png"),
 ];
 
-/// Previews rendered at once, the rest wait. Each holds its decoded image, up to about 190 MB for a
-/// 24-megapixel source.
+/// Previews rendered at once, the rest wait. Each holds its decoded image.
 static RENDERS: Semaphore = Semaphore::const_new(4);
 
 /// `Autogravity\Detector::CACHE_TTL`: 180 days.
