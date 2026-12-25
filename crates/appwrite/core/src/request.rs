@@ -2,12 +2,12 @@
 //! for an older API version, rewritten to the current one before the route
 //! reads them.
 //!
-//! PHP: `Appwrite\Utopia\Request\Filters` (`V16` ... `V27`), which
+//! PHP: `Appwrite\Utopia\Request\Filters` (`V16` ... `V29`), which
 //! `app/controllers/general.php` adds by `X-Appwrite-Response-Format`, each
 //! rewriting the routes (SDK models) it names: a service ported later gets
 //! its filters with no change here.
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use utopia_database::{Database, Document};
 
 use crate::response::Version;
@@ -68,6 +68,9 @@ pub async fn apply(
     }
     if format < Version(2, 8, 0) {
         v28(model, params);
+    }
+    if format < Version(2, 9, 0) {
+        v29(model, params);
     }
     Ok(())
 }
@@ -972,12 +975,63 @@ fn v28(model: &str, params: &mut Map<String, Value>) {
     {
         params.insert("tokenId".to_owned(), user_id);
     }
+    // `severity` replaced the `critical` flag. Only an explicit `true` sets a severity, unless
+    // one is sent as well: any other value is dropped, so an update cannot lower a severity.
+    if matches!(model, "monitors.createUsageMonitor" | "monitors.updateUsageMonitor")
+        && let Some(critical) = params.remove("critical")
+        && critical == Value::Bool(true)
+        && !isset(params, "severity")
+    {
+        params.insert("severity".to_owned(), Value::String("critical".to_owned()));
+    }
+}
+
+/// `V29::parse()`: 2.8.x params to 2.9.0. `queries` replaced the template lists' own filters,
+/// `limit` and `offset`. Only params that were sent are converted.
+fn v29(model: &str, params: &mut Map<String, Value>) {
+    let filter = match model {
+        "functions.listTemplates" => "runtimes",
+        "sites.listTemplates" => "frameworks",
+        _ => return,
+    };
+
+    let mut queries = Vec::new();
+    for attribute in ["useCases", filter] {
+        let values = match params.remove(attribute) {
+            Some(value) if php_std::value::empty(&value) => continue,
+            Some(Value::Array(values)) => values,
+            Some(Value::Object(values)) => values.into_iter().map(|(_, value)| value).collect(),
+            Some(value) => vec![value],
+            None => continue,
+        };
+        queries.push(json!({"method": "containsAny", "attribute": attribute, "values": values}));
+    }
+    for method in ["limit", "offset"] {
+        if let Some(value) = params.remove(method).filter(|value| !value.is_null()) {
+            queries.push(json!({"method": method, "values": [php_std::format::Arg::from(&value).to_int()]}));
+        }
+    }
+    if queries.is_empty() {
+        return;
+    }
+
+    let queries = queries.into_iter().map(|query| Value::String(query.to_string()));
+    match params.get_mut("queries") {
+        Some(Value::Array(sent)) => sent.extend(queries),
+        Some(Value::Object(sent)) => {
+            let sent: Vec<Value> = std::mem::take(sent).into_iter().map(|(_, value)| value).chain(queries).collect();
+            params.insert("queries".to_owned(), Value::Array(sent));
+        }
+        Some(sent) if !sent.is_null() => {}
+        _ => {
+            params.insert("queries".to_owned(), queries.collect());
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     /// Every query of `tests/fixtures/request-v17.json`, which PHP's own
     /// `V17::parse()` produced (see that file's generator in the test).
@@ -1035,6 +1089,22 @@ mod tests {
         let mut p = params(json!({"userId": "u1"}));
         assert!(!unversioned("users.get", &mut p));
         assert_eq!(Value::Object(p), json!({"userId": "u1"}));
+    }
+
+    #[utopia_async::test]
+    async fn v29_turns_template_filters_into_queries() {
+        let sent = json!({"useCases": ["starter"], "runtimes": ["node-22"], "limit": "1", "queries": ["{}"]});
+        assert_eq!(
+            filtered(Version(2, 8, 0), "functions.listTemplates", sent.clone()).await,
+            json!({"queries": [
+                "{}",
+                r#"{"method":"containsAny","attribute":"useCases","values":["starter"]}"#,
+                r#"{"method":"containsAny","attribute":"runtimes","values":["node-22"]}"#,
+                r#"{"method":"limit","values":[1]}"#,
+            ]})
+        );
+        assert_eq!(filtered(Version(2, 9, 0), "functions.listTemplates", sent.clone()).await, sent);
+        assert_eq!(filtered(Version(2, 8, 0), "sites.listTemplates", json!({"useCases": []})).await, json!({}));
     }
 
     #[utopia_async::test]

@@ -3,7 +3,7 @@ import {
   redirect,
   isRedirect,
 } from '@tanstack/react-router'
-import { HOME_HERO_TEST } from '@/lib/ab-tests'
+import { HOME_HERO_TEST, HOME_PRODUCTS_TEST } from '@/lib/ab-tests'
 import { resolveVisitorVariant } from '@/lib/ab-test-visitor'
 import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { AccountAccessBlockedScreen } from '@/components/global/auth/AccountAccessBlockedScreen'
@@ -63,8 +63,12 @@ export const Route = createFileRoute('/_marketing/')({
       }
       // The Init banner above the header must be ready before the page paints.
       await preloadInitOrgPromoBanner().catch(() => undefined)
-      // Only guests see the homepage, so only they join its hero test.
-      return { view: 'home', hero: resolveVisitorVariant(HOME_HERO_TEST) }
+      // Only guests see the homepage, so only they join its tests.
+      return {
+        view: 'home',
+        hero: resolveVisitorVariant(HOME_HERO_TEST),
+        products: resolveVisitorVariant(HOME_PRODUCTS_TEST),
+      }
     }
 
     // Server only renders `/` for guests (see `shouldServerRenderRootHome`).
@@ -132,10 +136,10 @@ export const Route = createFileRoute('/_marketing/')({
 })
 
 function RootPage() {
-  const { view, hero } = Route.useLoaderData()
+  const { view, hero, products } = Route.useLoaderData()
   const { accountAccessBlocked, isLoading } = useAuth()
 
-  if (view === 'home') return <HomeView hero={hero} />
+  if (view === 'home') return <HomeView hero={hero} products={products} />
 
   if (!isLoading && accountAccessBlocked) {
     return (

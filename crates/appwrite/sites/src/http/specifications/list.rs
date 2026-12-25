@@ -27,7 +27,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Key", "Admin"],
     params: Params,
     responses: &[ok!("specificationList")],
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
@@ -37,7 +37,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
         total,
     } = params;
 
-    let list = specifications::list(context.plan().as_ref(), context.config(), kind, total);
+    let list = specifications::list(context, kind, total);
 
     Ok(context.ok(&list))
 }

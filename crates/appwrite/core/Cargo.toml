@@ -15,6 +15,7 @@ appwrite-runtimes = { path = "../runtimes" }
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
+crc32fast.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
@@ -36,6 +37,7 @@ serde_json.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 utopia-async = { workspace = true, features = ["hyper"] }
+time.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tower.workspace = true

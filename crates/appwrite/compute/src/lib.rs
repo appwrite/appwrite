@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "api")]
+pub mod activation;
+#[cfg(feature = "api")]
 pub mod artifacts;
 #[cfg(feature = "api")]
 pub mod cache;
@@ -24,6 +26,8 @@ pub mod inputs;
 pub mod listing;
 #[cfg(feature = "api")]
 pub mod model;
+#[cfg(feature = "api")]
+pub mod removal;
 #[cfg(feature = "api")]
 pub mod report;
 #[cfg(feature = "api")]

@@ -12,7 +12,7 @@ use utopia_cache::ReadAhead as Scope;
 use utopia_database::{Database, Document};
 
 use super::context::{Context, Mode};
-use super::hooks::resources::{query_or_header, user};
+use super::hooks::resources::{project, query_or_header, user};
 use super::{BoxFuture, ReadAhead};
 use crate::database::{Databases, Project};
 
@@ -22,7 +22,8 @@ pub(super) fn start<'a>(context: &Context, platform_db: &'a Database) -> Option<
     if !Scope::active() || crate::shadow::dry_run().is_some() {
         return None;
     }
-    let project_id = query_or_header(&context.request, "project", "x-appwrite-project");
+    let project_id = project::from_old_path(context)
+        .unwrap_or_else(|| query_or_header(&context.request, "project", "x-appwrite-project"));
     if project_id.is_empty() || project_id == Project::CONSOLE {
         return None;
     }

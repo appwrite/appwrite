@@ -95,7 +95,7 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
     }
 
     let path = file.string_or_empty(file_attr::PATH);
-    let device = crate::device::files(&context.project.id).map_err(storage_error)?;
+    let device = crate::device::files(&context.project.id)?;
     let size = int(&file, file_attr::SIZE_ORIGINAL, 0);
 
     let range = range(context, kind, size)?;
@@ -328,7 +328,7 @@ async fn contents(
         }
         // Sent from here even when empty, so a zero-byte file never falls through to the stored bytes.
         let stored = read(device.as_ref(), path, 0, None).await?;
-        return Ok(Contents::Whole(key.decrypt(&stored, 0, true).map_err(storage_error)?.into()));
+        return Ok(Contents::Whole(key.decrypt(&stored, 0, true)?.into()));
     }
 
     let whole_cipher = if !cipher.is_empty() { Some(encryption::whole_cipher(context, file, &cipher)?) } else { None };
@@ -513,17 +513,7 @@ fn read_error(path: &str, error: utopia_storage::Error) -> Error {
         utopia_storage::Error::NotFound { .. } => {
             Error::with_message(ErrorType::StorageFileNotFound, format!("File not found in {path}"))
         }
-        other => storage_error(other),
-    }
-}
-
-/// Maps storage device errors from non-read operations.
-pub(crate) fn storage_error(error: utopia_storage::Error) -> Error {
-    match error {
-        utopia_storage::Error::NotFound { message, code: 404 } => {
-            Error::with_code(ErrorType::GeneralUnknown, message, 404)
-        }
-        other => Error::internal(other.to_string()),
+        other => other.into(),
     }
 }
 

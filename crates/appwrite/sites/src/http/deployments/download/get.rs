@@ -5,9 +5,9 @@ use appwrite_compute::artifacts::{self, Artifact, Download};
 use appwrite_compute::deployments::DownloadType;
 use appwrite_core::auth::jwt;
 use appwrite_core::database::documents::Attributes;
+use appwrite_core::device::{self, Code};
 use appwrite_core::platform::params::{ProjectUid, SdkOptions, Text};
 use appwrite_core::platform::{ActionContext, Labels, Route};
-use appwrite_core::storage::{self, Code};
 use appwrite_core::{Error, ErrorType, Result, params};
 use utopia_http::{Method, Response};
 
@@ -37,7 +37,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "none")],
     sdk_options: SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]),
-    serve: Rust(action),
+    serve: Ready(action),
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
@@ -62,7 +62,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let is_source = kind == "source";
     let (folder, path) = if is_source { (Code::Sites, "sourcePath") } else { (Code::Builds, "buildPath") };
     let path = deployment.string_or_empty(path);
-    let device = storage::code(folder, &context.project().id).map_err(|error| Error::internal(error.to_string()))?;
+    let device = device::code(folder, &context.project().id).map_err(|error| Error::internal(error.to_string()))?;
     let artifact = Artifact::open(device, &path).await?.ok_or_else(|| Error::new(ErrorType::DeploymentNotFound))?;
 
     let is_tar = path.to_ascii_lowercase().ends_with(".tar");

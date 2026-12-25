@@ -1,0 +1,2 @@
+<!-- A handler in a value that is not escaped -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><text y="50" aria-label="&quot; onload=&quot;alert(1)&quot; x=&quot;" class="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;">x</text></svg>

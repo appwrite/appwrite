@@ -9,7 +9,7 @@ use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter, Uid};
 use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::response::JwtModel;
-use appwrite_core::validators::KeywordId;
+use appwrite_core::validators::{KeywordId, MAX_UID};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::WRITE;
@@ -71,7 +71,7 @@ impl Input for SessionId {
     fn read(&self, context: &mut Context, name: &str) -> Result<String> {
         // The V27 filter rewrites the bare recent keyword from older clients.
         Ok(context
-            .optional_str(name, Self::RECENT, &KeywordId(Self::RECENT))?
+            .optional_str(name, Self::RECENT, &KeywordId(Self::RECENT, MAX_UID))?
             .unwrap_or_else(|| Self::RECENT.to_owned()))
     }
 }

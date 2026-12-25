@@ -1,5 +1,5 @@
 //! The executions of functions and sites, kept in ClickHouse (`Appwrite\Execution\Store`): its
-//! reads, as the API serves them, and its delete of one.
+//! reads and the delete of one, as the API serves them.
 //!
 //! The table holds immutable snapshots of each execution, written by the executions worker.
 //! `ReplacingMergeTree` and the `version` column make updates and deletes append-only: a single

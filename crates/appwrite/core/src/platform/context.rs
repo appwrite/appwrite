@@ -62,9 +62,9 @@ pub struct EventState {
     /// Events beyond the route's own, in order: one per document a transaction's commit wrote,
     /// each published as its own (`$queueForEvents` set and triggered once per document).
     pub batch: Vec<Emission>,
-    /// Whether the batch is published before the answer, as an action that triggers its own events
-    /// does, rather than with the shutdown's.
-    pub batch_before_answer: bool,
+    /// The transaction whose commit wrote the batch, which is then published before the answer, as an
+    /// action that triggers its own events does, rather than with the shutdown's.
+    pub batch_transaction: Option<String>,
     /// `setEvent()`: replaces the route's event pattern (empty after
     /// `reset()`: no event).
     pub event: Option<String>,
@@ -313,10 +313,14 @@ impl Context {
             Some(db) => db,
             None => {
                 let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
-                let Some(db) = self.state.databases.tenant(&dsn, &self.project, self.authorization.clone())? else {
-                    return Ok(None);
-                };
-                db
+                let databases = &self.state.databases;
+                match databases.tenant(&dsn, &self.project, self.authorization.clone())? {
+                    Some(db) => db,
+                    None => match databases.product(&dsn, &self.project, self.authorization.clone()).await? {
+                        Some(db) => db,
+                        None => return Ok(None),
+                    },
+                }
             }
         };
         Databases::scope(&db, &self.scope());
@@ -354,6 +358,12 @@ impl Context {
     /// `dbForProject` sets it ([`Databases::scope`]).
     pub(crate) fn scope(&self) -> String {
         format!("api.{}.{}", self.request.method(), self.request.uri())
+    }
+
+    /// The request's response format, if it is older than the server's. A `before_auth` check runs
+    /// before [`Self::render`] knows it.
+    pub fn older_format(&self) -> Option<Version> {
+        super::hooks::init::request::older_format(self)
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).
@@ -443,14 +453,34 @@ impl Context {
         name: &str,
         validator: &utopia_database::validator::queries::base::Queries,
     ) -> Result<Vec<Query>> {
+        self.aliased_queries(name, validator, &[])
+    }
+
+    /// [`Self::named_queries`] for a list whose `aliases` name stored attributes. PHP validates
+    /// the text with every quoted alias replaced, then renames only the attribute each query
+    /// names itself, not those nested in it.
+    pub(super) fn aliased_queries(
+        &self,
+        name: &str,
+        validator: &utopia_database::validator::queries::base::Queries,
+        aliases: &[(&str, &str)],
+    ) -> Result<Vec<Query>> {
         let Some(value) = self.param(name) else {
             return Ok(Vec::new());
         };
         if value.is_null() {
             return Ok(Vec::new());
         }
+        let mut stored = value.clone();
+        for query in stored.as_array_mut().into_iter().flatten() {
+            if let Value::String(text) = query {
+                for (alias, attribute) in aliases {
+                    *text = text.replace(&format!("\"{alias}\""), &format!("\"{attribute}\""));
+                }
+            }
+        }
         let value = utopia_database::Value::from_json(value);
-        if !validator.is_valid(&value) {
+        if !validator.is_valid(&utopia_database::Value::from_json(&stored)) {
             return Err(Error::invalid_param(name, &validator.description()));
         }
         let utopia_database::Value::Array(items) = value else {
@@ -459,8 +489,12 @@ impl Context {
         items
             .values()
             .map(|q| {
-                Query::parse(&utopia_database::value::to_text(q), false)
-                    .map_err(|e| Error::with_message(crate::ErrorType::GeneralQueryInvalid, e.message().to_owned()))
+                let mut query = Query::parse(&utopia_database::value::to_text(q), false)
+                    .map_err(|e| Error::with_message(crate::ErrorType::GeneralQueryInvalid, e.message().to_owned()))?;
+                if let Some((_, attribute)) = aliases.iter().find(|(alias, _)| *alias == query.attribute()) {
+                    query.set_attribute(*attribute);
+                }
+                Ok(query)
             })
             .collect()
     }
@@ -748,6 +782,13 @@ impl Context {
     /// The plan limit for a single transaction, if one is configured.
     pub fn transaction_size_limit(&self) -> Option<i64> {
         self.state.hooks.plan(self)?.get("databasesTransactionSize")?.as_i64()
+    }
+
+    /// The most documents a bulk write takes or answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        let plan = self.state.hooks.plan(self);
+        let limit = plan.as_ref().and_then(|plan| plan.get("databasesBatchSize")).and_then(Value::as_i64);
+        limit.unwrap_or(self.state.config.database_batch)
     }
 
     /// Plan flags (`$plan`); empty in CE.

@@ -144,7 +144,7 @@ pub async fn link(
     let project = context.project();
     let link = Document::from_pairs([
         ("$id", unique_id().as_str().into()),
-        ("$permissions", strings(&context.team_permissions())),
+        ("$permissions", strings(&context.compute_permissions())),
         ("installationId", installation.id().into()),
         ("installationInternalId", sequence_text(installation).as_str().into()),
         ("projectId", project.id.as_str().into()),

@@ -13,7 +13,6 @@ appwrite-compute.workspace = true
 appwrite-core.workspace = true
 appwrite-executor.workspace = true
 appwrite-runtimes = { path = "../runtimes" }
-futures-util.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
