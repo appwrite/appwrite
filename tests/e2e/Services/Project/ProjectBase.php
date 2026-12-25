@@ -4476,6 +4476,7 @@ trait ProjectBase
 
         try {
             $headers = \array_merge([
+                'host' => (string) \parse_url($this->endpoint, PHP_URL_HOST),
                 'content-type' => 'application/json',
                 'x-appwrite-project' => $this->getProject()['$id'],
             ], $this->getHeaders());
@@ -4488,7 +4489,7 @@ trait ProjectBase
                 return \array_column($list['body']['policies'], null, '$id');
             };
             $expected = $stored();
-            $guest = \array_intersect_key($headers, ['content-type' => true, 'x-appwrite-project' => true]);
+            $guest = \array_intersect_key($headers, ['host' => true, 'content-type' => true, 'x-appwrite-project' => true]);
 
             // Values unlike the defaults.
             $changes = [
@@ -4513,7 +4514,8 @@ trait ProjectBase
                 'session-limit' => ['total' => 5],
                 'user-limit' => ['total' => 100],
             ];
-            $this->assertEqualsCanonicalizing(\array_keys($expected), \array_keys($changes));
+            // An edition may have more policies.
+            $this->assertSame([], \array_diff(\array_keys($changes), \array_keys($expected)));
 
             foreach ($changes as $policy => $params) {
                 $this->assertNotSame($params, \array_intersect_key($expected[$policy], $params), $policy);
