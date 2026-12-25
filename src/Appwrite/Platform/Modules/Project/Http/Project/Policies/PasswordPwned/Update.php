@@ -70,26 +70,30 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
-        $auths['passwordPwned'] = \array_merge([
-            'enabled' => true,
-            'sessions' => false,
-            'users' => false,
-        ], $auths['passwordPwned'] ?? []);
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $enabled, $sessions, $users): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        if ($enabled !== null) {
-            $auths['passwordPwned']['enabled'] = $enabled;
-        }
-        if ($sessions !== null) {
-            $auths['passwordPwned']['sessions'] = $sessions;
-        }
-        if ($users !== null) {
-            $auths['passwordPwned']['users'] = $users;
-        }
+            $auths = $project->getAttribute('auths', []);
+            $auths['passwordPwned'] = \array_merge([
+                'enabled' => true,
+                'sessions' => false,
+                'users' => false,
+            ], $auths['passwordPwned'] ?? []);
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'auths' => $auths,
-        ])));
+            if ($enabled !== null) {
+                $auths['passwordPwned']['enabled'] = $enabled;
+            }
+            if ($sessions !== null) {
+                $auths['passwordPwned']['sessions'] = $sessions;
+            }
+            if ($users !== null) {
+                $auths['passwordPwned']['users'] = $users;
+            }
+
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents
