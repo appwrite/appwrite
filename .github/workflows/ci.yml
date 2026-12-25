@@ -1424,7 +1424,9 @@ jobs:
       matrix:
         engine: [postgresql, mariadb, mysql]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      COMPOSE_PROFILES: ${{ matrix.engine }},mongodb,postgresql,rust
+      _APP_DOCUMENTSDB: enabled
+      _APP_VECTORSDB: enabled
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
@@ -1528,7 +1530,65 @@ jobs:
         PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows,
         PUT /v1/tablesdb/:databaseId/tables/:tableId/rows,
         DELETE /v1/tablesdb/:databaseId/tables/:tableId/rows,
-        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key
+        DELETE /v1/tablesdb/:databaseId/tables/:tableId/columns/:key,
+        GET /v1/documentsdb,
+        GET /v1/documentsdb/:databaseId,
+        GET /v1/documentsdb/:databaseId/collections,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/indexes,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        GET /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/documentsdb/:databaseId/collections/:collectionId/documents/query,
+        GET /v1/documentsdb/transactions,
+        GET /v1/documentsdb/transactions/:transactionId,
+        GET /v1/vectorsdb,
+        GET /v1/vectorsdb/:databaseId,
+        GET /v1/vectorsdb/:databaseId/collections,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/indexes,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        GET /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/vectorsdb/:databaseId/collections/:collectionId/documents/query,
+        GET /v1/vectorsdb/transactions,
+        GET /v1/vectorsdb/transactions/:transactionId,
+        POST /v1/documentsdb,
+        DELETE /v1/documentsdb/:databaseId,
+        PUT /v1/documentsdb/:databaseId,
+        POST /v1/documentsdb/:databaseId/collections,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PUT /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/decrement,
+        PATCH /v1/documentsdb/:databaseId/collections/:collectionId/documents/:documentId/:attribute/increment,
+        POST /v1/documentsdb/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/documentsdb/:databaseId/collections/:collectionId/indexes/:key,
+        POST /v1/documentsdb/transactions,
+        DELETE /v1/documentsdb/transactions/:transactionId,
+        POST /v1/documentsdb/transactions/:transactionId/operations,
+        POST /v1/vectorsdb,
+        DELETE /v1/vectorsdb/:databaseId,
+        PUT /v1/vectorsdb/:databaseId,
+        POST /v1/vectorsdb/:databaseId/collections,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        PATCH /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId/documents,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PATCH /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        PUT /v1/vectorsdb/:databaseId/collections/:collectionId/documents/:documentId,
+        POST /v1/vectorsdb/:databaseId/collections/:collectionId/indexes,
+        DELETE /v1/vectorsdb/:databaseId/collections/:collectionId/indexes/:key,
+        POST /v1/vectorsdb/transactions,
+        DELETE /v1/vectorsdb/transactions/:transactionId,
+        POST /v1/vectorsdb/transactions/:transactionId/operations
       _APP_RUST_GRAPHQL_ENDPOINT: http://appwrite-rust
     steps:
       - name: Checkout repository
@@ -1557,7 +1617,6 @@ jobs:
         timeout-minutes: 10
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
-          _APP_VECTORSDB: enabled
         run: docker compose up -d --quiet-pull --no-build --wait
 
       - name: Give the console its key
@@ -1601,6 +1660,14 @@ jobs:
             /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
+            /v1/documentsdb /v1/documentsdb/unknown /v1/documentsdb/unknown/collections /v1/documentsdb/unknown/collections/unknown \
+            /v1/documentsdb/unknown/collections/unknown/indexes /v1/documentsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/documentsdb/unknown/collections/unknown/documents /v1/documentsdb/unknown/collections/unknown/documents/unknown \
+            /v1/documentsdb/transactions /v1/documentsdb/transactions/unknown \
+            /v1/vectorsdb /v1/vectorsdb/unknown /v1/vectorsdb/unknown/collections /v1/vectorsdb/unknown/collections/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/indexes /v1/vectorsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/documents /v1/vectorsdb/unknown/collections/unknown/documents/unknown \
+            /v1/vectorsdb/transactions /v1/vectorsdb/transactions/unknown \
             /v1/proxy/rules /v1/proxy/rules/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
@@ -1706,7 +1773,7 @@ jobs:
           schema+='|PatchAttribute|UpdateEncryptedAttributeSize|UpdateAttribute(?:ClearsDefault|RejectsMismatchedType|Description|Enum(?:ComparesDefaultExactly)?)'
           strings='GetCollectionWithStringTypeAttributes|ListStringTypeAttributes|GetTableWithStringTypeColumns|ListColumnsWithStringTypes'
           numbers='ListColumnsWithNumericTypes|GetIntegerAndBigIntColumns'
-          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes))$'
+          transactions='(?:(?:Databases|TablesDB)CustomServerTest::test(?:Create|CreateOperations|ListTransactions(?:Total|WithCursor))|DatabasesCustomServerTest::test(CreateItemsAcrossBothApis|GetItemsAcrossBothApis|StageOperationsAcrossBothApis|CreateTransactionsAcrossBothApis|TransactionListsAcrossBothApis|PostedQueriesReadStagedChangesOnBothApis|PhpFinishesStagedCounterChangesFromBothRuntimes|(?:ListAndGet|UpdateDeleteAndOperations|StagedDocumentAndRowWrites|DocumentAndRowReads)StayOnCreatingFamily))$'
           filter="/$writes|$transactions|(?:Databases|TablesDB)CustomServerTest::test($schema|$strings|$numbers)$/"
           for suite in Databases TablesDB; do
             docker compose exec -T \
@@ -1741,6 +1808,26 @@ jobs:
               exit 1
             fi
           done < "$RUNNER_TEMP/schema-paths"
+
+      - name: Run DocumentsDB and VectorsDB against Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          documents='Update(?:Database|Collection)Description|ListIndexes|CreateIndexDescription|CreateQuery|GetDocument|ListDocuments(?:WithCache)?|EmptyObjectFidelity'
+          documents+='|GetDocumentsDBIndexByKeyWithLengths|CreateOperations|ListTransactions(?:Total|WithCursor)|Mixed(?:Single)?Operations'
+          documents+='|CreateDatabase|CreateCollection|UpdateCollectionKeepsOmittedFlags|DisableCollection|CreateDocumentsDBIndexes'
+          documents+='|(?:Update|Upsert|Delete)Document|DisabledCollectionBlocksIncrement|(?:Increment|Decrement)Attribute|IncrementOfAMissingRecordNamesTheRecord'
+          documents+='|Bulk(?:Update|Upsert|Delete)(?:Operations)?|(?:Create|Update|Upsert|Delete)DocumentInTransaction|IncrementDecrementOperations|TransactionExpiration|TransactionsOfOtherDatabasesAreNotFound|CommitCountsItsWritesOnce'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/DocumentsDB/DocumentsDBCustomServerTest.php \
+            --testdox --filter "/::test(?:$documents)$/" --exclude-group abuseEnabled --fail-on-empty-test-suite
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit --testdox --filter '/::test(?!.*Embedding)/' --exclude-group abuseEnabled --fail-on-empty-test-suite \
+            /usr/src/code/tests/e2e/Services/VectorsDB/VectorsDBCustomServerTest.php
 
       - name: Run HTTP health checks on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1806,8 +1893,7 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts \
-            --exclude-group documentsdb
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts
 
       - name: Run migration reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1816,8 +1902,7 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations \
-            --exclude-group documentsdb
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2118,6 +2203,10 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/documentsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
+            /v1/documentsdb/transactions/:transactionId transaction
+            /v1/vectorsdb/transactions/:transactionId transaction
             /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
         run: |

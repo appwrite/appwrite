@@ -197,7 +197,7 @@ fn strings(values: &[String]) -> Value {
 
 fn pick(api: Api, document: ErrorType, row: ErrorType) -> ErrorType {
     match api {
-        Api::Collections => document,
+        Api::Collections | Api::Documents | Api::Vectors => document,
         Api::Tables => row,
     }
 }
@@ -208,7 +208,7 @@ fn check_caller(context: &ActionContext<'_>) -> Result<()> {
 }
 
 async fn parents(context: &ActionContext<'_>, api: Api, db: &Database, target: &Target) -> Result<Parents> {
-    let database = api::database(context, db, &target.database_id).await?;
+    let database = api::database(context, api, db, &target.database_id).await?;
     api::collection(context, api, db, database, &target.collection_id).await
 }
 
@@ -219,6 +219,8 @@ fn refuse_relationships(api: Api, parents: &Parents, operation: &str) -> Result<
     let namespace = match api {
         Api::Collections => "databases",
         Api::Tables => "tablesDB",
+        Api::Documents => "documentsDB",
+        Api::Vectors => "vectorsDB",
     };
     let message = format!("Bulk {operation} is not supported for {namespace} with relationship attributes");
     Err(Error::with_message(ErrorType::GeneralBadRequest, message))
@@ -237,7 +239,7 @@ async fn stage(
     total: i64,
 ) -> Result<Response> {
     let transaction = staging::transaction(context, db, transaction_id).await?;
-    let max = staging::check_bulk(context, &transaction, transaction_id)?;
+    let max = staging::check_bulk(context, api, &transaction, transaction_id)?;
     let log = staging::log(parents, &transaction, None, action, data);
     staging::stage(context, db, transaction_id, vec![log], max).await?;
     context.events().event = Some(String::new());
@@ -306,7 +308,7 @@ async fn duplicate(api: Api, data: &Database, table: &str, ids: Vec<String>) -> 
         }
     }
     let resource = match api {
-        Api::Collections => "Document",
+        Api::Collections | Api::Documents | Api::Vectors => "Document",
         Api::Tables => "Row",
     };
     let message = format!(
@@ -329,7 +331,7 @@ fn finish(
         document.put(api.context_attribute(), Value::from(parents.collection.id()));
     }
     let sequence = parents.database_sequence();
-    context.resource_metric(write::METRIC_WRITES, modified.max(1), "database", parents.database.id(), &sequence);
+    context.resource_metric(api.writes_metric(), modified.max(1), "database", parents.database.id(), &sequence);
     // PHP names a table's rows by the documents' event too.
     let event = format!("databases.[databaseId].collections.[collectionId].documents.[documentId].{operation}");
     let batch = documents
