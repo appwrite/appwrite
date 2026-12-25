@@ -53,6 +53,8 @@ pub use appwrite_teams as teams;
 pub use appwrite_users as users;
 #[cfg(feature = "vcs")]
 pub use appwrite_vcs as vcs;
+#[cfg(feature = "webhooks")]
+pub use appwrite_webhooks as webhooks;
 #[cfg(feature = "worker")]
 pub use appwrite_worker as worker;
 #[cfg(feature = "php-std")]

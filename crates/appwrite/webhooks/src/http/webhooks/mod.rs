@@ -1,14 +1,16 @@
-//! PHP-served webhook SDK declarations in service order.
-use appwrite_core::platform::params::{Bool, Parameter, Text};
-use appwrite_core::platform::{Group, Labels, Route};
+use appwrite_core::Result;
+use appwrite_core::database::collections;
+use appwrite_core::platform::params::{AliasedQueries, Bool, Input, Parameter, QueryList, Text};
+use appwrite_core::platform::{Context, Group, Labels, Route};
+use appwrite_core::validators::uid_for;
 use appwrite_core::{ok, param, params, route};
 use serde_json::{Value, json};
 use utopia_http::Method;
 
-use crate::http::StaticQueries;
+/// The name the API gives an attribute, and the one the collection stores it under.
+const ALIASES: &[(&str, &str)] = &[("tls", "security"), ("authUsername", "httpUser")];
 
 enum Field {
-    Id,
     CustomId,
     Name,
     Url,
@@ -22,7 +24,6 @@ enum Field {
 impl Parameter for Field {
     fn metadata(&self) -> Value {
         match self {
-            Self::Id => json!({"validator":"UID","default":"","injections":["dbForPlatform"]}),
             Self::CustomId => json!({"validator":"CustomId","default":"","injections":["dbForPlatform"]}),
             Self::Name => json!({"validator":"Text","max":128,"default":null}),
             Self::Url => {
@@ -38,6 +39,23 @@ impl Parameter for Field {
             }
             Self::Description => json!({"validator":"Text","min":0,"max":1024,"optional":true,"default":""}),
         }
+    }
+}
+
+struct WebhookId;
+
+impl Parameter for WebhookId {
+    fn metadata(&self) -> Value {
+        json!({"validator":"UID","default":"","injections":["dbForPlatform"]})
+    }
+}
+
+impl Input for WebhookId {
+    type Output = String;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<String> {
+        let db = context.platform_db()?;
+        context.required_str(name, &uid_for(&db))
     }
 }
 
@@ -64,15 +82,15 @@ params! { spec Create {
     param!("secret", Field::Secret, "Webhook secret key. If not provided, a new key will be generated automatically. Key must be at least 8 characters long, and at max 256 characters."),
     param!("description", Field::Description, "Optional description for the webhook."),
 } }
-params! { spec List {
-    param!("queries", StaticQueries("Webhooks"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, url, authUsername, tls, events, enabled, logs, attempts"),
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+params! { List {
+    queries: param!("queries", AliasedQueries(QueryList(&collections::WEBHOOKS, "Webhooks"), ALIASES), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: name, url, authUsername, tls, events, enabled, logs, attempts"),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
 } }
-params! { spec ById {
-    param!("webhookId", Field::Id, "Webhook ID."),
+params! { ById {
+    webhook_id: param!("webhookId", WebhookId, "Webhook ID."),
 } }
 params! { spec Update {
-    param!("webhookId", Field::Id, "Webhook ID."),
+    param!("webhookId", WebhookId, "Webhook ID."),
     param!("name", Field::Name, "Webhook name. Max length: 128 chars."),
     param!("url", Field::Url, "Webhook URL."),
     param!("events", Field::Events, "Events list. Maximum of 100 events are allowed."),
@@ -83,7 +101,7 @@ params! { spec Update {
     param!("description", Nullable(Field::Description), "Optional description for the webhook."),
 } }
 params! { spec Secret {
-    param!("webhookId", Field::Id, "Webhook ID."),
+    param!("webhookId", WebhookId, "Webhook ID."),
     param!("secret", Field::Secret, "Webhook secret key. If not provided, a new key will be generated automatically. Key must be at least 8 characters long, and at max 256 characters."),
 } }
 
