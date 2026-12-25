@@ -878,6 +878,13 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The permissions of a function, a site or a variable of either, for the project's `team`
+    /// (`Permission::getPermissions()`), CE's list by default. Only these ask the hook: other
+    /// resources with the same list in CE keep it in every edition.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        crate::compute::permissions(team, project)
+    }
+
     /// The function templates an edition offers besides CE's, in the form of
     /// `app/config/templates/function.json`. None by default.
     fn function_templates(&self) -> Vec<crate::compute::templates::FunctionTemplate> {

@@ -1,8 +1,11 @@
 //! Shared alerts service for the CE and Cloud APIs.
 use appwrite_core::platform::{Module, Route};
 
+mod escalations;
 mod http;
 mod model;
+mod rules;
+mod schedules;
 
 pub struct Alerts;
 

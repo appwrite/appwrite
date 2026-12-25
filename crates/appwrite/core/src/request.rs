@@ -975,6 +975,15 @@ fn v28(model: &str, params: &mut Map<String, Value>) {
     {
         params.insert("tokenId".to_owned(), user_id);
     }
+    // `severity` replaced the `critical` flag. Only an explicit `true` sets a severity, unless
+    // one is sent as well: any other value is dropped, so an update cannot lower a severity.
+    if matches!(model, "monitors.createUsageMonitor" | "monitors.updateUsageMonitor")
+        && let Some(critical) = params.remove("critical")
+        && critical == Value::Bool(true)
+        && !isset(params, "severity")
+    {
+        params.insert("severity".to_owned(), Value::String("critical".to_owned()));
+    }
 }
 
 /// `V29::parse()`: 2.8.x params to 2.9.0. `queries` replaced the template lists' own filters,

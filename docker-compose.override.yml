@@ -772,11 +772,11 @@ services:
         || PathPrefix(`/v1/s3`)
         || PathPrefix(`/v1/webhooks`)
         || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
+        || PathPrefix(`/v1/monitors`)
+        || PathPrefix(`/v1/organization/escalations`)
         || (Method(`GET`) && (
         PathPrefix(`/v1/reports`)
         || PathPrefix(`/v1/alerts`)
-        || PathPrefix(`/v1/monitors`)
-        || PathPrefix(`/v1/organization/escalations`)
         || Path(`/v1/migrations`)
         || PathRegexp(`^/v1/migrations/[^/]+$`)
         ))

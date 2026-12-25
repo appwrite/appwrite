@@ -653,6 +653,21 @@ test.describe('admin explorer (mocked API)', () => {
     expect(remove?.body).toEqual({ reason: 'Ticket 4825' })
   })
 
+  test("starts a firewall rule from a session's address", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${VICTIM}?section=sessions`, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('row').filter({ hasText: '203.0.113.10' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Create firewall rule' }).click()
+
+    // Only new sign-ups: people already on the address keep the Console.
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer.getByLabel('Name')).toHaveValue('Block sign-ups from 203.0.113.10')
+    await expect(drawer.getByPlaceholder('e.g. /v1/account')).toHaveValue('/v1/account')
+    expect(calls.filter((c) => c.method === 'POST' && c.path.startsWith('/admin/waf/rules'))).toHaveLength(0)
+  })
+
   test('turns off MFA from the Actions menu', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
@@ -896,6 +911,44 @@ test.describe('admin explorer (mocked API)', () => {
         ),
       )
       .toBe(true)
+  })
+
+  test('charts the threats that came in, whatever their status', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reported = [hoursAgo(0), hoursAgo(5), hoursAgo(24 * 3), hoursAgo(24 * 3), hoursAgo(24 * 20)]
+    const isCount = (query: string) => query.includes('{"method":"greaterThanEqual","attribute":"$createdAt"')
+    await page.route(
+      (url) => url.pathname.endsWith('/admin/threats') && isCount(decodeURIComponent(url.search)),
+      async (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fallback()
+        const url = new URL(route.request().url())
+        calls.push({ method: 'GET', path: '/admin/threats', query: decodeURIComponent(url.search), body: {}, project: '', impersonate: '' })
+        await route.fulfill({
+          status: 200,
+          headers: { ...corsHeaders(route), 'content-type': 'application/json' },
+          body: JSON.stringify({
+            total: 0,
+            threats: reported.map(($createdAt, index) => ({ ...threat(`counted${index}`, 'site'), $createdAt })),
+          }),
+        })
+      },
+    )
+
+    await page.goto('/admin/threats?detection=scan', { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('heading', { name: 'Threats per day' })).toBeVisible()
+    await expect(page.getByText('5 in 30 days')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Threats per hour' })).toBeVisible()
+    await expect(page.getByText('2 in 24 hours')).toBeVisible()
+
+    // The list shows open threats; the charts count them all, and follow the
+    // other filters.
+    const list = calls.find((c) => c.path === '/admin/threats' && !isCount(c.query))
+    expect(list?.query).toContain('{"method":"equal","attribute":"status","values":["open"]}')
+    const counts = calls.find((c) => c.path === '/admin/threats' && isCount(c.query))
+    expect(counts?.query).toContain('{"method":"equal","attribute":"type","values":["scan"]}')
+    expect(counts?.query).not.toContain('"status"')
   })
 
   test('picks threats with the Console bulk bar', async ({ page }) => {
