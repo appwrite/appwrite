@@ -11,11 +11,11 @@
 //!
 //! # async fn example() -> utopia_video::Result<()> {
 //! let media = FFprobe::new().open("/path/to/video.mp4").await?;
-//! println!("{} seconds", media.info().duration);
+//! println!("{:?} seconds", media.info().duration);
 //!
-//! let ladder = Ladder::new(Format::x264().crf(22), Dash::cmaf())
-//!     .rung(Representation::new(640, 360, 800, 96)?)
-//!     .rung(Representation::new(1280, 720, 2538, 128)?);
+//! let ladder = Ladder::new(Format::x264().crf(22).audio_bitrate(128), Dash::cmaf())
+//!     .rung(Representation::new(640, 360, 800)?)
+//!     .rung(Representation::new(1280, 720, 2538)?);
 //! let package = FFmpeg::new().pack(&media, &ladder, Path::new("/path/to/output"), &mut ()).await?;
 //! for segment in package.segments() {
 //!     println!("{} lasts {} seconds", segment.file, segment.duration);
@@ -42,16 +42,31 @@
 //! A [`Listener`] hears about progress and each finished segment while a job runs,
 //! and stops it by returning an error. Dropping a job's future kills its ffmpeg.
 //!
-//! The segments and playlists of a long source are many small files, so reading
-//! them back is done on the calling task, between ffmpeg's progress reports.
+//! Jobs run on the `utopia-async` runtime and panic outside one. Processes are
+//! stopped with signals, so the crate builds on Unix alone.
 //!
 //! # PHP
 //!
-//! The Rust port of `utopia-php/video`: the commands it runs are the same, argument
-//! for argument. It drives ffmpeg alone, so the PHP library's adapter interfaces,
+//! The Rust port of `utopia-php/video`. The commands it runs are the same, except
+//! where PHP's are unsafe or give a wrong result:
+//!
+//! - A source is read only as an ordinary container unless its [`Access`] allows more.
+//! - The source's metadata is dropped, but for the languages of its audio.
+//! - Sound has one bitrate, set on the [`Format`]. PHP takes that of audio track two
+//!   from rung two.
+//! - DASH and CMAF both record the length of every segment unless told otherwise.
+//! - A picture whose pixels are not square keeps its shape, and so does the thumbnail
+//!   of one that is turned.
+//! - A still comes from the video when there is one, not from its cover art.
+//! - The number of thumbnails and of audio tracks is limited.
+//!
+//! It drives ffmpeg alone, so the PHP library's adapter interfaces,
 //! its mock and the two-stage packaging for packagers that cannot encode have no
 //! counterpart, and it prints nothing: what PHP hands to a `Reporter` is the
 //! [`Result`].
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 mod arguments;
 mod error;
@@ -69,11 +84,16 @@ mod source;
 mod sprite;
 mod watcher;
 
-pub use error::{Error, Failure, Interrupt, Result};
+pub use error::{Cause, Error, Failure, Interrupt, Result};
 pub use ffmpeg::{FFmpeg, Ladder, Listener};
 pub use format::{Format, Representation};
 pub use input::{Access, Level};
-pub use output::{Dash, Hls, Output};
+pub use output::{Addressing, Dash, Hls, Output};
 pub use package::{Manifest, Medium, Metadata, Package, Progress, Protocol, Segment, Variant, Written};
-pub use probe::{Audio, AudioTrack, Chapter, FFprobe, Info, Kind, Media, Track, Video};
+pub use probe::{Audio, Chapter, FFprobe, FpsMode, Info, Kind, Media, Track, Video};
 pub use sprite::{Cue, Spritesheet, Thumb, Tile};
+
+/// Compiles the README's examples.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

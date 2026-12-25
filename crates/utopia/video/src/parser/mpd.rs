@@ -1,16 +1,23 @@
 //! Reads DASH manifests.
 //!
+//! ffmpeg wrote the manifest, but from a source anyone may have made, so nothing in it
+//! is let decide how much memory reading it takes.
+//!
 //! A manifest can address its segments by listing them or by a formula that
 //! generates their names. Formulas are expanded here, so both come back alike.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use quick_xml::events::{BytesStart, Event};
 
 use super::{Disk, Read};
 use crate::name::padding;
-use crate::number::{float, integer};
+use crate::number::{count, float};
 use crate::{Error, Medium, Metadata, Result, Segment, Variant};
+
+/// Elements inside one another to follow. A manifest has fewer than ten.
+const DEPTH: usize = 32;
 
 /// An element and what is inside it. Text is left out: a manifest keeps what
 /// matters here in attributes.
@@ -22,35 +29,43 @@ struct Element {
 }
 
 impl Element {
-    fn parse(body: &str) -> Option<Self> {
+    fn parse(body: &str) -> Result<Self, String> {
         let mut reader = quick_xml::Reader::from_str(body);
         let mut open = vec![Self::default()];
         loop {
-            match reader.read_event().ok()? {
+            match reader.read_event().map_err(|error| error.to_string())? {
+                Event::Start(_) if open.len() > DEPTH => return Err("too deeply nested".to_owned()),
                 Event::Start(tag) => open.push(Self::from_tag(&tag)?),
-                Event::Empty(tag) => open.last_mut()?.children.push(Self::from_tag(&tag)?),
+                Event::Empty(tag) => {
+                    let element = Self::from_tag(&tag)?;
+                    open.last_mut().ok_or("unbalanced")?.children.push(element);
+                }
                 Event::End(_) => {
-                    let closed = open.pop()?;
-                    open.last_mut()?.children.push(closed);
+                    let closed = open.pop().ok_or("unbalanced")?;
+                    open.last_mut().ok_or("unbalanced")?.children.push(closed);
                 }
                 Event::Eof => break,
                 _ => {}
             }
         }
         // Anything still open but the document itself was never closed.
-        let document = open.pop()?;
-        if open.is_empty() { document.children.into_iter().next() } else { None }
+        match (open.pop(), open.is_empty()) {
+            (Some(document), true) => document.children.into_iter().next().ok_or_else(|| "empty".to_owned()),
+            _ => Err("unclosed".to_owned()),
+        }
     }
 
-    fn from_tag(tag: &BytesStart<'_>) -> Option<Self> {
+    fn from_tag(tag: &BytesStart<'_>) -> Result<Self, String> {
+        // The manifest was read as text, so its parts are text as well.
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         let mut attributes = Vec::new();
         for attribute in tag.attributes() {
-            let attribute = attribute.ok()?;
-            let key = std::str::from_utf8(attribute.key.as_ref()).ok()?.to_owned();
-            let value = std::str::from_utf8(&attribute.value).ok()?;
-            attributes.push((key, quick_xml::escape::unescape(value).ok()?.into_owned()));
+            let attribute = attribute.map_err(|error| error.to_string())?;
+            let value = text(&attribute.value);
+            let value = quick_xml::escape::unescape(&value).map_err(|error| error.to_string())?.into_owned();
+            attributes.push((text(attribute.key.as_ref()), value));
         }
-        Some(Self { name: std::str::from_utf8(tag.name().as_ref()).ok()?.to_owned(), attributes, children: Vec::new() })
+        Ok(Self { name: text(tag.name().as_ref()), attributes, children: Vec::new() })
     }
 
     /// An attribute that is there and not empty.
@@ -58,12 +73,13 @@ impl Element {
         self.attributes.iter().find(|(key, value)| key == name && !value.is_empty()).map(|(_, value)| value.as_str())
     }
 
-    fn text(&self, name: &str) -> String {
-        self.get(name).unwrap_or_default().to_owned()
+    fn text(&self, name: &str) -> Option<String> {
+        self.get(name).map(str::to_owned)
     }
 
-    fn whole(&self, name: &str) -> i64 {
-        self.get(name).map_or(0, integer)
+    /// A count, when it is given and not 0.
+    fn count(&self, name: &str) -> Option<u64> {
+        self.get(name).map(count).filter(|&count| count > 0)
     }
 
     /// The first direct child with this name. Never a deeper one: a search from an
@@ -92,13 +108,13 @@ impl Element {
 /// Reads a manifest and the segments it names.
 pub(crate) fn read(path: &Path, disk: Disk<'_>) -> Result<Read> {
     let body = std::fs::read_to_string(path)
-        .map_err(|_| Error::runtime(format!("Unable to read manifest \"{}\"", path.display())))?;
+        .map_err(|error| Error::runtime(format!("Unable to read manifest \"{}\": {error}", path.display())))?;
     let root = Element::parse(&body)
-        .ok_or_else(|| Error::runtime(format!("Manifest \"{}\" is not valid XML", path.display())))?;
+        .map_err(|error| Error::runtime(format!("Manifest \"{}\" is not valid XML: {error}", path.display())))?;
 
     let duration = root.get("mediaPresentationDuration").map_or(0.0, seconds);
     // Segment length is declared once, on the root, and every variant shares it.
-    let target = root.get("maxSegmentDuration").map_or(0.0, seconds);
+    let target = root.get("maxSegmentDuration").map(seconds).filter(|&target| target > 0.0);
 
     let mut variants = Vec::new();
     for (index, set) in root.descendants("AdaptationSet").into_iter().enumerate() {
@@ -107,7 +123,7 @@ pub(crate) fn read(path: &Path, disk: Disk<'_>) -> Result<Read> {
                 set,
                 representation,
                 id: representation.get("id").map_or_else(|| index.to_string(), str::to_owned),
-                bandwidth: representation.whole("bandwidth"),
+                bandwidth: representation.count("bandwidth"),
                 duration,
                 disk,
             };
@@ -132,7 +148,7 @@ struct Rung<'a> {
     set: &'a Element,
     representation: &'a Element,
     id: String,
-    bandwidth: i64,
+    bandwidth: Option<u64>,
     /// Length of the whole presentation in seconds.
     duration: f64,
     disk: Disk<'a>,
@@ -142,12 +158,12 @@ struct Rung<'a> {
 #[derive(Default)]
 struct Addressed {
     segments: Vec<Segment>,
-    timescale: i64,
-    start: i64,
+    timescale: Option<u64>,
+    start: Option<u64>,
 }
 
 impl Rung<'_> {
-    fn variant(&self, target: f64) -> Result<Variant> {
+    fn variant(&self, target: Option<f64>) -> Result<Variant> {
         let Self { set, representation, id, .. } = self;
         let mime = representation.get("mimeType").or_else(|| set.get("mimeType"));
         let audio = match set.get("contentType") {
@@ -161,8 +177,11 @@ impl Rung<'_> {
         }
 
         let number = |name: &str, max: &str| {
-            representation.get(name).or_else(|| set.get(name)).or_else(|| set.get(max)).map(integer)
+            let text = representation.get(name).or_else(|| set.get(name)).or_else(|| set.get(max))?;
+            u32::try_from(count(text)).ok()
         };
+        let longest = || segments.iter().map(|segment| segment.duration).fold(0.0, f64::max);
+        let target = target.or_else(|| Some(longest()).filter(|&longest| longest > 0.0));
         Ok(Variant {
             id: id.clone(),
             medium: if audio { Medium::Audio } else { Medium::Video },
@@ -176,7 +195,7 @@ impl Rung<'_> {
             language: set.get("lang").filter(|&language| language != "und").map(str::to_owned),
             timescale,
             start_number: start,
-            target: if target > 0.0 { target } else { segments.iter().map(|s| s.duration).fold(0.0, f64::max) },
+            target,
             segments,
         })
     }
@@ -197,31 +216,43 @@ impl Rung<'_> {
 
     /// Every segment written out one by one.
     fn listed(&self, list: &Element) -> Result<Addressed> {
-        let timescale = list.whole("timescale");
-        let start = list.whole("startNumber");
-        let duration = if timescale > 0 { list.get("duration").map_or(0.0, float) / timescale as f64 } else { 0.0 };
+        let (timescale, start) = (list.count("timescale"), list.count("startNumber"));
+        let length = timescale.map_or(0.0, |scale| list.get("duration").map_or(0.0, float) / scale as f64);
 
         let mut segments = Vec::new();
         if let Some(init) = list.descendants("Initialization").first().and_then(|init| init.get("sourceURL")) {
-            segments.push(self.disk.segment(init, 0.0, true, 0)?);
+            segments.push(self.disk.init(init)?);
         }
-        for (number, url) in (start..).zip(list.descendants("SegmentURL")) {
-            segments.push(self.disk.segment(url.get("media").unwrap_or_default(), duration, false, number)?);
+        let first = start.unwrap_or(0);
+        for (at, url) in (0..).zip(list.descendants("SegmentURL")) {
+            let media = url.get("media").unwrap_or_default();
+            segments.push(self.disk.media(media, self.nominal(at, length), first + at)?);
         }
         Ok(Addressed { segments, timescale, start })
     }
 
+    fn repeated(&self, file: &str) -> Error {
+        Error::runtime(format!("Representation \"{}\" names segment \"{file}\" more than once", self.id))
+    }
+
+    /// What segment `at` lasts when all that is given is one length for all of them:
+    /// that, or what is left of the presentation.
+    fn nominal(&self, at: u64, length: f64) -> f64 {
+        if self.duration > 0.0 { length.min(self.duration - at as f64 * length).max(0.0) } else { length }
+    }
+
     /// Segment names described by formula, resolved into real ones.
     fn templated(&self, template: &Element) -> Result<Addressed> {
-        let timescale = template.whole("timescale").max(1);
-        let start = template.get("startNumber").map_or(1, integer);
+        let timescale = template.count("timescale").unwrap_or(1);
+        let start = template.get("startNumber").map_or(1, count);
         let media = template.get("media").unwrap_or_default();
-        let named = |pattern: &str, number: i64, time: i64| expand(pattern, &self.id, number, self.bandwidth, time);
-        let seconds = |units: i64| units as f64 / timescale as f64;
+        let bandwidth = self.bandwidth.unwrap_or(0);
+        let named = |pattern: &str, number: u64, time: u64| expand(pattern, &self.id, number, bandwidth, time);
+        let seconds = |units: u64| units as f64 / timescale as f64;
 
         let mut segments = Vec::new();
         if let Some(init) = template.get("initialization") {
-            segments.push(self.disk.segment(&named(init, 0, 0), 0.0, true, 0)?);
+            segments.push(self.disk.init(&named(init, 0, 0))?);
         }
 
         if let Some(timeline) = template.child("SegmentTimeline") {
@@ -229,33 +260,46 @@ impl Rung<'_> {
             // Media time of the segment about to be read: the total of the durations
             // ahead of it, unless an entry says where it begins, which is how a
             // timeline records a gap or a clock that does not start at zero.
-            let mut time = 0;
+            let mut time: u64 = 0;
+            // A name that comes back is no other segment, however often it is repeated.
+            let mut seen = HashSet::new();
             for entry in timeline.descendants("S") {
-                let units = entry.whole("d");
-                time = entry.get("t").map_or(time, integer);
-                for _ in 0..=entry.whole("r") {
-                    segments.push(self.disk.segment(&named(media, number, time), seconds(units), false, number)?);
-                    number += 1;
-                    time += units;
+                let units = entry.count("d").unwrap_or(0);
+                time = entry.get("t").map_or(time, count);
+                for _ in 0..=entry.count("r").unwrap_or(0) {
+                    let segment = self.disk.media(&named(media, number, time), seconds(units), number)?;
+                    if !seen.insert(segment.file.clone()) {
+                        return Err(self.repeated(&segment.file));
+                    }
+                    segments.push(segment);
+                    number = number.saturating_add(1);
+                    time = time.saturating_add(units);
                 }
             }
-        } else {
-            let units = template.whole("duration");
+        } else if let Some(units) = template.count("duration") {
+            // The manifest does not say how many there are, and tracks need not be
+            // equally long. Those that exist are counted; the length of the
+            // presentation only tells whether one of them is missing.
+            let name = |at: u64| named(media, start.saturating_add(at), at.saturating_mul(units));
+            let there = |at: &u64| self.disk.size(super::basename(&name(*at))).is_some();
             let length = seconds(units);
-            let count = if length > 0.0 { (self.duration / length).ceil() as i64 } else { 0 };
-            for at in 0..count {
-                let number = start + at;
-                segments.push(self.disk.segment(&named(media, number, at * units), length, false, number)?);
+            let found = (0..).take_while(|at| there(at) && (*at == 0 || name(*at) != name(0))).count() as u64;
+            let expected = (self.duration / length).ceil() as u64;
+            // A pattern without a number names a single file.
+            let gap =
+                found == 0 && expected > 0 || (name(found) != name(0) && (found + 1..expected).any(|at| there(&at)));
+            for at in 0..found + u64::from(gap) {
+                segments.push(self.disk.media(&name(at), self.nominal(at, length), start.saturating_add(at))?);
             }
         }
-        Ok(Addressed { segments, timescale, start })
+        Ok(Addressed { segments, timescale: Some(timescale), start: Some(start) })
     }
 }
 
 /// Substitutes the identifiers DASH allows inside a segment name. All but
 /// `$RepresentationID$` take an optional printf width, which is how a manifest
 /// asks for zero padded names, and `$$` is a literal dollar sign.
-fn expand(pattern: &str, id: &str, number: i64, bandwidth: i64, time: i64) -> String {
+fn expand(pattern: &str, id: &str, number: u64, bandwidth: u64, time: u64) -> String {
     let mut name = String::new();
     let mut rest = pattern;
     while let Some((before, after)) = rest.split_once('$') {
@@ -280,7 +324,7 @@ fn expand(pattern: &str, id: &str, number: i64, bandwidth: i64, time: i64) -> St
     name
 }
 
-fn numbered(identifier: &str, number: i64, bandwidth: i64, time: i64) -> Option<String> {
+fn numbered(identifier: &str, number: u64, bandwidth: u64, time: u64) -> Option<String> {
     [("Number", number), ("Bandwidth", bandwidth), ("Time", time)].into_iter().find_map(|(name, value)| {
         let width = identifier.strip_prefix(name)?;
         if width.is_empty() {
@@ -336,10 +380,10 @@ mod tests {
         let root = "type=\"static\" mediaPresentationDuration=\"PT10.0S\"";
         fs::write(&path, format!("<?xml version=\"1.0\"?>\n<MPD {root}><Period>{sets}</Period></MPD>")).unwrap();
         let shipped = Ledger::from([("gone.m4s".to_owned(), 77)]);
-        read(&path, Disk { dir: dir.path(), shipped: &shipped })
+        read(&path, Disk { dir: dir.path(), shipped: &shipped, prefix: "" })
     }
 
-    fn described(variant: &Variant) -> Vec<(&str, f64, i64)> {
+    fn described(variant: &Variant) -> Vec<(&str, f64, u64)> {
         variant.segments.iter().map(|segment| (segment.file.as_str(), segment.duration, segment.number)).collect()
     }
 
@@ -386,15 +430,15 @@ mod tests {
             described(variant),
             [("i_0.m4s", 0.0, 0), ("0_3.m4s", 4.0, 3), ("4000_4.m4s", 4.0, 4), ("9000_5.m4s", 1.0, 5)]
         );
-        assert_eq!((variant.timescale, variant.start_number, variant.target), (1000, 3, 4.0));
-        assert_eq!((variant.width, variant.height, variant.bandwidth), (Some(1280), Some(720), 2500));
+        assert_eq!((variant.timescale, variant.start_number, variant.target), (Some(1000), Some(3), Some(4.0)));
+        assert_eq!((variant.width, variant.height, variant.bandwidth), (Some(1280), Some(720), Some(2500)));
         assert_eq!((variant.sar.as_deref(), variant.codecs.as_deref()), (Some("1:1"), Some("avc1.64001f")));
         let Metadata::Dash { kind, duration, .. } = read.metadata else { panic!("dash") };
-        assert_eq!((kind.as_str(), duration.as_str()), ("static", "PT10.0S"));
+        assert_eq!((kind.as_deref(), duration.as_deref()), (Some("static"), Some("PT10.0S")));
     }
 
     #[test]
-    fn a_template_without_a_timeline_covers_the_whole_presentation() {
+    fn a_template_without_a_timeline_is_counted_on_disk() {
         let read = parse(
             r#"<AdaptationSet mimeType="audio/mp4" lang="eng"><SegmentTemplate duration="4" media="a$Number$.m4s"/>
                 <Representation audioSamplingRate="48000"/></AdaptationSet>"#,
@@ -402,9 +446,32 @@ mod tests {
         )
         .unwrap();
         let variant = &read.variants[0];
-        assert_eq!(described(variant), [("a1.m4s", 4.0, 1), ("a2.m4s", 4.0, 2), ("a3.m4s", 4.0, 3)]);
+        assert_eq!(described(variant), [("a1.m4s", 4.0, 1), ("a2.m4s", 4.0, 2), ("a3.m4s", 2.0, 3)]);
         assert_eq!((variant.id.as_str(), variant.medium, variant.sample_rate), ("0", Medium::Audio, Some(48000)));
         assert_eq!(variant.language.as_deref(), Some("eng"));
+    }
+
+    #[test]
+    fn a_track_may_be_shorter_or_longer_than_the_presentation() {
+        let count = |files: &[&str]| {
+            let set = r#"<AdaptationSet><Representation id="x"><SegmentTemplate duration="4" media="a$Number$.m4s"/></Representation></AdaptationSet>"#;
+            parse(set, files).map(|read| read.variants[0].segments.len()).map_err(|error| error.to_string())
+        };
+        assert_eq!(count(&["a1.m4s"]), Ok(1));
+        assert_eq!(count(&["a1.m4s", "a2.m4s", "a3.m4s", "a4.m4s"]), Ok(4));
+        assert_eq!(count(&["a1.m4s", "a3.m4s"]), Err("Segment \"a2.m4s\" is missing from the package".to_owned()));
+        let single = r#"<AdaptationSet><Representation><SegmentTemplate duration="4" media="i.m4s"/></Representation></AdaptationSet>"#;
+        assert_eq!(parse(single, &["i.m4s"]).unwrap().variants[0].segments.len(), 1);
+    }
+
+    #[test]
+    fn a_manifest_cannot_ask_for_segments_without_end() {
+        let repeated = r#"<AdaptationSet><Representation id="x"><SegmentTemplate media="i.m4s"><SegmentTimeline>
+            <S d="1" r="9223372036854775806"/></SegmentTimeline></SegmentTemplate></Representation></AdaptationSet>"#;
+        let error = parse(repeated, &["i.m4s"]).unwrap_err().to_string();
+        assert_eq!(error, "Representation \"x\" names segment \"i.m4s\" more than once");
+        let nested = format!("{}{}", "<a>".repeat(9000), "</a>".repeat(9000));
+        assert!(parse(&nested, &[]).unwrap_err().to_string().ends_with("too deeply nested"));
     }
 
     #[test]
@@ -438,6 +505,6 @@ mod tests {
             ),
             "Segment \"n.m4s\" is missing from the package"
         );
-        assert!(error("<AdaptationSet>").ends_with("is not valid XML"));
+        assert!(error("<AdaptationSet>").contains("is not valid XML"));
     }
 }

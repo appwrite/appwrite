@@ -7,7 +7,7 @@ use utopia_async::time::Duration;
 
 use crate::input::Access;
 use crate::number::{float, integer, round};
-use crate::{Error, Level, Result, process, source};
+use crate::{Error, Level, Result, name, process, source};
 
 /// Reading metadata is cheap, so it should never hang for long.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -18,16 +18,15 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 /// stream; `raw` holds ffprobe's untouched answer for anything not modelled here.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Info {
-    /// Length in seconds; 0 when it cannot be measured.
-    pub duration: f64,
+    /// Length in seconds, when it can be measured. The container states it, so an
+    /// uploaded file can claim any.
+    pub duration: Option<f64>,
     /// The container's name, such as `mov,mp4,m4a,3gp,3g2,mj2`.
     pub format: String,
     /// The first video stream that is not cover art.
     pub video: Option<Video>,
     /// The first audio stream.
     pub audio: Option<Audio>,
-    /// Every audio stream, in the source's order.
-    pub audio_tracks: Vec<AudioTrack>,
     /// The container's tags, with lowercase names.
     pub tags: BTreeMap<String, String>,
     /// Every stream, whether or not it is the primary video or audio.
@@ -36,24 +35,26 @@ pub struct Info {
     pub chapters: Vec<Chapter>,
     /// Stream index of an embedded cover image. A sound file with artwork has no
     /// video, but there is still a picture to be had; this is where it is.
-    pub cover: Option<i64>,
-    /// ffprobe's own answer.
+    pub cover: Option<u32>,
+    /// ffprobe's own answer, with a URL's credentials taken out of its file name.
     pub raw: Value,
 }
 
 /// The primary video stream.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Video {
-    /// Frame width in pixels.
-    pub width: i64,
-    /// Frame height in pixels.
-    pub height: i64,
+    /// The stream's position in the container.
+    pub index: u32,
+    /// Frame width in pixels, before the picture is turned or stretched.
+    pub width: u32,
+    /// Frame height in pixels, before the picture is turned or stretched.
+    pub height: u32,
     /// The display aspect ratio the container carries, such as `16:9`.
     pub aspect: Option<String>,
     /// Average frames per second.
     pub fps: Option<f64>,
-    /// `Constant` or `Variable`.
-    pub fps_mode: Option<String>,
+    /// Whether every frame lasts as long as the next.
+    pub fps_mode: Option<FpsMode>,
     /// Short codec name, such as `h264`.
     pub codec: Option<String>,
     /// Long codec name.
@@ -61,9 +62,9 @@ pub struct Video {
     /// Codec profile, such as `High`.
     pub profile: Option<String>,
     /// Bits per second.
-    pub bitrate: Option<i64>,
+    pub bitrate: Option<u64>,
     /// Degrees the picture is to be turned when shown.
-    pub rotation: Option<i64>,
+    pub rotation: Option<i32>,
 }
 
 impl Video {
@@ -78,6 +79,39 @@ impl Video {
         }
         Some(crate::format::shape(self.width, self.height))
     }
+
+    /// Width over height of the stored picture.
+    fn stored(&self) -> f64 {
+        f64::from(self.width) / f64::from(self.height)
+    }
+
+    /// Width over height the container wants the picture shown at.
+    fn declared(&self) -> Option<f64> {
+        let (width, height) = self.aspect.as_deref()?.split_once(':')?;
+        Some(float(width) / float(height)).filter(|ratio| ratio.is_normal() && *ratio > 0.0)
+    }
+
+    /// Whether the pixels are not square, so that the picture is stretched when shown.
+    /// Declared ratios are rounded, so a small difference is none.
+    pub(crate) fn stretched(&self) -> bool {
+        self.width > 0 && self.height > 0 && self.declared().is_some_and(|to| (to / self.stored() - 1.0).abs() > 0.01)
+    }
+
+    /// Width over height of the picture as it is shown, stretched and turned.
+    pub(crate) fn shown(&self) -> f64 {
+        let ratio = self.declared().filter(|_| self.stretched()).unwrap_or_else(|| self.stored());
+        let turned = self.rotation.is_some_and(|degrees| degrees.rem_euclid(180) == 90);
+        if turned { 1.0 / ratio } else { ratio }
+    }
+}
+
+/// How the frames of a video are spaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FpsMode {
+    /// Every frame lasts equally long.
+    Constant,
+    /// Frames last as long as each of them says.
+    Variable,
 }
 
 /// The primary audio stream.
@@ -88,18 +122,9 @@ pub struct Audio {
     /// Long codec name.
     pub format: Option<String>,
     /// Bits per second.
-    pub bitrate: Option<i64>,
+    pub bitrate: Option<u64>,
     /// Samples per second.
-    pub sample_rate: Option<i64>,
-}
-
-/// One audio stream's codec and language.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AudioTrack {
-    /// Short codec name; empty when unknown.
-    pub codec: String,
-    /// The tagged language, or `und`.
-    pub language: String,
+    pub sample_rate: Option<u32>,
 }
 
 /// What a stream carries.
@@ -119,7 +144,7 @@ pub enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
     /// The stream's position in the container.
-    pub index: i64,
+    pub index: u32,
     /// What it carries.
     pub kind: Kind,
     /// Short codec name.
@@ -149,14 +174,14 @@ pub struct Chapter {
 
 impl Info {
     /// Duration in milliseconds.
-    pub fn milliseconds(&self) -> i64 {
-        (self.duration * 1000.0).round() as i64
+    pub fn milliseconds(&self) -> Option<u64> {
+        self.duration.map(|seconds| (seconds * 1000.0).round() as u64)
     }
 
     /// Whether there is anything to play: a measurable length with a picture or
     /// sound.
     pub fn playable(&self) -> bool {
-        self.duration > 0.0 && (self.video.is_some() || self.audio.is_some())
+        self.duration.is_some() && (self.video.is_some() || self.audio.is_some())
     }
 
     /// The subtitle streams, text and picture ones alike.
@@ -164,8 +189,31 @@ impl Info {
         self.tracks.iter().filter(|track| track.kind == Kind::Subtitle)
     }
 
+    /// The audio streams, one for each dub, in the source's order.
+    pub fn sounds(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.iter().filter(|track| track.kind == Kind::Audio)
+    }
+
+    /// The language of each audio stream, empty when it has none that can be written
+    /// into a command or a manifest.
+    pub(crate) fn languages(&self) -> impl Iterator<Item = &str> {
+        self.sounds().map(|track| track.language.as_deref().map_or("", name::language))
+    }
+
+    /// The primary video stream as ffmpeg's `-map` names it. Cover art is a video
+    /// stream as well, and may come before it.
+    pub(crate) fn picture(&self) -> String {
+        let index = self.video.as_ref().map_or(0, |video| video.index);
+        let before = self.tracks.iter().filter(|track| track.kind == Kind::Video && track.index < index).count();
+        format!("0:v:{before}")
+    }
+
     /// Reads ffprobe's JSON answer.
-    pub(crate) fn parse(raw: Value) -> Self {
+    pub(crate) fn parse(mut raw: Value) -> Self {
+        // It repeats the source, whose URL may be a credential.
+        if let Some(Value::String(file)) = raw.get_mut("format").and_then(|format| format.get_mut("filename")) {
+            *file = source::name(file);
+        }
         let format = &raw["format"];
         let streams = raw["streams"].as_array().map(Vec::as_slice).unwrap_or_default();
 
@@ -176,10 +224,9 @@ impl Info {
             other => Kind::Other(other.unwrap_or("data").to_owned()),
         };
         // A cover image is stored as a single frame video stream.
-        let artwork = |stream: &Value| whole(&stream["disposition"], "attached_pic") == Some(1);
+        let artwork = |stream: &Value| flag(stream, "attached_pic");
 
         let pictures = || streams.iter().filter(|stream| kind(stream) == Kind::Video);
-        let sounds = || streams.iter().filter(|stream| kind(stream) == Kind::Audio);
 
         let mut duration = text(format, "duration").map_or(0.0, |value| float(&value));
         if duration <= 0.0 {
@@ -191,21 +238,15 @@ impl Info {
         }
 
         Self {
-            duration,
+            duration: (duration > 0.0).then_some(duration),
             format: text(format, "format_name").unwrap_or_default(),
             video: pictures().find(|stream| !artwork(stream)).map(video),
-            audio: sounds().next().map(|stream| Audio {
+            audio: streams.iter().find(|stream| kind(stream) == Kind::Audio).map(|stream| Audio {
                 codec: text(stream, "codec_name"),
                 format: text(stream, "codec_long_name"),
                 bitrate: whole(stream, "bit_rate"),
                 sample_rate: whole(stream, "sample_rate"),
             }),
-            audio_tracks: sounds()
-                .map(|stream| AudioTrack {
-                    codec: text(stream, "codec_name").unwrap_or_default(),
-                    language: tags(stream).remove("language").unwrap_or_else(|| "und".to_owned()),
-                })
-                .collect(),
             tags: tags(format),
             tracks: streams.iter().map(|stream| track(stream, kind(stream))).collect(),
             chapters: raw["chapters"]
@@ -229,6 +270,7 @@ fn video(stream: &Value) -> Video {
     let average = text(stream, "avg_frame_rate");
     let real = text(stream, "r_frame_rate");
     Video {
+        index: whole(stream, "index").unwrap_or(0),
         width: whole(stream, "width").unwrap_or(0),
         height: whole(stream, "height").unwrap_or(0),
         aspect: text(stream, "display_aspect_ratio"),
@@ -236,7 +278,7 @@ fn video(stream: &Value) -> Video {
         fps_mode: average
             .as_ref()
             .zip(real.as_ref())
-            .map(|(average, real)| if average == real { "Constant" } else { "Variable" }.to_owned()),
+            .map(|(average, real)| if average == real { FpsMode::Constant } else { FpsMode::Variable }),
         codec: text(stream, "codec_name"),
         format: text(stream, "codec_long_name"),
         profile: text(stream, "profile"),
@@ -246,7 +288,7 @@ fn video(stream: &Value) -> Video {
             .into_iter()
             .flatten()
             .find_map(|side| whole(side, "rotation"))
-            .or_else(|| tags(stream).get("rotate").map(|value| integer(value))),
+            .or_else(|| tags(stream).get("rotate").and_then(|value| integer(value).try_into().ok())),
     }
 }
 
@@ -267,8 +309,8 @@ fn track(stream: &Value, kind: Kind) -> Track {
         codec: text(stream, "codec_name"),
         language: tags.get("language").cloned(),
         title: tags.get("title").cloned(),
-        default: whole(&stream["disposition"], "default") == Some(1),
-        forced: whole(&stream["disposition"], "forced") == Some(1),
+        default: flag(stream, "default"),
+        forced: flag(stream, "forced"),
         tags,
     }
 }
@@ -295,15 +337,33 @@ fn text(source: &Value, key: &str) -> Option<String> {
     plain(&source[key]).filter(|value| !value.is_empty() && value != "N/A")
 }
 
-fn whole(source: &Value, key: &str) -> Option<i64> {
-    text(source, key).map(|value| integer(&value))
+/// A whole number ffprobe reported, unless it is one that cannot be.
+fn whole<T: TryFrom<i64>>(source: &Value, key: &str) -> Option<T> {
+    text(source, key).and_then(|value| integer(&value).try_into().ok())
 }
 
-/// A source together with what was learned about it, ready to be worked on.
-#[derive(Debug, Clone)]
+fn flag(stream: &Value, name: &str) -> bool {
+    whole::<u8>(&stream["disposition"], name) == Some(1)
+}
+
+/// A source together with what was learned about it and how it may be opened, ready
+/// to be worked on.
+#[derive(Clone)]
 pub struct Media {
-    pub(crate) path: String,
-    pub(crate) info: Info,
+    path: String,
+    info: Info,
+    access: Access,
+}
+
+impl std::fmt::Debug for Media {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The URL may be a credential.
+        f.debug_struct("Media")
+            .field("path", &self.name())
+            .field("info", &self.info)
+            .field("access", &self.access)
+            .finish()
+    }
 }
 
 impl Media {
@@ -319,6 +379,14 @@ impl Media {
 
     pub(crate) fn name(&self) -> String {
         source::name(&self.path)
+    }
+
+    /// The arguments that open it, with `decoding` ones before the source itself.
+    pub(crate) fn input(&self, decoding: &[&str]) -> Vec<String> {
+        let mut arguments = self.access.arguments(&self.path);
+        arguments.extend(decoding.iter().map(|&argument| argument.to_owned()));
+        arguments.extend(["-i".to_owned(), source::argument(&self.path)]);
+        arguments
     }
 }
 
@@ -369,7 +437,7 @@ impl FFprobe {
         self
     }
 
-    /// How sources may be opened.
+    /// How sources may be opened, here and by the jobs that work on them.
     #[must_use]
     pub fn access(mut self, access: Access) -> Self {
         self.access = access;
@@ -385,7 +453,7 @@ impl FFprobe {
     /// URL, without decoding it.
     pub async fn read(&self, path: &str) -> Result<Info> {
         let answer = process::read(&self.command(path)?, self.timeout).await?;
-        match serde_json::from_str(&answer) {
+        match serde_json::from_slice(&answer) {
             Ok(raw @ Value::Object(_)) => Ok(Info::parse(raw)),
             _ => Err(Error::runtime("ffprobe returned output that could not be read")),
         }
@@ -394,7 +462,7 @@ impl FFprobe {
     /// Reads `path` and keeps it with what was learned, for
     /// [`FFmpeg`](crate::FFmpeg) to work on.
     pub async fn open(&self, path: &str) -> Result<Media> {
-        Ok(Media { path: path.to_owned(), info: self.read(path).await? })
+        Ok(Media { path: path.to_owned(), info: self.read(path).await?, access: self.access.clone() })
     }
 
     fn command(&self, path: &str) -> Result<Vec<String>> {
@@ -407,7 +475,7 @@ impl FFprobe {
             .map(str::to_owned)
             .collect();
         command.extend(self.access.arguments(path));
-        command.push(path.to_owned());
+        command.extend(["-i".to_owned(), source::argument(path)]);
         Ok(command)
     }
 }

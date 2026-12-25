@@ -41,11 +41,17 @@ pub(crate) fn reachable(path: &str) -> Result<&str> {
     Err(Error::input(format!("source \"{}\" does not exist", name(path))))
 }
 
-/// How a source is named in a message. A URL loses its query string, which for a
+/// `path` as an argument. A relative one is written from the current directory, so
+/// that ffmpeg never reads its start as an option or a protocol.
+pub(crate) fn argument(path: &str) -> String {
+    if remote(path) || path.starts_with('/') { path.to_owned() } else { format!("./{path}") }
+}
+
+/// How a source is named in a message. A URL, even one that is refused, loses its query string, which for a
 /// presigned link is the credential that lets anyone read the object, and the user
 /// and password it may carry.
 pub(crate) fn name(path: &str) -> String {
-    if !remote(path) {
+    if !path.contains("://") {
         return path.to_owned();
     }
     anonymous(path.split_once('?').map_or(path, |(name, _)| name))
@@ -100,5 +106,15 @@ mod tests {
         assert_eq!(name("https://example.com/a.mp4?signature=secret"), "https://example.com/a.mp4");
         assert_eq!(name("https://user:secret@example.com/a@b.mp4"), "https://example.com/a@b.mp4");
         assert_eq!(name("/tmp/what?.mp4"), "/tmp/what?.mp4");
+        let refused = reachable("https://user:secret@example.com/a.mp4?signature=secret\n").unwrap_err().to_string();
+        assert_eq!(refused, "source \"https://example.com/a.mp4\" does not exist");
+    }
+
+    #[test]
+    fn a_relative_path_is_never_an_option_or_a_protocol() {
+        assert_eq!(argument("-version"), "./-version");
+        assert_eq!(argument("12:30.mp4"), "./12:30.mp4");
+        assert_eq!(argument("/tmp/a.mp4"), "/tmp/a.mp4");
+        assert_eq!(argument("https://example.com/a.mp4"), "https://example.com/a.mp4");
     }
 }

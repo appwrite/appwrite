@@ -2,16 +2,15 @@
 //!
 //! Commands are argument lists, so nothing is ever handed to a shell.
 
-use std::future::Future;
+use std::future::{Future, ready};
 use std::os::unix::process::ExitStatusExt;
 
 use utopia_async::io::AsyncReadExt;
-use utopia_async::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use utopia_async::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use utopia_async::time::{Duration, Instant, sleep_until};
 use utopia_async::{select, timeout};
 
-use crate::error::Interrupt;
-use crate::{Error, Failure, Result, source};
+use crate::{Cause, Error, Failure, Result, source};
 
 /// Bytes of the end of stderr kept for a failure.
 const TAIL: usize = 8192;
@@ -26,65 +25,60 @@ const GRACE: Duration = Duration::from_secs(2);
 pub(crate) const HEADERS: &str = "-headers";
 const MASK: &str = "***";
 
-/// Receives each line a command writes. An error stops the command.
+/// Receives what a command writes. An error stops the command.
 pub(crate) trait Lines: Send {
-    fn stdout(&mut self, line: &str) -> impl Future<Output = Result<(), Interrupt>> + Send;
-    fn stderr(&mut self, line: &str) -> impl Future<Output = Result<(), Interrupt>> + Send;
+    /// Standard output as it arrives, not split into lines.
+    fn bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        let _ = bytes;
+        Ok(())
+    }
+
+    fn stdout(&mut self, line: &str) -> impl Future<Output = Result<()>> + Send {
+        let _ = line;
+        ready(Ok(()))
+    }
+
+    fn stderr(&mut self, line: &str) -> impl Future<Output = Result<()>> + Send {
+        let _ = line;
+        ready(Ok(()))
+    }
 }
 
 /// Ignores everything a command says.
 pub(crate) struct Ignore;
 
-impl Lines for Ignore {
-    async fn stdout(&mut self, _: &str) -> Result<(), Interrupt> {
-        Ok(())
-    }
-
-    async fn stderr(&mut self, _: &str) -> Result<(), Interrupt> {
-        Ok(())
-    }
-}
+impl Lines for Ignore {}
 
 /// Collects standard output. Held in memory, so a command that will not stop
 /// talking is given up on.
-struct Collect(String);
+struct Collect(Vec<u8>);
 
 impl Lines for Collect {
-    async fn stdout(&mut self, line: &str) -> Result<(), Interrupt> {
-        if self.0.len() + line.len() + 1 > OUTPUT {
-            return Err(Failure::new(format!("Command produced more than {OUTPUT} bytes of output")).into());
+    fn bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.0.len() + bytes.len() > OUTPUT {
+            return Err(Error::runtime(format!("Command produced more than {OUTPUT} bytes of output")));
         }
-        self.0.push_str(line);
-        self.0.push('\n');
-        Ok(())
-    }
-
-    async fn stderr(&mut self, _: &str) -> Result<(), Interrupt> {
+        self.0.extend_from_slice(bytes);
         Ok(())
     }
 }
 
 /// Runs `command` and returns everything it wrote to standard output.
-pub(crate) async fn read(command: &[String], limit: Option<Duration>) -> Result<String> {
-    let mut output = Collect(String::new());
-    match run(command, &mut output, limit).await {
-        Ok(_) => Ok(output.0),
-        Err(Error::Interrupted(cause)) => Err(match cause.downcast::<Failure>() {
-            Ok(failure) => Error::Runtime(*failure),
-            Err(cause) => Error::Interrupted(cause),
-        }),
-        Err(error) => Err(error),
-    }
+pub(crate) async fn read(command: &[String], limit: Option<Duration>) -> Result<Vec<u8>> {
+    let mut output = Collect(Vec::new());
+    run(command, &mut output, limit).await?;
+    Ok(output.0)
 }
 
 /// Runs `command` to its end, stopping it after `limit` or when `lines` returns
-/// an error. Returns the tail of stderr, which is where ffmpeg explains itself.
-pub(crate) async fn run(command: &[String], lines: &mut impl Lines, limit: Option<Duration>) -> Result<String> {
+/// an error.
+pub(crate) async fn run(command: &[String], lines: &mut impl Lines, limit: Option<Duration>) -> Result<()> {
     let Some((program, arguments)) = command.split_first() else {
         return Err(Error::runtime("Cannot run an empty command"));
     };
 
-    let deadline = limit.map(|limit| (Instant::now() + limit, limit.as_secs()));
+    // A limit too long to add to now is no limit.
+    let deadline = limit.and_then(|limit| Some((Instant::now().checked_add(limit)?, limit)));
     let mut child = Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -92,7 +86,7 @@ pub(crate) async fn run(command: &[String], lines: &mut impl Lines, limit: Optio
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|_| failed(command, format!("Unable to start \"{program}\""), "", 0))?;
+        .map_err(|error| failed(command, Cause::Start, format!("Unable to start \"{program}\": {error}"), ""))?;
 
     let mut out = Pipe::new(child.stdout.take());
     let mut err = Pipe::new(child.stderr.take());
@@ -101,65 +95,74 @@ pub(crate) async fn run(command: &[String], lines: &mut impl Lines, limit: Optio
     let reason = loop {
         // Checked before the wait too, so a command that never goes quiet is
         // still stopped on time.
-        if let Some((at, seconds)) = deadline
+        if let Some((at, limit)) = deadline
             && Instant::now() >= at
         {
-            break timed_out(program, seconds);
+            let message = format!("Command \"{program}\" timed out after {limit:?}");
+            break Error::Runtime(Failure::new(Cause::Timeout, message));
         }
 
         // Once both pipes are closed there is only the exit left to wait for.
-        let interrupted = select! {
+        let heard = select! {
             () = until(deadline.map(|(at, _)| at)) => continue,
             read = out.fill(), if out.open() => match read {
-                Ok(()) => each_stdout(lines, &out.lines()).await,
-                Err(error) => Err(error.into()),
+                Ok(()) => match lines.bytes(out.fresh()) {
+                    Ok(()) => each_stdout(lines, &out.lines()).await,
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(unreadable(program, &error)),
             },
             read = err.fill(), if err.open() => match read {
                 Ok(()) => {
                     tail.push(err.fresh());
                     each_stderr(lines, &err.lines()).await
                 }
-                Err(error) => Err(error.into()),
+                Err(error) => Err(unreadable(program, &error)),
             },
             status = child.wait(), if !out.open() && !err.open() => {
-                let status = status.map_err(|error| failed(command, error.to_string(), "", 0))?;
-                let output = tail.text();
+                let status = status.map_err(|error| failed(command, Cause::Output, error.to_string(), ""))?;
                 if status.success() {
-                    return Ok(output);
+                    return Ok(());
                 }
-                let code = ended(status);
-                return Err(failed(command, format!("Command \"{program}\" failed with exit code {code}"), &output, code));
+                let (cause, message) = match status.signal() {
+                    Some(signal) => (Cause::Signal(signal), format!("Command \"{program}\" was ended by signal {signal}")),
+                    None => {
+                        let code = status.code().unwrap_or_default();
+                        (Cause::Exit(code), format!("Command \"{program}\" failed with exit code {code}"))
+                    }
+                };
+                return Err(failed(command, cause, message, &tail.text()));
             }
         };
 
-        if let Err(interrupt) = interrupted {
-            break Error::Interrupted(interrupt);
+        if let Err(error) = heard {
+            break error;
         }
     };
 
-    let status = halt(&mut child, &mut out, &mut err, &mut tail).await;
+    halt(&mut child, &mut out, &mut err, &mut tail).await;
     Err(match reason {
-        Error::Runtime(failure) => failed(command, failure.message, &tail.text(), status.map_or(0, ended)),
+        Error::Runtime(failure) => failed(command, failure.cause, failure.message, &tail.text()),
         reason => reason,
     })
 }
 
-async fn each_stdout(to: &mut impl Lines, lines: &[String]) -> Result<(), Interrupt> {
+async fn each_stdout(to: &mut impl Lines, lines: &[String]) -> Result<()> {
     for line in lines {
         to.stdout(line).await?;
     }
     Ok(())
 }
 
-async fn each_stderr(to: &mut impl Lines, lines: &[String]) -> Result<(), Interrupt> {
+async fn each_stderr(to: &mut impl Lines, lines: &[String]) -> Result<()> {
     for line in lines {
         to.stderr(line).await?;
     }
     Ok(())
 }
 
-fn timed_out(program: &str, seconds: u64) -> Error {
-    Error::runtime(format!("Command \"{program}\" timed out after {seconds}s"))
+fn unreadable(program: &str, error: &std::io::Error) -> Error {
+    Error::runtime(format!("Unable to read what \"{program}\" writes: {error}"))
 }
 
 async fn until(deadline: Option<Instant>) {
@@ -179,12 +182,7 @@ pub(crate) async fn exists(binary: &str) -> bool {
 /// It is asked to stop before being made to: ffmpeg writes the reason it was
 /// unhappy to stderr on the way out. Both pipes are drained meanwhile, because a
 /// command blocked on a full pipe cannot reach its own exit.
-async fn halt(
-    child: &mut Child,
-    out: &mut Pipe<ChildStdout>,
-    err: &mut Pipe<ChildStderr>,
-    tail: &mut Tail,
-) -> Option<ExitStatus> {
+async fn halt(child: &mut Child, out: &mut Pipe<ChildStdout>, err: &mut Pipe<ChildStderr>, tail: &mut Tail) {
     if let Some(pid) = child.id().and_then(|id| i32::try_from(id).ok()).and_then(rustix::process::Pid::from_raw) {
         // Fails only for a process that is already gone.
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
@@ -202,33 +200,22 @@ async fn halt(
                 }
             }
         }
-        child.wait().await
+        let _ = child.wait().await;
     })
     .await;
 
-    match polite {
-        Ok(status) => status.ok(),
-        Err(_) => {
-            let _ = child.start_kill();
-            child.wait().await.ok()
-        }
+    if polite.is_err() {
+        // Fails only for a process that is already gone.
+        let _ = child.kill().await;
     }
 }
 
-/// How a command ended, as an exit code. A signalled process has none of its
-/// own, so the shell's convention of 128 plus the signal is borrowed: it tells a
-/// command that took the hint (143) from one that had to be killed (137) from one
-/// that failed on its own.
-fn ended(status: ExitStatus) -> i32 {
-    status.code().or_else(|| status.signal().map(|signal| 128 + signal)).unwrap_or(0)
-}
-
-fn failed(command: &[String], message: String, output: &str, code: i32) -> Error {
+fn failed(command: &[String], cause: Cause, message: String, output: &str) -> Error {
     Error::Runtime(Failure {
+        cause,
         message,
         command: masked(command),
         output: redacted(command, output).trim().to_owned(),
-        code,
     })
 }
 

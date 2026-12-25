@@ -6,15 +6,21 @@
 
 use crate::format::shape;
 use crate::number::decimal;
-use crate::output::{Dash, Hls, Output};
-use crate::{Error, Info, Ladder, Representation, Result, name};
+use crate::output::{Addressing, Dash, Hls, Output};
+use crate::watcher::Names;
+use crate::{Error, Info, Ladder, Representation, Result, Video};
 
-/// The arguments that follow the source, the path to write included.
-pub(crate) fn build(info: &Info, ladder: &Ladder, dir: &str) -> Result<Vec<String>> {
+/// The arguments that follow the source, the path to write included, and what the
+/// segments will be called.
+pub(crate) fn build(info: &Info, ladder: &Ladder, dir: &str) -> Result<(Vec<String>, Names)> {
     check(ladder)?;
 
-    let job = Job { info, ladder };
+    let job = Job { info, ladder, rungs: rungs(info, ladder), languages: info.languages().collect() };
+    if job.rungs.is_empty() && job.languages.is_empty() {
+        return Err(Error::unsupported("The source has nothing that the ladder asks for"));
+    }
     let mut arguments = job.maps();
+    arguments.extend(metadata(info));
     arguments.extend(job.streams());
     let target = match &ladder.output {
         Output::Hls(hls) => {
@@ -29,7 +35,25 @@ pub(crate) fn build(info: &Info, ladder: &Ladder, dir: &str) -> Result<Vec<Strin
     };
     arguments.extend(ladder.output.layout().params.iter().cloned());
     arguments.push(format!("{dir}/{target}"));
-    Ok(arguments)
+    Ok((arguments, job.names()))
+}
+
+/// Drops what the source says about itself, and names its languages again.
+///
+/// Whoever made the source wrote its metadata. The dash muxer copies some of it into
+/// the manifest without escaping it, where it could add segments of its own, and the
+/// rest may hold what is not meant to be published, such as where a video was shot.
+pub(crate) fn metadata(info: &Info) -> Vec<String> {
+    let mut arguments = vec!["-map_metadata".to_owned(), "-1".to_owned()];
+    for (track, language) in info.languages().enumerate().filter(|(_, language)| !language.is_empty()) {
+        arguments.extend([format!("-metadata:s:a:{track}"), format!("language={language}")]);
+    }
+    arguments
+}
+
+/// Representations that produce a video stream.
+fn rungs<'a>(info: &Info, ladder: &'a Ladder) -> Vec<&'a Representation> {
+    ladder.representations.iter().filter(|rung| info.video.is_some() && rung.scaled()).collect()
 }
 
 fn check(ladder: &Ladder) -> Result<()> {
@@ -42,7 +66,7 @@ fn check(ladder: &Ladder) -> Result<()> {
             return Err(Error::input(format!("Representation name \"{}\" is used more than once", rung.name)));
         }
     }
-    if format.dash_only() && output.kind() != "DASH" {
+    if format.dash_only() && !matches!(output, Output::Dash(dash) if dash.master.is_none()) {
         return Err(Error::unsupported(format!("{} cannot carry {}; supported: dash", output.kind(), format.codec())));
     }
     if format.copies() {
@@ -55,6 +79,9 @@ fn check(ladder: &Ladder) -> Result<()> {
     // cannot produce segments of the length that was asked for. The muxer would
     // carry on regardless and write longer ones.
     let segment = output.layout().segment;
+    if [Some(segment), format.interval()].into_iter().flatten().any(|length| length < 0.001) {
+        return Err(Error::input("Segments and keyframes must be at least a millisecond apart"));
+    }
     if let Some(interval) = format.interval()
         && interval > segment
     {
@@ -71,45 +98,35 @@ fn check(ladder: &Ladder) -> Result<()> {
 struct Job<'a> {
     info: &'a Info,
     ladder: &'a Ladder,
-}
-
-impl Job<'_> {
-    /// Representations that produce a video stream.
-    fn rungs(&self) -> Vec<&Representation> {
-        if self.info.video.is_none() {
-            return Vec::new();
-        }
-        self.ladder.representations.iter().filter(|rung| rung.scaled()).collect()
-    }
-
+    rungs: Vec<&'a Representation>,
     /// The language of each audio stream to carry through, tagged or not: a track
     /// without a language is still a track, and dropping it would lose a dub the
     /// source actually carried.
-    fn sound(&self) -> Vec<&str> {
-        self.info.audio_tracks.iter().map(|track| name::language(&track.language)).collect()
-    }
+    languages: Vec<&'a str>,
+}
 
+impl Job<'_> {
     /// Each video rung reads the same source stream, and every audio track is
     /// carried once.
     fn maps(&self) -> Vec<String> {
-        let video = self.rungs().into_iter().map(|_| "0:v:0".to_owned());
-        let audio = (0..self.sound().len()).map(|track| format!("0:a:{track}"));
+        let video = self.rungs.iter().map(|_| self.info.picture());
+        let audio = (0..self.languages.len()).map(|track| format!("0:a:{track}"));
         video.chain(audio).flat_map(|stream| ["-map".to_owned(), stream]).collect()
     }
 
     /// Codec arguments plus the per-rung sizing and rate control.
     fn streams(&self) -> Vec<String> {
-        let rungs = self.rungs();
-        let tracks = self.sound().len();
-        let Ladder { format, representations, output } = self.ladder;
+        let Ladder { format, output, .. } = self.ladder;
+        let (video, audio) = (!self.rungs.is_empty(), !self.languages.is_empty());
+        let stretched = self.info.video.as_ref().is_some_and(Video::stretched);
 
         // The segment length doubles as the keyframe cadence unless the caller named
         // one, so a ladder packaged with the defaults is still cut on keyframes.
-        let mut arguments = format.arguments(!rungs.is_empty(), tracks > 0, Some(output.layout().segment));
-        for (at, rung) in rungs.iter().enumerate() {
+        let mut arguments = format.arguments(video, audio, Some(output.layout().segment));
+        for (at, rung) in self.rungs.iter().enumerate() {
             arguments.extend([
                 format!("-filter:v:{at}"),
-                rung.filter(),
+                rung.filter(stretched),
                 format!("-b:v:{at}"),
                 format!("{}k", rung.video),
                 format!("-maxrate:v:{at}"),
@@ -117,10 +134,6 @@ impl Job<'_> {
                 format!("-bufsize:v:{at}"),
                 format!("{}k", rung.bufsize),
             ]);
-        }
-        for track in 0..tracks {
-            let rung = &representations[track.min(representations.len() - 1)];
-            arguments.extend([format!("-b:a:{track}"), format!("{}k", rung.audio)]);
         }
         arguments
     }
@@ -144,7 +157,7 @@ impl Job<'_> {
             format!("{dir}/{base}_%v_%04d.{extension}"),
         ];
         if hls.fragmented {
-            arguments.extend(["-hls_fmp4_init_filename".into(), format!("{base}_%v_{}", hls.init)]);
+            arguments.extend(["-hls_fmp4_init_filename".into(), self.head(hls)]);
         }
         if !hls.url.is_empty() {
             arguments.extend(["-hls_base_url".into(), hls.url.clone()]);
@@ -156,11 +169,43 @@ impl Job<'_> {
         arguments
     }
 
+    /// What the initialisation segments are called. The muxer leaves `%v` as it stands
+    /// when there is only one variant, so that one is named here.
+    fn head(&self, hls: &Hls) -> String {
+        let variants = self.named();
+        let variant = if let [only] = &variants[..] { only } else { "%v" };
+        format!("{}_{variant}_{}", hls.layout.name, hls.init)
+    }
+
+    /// What each variant is called: the video rungs, then the audio tracks.
+    fn named(&self) -> Vec<String> {
+        let audio = (0..self.languages.len()).map(|track| format!("audio_{track}"));
+        self.rungs.iter().map(|rung| rung.name.clone()).chain(audio).collect()
+    }
+
+    fn names(&self) -> Names {
+        match &self.ladder.output {
+            Output::Hls(hls) => {
+                let starts: Vec<String> =
+                    self.named().iter().map(|variant| format!("{}_{variant}_", hls.layout.name)).collect();
+                let inits = starts.iter().filter(|_| hls.fragmented).map(|start| format!("{start}{}", hls.init));
+                Names { inits: inits.collect(), segments: starts }
+            }
+            Output::Dash(dash) => {
+                let streams = 0..self.rungs.len() + self.languages.len();
+                Names {
+                    segments: streams.clone().map(|stream| start(&dash.media_pattern(), stream)).collect(),
+                    inits: streams.map(|stream| start(&dash.init_pattern(), stream)).collect(),
+                }
+            }
+        }
+    }
+
     /// Describes each variant, and which audio group the video rungs pull from.
     fn variants(&self) -> String {
-        let tracks = self.sound();
+        let tracks = &self.languages;
         let group = if tracks.is_empty() { "" } else { ",agroup:audio" };
-        let video = self.rungs().into_iter().enumerate().map(|(at, rung)| format!("v:{at},name:{}{group}", rung.name));
+        let video = self.rungs.iter().enumerate().map(|(at, rung)| format!("v:{at},name:{}{group}", rung.name));
         let audio = tracks.iter().enumerate().map(|(at, language)| {
             let language = if language.is_empty() { String::new() } else { format!(",language:{language}") };
             let default = if at == 0 { ",default:yes" } else { "" };
@@ -172,15 +217,20 @@ impl Job<'_> {
     /// One dash muxer covering every rung.
     fn dash(&self, dash: &Dash) -> Vec<String> {
         let flag = |on: bool| if on { "1" } else { "0" }.to_owned();
+        let (template, timeline) = match dash.addressing {
+            Addressing::Timeline => (true, true),
+            Addressing::Number => (true, false),
+            Addressing::List => (false, false),
+        };
         let mut arguments: Vec<String> = vec![
             "-f".into(),
             "dash".into(),
             "-seg_duration".into(),
             decimal(dash.layout.segment),
             "-use_template".into(),
-            flag(dash.template),
+            flag(template),
             "-use_timeline".into(),
-            flag(dash.timeline),
+            flag(timeline),
             "-window_size".into(),
             "0".into(),
             "-init_seg_name".into(),
@@ -188,7 +238,7 @@ impl Job<'_> {
             "-media_seg_name".into(),
             dash.media_pattern(),
             "-adaptation_sets".into(),
-            dash.adaptations(self.rungs().len(), self.sound().len()),
+            dash.adaptations(self.rungs.len(), self.languages.len()),
         ];
         if let Some(master) = &dash.master {
             // The HLS side of the muxer is skipped unless segments are MP4.
@@ -206,8 +256,8 @@ impl Job<'_> {
     /// has no such rule.
     fn shaped(&self, dash: &Dash) -> Result<()> {
         let mut shapes: Vec<(String, Vec<String>)> = Vec::new();
-        for rung in self.rungs() {
-            let shape = shape(i64::from(rung.width), i64::from(rung.height));
+        for rung in &self.rungs {
+            let shape = shape(rung.width, rung.height);
             let named = format!("{} ({})", rung.name, rung.resolution());
             match shapes.iter_mut().find(|(known, _)| *known == shape) {
                 Some((_, rungs)) => rungs.push(named),
@@ -225,5 +275,32 @@ impl Job<'_> {
             dash.kind(),
             described.join("; "),
         )))
+    }
+}
+
+/// How the names one output stream is given by a DASH `pattern` start: everything up
+/// to the first part that is not the same in all of them.
+fn start(pattern: &str, stream: usize) -> String {
+    let mut start = String::new();
+    for (at, piece) in pattern.split('$').enumerate() {
+        match (at % 2 == 1, piece) {
+            (false, literal) => start.push_str(literal),
+            (true, "") => start.push('$'),
+            (true, "RepresentationID") => start.push_str(&stream.to_string()),
+            (true, _) => break,
+        }
+    }
+    start
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pattern_tells_how_its_names_start() {
+        assert_eq!(start("stream_chunk_$RepresentationID$_$Number%05d$.$ext$", 2), "stream_chunk_2_");
+        assert_eq!(start("i_$RepresentationID$.mp4", 0), "i_0.mp4");
+        assert_eq!(start("cost$$_$Time$.m4s", 0), "cost$_");
     }
 }

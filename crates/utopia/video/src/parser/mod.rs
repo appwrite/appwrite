@@ -26,19 +26,30 @@ pub(crate) struct Disk<'a> {
     /// Segments a listener may have moved off this disk. One of those is not
     /// missing; it is described with the size recorded before it went.
     pub(crate) shipped: &'a Ledger,
+    /// What a playlist writes in front of each file name, when that is more than the
+    /// path of a URL.
+    pub(crate) prefix: &'a str,
 }
 
 impl Disk<'_> {
-    fn segment(self, reference: &str, duration: f64, init: bool, number: i64) -> Result<Segment> {
-        let file = basename(reference);
-        let path = self.dir.join(file);
-        let size = std::fs::metadata(&path)
+    fn init(self, reference: &str) -> Result<Segment> {
+        Ok(Segment { init: true, ..self.media(reference, 0.0, 0)? })
+    }
+
+    fn media(self, reference: &str, duration: f64, number: u64) -> Result<Segment> {
+        let file = basename(reference.strip_prefix(self.prefix).unwrap_or(reference));
+        let size =
+            self.size(file).ok_or_else(|| Error::runtime(format!("Segment \"{file}\" is missing from the package")))?;
+        Ok(Segment { file: file.to_owned(), path: self.dir.join(file), duration, init: false, number, size })
+    }
+
+    /// The bytes of a segment that is here, or was before it was shipped.
+    fn size(self, file: &str) -> Option<u64> {
+        std::fs::metadata(self.dir.join(file))
             .ok()
             .filter(std::fs::Metadata::is_file)
             .map(|found| found.len())
             .or_else(|| self.shipped.get(file).copied())
-            .ok_or_else(|| Error::runtime(format!("Segment \"{file}\" is missing from the package")))?;
-        Ok(Segment { file: file.to_owned(), path, duration, init, number: if init { 0 } else { number }, size })
     }
 }
 

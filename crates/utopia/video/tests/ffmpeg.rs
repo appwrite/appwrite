@@ -2,10 +2,11 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use utopia_video::{
-    Access, Dash, Error, FFmpeg, FFprobe, Format, Hls, Interrupt, Kind, Ladder, Listener, Media, Medium, Metadata,
-    Output, Representation, Result, Thumb, Tile, Written,
+    Access, Addressing, Dash, Error, FFmpeg, FFprobe, Format, Hls, Interrupt, Kind, Ladder, Listener, Media, Medium,
+    Metadata, Output, Representation, Result, Thumb, Tile, Written,
 };
 
 /// Uploads nothing, but takes every segment away as an uploader would.
@@ -21,6 +22,19 @@ impl Listener for Shipping {
         Ok(())
     }
 }
+
+/// Runs ffmpeg itself, to make a source.
+fn make(arguments: &[&str], output: &Path) {
+    let done = Command::new("ffmpeg").args(["-y", "-loglevel", "error"]).args(arguments).arg(output).status().unwrap();
+    assert!(done.success());
+}
+
+async fn open(source: &Path) -> Media {
+    FFprobe::new().open(source.to_str().unwrap()).await.unwrap()
+}
+
+const PICTURE: [&str; 4] = ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=3"];
+const SOUND: [&str; 4] = ["-f", "lavfi", "-i", "sine=duration=3"];
 
 struct Bench(tempfile::TempDir);
 
@@ -54,8 +68,8 @@ impl Bench {
 
     async fn pack(&self, output: impl Into<Output>) -> (utopia_video::Package, Vec<Written>) {
         let ladder = Ladder::new(Format::x264().params(["-sn", "-preset", "ultrafast"]), output)
-            .rung(Representation::new(160, 90, 100, 64).unwrap())
-            .rung(Representation::new(320, 180, 300, 96).unwrap());
+            .rung(Representation::new(160, 90, 100).unwrap())
+            .rung(Representation::new(320, 180, 300).unwrap());
         let mut shipping = Shipping::default();
         let film = self.film().await;
         let package = FFmpeg::new().threads(2).pack(&film, &ladder, &self.path("out"), &mut shipping).await.unwrap();
@@ -89,7 +103,7 @@ async fn a_source_is_described() {
     assert_eq!((video.width, video.height, video.fps), (320, 180, Some(25.0)));
     assert_eq!((video.codec.as_deref(), video.ratio().as_deref()), (Some("h264"), Some("16:9")));
     assert_eq!(info.audio.as_ref().unwrap().codec.as_deref(), Some("aac"));
-    assert!((info.duration - 10.0).abs() < 0.1);
+    assert!((info.duration.unwrap() - 10.0).abs() < 0.1);
     assert_eq!(info.tags["title"], "A film");
     let kinds: Vec<&Kind> = info.tracks.iter().map(|track| &track.kind).collect();
     assert_eq!(kinds, [&Kind::Video, &Kind::Audio, &Kind::Audio, &Kind::Subtitle]);
@@ -100,7 +114,7 @@ async fn a_source_is_described() {
 #[ignore = "needs ffmpeg"]
 async fn an_hls_ladder_is_packed_and_shipped() {
     let bench = Bench::new();
-    let (package, _) = bench.pack(Hls::new().segment(4.0).manifests(false)).await;
+    let (package, _) = bench.pack(Hls::new().segment(Duration::from_secs(4)).manifests(false)).await;
     assert_eq!(package.metadata, Metadata::Hls { target: 4.0, version: 6 });
     assert_eq!(package.variants[0].segments.len(), 3);
     assert!(package.manifests.is_empty());
@@ -111,9 +125,9 @@ async fn an_hls_ladder_is_packed_and_shipped() {
 #[ignore = "needs ffmpeg"]
 async fn a_dash_ladder_is_packed_and_shipped() {
     let bench = Bench::new();
-    let (package, _) = bench.pack(Dash::new().segment(4.0).manifests(false)).await;
+    let (package, _) = bench.pack(Dash::new().segment(Duration::from_secs(4)).manifests(false)).await;
     let Metadata::Dash { kind, duration, .. } = &package.metadata else { panic!("dash") };
-    assert_eq!((kind.as_str(), duration.as_str()), ("static", "PT10.0S"));
+    assert_eq!((kind.as_deref(), duration.as_deref()), (Some("static"), Some("PT10.0S")));
     // Each segment has a length of its own, the shorter last one included.
     let lengths: Vec<_> = package.variants[0].segments.iter().map(|segment| segment.duration.round()).collect();
     assert_eq!(lengths, [0.0, 4.0, 4.0, 2.0]);
@@ -125,7 +139,7 @@ async fn a_dash_ladder_is_packed_and_shipped() {
 #[ignore = "needs ffmpeg"]
 async fn a_cmaf_ladder_names_its_dubs_in_the_master_too() {
     let bench = Bench::new();
-    let (package, _) = bench.pack(Dash::cmaf().template(true).timeline(true).segment(4.0)).await;
+    let (package, _) = bench.pack(Dash::cmaf().segment(Duration::from_secs(4))).await;
     let entries: Vec<&Path> =
         package.manifests.iter().filter(|manifest| manifest.entry).map(|manifest| manifest.path.as_path()).collect();
     assert_eq!(entries, [bench.path("out/manifest.mpd"), bench.path("out/master.m3u8")]);
@@ -141,29 +155,38 @@ async fn files_stills_sheets_and_subtitles_are_pulled_out() {
     let bench = Bench::new();
     let film = bench.film().await;
     let ffmpeg = FFmpeg::new();
+    let anything = FFprobe::new().access(Access::unrestricted());
 
     let file = bench.path("small/film.mp4");
-    let size = Representation::new(160, 160, 100, 64).unwrap();
+    let size = Representation::new(160, 160, 100).unwrap();
     let format = Format::x264().params(["-sn", "-preset", "ultrafast"]);
     ffmpeg.encode(&film, &format, Some(&size), &file, &mut ()).await.unwrap();
     let small = FFprobe::new().read(file.to_str().unwrap()).await.unwrap();
-    let video = small.video.unwrap();
-    assert_eq!((video.width, video.height, small.audio_tracks.len()), (160, 160, 2));
+    let video = small.video.as_ref().unwrap();
+    assert_eq!((video.width, video.height, small.sounds().count()), (160, 160, 2));
 
     let still = bench.path("still.jpg");
-    ffmpeg.grab(&film, &Thumb::new().time(3.0).unwrap(), &still).await.unwrap();
-    assert_eq!(FFprobe::new().read(still.to_str().unwrap()).await.unwrap().video.unwrap().width, 320);
+    ffmpeg.grab(&film, &Thumb::new().time(Duration::from_secs(3)), &still).await.unwrap();
+    assert_eq!(anything.read(still.to_str().unwrap()).await.unwrap().video.unwrap().width, 320);
 
     let captions = bench.path("captions.vtt");
-    ffmpeg.subtitle(&film, 3, &captions, None).await.unwrap();
+    ffmpeg.subtitle(&film, 3, &captions).await.unwrap();
     let captions = std::fs::read_to_string(captions).unwrap();
     assert!(captions.starts_with("WEBVTT") && captions.contains("Hello"), "{captions}");
 
     // A longer run's sheets do not survive a shorter one.
     let sheets = bench.path("sheets");
     let tile = Tile::new().grid(2, 2).unwrap();
-    assert_eq!(ffmpeg.tile(&film, &tile.clone().interval(1.0).unwrap(), &sheets).await.unwrap().images.len(), 3);
-    let sheet = ffmpeg.tile(&film, &tile, &sheets).await.unwrap();
+    assert_eq!(
+        ffmpeg
+            .tile(&film, &tile.clone().interval(Duration::from_secs(1)).unwrap(), &sheets, &mut ())
+            .await
+            .unwrap()
+            .images
+            .len(),
+        3
+    );
+    let sheet = ffmpeg.tile(&film, &tile, &sheets, &mut ()).await.unwrap();
     assert_eq!((sheet.images.len(), sheet.cues.len(), sheet.width, sheet.height), (2, 5, 160, 90));
     let last = &sheet.cues[4];
     assert_eq!((last.file.as_str(), last.x, last.y, last.start), ("sprite2.jpg", 0, 0, 8.0));
@@ -176,12 +199,12 @@ async fn files_stills_sheets_and_subtitles_are_pulled_out() {
 async fn a_source_opened_for_plain_containers_cannot_be_a_playlist() {
     let bench = Bench::new();
     bench.film().await;
-    let playlist = bench.path("list.m3u8");
-    std::fs::write(&playlist, "#EXTM3U\n#EXTINF:10,\nfilm.mkv\n").unwrap();
-    let access = Access::new().formats(["mov", "matroska"]).unwrap();
-    let probe = FFprobe::new().access(access);
+    let playlist = bench.path("list.mp4");
+    std::fs::write(&playlist, "ffconcat version 1.0\nfile film.mkv\n").unwrap();
+    let probe = FFprobe::new();
     let refused = probe.read(playlist.to_str().unwrap()).await;
     assert!(matches!(refused, Err(Error::Runtime(_))), "{refused:?}");
+    assert!(probe.clone().access(Access::unrestricted()).read(playlist.to_str().unwrap()).await.is_ok());
     assert!(probe.read(bench.path("film.mkv").to_str().unwrap()).await.unwrap().playable());
 }
 
@@ -196,4 +219,139 @@ async fn a_url_that_cannot_be_opened_keeps_its_signature_to_itself() {
     let Err(Error::Runtime(failure)) = probe else { panic!("a failure") };
     assert!(failure.output.contains("/a.mp4"), "{}", failure.output);
     assert!(!failure.output.contains("secret"), "{}", failure.output);
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn a_source_cannot_write_into_the_manifest() {
+    let bench = Bench::new();
+    let source = bench.path("source.mkv");
+    let forged = "en\"><Representation id=\"9\"><SegmentTemplate media=\"manifest.mpd\"><SegmentTimeline><S d=\"1\" \
+        r=\"9223372036854775806\"/></SegmentTimeline></SegmentTemplate></Representation></AdaptationSet><AdaptationSet id=\"5";
+    let forged = [format!("language={forged}"), format!("role={forged}")];
+    let tags = ["-metadata:s:a:0", &forged[0], "-metadata:s:v:0", &forged[1], "-metadata", "location=+51.5-0.1/"];
+    make(&[&PICTURE[..], &SOUND, &["-c:v", "libx264"], &tags].concat(), &source);
+    let media = open(&source).await;
+    assert!(
+        media.info().sounds().any(|track| track.language.as_deref().is_some_and(|tag| tag.contains("SegmentTimeline")))
+    );
+
+    let ladder = Ladder::new(Format::x264(), Dash::cmaf().segment(Duration::from_secs(1)))
+        .rung(Representation::new(160, 90, 100).unwrap());
+    let package = FFmpeg::new().pack(&media, &ladder, &bench.path("out"), &mut ()).await.unwrap();
+    assert_eq!(package.variants.len(), 2);
+    assert!(package.segments().count() < 12);
+    assert!(!std::fs::read_to_string(bench.path("out/manifest.mpd")).unwrap().contains("9223372036854775806"));
+
+    let file = bench.path("file.mp4");
+    FFmpeg::new().encode(&media, &Format::x264(), None, &file, &mut ()).await.unwrap();
+    assert!(!open(&file).await.info().tags.contains_key("location"));
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn a_false_length_cannot_fill_the_disk() {
+    let bench = Bench::new();
+    let source = bench.path("source.mkv");
+    make(&[&PICTURE[..], &["-c:v", "libx264"]].concat(), &source);
+    let mut bytes = std::fs::read(&source).unwrap();
+    // The Duration element: its id, a length of eight bytes and a float in milliseconds.
+    let at = bytes.windows(3).position(|window| window == [0x44, 0x89, 0x88]).unwrap() + 3;
+    bytes[at..at + 8].copy_from_slice(&6e9_f64.to_be_bytes());
+    std::fs::write(&source, bytes).unwrap();
+
+    let media = open(&source).await;
+    assert_eq!(media.info().duration, Some(6_000_000.0));
+    let tile = Tile::new().interval(Duration::from_secs(1)).and_then(|tile| tile.limit(50)).unwrap();
+    let sheets = FFmpeg::new().tile(&media, &tile, &bench.path("out"), &mut ()).await.unwrap();
+    assert_eq!((sheets.cues.len(), sheets.images.len()), (50, 2));
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn pictures_keep_the_shape_they_are_shown_in() {
+    let bench = Bench::new();
+    let (plain, turned, wide) = (bench.path("plain.mp4"), bench.path("turned.mp4"), bench.path("wide.mp4"));
+    make(&[&PICTURE[..], &["-c:v", "libx264"]].concat(), &plain);
+    make(&["-display_rotation", "90", "-i", plain.to_str().unwrap(), "-c", "copy"], &turned);
+    make(&[&PICTURE[..], &["-c:v", "libx264", "-aspect", "4:3"]].concat(), &wide);
+
+    let ffmpeg = FFmpeg::new();
+    for (source, height) in [(&plain, 90), (&turned, 284), (&wide, 120)] {
+        let sheets = ffmpeg.tile(&open(source).await, &Tile::new(), &bench.path("out"), &mut ()).await.unwrap();
+        assert_eq!((sheets.width, sheets.height), (160, height), "{}", source.display());
+    }
+    let still = bench.path("still.jpg");
+    ffmpeg.grab(&open(&wide).await, &Thumb::new(), &still).await.unwrap();
+    let still = FFprobe::new().access(Access::unrestricted()).read(still.to_str().unwrap()).await.unwrap();
+    assert_eq!(still.video.unwrap().height, 240);
+    // A percent sign is part of the name.
+    ffmpeg.grab(&open(&wide).await, &Thumb::new(), &bench.path("50% still%d.jpg")).await.unwrap();
+    assert!(bench.path("50% still%d.jpg").is_file());
+    let sheets = ffmpeg.tile(&open(&wide).await, &Tile::new(), &bench.path("50% off"), &mut ()).await.unwrap();
+    assert!(sheets.images[0].is_file());
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn cover_art_is_not_taken_for_the_film() {
+    let bench = Bench::new();
+    let (plain, cover, film) = (bench.path("plain.mp4"), bench.path("cover.png"), bench.path("film.mp4"));
+    make(&[&PICTURE[..], &["-c:v", "libx264"]].concat(), &plain);
+    make(&["-f", "lavfi", "-i", "color=red:size=200x200", "-frames:v", "1"], &cover);
+    let inputs = ["-i", cover.to_str().unwrap(), "-i", plain.to_str().unwrap()];
+    make(&[&inputs[..], &["-map", "0", "-map", "1", "-c", "copy", "-disposition:v:0", "attached_pic"]].concat(), &film);
+
+    let media = open(&film).await;
+    let still = bench.path("still.jpg");
+    let ffmpeg = FFmpeg::new();
+    ffmpeg.grab(&media, &Thumb::new().time(Duration::from_secs(1)), &still).await.unwrap();
+    let probe = FFprobe::new().access(Access::unrestricted());
+    assert_eq!(probe.read(still.to_str().unwrap()).await.unwrap().video.unwrap().height, 180);
+    // Nothing is there to be found past the end, and the old still is not it.
+    let late = ffmpeg.grab(&media, &Thumb::new().time(Duration::from_secs(60)), &still).await.unwrap_err();
+    assert!(late.to_string().starts_with("ffmpeg did not write"), "{late}");
+
+    let ladder = Ladder::new(Format::x264(), Hls::new().fragmented(true).name("initial").unwrap())
+        .rung(Representation::new(160, 90, 100).unwrap());
+    let package = ffmpeg.pack(&media, &ladder, &bench.path("out"), &mut Shipping::default()).await.unwrap();
+    assert_eq!(package.variants[0].segments[0].file, "initial_90p_init.mp4");
+    ffmpeg.encode(&media, &Format::x264(), None, &bench.path("file.mp4"), &mut ()).await.unwrap();
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn tracks_of_different_lengths_are_described_as_they_are() {
+    let bench = Bench::new();
+    let source = bench.path("source.mkv");
+    make(&[&PICTURE[..], &["-f", "lavfi", "-i", "sine=duration=1", "-c:v", "libx264"]].concat(), &source);
+    let media = open(&source).await;
+    for addressing in [Addressing::Timeline, Addressing::Number, Addressing::List] {
+        let output =
+            Dash::new().addressing(addressing).segment(Duration::from_secs(1)).init("i_$RepresentationID$.mp4");
+        let ladder = Ladder::new(Format::x264(), output.unwrap())
+            .rung(Representation::new(160, 90, 100).unwrap())
+            .rung(Representation::new(320, 180, 300).unwrap());
+        let mut shipping = Shipping::default();
+        let package = FFmpeg::new().pack(&media, &ladder, &bench.path("out"), &mut shipping).await.unwrap();
+        assert_eq!(shipping.0.len(), package.segments().count(), "{addressing:?}");
+        // Initialisation segments are written last, so one taken early is empty.
+        assert!(shipping.0.iter().all(|written| written.size > 0), "{addressing:?}: {:?}", shipping.0);
+        let length: f64 = package.variants[0].segments.iter().map(|segment| segment.duration).sum();
+        assert!((length - 3.0).abs() < 0.1, "{addressing:?}: {length}");
+    }
+}
+
+#[utopia_async::test]
+#[ignore = "needs ffmpeg"]
+async fn sound_alone_is_one_variant_a_track() {
+    let bench = Bench::new();
+    let source = bench.path("source.m4a");
+    make(&SOUND, &source);
+    let output = Hls::new().segment(Duration::from_secs(1)).url("https://cdn.example.com/get?f=v-").unwrap();
+    let ladder = Ladder::new(Format::x264().audio_bitrate(64), output).rung(Representation::sound());
+    let package = FFmpeg::new().pack(&open(&source).await, &ladder, &bench.path("out"), &mut ()).await.unwrap();
+    let [variant] = &package.variants[..] else { panic!("one variant") };
+    assert_eq!(variant.medium, Medium::Audio);
+    assert!(variant.bandwidth.is_some());
 }

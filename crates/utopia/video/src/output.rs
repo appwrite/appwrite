@@ -1,5 +1,7 @@
 //! How a package is laid out on disk.
 
+use utopia_async::time::Duration;
+
 use crate::{Result, name};
 
 /// What every package has in common.
@@ -20,10 +22,10 @@ impl Default for Layout {
 /// The settings [`Hls`] and [`Dash`] share.
 macro_rules! layout {
     () => {
-        /// Target segment length in seconds; 6 unless set.
+        /// Target segment length; 6 seconds unless set.
         #[must_use]
-        pub fn segment(mut self, seconds: f64) -> Self {
-            self.layout.segment = seconds;
+        pub fn segment(mut self, length: Duration) -> Self {
+            self.layout.segment = length.as_secs_f64();
             self
         }
 
@@ -35,7 +37,9 @@ macro_rules! layout {
             self
         }
 
-        /// Base name shared by every file written; `stream` unless set.
+        /// Base name shared by every file written; `stream` unless set. Jobs that
+        /// write into one directory at the same time each need their own, and manifests
+        /// of their own name.
         pub fn name(mut self, base: impl Into<String>) -> Result<Self> {
             self.layout.name = name::label(base.into(), "Output name")?;
             Ok(self)
@@ -154,18 +158,26 @@ impl Hls {
     }
 }
 
+/// How a DASH manifest says which segments there are, and how long each lasts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Addressing {
+    /// Names by formula, and the length of every segment. The only one that records
+    /// what each segment really lasts.
+    #[default]
+    Timeline,
+    /// Names by formula, and one length for all of them. The smallest manifest.
+    Number,
+    /// Every name written out, and one length for all of them: for a manifest whose
+    /// URLs are to be rewritten one by one.
+    List,
+}
+
 /// MPEG-DASH: one manifest describing every adaptation set. [`Dash::cmaf`] adds an
 /// HLS playlist tree over the same segments.
-///
-/// With templates on, the manifest describes segment names by formula, which
-/// keeps it small. With both templates and timeline off every segment is listed,
-/// which is what is needed when the URLs a player should request are not the
-/// filenames on disk.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dash {
     pub(crate) layout: Layout,
-    pub(crate) template: bool,
-    pub(crate) timeline: bool,
+    pub(crate) addressing: Addressing,
     pub(crate) manifest: String,
     pub(crate) init: Option<String>,
     pub(crate) media: Option<String>,
@@ -181,12 +193,11 @@ impl Default for Dash {
 }
 
 impl Dash {
-    /// Templated segments behind `manifest.mpd`.
+    /// Segments behind `manifest.mpd`.
     pub fn new() -> Self {
         Self {
             layout: Layout::default(),
-            template: true,
-            timeline: true,
+            addressing: Addressing::default(),
             manifest: "manifest.mpd".to_owned(),
             init: None,
             media: None,
@@ -196,25 +207,17 @@ impl Dash {
     }
 
     /// CMAF: one set of fragmented MP4 segments behind both `manifest.mpd` and
-    /// `master.m3u8`, so either kind of player downloads the same bytes. Segments
-    /// are listed one by one unless templates or a timeline are turned on.
+    /// `master.m3u8`, so either kind of player downloads the same bytes.
     pub fn cmaf() -> Self {
-        Self { template: false, timeline: false, master: Some("master.m3u8".to_owned()), ..Self::new() }
+        Self { master: Some("master.m3u8".to_owned()), ..Self::new() }
     }
 
     layout!();
 
-    /// Whether segments are described by formula rather than listed.
+    /// How the manifest describes the segments; [`Addressing::Timeline`] unless set.
     #[must_use]
-    pub fn template(mut self, enabled: bool) -> Self {
-        self.template = enabled;
-        self
-    }
-
-    /// Whether the manifest carries the duration of every segment.
-    #[must_use]
-    pub fn timeline(mut self, enabled: bool) -> Self {
-        self.timeline = enabled;
+    pub fn addressing(mut self, addressing: Addressing) -> Self {
+        self.addressing = addressing;
         self
     }
 

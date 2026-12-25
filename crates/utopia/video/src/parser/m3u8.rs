@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Disk, Read, basename};
-use crate::number::{float, integer};
+use crate::number::{count, float};
 use crate::{Error, Medium, Metadata, Result, Segment, Variant};
 
 /// An attribute of a tag such as `#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="a,b"`.
@@ -38,6 +38,7 @@ fn master(body: &str) -> Vec<Entry> {
     let mut pending = None;
     for line in body.lines().map(str::trim) {
         let id = entries.len().to_string();
+        let positive = |text: &str| Some(count(text)).filter(|&number| number > 0);
         if line.starts_with("#EXT-X-MEDIA:") {
             if attribute(line, "TYPE") == Some("AUDIO")
                 && let Some(uri) = attribute(line, "URI")
@@ -53,12 +54,21 @@ fn master(body: &str) -> Vec<Entry> {
             && let Some(tag) = pending.take()
         {
             let size = attribute(tag, "RESOLUTION").and_then(|size| size.split_once('x'));
+            let pixels = |text: &str| u32::try_from(count(text)).ok();
+            let codecs = attribute(tag, "CODECS").map(str::to_owned);
+            let bandwidth = attribute(tag, "BANDWIDTH").and_then(positive);
+            // A package with sound only names each playlist twice, as a rendition and
+            // as something to play.
+            if let Some(Entry { variant, .. }) = entries.iter_mut().find(|entry| entry.file == basename(line)) {
+                (variant.codecs, variant.bandwidth) = (codecs, bandwidth);
+                continue;
+            }
             let variant = Variant {
                 id,
-                codecs: attribute(tag, "CODECS").map(str::to_owned),
-                bandwidth: attribute(tag, "BANDWIDTH").map_or(0, integer),
-                width: size.map(|(width, _)| integer(width)),
-                height: size.map(|(_, height)| integer(height)),
+                codecs,
+                bandwidth,
+                width: size.and_then(|(width, _)| pixels(width)),
+                height: size.and_then(|(_, height)| pixels(height)),
                 ..Variant::default()
             };
             entries.push(Entry { file: basename(line).to_owned(), variant });
@@ -71,7 +81,7 @@ fn master(body: &str) -> Vec<Entry> {
 #[derive(Default)]
 struct Media {
     target: f64,
-    version: i64,
+    version: u64,
     segments: Vec<Segment>,
 }
 
@@ -83,15 +93,15 @@ fn media(body: &str, disk: Disk<'_>) -> Result<Media> {
         if let Some(value) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
             media.target = float(value);
         } else if let Some(value) = line.strip_prefix("#EXT-X-VERSION:") {
-            media.version = integer(value);
+            media.version = count(value);
         } else if line.starts_with("#EXT-X-MAP:") {
             if let Some(uri) = attribute(line, "URI") {
-                media.segments.push(disk.segment(uri, 0.0, true, 0)?);
+                media.segments.push(disk.init(uri)?);
             }
         } else if let Some(value) = line.strip_prefix("#EXTINF:") {
             duration = float(value);
         } else if !line.is_empty() && !line.starts_with('#') {
-            media.segments.push(disk.segment(line, std::mem::take(&mut duration), false, number)?);
+            media.segments.push(disk.media(line, std::mem::take(&mut duration), number)?);
             number += 1;
         }
     }
@@ -115,14 +125,16 @@ pub(crate) fn read(path: &Path, disk: Disk<'_>) -> Result<Read> {
         let media = media(&load(&playlist)?, disk)?;
         target = f64::max(target, media.target);
         version = version.max(media.version);
-        (variant.target, variant.segments) = (media.target, media.segments);
+        variant.target = Some(media.target).filter(|&target| target > 0.0);
+        variant.segments = media.segments;
         variants.push(variant);
     }
     Ok(Read { variants, metadata: Metadata::Hls { target, version } })
 }
 
 fn load(path: &Path) -> Result<String> {
-    std::fs::read_to_string(path).map_err(|_| Error::runtime(format!("Unable to read playlist \"{}\"", path.display())))
+    std::fs::read_to_string(path)
+        .map_err(|error| Error::runtime(format!("Unable to read playlist \"{}\": {error}", path.display())))
 }
 
 #[cfg(test)]
@@ -163,13 +175,14 @@ mod tests {
     fn a_whole_package_is_read_from_its_master() {
         let dir = package(&["init.mp4", "v0.m4s", "v1.m4s", "a0.ts"]);
         let shipped = Ledger::new();
-        let read = read(&dir.path().join("master.m3u8"), Disk { dir: dir.path(), shipped: &shipped }).unwrap();
+        let read =
+            read(&dir.path().join("master.m3u8"), Disk { dir: dir.path(), shipped: &shipped, prefix: "" }).unwrap();
 
         assert_eq!(read.metadata, Metadata::Hls { target: 7.0, version: 7 });
         let [audio, video] = &read.variants[..] else { panic!("two variants") };
         assert_eq!((audio.id.as_str(), audio.medium, audio.language.as_deref()), ("0", Medium::Audio, Some("eng")));
-        assert_eq!((video.id.as_str(), video.medium, video.bandwidth), ("1", Medium::Video, 1_028_000));
-        assert_eq!((video.width, video.height, video.target), (Some(640), Some(360), 6.0));
+        assert_eq!((video.id.as_str(), video.medium, video.bandwidth), ("1", Medium::Video, Some(1_028_000)));
+        assert_eq!((video.width, video.height, video.target), (Some(640), Some(360), Some(6.0)));
         assert_eq!(video.codecs.as_deref(), Some("avc1.64001e,mp4a.40.2"));
 
         let segments: Vec<_> =
@@ -181,15 +194,33 @@ mod tests {
     }
 
     #[test]
+    fn a_prefix_need_not_be_a_path() {
+        let dir = package(&["a0.ts"]);
+        let shipped = Ledger::new();
+        let disk = Disk { dir: dir.path(), shipped: &shipped, prefix: "https://cdn/get?f=v/film-" };
+        let read = media("#EXTINF:6.5,\nhttps://cdn/get?f=v/film-a0.ts\n", disk).unwrap();
+        assert_eq!(read.segments[0].file, "a0.ts");
+    }
+
+    #[test]
+    fn sound_only_is_one_variant_a_playlist() {
+        let body = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",LANGUAGE=\"eng\",URI=\"s.m3u8\"\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\",AUDIO=\"a\"\ns.m3u8\n";
+        let [entry] = &master(body)[..] else { panic!("one variant") };
+        assert_eq!((entry.variant.medium, entry.variant.bandwidth), (Medium::Audio, Some(64000)));
+        assert_eq!(entry.variant.codecs.as_deref(), Some("mp4a.40.2"));
+    }
+
+    #[test]
     fn a_segment_neither_on_disk_nor_shipped_is_missing() {
         let dir = package(&["init.mp4", "v0.m4s", "a0.ts"]);
         let master = dir.path().join("master.m3u8");
         let nothing = Ledger::new();
-        let error = read(&master, Disk { dir: dir.path(), shipped: &nothing }).unwrap_err();
+        let error = read(&master, Disk { dir: dir.path(), shipped: &nothing, prefix: "" }).unwrap_err();
         assert_eq!(error.to_string(), "Segment \"v1.m4s\" is missing from the package");
 
         let shipped = Ledger::from([("v1.m4s".to_owned(), 99)]);
-        let read = read(&master, Disk { dir: dir.path(), shipped: &shipped }).unwrap();
+        let read = read(&master, Disk { dir: dir.path(), shipped: &shipped, prefix: "" }).unwrap();
         assert_eq!(read.variants[1].segments[2].size, 99);
     }
 
@@ -198,7 +229,7 @@ mod tests {
         let dir = package(&["init.mp4", "v0.m4s", "v1.m4s", "a0.ts"]);
         fs::remove_file(dir.path().join("stream_1.m3u8")).unwrap();
         let shipped = Ledger::new();
-        let disk = Disk { dir: dir.path(), shipped: &shipped };
+        let disk = Disk { dir: dir.path(), shipped: &shipped, prefix: "" };
         let error = read(&dir.path().join("master.m3u8"), disk).unwrap_err();
         assert_eq!(error.to_string(), "Playlist \"stream_1.m3u8\" is missing from the package");
         assert!(read(&dir.path().join("none.m3u8"), disk).is_err());

@@ -1,10 +1,11 @@
 //! What a packaging job produced.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 /// The result of packaging, described well enough that it can be served without
 /// ever reading the manifests back.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Package {
     /// One entry per HLS variant or DASH representation.
     pub variants: Vec<Variant>,
@@ -12,8 +13,8 @@ pub struct Package {
     pub manifests: Vec<Manifest>,
     /// What the entry manifest says about the package as a whole.
     pub metadata: Metadata,
-    /// Length of the source in seconds.
-    pub duration: f64,
+    /// Length of the source in seconds, when it could be measured.
+    pub duration: Option<f64>,
 }
 
 impl Package {
@@ -23,16 +24,11 @@ impl Package {
     }
 
     /// Every file produced, each named once.
-    pub fn files(&self) -> Vec<&PathBuf> {
-        let mut files = Vec::new();
+    pub fn files(&self) -> impl Iterator<Item = &Path> {
+        let mut seen = HashSet::new();
         let manifests = self.manifests.iter().map(|manifest| &manifest.path);
-        let mut seen = std::collections::HashSet::new();
-        for path in manifests.chain(self.segments().map(|segment| &segment.path)) {
-            if seen.insert(path) {
-                files.push(path);
-            }
-        }
-        files
+        let segments = self.segments().map(|segment| &segment.path);
+        manifests.chain(segments).map(PathBuf::as_path).filter(move |&path| seen.insert(path))
     }
 
     /// The variant with this id.
@@ -40,9 +36,11 @@ impl Package {
         self.variants.iter().find(|variant| variant.id == id)
     }
 
-    /// Bytes of every segment together.
+    /// Bytes of every segment together. Segments may be parts of one file, which
+    /// counts once.
     pub fn size(&self) -> u64 {
-        self.segments().map(|segment| segment.size).sum()
+        let mut seen = HashSet::new();
+        self.segments().filter(|segment| seen.insert(&segment.path)).map(|segment| segment.size).sum()
     }
 }
 
@@ -54,27 +52,21 @@ pub enum Metadata {
         /// The longest target duration of any playlist, in seconds.
         target: f64,
         /// The highest protocol version of any playlist.
-        version: i64,
+        version: u64,
     },
-    /// The attributes of a DASH manifest's root, as written.
+    /// The attributes of a DASH manifest's root, as written, where it has them.
     Dash {
         /// `profiles`.
-        profiles: String,
+        profiles: Option<String>,
         /// `type`.
-        kind: String,
+        kind: Option<String>,
         /// `mediaPresentationDuration`, an ISO 8601 duration.
-        duration: String,
+        duration: Option<String>,
         /// `maxSegmentDuration`, an ISO 8601 duration.
-        segment: String,
+        segment: Option<String>,
         /// `minBufferTime`, an ISO 8601 duration.
-        buffer: String,
+        buffer: Option<String>,
     },
-}
-
-impl Default for Metadata {
-    fn default() -> Self {
-        Self::Hls { target: 0.0, version: 0 }
-    }
 }
 
 /// What a variant carries.
@@ -99,23 +91,23 @@ pub struct Variant {
     /// RFC 6381 codec string.
     pub codecs: Option<String>,
     /// Bits per second.
-    pub bandwidth: i64,
+    pub bandwidth: Option<u64>,
     /// Frame width.
-    pub width: Option<i64>,
+    pub width: Option<u32>,
     /// Frame height.
-    pub height: Option<i64>,
+    pub height: Option<u32>,
     /// Sample aspect ratio, which DASH declares.
     pub sar: Option<String>,
     /// Samples per second, which DASH declares.
-    pub sample_rate: Option<i64>,
+    pub sample_rate: Option<u32>,
     /// Language of an audio variant.
     pub language: Option<String>,
-    /// Units per second of the DASH timeline.
-    pub timescale: i64,
-    /// Number of the first DASH segment.
-    pub start_number: i64,
+    /// Units per second of the timeline, which DASH declares.
+    pub timescale: Option<u64>,
+    /// Number of the first segment, which DASH declares.
+    pub start_number: Option<u64>,
     /// Target segment length in seconds.
-    pub target: f64,
+    pub target: Option<f64>,
     /// Its segments in playing order, the initialisation segment first.
     pub segments: Vec<Segment>,
 }
@@ -132,7 +124,7 @@ pub struct Segment {
     /// Whether it is an initialisation segment.
     pub init: bool,
     /// Its number within the variant; 0 for an initialisation segment.
-    pub number: i64,
+    pub number: u64,
     /// Bytes.
     pub size: u64,
 }
@@ -174,12 +166,13 @@ pub struct Written {
 /// How far along a running job is.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Progress {
-    /// 0 to 100, against the length of the source.
+    /// 0 to 100, against the length of the source; 0 until the end when that is not
+    /// known.
     pub percent: f64,
     /// Seconds of the source done.
     pub time: f64,
     /// Frames written.
-    pub frame: i64,
+    pub frame: u64,
     /// Frames per second.
     pub fps: f64,
     /// Speed as a multiple of real time.

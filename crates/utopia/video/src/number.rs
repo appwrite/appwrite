@@ -33,6 +33,11 @@ pub(crate) fn integer(text: &str) -> i64 {
     text.trim().parse().unwrap_or_else(|_| float(text) as i64)
 }
 
+/// The count `text` starts with, or 0.
+pub(crate) fn count(text: &str) -> u64 {
+    integer(text).try_into().unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

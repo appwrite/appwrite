@@ -4,13 +4,15 @@
 //! opens the next, so a segment is complete once a higher number exists beside
 //! it. Files are grouped by their name with the number taken out, which keeps
 //! every rung of a ladder in its own sequence. The last segment of each group, and
-//! every initialisation segment, only count once the run has ended.
+//! every initialisation segment, only count once the run has ended: a muxer creates
+//! those side by side and fills them in later.
 //!
 //! Manifests are never reported: the muxer rewrites them until the end, and the
 //! package is read back from them. Neither is anything still carrying the `.tmp`
 //! suffix a muxer writes before renaming a finished file.
 //!
-//! Only what this run writes counts. The directory is noted when the watcher is
+//! Only what this run writes counts. A job knows what its segments are called, so
+//! those of another job in the same directory are left to it. The directory is noted when the watcher is
 //! made, and a file that is still exactly as it was is neither reported nor taken
 //! as proof that anything before it is finished: a source kept beside the output
 //! must not be handed to a listener that deletes, and a longer earlier run's
@@ -27,8 +29,27 @@ use crate::Written;
 /// Bytes of every segment reported, by file name.
 pub(crate) type Ledger = HashMap<String, u64>;
 
+/// What a job calls its files, each as the start of the name.
+#[derive(Debug, Default)]
+pub(crate) struct Names {
+    pub(crate) segments: Vec<String>,
+    /// Initialisation segments.
+    pub(crate) inits: Vec<String>,
+}
+
+impl Names {
+    fn init(&self, name: &str) -> bool {
+        self.inits.iter().any(|start| name.starts_with(start))
+    }
+
+    fn own(&self, name: &str) -> bool {
+        self.init(name) || self.segments.iter().any(|start| name.starts_with(start))
+    }
+}
+
 pub(crate) struct Watcher {
     dir: PathBuf,
+    names: Names,
     ledger: Ledger,
     /// The highest number seen in each group, kept across scans because a reported
     /// file may already be gone.
@@ -39,9 +60,9 @@ pub(crate) struct Watcher {
 
 /// Enough of a file's state to tell whether it has been written since: a renamed
 /// file has another inode, and one rewritten in place another size or time.
-type Mark = (u64, u64, (i64, i64), (i64, i64));
+pub(crate) type Mark = (u64, u64, (i64, i64), (i64, i64));
 
-fn mark(path: &Path) -> Option<(Mark, u64)> {
+pub(crate) fn mark(path: &Path) -> Option<(Mark, u64)> {
     let file = fs::metadata(path).ok().filter(fs::Metadata::is_file)?;
     let mark = (file.ino(), file.size(), (file.mtime(), file.mtime_nsec()), (file.ctime(), file.ctime_nsec()));
     Some((mark, file.size()))
@@ -73,10 +94,14 @@ fn manifest(name: &str) -> bool {
 }
 
 impl Watcher {
-    pub(crate) fn new(dir: &Path) -> io::Result<Self> {
+    pub(crate) fn new(dir: &Path, names: Names) -> io::Result<Self> {
         let before =
             files(dir)?.into_iter().filter_map(|name| mark(&dir.join(&name)).map(|(mark, _)| (name, mark))).collect();
-        Ok(Self { dir: dir.to_owned(), ledger: Ledger::new(), highest: HashMap::new(), before })
+        Ok(Self { dir: dir.to_owned(), names, ledger: Ledger::new(), highest: HashMap::new(), before })
+    }
+
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// What has been finished since the last scan. Once the run has ended, `last`
@@ -84,10 +109,10 @@ impl Watcher {
     pub(crate) fn scan(&mut self, last: bool) -> io::Result<Vec<Written>> {
         let mut found = Vec::new();
         for name in files(&self.dir)? {
-            let path = self.dir.join(&name);
-            if name.starts_with('.') {
+            if self.ledger.contains_key(&name) || !self.names.own(&name) {
                 continue;
             }
+            let path = self.dir.join(&name);
             let Some((mark, size)) = mark(&path) else { continue };
             if self.before.get(&name) == Some(&mark) {
                 continue;
@@ -102,7 +127,7 @@ impl Watcher {
             }
             // A file being written still proves the one before it is done, which is
             // why it counts towards the highest number before it is skipped.
-            if finished.is_none() && !manifest(plain) && !self.ledger.contains_key(plain) {
+            if finished.is_none() && !manifest(plain) {
                 found.push((Written { file: name, path, size }, numbered));
             }
         }
@@ -110,9 +135,8 @@ impl Watcher {
         let mut written = Vec::new();
         for (segment, numbered) in found {
             let done = last
-                || numbered.is_some_and(|(group, number)| {
-                    !segment.file.to_ascii_lowercase().contains("init") && self.highest[&group] > number
-                });
+                || numbered
+                    .is_some_and(|(group, number)| !self.names.init(&segment.file) && self.highest[&group] > number);
             if done {
                 self.ledger.insert(segment.file.clone(), segment.size);
                 written.push(segment);
@@ -142,7 +166,11 @@ mod tests {
             for name in before {
                 fs::write(dir.path().join(name), "old").unwrap();
             }
-            let watcher = Watcher::new(dir.path()).unwrap();
+            let names = Names {
+                segments: ["a_", "b_", "s_", "source"].map(str::to_owned).into(),
+                inits: vec!["s_0.".to_owned(), "s_1.".to_owned()],
+            };
+            let watcher = Watcher::new(dir.path(), names).unwrap();
             Self { dir, watcher }
         }
 
@@ -181,10 +209,18 @@ mod tests {
     #[test]
     fn manifests_never_count_and_initialisation_segments_wait_for_the_end() {
         let mut bench = Bench::new(&[]);
-        bench.write(&["manifest.mpd", "media_0.m3u8", "s_init_0.m4s", "s_init_1.m4s", ".hidden"]);
-        fs::create_dir(bench.dir.path().join("dir_0.ts")).unwrap();
+        bench.write(&["manifest.mpd", "a_0.m3u8", "s_0.mp4", "s_1.mp4", ".hidden"]);
+        fs::create_dir(bench.dir.path().join("a_0.ts")).unwrap();
         assert!(bench.scan(false).is_empty());
-        assert_eq!(bench.scan(true), ["s_init_0.m4s", "s_init_1.m4s"]);
+        assert_eq!(bench.scan(true), ["s_0.mp4", "s_1.mp4"]);
+    }
+
+    #[test]
+    fn another_jobs_segments_are_left_to_it() {
+        let mut bench = Bench::new(&[]);
+        bench.write(&["other_0.ts", "other_1.ts", "a_0.ts", "a_1.ts"]);
+        assert_eq!(bench.scan(false), ["a_0.ts"]);
+        assert_eq!(bench.scan(true), ["a_1.ts"]);
     }
 
     #[test]
