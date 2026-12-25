@@ -25,5 +25,5 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(200, "attributeIp")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.updateIpColumn" },
-    serve: Php,
+    serve: Ready(action),
 );

@@ -1,0 +1,2 @@
+<!-- Elements that leave the drawing in HTML -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><p><img src="x" onerror="alert(1)"/></p><font color="red"><img src="x" onerror="alert(1)"/></font><br/><img src="x" onerror="alert(1)"/></svg>
