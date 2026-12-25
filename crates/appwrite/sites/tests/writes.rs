@@ -49,6 +49,11 @@ impl Hooks for Rules {
     fn listeners(&self) -> Vec<Box<dyn Listener>> {
         vec![Box::new(self.clone())]
     }
+
+    /// An edition's list, unlike CE's.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        vec![format!("read(\"team:{team}/{project}-auditor\")")]
+    }
 }
 
 struct Stack {
@@ -278,10 +283,7 @@ async fn a_variable_is_created_updated_and_deleted() {
     assert_eq!(stored.string_or_empty("value"), "abc");
     assert_eq!(stored.string_or_empty("resourceInternalId"), stack.seeded.st1);
     assert_eq!(stored.string_or_empty("search"), "new st1 API_KEY site");
-    assert_eq!(
-        stored.permissions().unwrap()[..2],
-        ["read(\"team:t1/owner\")".to_owned(), "read(\"team:t1/developer\")".to_owned()]
-    );
+    assert_eq!(stored.permissions().unwrap(), ["read(\"team:t1/p1-auditor\")"]);
     assert_eq!(stack.stored("sites", "st1").await.boolean("live"), Some(false));
     assert_eq!(stack.send("POST", "/v1/sites/st1/variables", body).await.refusal(), (409, "variable_already_exists"));
 
@@ -876,7 +878,7 @@ async fn a_site_is_created_from_a_repository() {
     ] {
         assert_eq!(link.string_or_empty(field), value, "{field}");
     }
-    assert_eq!(link.permissions().unwrap()[0], "read(\"team:t1/owner\")");
+    assert_eq!(link.permissions().unwrap(), ["read(\"team:t1/p1-auditor\")"]);
     let [(request, hook)] = &stack.asked()[..] else { panic!("{:?}", stack.asked()) };
     assert_eq!(request, "POST /api/v1/repos/acme/web/hooks");
     assert!(hook["config"]["url"].as_str().unwrap().ends_with("://localhost/v1/vcs/gitea/events"), "{hook}");
