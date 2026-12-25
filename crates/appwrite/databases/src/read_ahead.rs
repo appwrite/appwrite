@@ -14,14 +14,7 @@ use appwrite_core::platform::{BoxFuture, ReadAhead};
 /// them for a database there.
 pub(crate) fn read_ahead<'a>(ahead: &'a ReadAhead<'a>) -> BoxFuture<'a, ()> {
     Box::pin(async move {
-        let Some(database_id) = ahead.param("databaseId") else { return };
-        let db = ahead.db;
-        db.read_ahead_document("databases", database_id).await;
-        let Some(database) = ahead.sequence("databases", database_id) else { return };
-        let Some(collection_id) = ahead.param("collectionId").or_else(|| ahead.param("tableId")) else { return };
-        let catalog = format!("database_{database}");
-        db.read_ahead_document(&catalog, collection_id).await;
-        let Some(collection) = ahead.sequence(&catalog, collection_id) else { return };
+        let Some((catalog, collection)) = catalog(ahead).await else { return };
         let table = format!("{catalog}_collection_{collection}");
         let Ok(Some(databases_db)) = ahead.state.databases.tenant("", ahead.project, ahead.authorization.clone())
         else {
@@ -40,4 +33,23 @@ pub(crate) fn read_ahead<'a>(ahead: &'a ReadAhead<'a>) -> BoxFuture<'a, ()> {
             }
         }
     })
+}
+
+/// [`read_ahead`] of the products whose documents live on databases of their own: the project's
+/// part, the database and the collection.
+pub(crate) fn product<'a>(ahead: &'a ReadAhead<'a>) -> BoxFuture<'a, ()> {
+    Box::pin(async move {
+        catalog(ahead).await;
+    })
+}
+
+/// Load the database and the collection; the collection's catalog and sequence, when remembered.
+async fn catalog(ahead: &ReadAhead<'_>) -> Option<(String, String)> {
+    let database_id = ahead.param("databaseId")?;
+    ahead.db.read_ahead_document("databases", database_id).await;
+    let catalog = format!("database_{}", ahead.sequence("databases", database_id)?);
+    let collection_id = ahead.param("collectionId").or_else(|| ahead.param("tableId"))?;
+    ahead.db.read_ahead_document(&catalog, collection_id).await;
+    let collection = ahead.sequence(&catalog, collection_id)?;
+    Some((catalog, collection.to_string()))
 }

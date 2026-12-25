@@ -60,6 +60,22 @@ pub struct DatabaseDsn {
     pub database: String,
 }
 
+/// The databases of a product that keeps its collections apart from the projects' own.
+#[derive(Debug, Clone)]
+pub struct ProductDatabases {
+    /// `documentsdb` or `vectorsdb`: the database type, and the prefix of its pools' names.
+    pub name: &'static str,
+    pub databases: Vec<DatabaseDsn>,
+    /// The pools whose tables projects share.
+    pub shared_tables: Vec<String>,
+    /// The pools of every region, by names that carry it.
+    pub keys: Vec<String>,
+    /// The pool every new database goes to, where it is among those to choose from.
+    pub preferred: String,
+    /// The scheme of a new database's DSN.
+    pub scheme: String,
+}
+
 /// Redis connection settings.
 #[derive(Debug, Clone)]
 pub struct RedisDsn {
@@ -296,6 +312,7 @@ pub struct Config {
     pub response_format: Option<String>,
     pub databases: Vec<DatabaseDsn>,
     pub shared_tables: Vec<String>,
+    pub product_databases: Vec<ProductDatabases>,
     pub redis: RedisServers,
     /// `_APP_DATABASE_PLATFORM_NAMESPACE`: the platform database's table
     /// prefix (`_console`; Cloud's is `console15x`).
@@ -486,6 +503,7 @@ fn executions_dsn() -> String {
 fn default_port(scheme: &str) -> u16 {
     match scheme {
         "mariadb" | "mysql" => 3306,
+        "mongodb" => 27017,
         _ => 5432,
     }
 }
@@ -518,6 +536,37 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     let mut databases = vec![main];
     databases.extend(named_databases(connections.unwrap_or("")));
     databases
+}
+
+/// A product's databases as `app/init/registers.php` reads them: the named ones, else the one of
+/// its own `_APP_DB_*` settings, whose credentials and schema default to the main database's.
+fn product(name: &'static str, suffix: &str, engine: &str) -> ProductDatabases {
+    let own = |setting: &str, default: &str| env_or(&format!("_APP_DB_{setting}_{suffix}"), default).into_owned();
+    let shared = |setting: &str| match own(setting, "") {
+        value if value.is_empty() || value == "0" => env_or(&format!("_APP_DB_{setting}"), "").into_owned(),
+        value => value,
+    };
+    let databases = match env(&format!("_APP_CONNECTIONS_DATABASE_{suffix}")) {
+        Some(connections) => named_databases(&connections),
+        None => vec![DatabaseDsn {
+            name: "db_main".to_owned(),
+            scheme: own("ADAPTER", engine),
+            host: own("HOST", engine),
+            port: env_int(&format!("_APP_DB_PORT_{suffix}"), default_port(engine).into()) as u16,
+            user: shared("USER"),
+            password: shared("PASS"),
+            database: shared("SCHEMA"),
+        }],
+    };
+    let setting = |name: &str| env(&format!("_APP_DATABASE_{suffix}_{name}"));
+    ProductDatabases {
+        name,
+        databases,
+        shared_tables: list(setting("SHARED_TABLES")),
+        keys: list(setting("KEYS")),
+        preferred: setting("OVERRIDE").unwrap_or_default().to_string(),
+        scheme: own("HOST", engine),
+    }
 }
 
 /// The first DSN supplies Console. It doubles as the project pool only on
@@ -611,6 +660,10 @@ impl Config {
             response_format: env("_APP_SYSTEM_RESPONSE_FORMAT"),
             databases,
             shared_tables: list(env("_APP_DATABASE_SHARED_TABLES")),
+            product_databases: vec![
+                product("documentsdb", "DOCUMENTSDB", "mongodb"),
+                product("vectorsdb", "VECTORSDB", "postgresql"),
+            ],
             redis: RedisServers::new(
                 RedisDsn {
                     source: "_APP_REDIS_HOST".to_owned(),
@@ -1037,14 +1090,19 @@ mod tests {
     fn the_primary_database_stays_first_for_the_console() {
         let all = databases(
             main_dsn(),
-            Some("db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite"),
+            Some(
+                "db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite,db_fra1_03=mongodb://u:p@shard-3/appwrite",
+            ),
         );
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02"]);
-        assert_eq!(database_health_pools(&all), ["console", "database_db_fra1_01", "database_db_fra1_02"]);
+        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02", "db_fra1_03"]);
+        assert_eq!(
+            database_health_pools(&all),
+            ["console", "database_db_fra1_01", "database_db_fra1_02", "database_db_fra1_03"]
+        );
         assert_eq!(all[0].host, "primary");
         assert_eq!((all[1].host.as_str(), all[1].port, all[1].scheme.as_str()), ("shard-1", 3307, "mysql"));
-        assert_eq!(all[2].port, 3306, "the scheme's default port");
+        assert_eq!((all[2].port, all[3].port), (3306, 27017), "the scheme's default port");
     }
 
     #[test]

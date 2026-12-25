@@ -36,7 +36,6 @@ use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
-use PHPUnit\Framework\Attributes\Group;
 use Swoole\Coroutine;
 use Swoole\Coroutine\Channel;
 use Swoole\Coroutine\WaitGroup;
@@ -1925,7 +1924,6 @@ final class AlertsCustomServerTest extends Scope
         $this->assertNotSame($evaluated, $this->waitForEvaluation($monitorId, $monitor['evaluatedAt']));
     }
 
-    #[Group('documentsdb')]
     public function testDocumentsDBReadsReachTheirDatabaseMonitor(): void
     {
         // DocumentsDB reports reads as documentsdb.databases.operations.reads, so
@@ -1987,7 +1985,6 @@ final class AlertsCustomServerTest extends Scope
      * that dimension, and must then miss: the test cannot pass on a meter that
      * filters where the writer does not record.
      */
-    #[Group('documentsdb')]
     public function testEveryMetricReadsWhatItsWriterRecords(): void
     {
         if (System::getEnv('_APP_USAGE_STATS', 'enabled') === 'disabled') {

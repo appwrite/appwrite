@@ -17,7 +17,7 @@ use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
-use crate::database::{Connections, Databases};
+use crate::database::{Connections, Databases, Product};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
@@ -219,6 +219,25 @@ impl State {
             pools.insert(format!("database_{}", dsn.name), connections);
         }
         let console = console.ok_or("no database configured")?;
+        let mut products = HashMap::new();
+        for product in &config.product_databases {
+            for dsn in &product.databases {
+                let name = format!("{}_{}", product.name, dsn.name);
+                let engine = backend_of(&dsn.scheme).ok_or_else(|| {
+                    format!("database '{name}' uses '{}', which the Rust API does not support", dsn.scheme)
+                })?;
+                products.insert(
+                    name.clone(),
+                    Product {
+                        connections: lazy(dsn, &name, engine, config.db_pool_size, &*telemetry)?,
+                        schema: (engine == Backend::Mongo && !dsn.database.is_empty()).then(|| dsn.database.clone()),
+                        shared_tables: product.shared_tables.contains(&name),
+                        schemaless: product.name == "documentsdb",
+                        warm: Default::default(),
+                    },
+                );
+            }
+        }
         pools.insert("console".to_owned(), console);
 
         let mut dedicated = None;
@@ -244,6 +263,7 @@ impl State {
         if let Some(dedicated) = dedicated {
             let _ = state.databases.dedicated_cache.set(dedicated);
         }
+        let _ = state.databases.products.set(products);
         let mut state = state.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
@@ -710,10 +730,8 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
 /// database, waiting up to 10 seconds for a connection (`_APP_CONNECTIONS_TIMEOUT`'s default)
-/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). Waits up to 30 seconds for the server, answers ahead what every
-/// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
-/// ([`fill`]) before the server listens.
-async fn connect(
+/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). It opens no connection yet.
+fn lazy(
     dsn: &DatabaseDsn,
     name: &str,
     backend: Backend,
@@ -742,6 +760,19 @@ async fn connect(
         telemetry,
     )?;
     pool.fail_fast();
+    Ok(Connections { pool })
+}
+
+/// [`lazy`], open before the server listens. Waits up to 30 seconds for the server, answers ahead
+/// what every connection answers alike ([`Pool::warm`]), then opens the rest of the pool ([`fill`]).
+async fn connect(
+    dsn: &DatabaseDsn,
+    name: &str,
+    backend: Backend,
+    size: usize,
+    telemetry: &dyn Telemetry,
+) -> Result<Connections, BootError> {
+    let Connections { pool } = lazy(dsn, name, backend, size, telemetry)?;
     let mut attempt = 0;
     loop {
         match Pool::new(pool.clone()).warm().await {

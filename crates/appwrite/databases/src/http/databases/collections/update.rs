@@ -46,6 +46,7 @@ pub const ROUTE: Route = appwrite_core::route!(
 pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let Params { database_id, collection_id, name, permissions, document_security, enabled, purge, description } =
         params;
-    let changes = Changes { name, permissions, security: document_security, enabled, description, purge };
+    let changes =
+        Changes { name, permissions, security: document_security, enabled, description, dimension: None, purge };
     schema::collections::update(context, Api::Collections, &database_id, &collection_id, changes).await
 }
