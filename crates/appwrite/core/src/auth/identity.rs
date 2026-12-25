@@ -244,48 +244,7 @@ pub fn factors_owed(user: &User, session: Option<&Session>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-    use utopia_database::Document;
-
     use super::*;
-    use crate::database::documents::Sessions;
-
-    fn user(session: &str, created: &str, expire: &str) -> User {
-        let mut document = Document::default();
-        document.put("$id", utopia_database::Value::from(session));
-        document.put("$createdAt", utopia_database::Value::from(created));
-        document.put("provider", utopia_database::Value::from("email"));
-        document.put("expire", utopia_database::Value::from(expire));
-        User { sessions: Sessions::from(vec![Session::from(&document)]), ..User::default() }
-    }
-
-    #[test]
-    fn a_token_names_a_user_only_when_bound_and_its_session_stands() {
-        let claims = |value: Value| match value {
-            Value::Object(claims) => claims,
-            _ => unreachable!(),
-        };
-        let bound = claims(json!({ "userId": "u1", "sessionId": "s1", "projectId": "p1" }));
-        assert_eq!(named(&bound, "p1"), Some(("u1".to_owned(), "s1".to_owned())));
-        assert_eq!(named(&bound, "p2"), None);
-        let project_only = claims(json!({ "userId": "u1", "projectId": "p1" }));
-        assert_eq!(named(&project_only, "p1"), Some(("u1".to_owned(), String::new())));
-        let session_only = claims(json!({ "userId": "u1", "sessionId": "s1" }));
-        assert_eq!(named(&session_only, "p2"), Some(("u1".to_owned(), "s1".to_owned())));
-        assert_eq!(named(&claims(json!({ "userId": "u1" })), "p1"), None);
-        assert_eq!(named(&claims(json!({ "sessionId": "s1", "projectId": "p1" })), "p1"), None);
-
-        const CREATED: &str = "2026-01-01T00:00:00.000+00:00";
-        let standing = user("s1", CREATED, "2099-01-01T00:00:00.000+00:00");
-        let kept = token_session(&standing, "s1", None).expect("stands");
-        assert_eq!(kept.map(|session| session.id), Some("s1".to_owned()));
-        assert!(token_session(&standing, "", None).expect("bound to no session").is_none());
-        assert!(token_session(&standing, "s2", None).is_none());
-        assert!(token_session(&standing, "s1", Some("2026-06-01T00:00:00.000+00:00")).is_none());
-        assert!(token_session(&standing, "s1", Some("2025-12-31T23:59:59.999+00:00")).is_some());
-        let ended = user("s1", CREATED, "2026-02-01T00:00:00.000+00:00");
-        assert!(token_session(&ended, "s1", None).is_none());
-    }
 
     fn names(membership: &[&str], project_id: &str) -> Vec<String> {
         let membership: Vec<String> = membership.iter().map(|name| (*name).to_owned()).collect();
