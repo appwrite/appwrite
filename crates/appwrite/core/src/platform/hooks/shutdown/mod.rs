@@ -106,6 +106,8 @@ pub(in crate::platform) struct Job {
     /// A key or a privileged caller: exempt from the limits that do not
     /// count for everyone.
     abuse_trusted: bool,
+    /// The abuse limits' multiplier: 100 on a project with increased limits.
+    abuse_multiplier: i64,
     /// The response cache entry to write (`cache` routes).
     cache: Option<cache_write::Entry>,
     /// A function changed: its events cache is purged.
@@ -217,6 +219,8 @@ pub(in crate::platform) fn prepare(
         .collect();
     let privileged = context.is_privileged();
     let abuse_trusted = context.is_key() || privileged;
+    let abuse_multiplier =
+        if context.state.config.abuse_increased_projects.contains(&context.project.id) { 100 } else { 1 };
     Job {
         state: context.state.clone(),
         scope: context.scope(),
@@ -251,6 +255,7 @@ pub(in crate::platform) fn prepare(
         cache,
         session_user,
         abuse_trusted,
+        abuse_multiplier,
         abuse_params: context.abuse_params,
         deletes: context.events.deletes,
         queued: context.events.queued,
@@ -341,7 +346,7 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 }
 
 impl Job {
-    /// Runs onboarding, the cache write and a batch the answer waits for, then the rest in a background
+    /// Runs onboarding, the cache write, the success limits' hits and a batch the answer waits for, then the rest in a background
     /// task a stopping process waits for ([`crate::jobs`]); `response_size`
     /// is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
@@ -356,6 +361,14 @@ impl Job {
             // shutdown writes it in the request: a purge that follows the response
             // (an overwrite's) must not be undone by a write still pending.
             self.cache_write().await;
+            abuse_reset::abuse_count(
+                &self.state,
+                *self.route.labels(),
+                self.abuse_trusted,
+                self.abuse_multiplier,
+                &self.abuse_params,
+            )
+            .await;
         }
         if let Some(transaction) = self.batch_transaction.take() {
             self.batch_first(transaction).await;
