@@ -26,7 +26,7 @@ use async_nats::jetstream::context::{
     GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError, RequestErrorKind,
 };
 use async_nats::jetstream::{Context, ErrorCode};
-use redis::aio::ConnectionManager;
+use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use serde_json::Value;
 use utopia_dsn::Dsn;
 
@@ -47,6 +47,9 @@ const RETRY_BUDGET: Duration = Duration::from_secs(10);
 /// `ConnectionOptions::$requestTimeout`: how long one JetStream API request or acknowledgement may
 /// take. The client's own default for an API request is the whole [`RETRY_BUDGET`].
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// The default `_APP_REDIS_TIMEOUT` of the PHP publishers: how long a connect or a push may take. A push
+/// that times out may still be stored, so the client's own 500 ms would store a message twice.
+const REDIS_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Publishes to one queue connection: a `nats://` or `redis://` DSN, as the PHP producers'
 /// `publisher_<name>` pools take it.
@@ -93,7 +96,10 @@ impl Publisher {
             }
             "redis" => {
                 let client = redis::Client::open(dsn)?;
-                Ok(Self::new(Broker::Redis(client.get_connection_manager().await?)))
+                let config = ConnectionManagerConfig::new()
+                    .set_connection_timeout(Some(REDIS_TIMEOUT))
+                    .set_response_timeout(Some(REDIS_TIMEOUT));
+                Ok(Self::new(Broker::Redis(client.get_connection_manager_with_config(config).await?)))
             }
             scheme => Err(Error::Dsn(format!("expected the nats or redis scheme, got {scheme}"))),
         }

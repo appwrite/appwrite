@@ -337,23 +337,9 @@ Http::init()
             // Base scopes for admin users to allow listing teams and projects.
             // Useful for those who have project-specific roles but don't have team-wide role.
             $scopes = ['teams.read', 'projects.read'];
-            foreach ($adminRoles as $adminRole) {
-                $isTeamWideRole = ! str_starts_with($adminRole, 'project-');
-                // Role names carry no '-', so everything before the last '-' must be exactly
-                // 'project-{projectId}': a prefix match would leak a grant on project 'app2' to project 'app'.
-                $isProjectSpecificRole = $projectId !== 'console'
-                    && ! $isTeamWideRole
-                    && \substr($adminRole, 0, (int) \strrpos($adminRole, '-')) === 'project-' . $projectId;
-
-                if ($isTeamWideRole || $isProjectSpecificRole) {
-                    $role = match (str_starts_with($adminRole, 'project-')) {
-                        true => substr($adminRole, strrpos($adminRole, '-') + 1),
-                        false => $adminRole,
-                    };
-                    $roleScopes = $roles[$role]['scopes'] ?? [];
-                    $scopes = \array_merge($scopes, $roleScopes);
-                    $authorization->addRole($role);
-                }
+            foreach (User::getOrganizationRoles($adminRoles, $projectId, $roles) as $role) {
+                $scopes = \array_merge($scopes, $roles[$role]['scopes']);
+                $authorization->addRole($role);
             }
 
             /**
@@ -669,9 +655,10 @@ Http::init()
             $shouldCheckAbuse = $abuseEnabled && $limit->counts($trusted);
 
             try {
-                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, &$closestLimit): bool {
-                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds.
-                    $result = $shouldCheckAbuse ? $timeLimit->check() : $timeLimit->peek();
+                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, $limit, &$closestLimit): bool {
+                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds. A
+                    // success limit is only read here, and takes its hit once the request succeeded.
+                    $result = $shouldCheckAbuse && ! $limit->successes ? $timeLimit->check() : $timeLimit->peek();
                     if ($result->limit && ($result->remaining < $closestLimit || is_null($closestLimit))) {
                         $closestLimit = $result->remaining;
                         $response->addHeader('X-RateLimit-Limit', (string) $result->limit)
@@ -1043,7 +1030,8 @@ Http::shutdown()
     ->inject('params')
     ->action(function (Route $route, Request $request, Document $project, User $user, callable $timelimit, Authorization $authorization, array $pathParams) {
         // Shutdown hooks run only when the request did not throw, so it is not a failure: give back the hits its
-        // failure limits reserved on arrival. A request that failed never gets here and keeps them.
+        // failure limits reserved on arrival, and count it against its success limits. A request that failed never
+        // gets here: it keeps its failure hits and costs its success limits nothing.
         if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'disabled') {
             return;
         }
@@ -1054,7 +1042,9 @@ Http::shutdown()
         // Only the limits init counted for this caller reserved anything, so only those have a hit to give back.
         /** @var list<Limit> $limits */
         $limits = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->failures && $limit->counts($trusted));
-        if ($limits === []) {
+        /** @var list<Limit> $successes */
+        $successes = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->successes && $limit->counts($trusted));
+        if ($limits === [] && $successes === []) {
             return;
         }
 
@@ -1067,6 +1057,17 @@ Http::shutdown()
                 $timelimit($limit->key($values), $limit->limit, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->release());
             } catch (\Throwable $th) {
                 // The response is already decided; a limiter outage must not turn it into a 500.
+                \error_log((string) $th);
+            }
+        }
+
+        // The request succeeded, so its success limits take their hit now.
+        $increasedLimitProjects = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS', ''))));
+        $multiplier = \in_array($project->getId(), $increasedLimitProjects, true) ? 100 : 1;
+        foreach ($successes as $limit) {
+            try {
+                $timelimit($limit->key($values), $limit->limit * $multiplier, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->check());
+            } catch (\Throwable $th) {
                 \error_log((string) $th);
             }
         }
@@ -1215,7 +1216,7 @@ Http::shutdown()
         // expiry counted from the last write doesn't take out everything copied on the same day.
         $rewrite = $stale && ($fallback === null || \crc32($key) % 15 === \intdiv(\time(), 86400) % 15);
         $missed = \in_array('miss', $response->getHeaders()['x-appwrite-cache'] ?? [], true);
-        if ($rewrite || $missed || $signature !== $cacheLog->getAttribute('signature')) {
+        if ($rewrite || $missed || !\hash_equals((string) $cacheLog->getAttribute('signature', ''), $signature)) {
             $cache->save($key, $data['payload']);
         }
     });

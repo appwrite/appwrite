@@ -288,12 +288,13 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             // come after every `api` hook.
             console_forbidden::console_forbidden(&context)?;
             console_forbidden::videos_forbidden(&context)?;
+            console_forbidden::project_context(&context)?;
             // A hook sent the response (`$response->isSent()`): no action
             // (`finalize` sends it).
             if context.sent.is_some() {
                 return Ok(Response::new());
             }
-            let super::Serve::Rust(action) = context.route.action() else {
+            let (super::Serve::Rust(action) | super::Serve::Ready(action)) = context.route.action() else {
                 return Err(crate::Error::internal("PHP route in Rust router"));
             };
             action(&mut context).await

@@ -69,7 +69,7 @@ async fn action(context: &mut Context) -> Result<Response> {
         "" => "jpg",
         output => output,
     };
-    let Some(&(_, format, mime)) = appwrite_storage::OUTPUTS.iter().find(|(name, ..)| *name == output) else {
+    let Some(&(_, format)) = appwrite_storage::OUTPUTS.iter().find(|(name, ..)| *name == output) else {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Unsupported output format"));
     };
     let device = crate::device(context)?;
@@ -102,7 +102,7 @@ async fn action(context: &mut Context) -> Result<Response> {
     if !shadow {
         response.add_header("X-Appwrite-Cache", "miss");
     }
-    response.set_content_type(mime, "");
+    response.set_content_type(format.mime_type(), "");
     response
         .add_header("Cache-Control", format!("private, max-age={MAX_AGE}"))
         .add_header("Vary", "Accept")
@@ -113,7 +113,7 @@ async fn action(context: &mut Context) -> Result<Response> {
         let resource = format!("thumbnail/{thumbnail_id}");
         let resource_type = format!("video/{video_id}");
         utopia_async::spawn(async move {
-            let write = response_cache::write(&db, &store, &key, &resource, &resource_type, mime, &image);
+            let write = response_cache::write(&db, &store, &key, &resource, &resource_type, format.mime_type(), &image);
             db.authorization().skip(write).await;
         });
     }

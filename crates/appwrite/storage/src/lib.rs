@@ -72,7 +72,6 @@ macro_rules! route {
 }
 
 mod contract;
-pub mod device;
 mod encryption;
 pub mod formats;
 mod http;
@@ -82,11 +81,11 @@ mod read_ahead;
 pub mod response_cache;
 pub mod schema;
 
-pub use device::{Credentials, Settings, UPLOADS};
+pub use appwrite_core::device::{self, Credentials, Settings, UPLOADS};
 pub use http::buckets::create::files_collection;
 pub use http::buckets::files::contents::{
     DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER, MAX_OUTPUT_CHUNK_SIZE, READ_BUFFER, disposition, peak, plain,
-    read, stage, storage_error,
+    read, stage,
 };
 pub use http::buckets::files::preview::{OUTPUTS, limits};
 pub use http::buckets::files::upload::metadata::{apply_device_metadata, md5_hex, to_device_metadata};

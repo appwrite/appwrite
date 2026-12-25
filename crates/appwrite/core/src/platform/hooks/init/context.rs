@@ -17,7 +17,7 @@ use crate::database::documents::Attributes;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::hooks::resources::resource_token::resource_token;
-use crate::platform::hooks::shutdown::cache_write;
+use crate::response_cache::{self, Store, TTL, UPDATE};
 
 /// `APP_LIMIT_AUDIT_REASON_LENGTH`.
 const REASON_LENGTH: usize = 256;
@@ -41,10 +41,6 @@ fn reason_valid(value: &[u8]) -> bool {
     })
 }
 
-/// How long a cached response is served (180 days).
-const CACHE_TTL: i64 = 60 * 60 * 24 * 180;
-/// `APP_CACHE_UPDATE`: a hit refreshes the cache entry this often.
-const CACHE_UPDATE: i64 = 24 * 60 * 60;
 /// `APP_PROJECT_ACCESS`: a file's `transformedAt` is refreshed this often.
 const PROJECT_ACCESS: i64 = 24 * 60 * 60;
 /// The image preview route, whose cache the plan's image transformations
@@ -91,38 +87,29 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
 
     // `auto` params resolved from the Accept header: the response varies by Accept.
     let negotiated = context.negotiated_params();
-    let key = cache_write::identifier(
+    let key = response_cache::identifier(
         context.request.uri(),
-        &cache_write::keyed(context.request.params(), &negotiated),
+        &response_cache::keyed(context.request.params(), &negotiated),
         context.route.labels().cache_params,
         context.request.header_or_empty("x-appwrite-project"),
     );
     let db = context.db()?;
     let authorization = db.authorization();
     let log = authorization.skip(db.get_document("cache", &key, Vec::new(), false)).await?;
-    let root = context.state.config.storage_cache.join(format!("app-{}", context.project.id));
-    let cache = utopia_cache::Cache::new(utopia_cache::Filesystem::new(root));
-    let data = cache
-        .load(&key, CACHE_TTL, "")
-        .await
-        .map_err(|e| Error::with_message(ErrorType::GeneralUnknown, e.to_string()))?;
-    // `!empty($data)`.
-    let data = match data {
-        Some(php_std::Value::Str(s)) if !s.as_bytes().is_empty() && s.as_bytes() != b"0" => Some(s.as_bytes().to_vec()),
-        _ => None,
-    };
+    let store = Store::of(&context.state.config.storage_cache, &context.project.id, &key)?;
+    let data = if log.is_empty() { None } else { store.load(&key).await };
     let miss = |context: &mut Context| {
         context.response_headers.push(("cache-control", "no-cache, no-store, must-revalidate".to_owned()));
         context.response_headers.push(("pragma", "no-cache".to_owned()));
         context.response_headers.push(("expires", "0".to_owned()));
         context.response_headers.push(("x-appwrite-cache", "miss".to_owned()));
     };
-    let (Some(data), false) = (data, log.is_empty()) else {
+    let Some(data) = data else {
         miss(context);
         return Ok(());
     };
 
-    let mut cache_control = format!("private, max-age={CACHE_TTL}");
+    let mut cache_control = format!("private, max-age={TTL}");
     let resource_type = log.string_or_empty("resourceType");
     let mut parts = resource_type.split('/');
     if parts.next() == Some("bucket") && (!preview || !disabled) {
@@ -161,7 +148,7 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         // entries the deletes worker has not purged yet.
         if log.created_at().unwrap_or("") < file.created_at().unwrap_or("") {
             authorization.skip(db.delete_document("cache", log.id())).await?;
-            cache.purge(&key, "").await.map_err(|e| Error::with_message(ErrorType::GeneralUnknown, e.to_string()))?;
+            store.purge(&key).await?;
             miss(context);
             return Ok(());
         }
@@ -179,18 +166,17 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         // `cacheControlForStorage`.
         if preview {
             cache_control =
-                context.state.hooks.storage_cache_control(context, &bucket, &file, CACHE_TTL, !negotiated.is_empty());
+                context.state.hooks.storage_cache_control(context, &bucket, &file, TTL, !negotiated.is_empty());
         }
     }
 
     let now = Timestamp::now();
-    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-CACHE_UPDATE)) {
+    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-UPDATE)) {
         let mut updates = Document::default();
         updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("cache", log.id(), updates)).await?;
-        // Refreshes the file's time, which the TTL reads.
-        let saved = cache.save(&key, &php_std::Value::Str(php_std::Str::from(data.clone())), "", 0).await;
-        saved.map_err(|e| Error::with_message(ErrorType::GeneralUnknown, e.to_string()))?;
+        // Refreshes the entry's time, which the TTL reads.
+        store.save(&key, &data).await;
     }
 
     let mime = log.string_or_empty("mimeType");

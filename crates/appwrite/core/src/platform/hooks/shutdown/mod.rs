@@ -27,6 +27,8 @@ mod session_limit;
 mod usage;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use bytes::Bytes;
 use http::StatusCode;
@@ -43,6 +45,7 @@ use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
 use crate::platform::{Emission, Finished, Group, Route, State};
+use crate::response_cache;
 
 /// The shutdown work of a successful `api` request, prepared from its
 /// context when the response is final, and scheduled with the response's
@@ -90,6 +93,10 @@ pub(in crate::platform) struct Job {
     bucket: Option<Box<event::BucketContext>>,
     /// The events a commit wrote, one per document.
     batch: Vec<Emission>,
+    /// The transaction whose events are published before the answer.
+    batch_transaction: Option<String>,
+    /// Whether an event or message of this job could not be sent.
+    unsent: Arc<AtomicBool>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
@@ -100,6 +107,8 @@ pub(in crate::platform) struct Job {
     /// A key or a privileged caller: exempt from the limits that do not
     /// count for everyone.
     abuse_trusted: bool,
+    /// The abuse limits' multiplier: 100 on a project with increased limits.
+    abuse_multiplier: i64,
     /// The response cache entry to write (`cache` routes).
     cache: Option<cache_write::Entry>,
     /// A function changed: its events cache is purged.
@@ -119,6 +128,9 @@ pub(in crate::platform) struct Job {
     /// (`deletes`, `queued`, and `batch`), skipping route-level events, audits, usage and hooks.
     committed_only: bool,
 }
+
+/// How long an answer waits for its batch to be published. The job goes on after it.
+const BATCH_WAIT: Duration = Duration::from_secs(10);
 
 /// The request's shutdown work, from its context and the response's status,
 /// content type and (uncompressed) body; the sent size is set when it is
@@ -174,9 +186,9 @@ pub(in crate::platform) fn prepare(
     // hit read it, and serve the old bytes for good.
     let cache = if context.route.labels().cache && action {
         let negotiated = context.negotiated_params();
-        let key = cache_write::identifier(
+        let key = response_cache::identifier(
             context.request.uri(),
-            &cache_write::keyed(context.request.params(), &negotiated),
+            &response_cache::keyed(context.request.params(), &negotiated),
             context.route.labels().cache_params,
             context.request.header_or_empty("x-appwrite-project"),
         );
@@ -208,6 +220,8 @@ pub(in crate::platform) fn prepare(
         .collect();
     let privileged = context.is_privileged();
     let abuse_trusted = context.is_key() || privileged;
+    let abuse_multiplier =
+        if context.state.config.abuse_increased_projects.contains(&context.project.id) { 100 } else { 1 };
     Job {
         state: context.state.clone(),
         scope: context.scope(),
@@ -235,11 +249,14 @@ pub(in crate::platform) fn prepare(
         database: context.events.database,
         bucket: context.events.bucket,
         batch: context.events.batch,
+        batch_transaction: context.events.batch_transaction,
+        unsent: Arc::default(),
         created_users,
         functions_changed: listened.functions,
         cache,
         session_user,
         abuse_trusted,
+        abuse_multiplier,
         abuse_params: context.abuse_params,
         deletes: context.events.deletes,
         queued: context.events.queued,
@@ -330,7 +347,7 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 }
 
 impl Job {
-    /// Runs onboarding and the cache write, then the rest in a background
+    /// Runs onboarding, the cache write, the success limits' hits and a batch the answer waits for, then the rest in a background
     /// task a stopping process waits for ([`crate::jobs`]); `response_size`
     /// is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
@@ -345,9 +362,42 @@ impl Job {
             // shutdown writes it in the request: a purge that follows the response
             // (an overwrite's) must not be undone by a write still pending.
             self.cache_write().await;
+            abuse_reset::abuse_count(
+                &self.state,
+                *self.route.labels(),
+                self.abuse_trusted,
+                self.abuse_multiplier,
+                &self.abuse_params,
+            )
+            .await;
+        }
+        if let Some(transaction) = self.batch_transaction.take() {
+            self.batch_first(transaction).await;
         }
         let jobs = self.state.jobs.clone();
         jobs.spawn(self.run());
+    }
+
+    /// Publishes the batch in a job of its own, which the answer waits for up to [`BATCH_WAIT`].
+    /// Neither a slow broker nor a failed job changes the answer: the writes are stored.
+    async fn batch_first(&mut self, transaction: String) {
+        let batch = std::mem::take(&mut self.batch);
+        if batch.is_empty() {
+            return;
+        }
+        let (mut job, rows, id) = (self.clone(), batch.len(), &self.project.id);
+        // The rest of this request's work counts on its own.
+        job.unsent = Arc::default();
+        let mut events = self.state.commit_events.start(BATCH_WAIT, id.clone(), transaction, rows);
+        let sending = self.state.jobs.spawn(async move {
+            let project = job.project.message_payload();
+            job.dispatch_batch(&project, &project, batch, |sent| events.ended(sent)).await;
+        });
+        match utopia_async::timeout(BATCH_WAIT, sending).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::error!(project = %id, rows, %error, "a commit's events could not all be sent"),
+            Err(_) => tracing::warn!(project = %id, rows, "a commit's events were still being sent when it answered"),
+        }
     }
 
     /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is
@@ -412,10 +462,17 @@ impl Job {
         for (queue, message) in &self.queued {
             self.publish(queue, message).await;
         }
-        self.dispatch_batch(project_payload, trimmed, batch).await;
+        self.dispatch_batch(project_payload, trimmed, batch, |_| {}).await;
     }
 
-    async fn dispatch_batch(&self, project_payload: &Value, trimmed: &Value, batch: Vec<Emission>) {
+    /// `ended` is told after each event whether all its messages were sent.
+    async fn dispatch_batch(
+        &self,
+        project_payload: &Value,
+        trimmed: &Value,
+        batch: Vec<Emission>,
+        mut ended: impl FnMut(bool),
+    ) {
         if batch.is_empty() {
             return;
         }
@@ -429,8 +486,12 @@ impl Job {
             let database_type = job.database.as_ref().map(|database| database.kind.as_str());
             match event::generate_database_events(&emission.event, &job.params, database_type) {
                 Ok(events) => job.trigger(&events, &emission.event, project_payload, trimmed).await,
-                Err(e) => tracing::warn!(error = %e, pattern = emission.event, "event generation failed"),
+                Err(e) => {
+                    job.unsent.store(true, Ordering::Relaxed);
+                    tracing::warn!(error = %e, pattern = emission.event, "event generation failed");
+                }
             }
+            ended(!job.unsent.swap(false, Ordering::Relaxed));
         }
     }
 
@@ -481,13 +542,14 @@ impl Job {
 
         // The batch was moved out before dispatch. Reuse one job for all document events
         // without changing the request context used by audit, usage and edition hooks.
-        self.dispatch_batch(&project_payload, &trimmed, batch).await;
+        self.dispatch_batch(&project_payload, &trimmed, batch, |_| {}).await;
 
         self.audit().await;
         self.usage().await;
     }
 
     fn publish_failure(&self, queue: &str, error: &str) {
+        self.unsent.store(true, Ordering::Relaxed);
         if self.route.name() == "createExecution" {
             let id = self.params.iter().find(|(k, _)| k == "executionId").map(|(_, v)| v.as_str());
             tracing::error!(execution_id = id, queue, "execution shutdown publish failed");

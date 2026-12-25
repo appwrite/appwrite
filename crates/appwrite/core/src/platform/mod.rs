@@ -92,6 +92,8 @@ pub enum DatabaseFailure {
     CommitUnconfirmed,
     /// The connection to the database was refused or closed.
     Unreachable,
+    /// The proxy in front of the database had no connection to it in time.
+    ConnectionTimeout,
     /// The database gave up a write over a lock another writer held and rolled its transaction
     /// back.
     Contention,
@@ -104,11 +106,25 @@ pub struct Audit {
     pub resource: &'static str,
 }
 
-/// Only Rust handlers can enter the HTTP router. Both variants describe SDK operations.
+/// Only Rust handlers can enter the HTTP router. Every variant describes SDK operations.
 #[derive(Clone, Copy)]
 pub enum Serve {
     Php,
+    /// PHP serves the route, and the Rust handler is complete: only a development process with
+    /// [`crate::config::Config::ready_routes`] serves it.
+    Ready(Action),
     Rust(Action),
+}
+
+impl Serve {
+    /// The handler of [`crate::action!`] as one PHP still serves.
+    #[doc(hidden)]
+    pub const fn ready(self) -> Self {
+        match self {
+            Serve::Rust(action) => Serve::Ready(action),
+            serve => serve,
+        }
+    }
 }
 
 /// A route and its labels (`Utopia\Platform\Action`). Declare it with [`crate::route!`].
@@ -279,6 +295,9 @@ pub struct Labels {
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
     pub resource_type: Option<&'static str>,
+    /// `services`: the other services whose switches the route respects besides its namespace's,
+    /// as team photos (`avatars`) do Teams'.
+    pub services: &'static [&'static str],
     /// `usage.resource`: the resource the route's usage counts against, as a path template
     /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
     /// edition's [`Hooks::usage_resource_path`] says so.
@@ -311,6 +330,7 @@ impl Labels {
         dry_run: false,
         log_refusals: false,
         resource_type: None,
+        services: &[],
         usage_resource: "",
         read_ahead: None,
         before_auth: None,
@@ -334,17 +354,25 @@ pub struct Limit {
     pub failures: bool,
     /// Counts for trusted callers (keys, privileged users) too.
     pub everyone: bool,
+    /// Only successful requests count: the limit is read on arrival and a
+    /// request that succeeds takes its hit after the action.
+    pub successes: bool,
 }
 
 impl Limit {
     /// `Limit::attempts($by, $limit, $seconds)`: every request counts.
     pub const fn attempts(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
-        Limit { by, limit, seconds, failures: false, everyone: false }
+        Limit { by, limit, seconds, failures: false, everyone: false, successes: false }
+    }
+
+    /// `Limit::successes($by, $limit, $seconds)`: only successful requests count.
+    pub const fn successes(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
+        Limit { by, limit, seconds, failures: false, everyone: false, successes: true }
     }
 
     /// `Limit::failures($by, $limit, $seconds)`: only failed requests count.
     pub const fn failures(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
-        Limit { by, limit, seconds, failures: true, everyone: false }
+        Limit { by, limit, seconds, failures: true, everyone: false, successes: false }
     }
 
     /// `everyone: true`: the limit counts for trusted callers too.
@@ -502,6 +530,11 @@ impl Route {
         matches!(self.action, Serve::Rust(_))
     }
 
+    /// Whether the route has a Rust handler while PHP serves it ([`Serve::Ready`]).
+    pub fn is_ready(&self) -> bool {
+        matches!(self.action, Serve::Ready(_))
+    }
+
     pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
@@ -597,6 +630,9 @@ macro_rules! route {
         )
     };
     (@handler [$params:ident] serve: Php $(,)?) => { $crate::platform::Serve::Php };
+    (@handler [$($params:ident)?] serve: Ready($action:path) $(,)?) => {
+        $crate::action!($action $(, $params)?).ready()
+    };
     (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
     (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
     // The declared params document the route; its action reads them from the raw context.
@@ -738,6 +774,13 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
+    /// and billing fields, and names an environment by the project it belongs to.
+    fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// Adds what a project of the edition can switch on and off besides CE's.
+    fn switches(&self, _switches: &mut crate::switches::Switches) {}
+
     /// The attributes an edition's `account` model renders after CE's for `user`, in order.
     /// Cloud's console account (`consoleAccount`) adds the user's payment methods, which it
     /// reads. None by default.
@@ -847,6 +890,19 @@ pub trait Hooks: Send + Sync + 'static {
     /// (default `false`). None by default.
     fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
+    }
+
+    /// The permissions of a function, a site or a variable of either, for the project's `team`
+    /// (`Permission::getPermissions()`), CE's list by default. Only these ask the hook: other
+    /// resources with the same list in CE keep it in every edition.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        crate::compute::permissions(team, project)
+    }
+
+    /// The function templates an edition offers besides CE's, in the form of
+    /// `app/config/templates/function.json`. None by default.
+    fn function_templates(&self) -> Vec<crate::compute::templates::FunctionTemplate> {
+        Vec::new()
     }
 
     /// The attributes an edition's `site` model adds after CE's, each rendered as the site
@@ -966,6 +1022,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// PHP served, one without a project, or in shadow mode.
     fn slow_answer(&self, _answer: SlowAnswer) {}
 
+    /// Runs for each request of this process once it is answered, or dropped by its client before
+    /// that, with the time its database connections were held. It runs before the answer is sent,
+    /// so it only takes note, and what tasks of the request do later is not in it. Not called for a
+    /// request PHP served or in shadow mode, but for one dropped while PHP still had it.
+    fn answered(&self, _answered: &Answered<'_>) {}
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
@@ -1042,9 +1104,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// `database_unavailable`, 503, for `Failure::isPoolExhaustion()`, and
     /// `database_outcome_unknown` once the request applied a write). `may_have_applied` is
     /// whether an earlier write or transaction of the request may be stored
-    /// ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// ([`utopia_database::adapter::pool::may_have_applied`]), and `pool` the name of the
+    /// connection pool the failure came from, where it is known.
     /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the library's exception.
-    fn database_failure(&self, _failure: DatabaseFailure, _may_have_applied: bool) -> Option<crate::ErrorType> {
+    fn database_failure(
+        &self,
+        _failure: DatabaseFailure,
+        _pool: Option<&str>,
+        _may_have_applied: bool,
+    ) -> Option<crate::ErrorType> {
         None
     }
 
@@ -1130,6 +1198,13 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// A request that ended, as [`Hooks::answered`] sees it.
+pub struct Answered<'a> {
+    /// The project's id: the one the request names, when it was dropped. Empty without a project.
+    pub project: &'a str,
+    pub pools: &'a utopia_pools::Timings,
 }
 
 /// A slow answer, as [`Hooks::slow_answer`] sees it.
@@ -1230,7 +1305,7 @@ impl Routes {
         let api = route.trim_start_matches("/v1/").split('/').next();
         let database = matches!(api, Some("databases" | "tablesdb" | "documentsdb" | "vectorsdb"));
         // The type an edition has for a database that could not take the request.
-        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, false) } else { None };
+        let kind = if database { hooks.database_failure(DatabaseFailure::PoolExhausted, None, false) } else { None };
         Some(kind.unwrap_or(crate::ErrorType::GeneralServiceUnavailable))
     }
 
@@ -1286,7 +1361,11 @@ impl Platform {
     /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
-        for route in module.rust_routes() {
+        let config = &self.state.config;
+        let ready = config.development && config.ready_routes;
+        let (served, php): (Vec<_>, Vec<_>) =
+            module.routes().into_iter().partition(|route| route.is_rust() || (ready && route.is_ready()));
+        for route in served {
             let entries = &self.state.config.routes_disabled;
             if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method(), path = route.path(), "route switched off");
@@ -1312,7 +1391,7 @@ impl Platform {
                 routes.router.set_allow_override(false);
             }
         }
-        for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
+        for route in php {
             for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                 routes.leave_to_php(route.method(), path);
             }
@@ -1376,7 +1455,11 @@ impl Platform {
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone(), self.routes.clone()))
             .layer(layers::ShutdownLayer)
-            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::TelemetryLayer::new(
+                state.http.clone(),
+                state.config.slow_request,
+                (!state.is_shadow()).then(|| state.hooks.clone()),
+            ))
             .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))

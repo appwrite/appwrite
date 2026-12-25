@@ -33,7 +33,7 @@ async fn action(context: &mut Context) -> Result<Response> {
     }
     let device = crate::device(context)?;
     let path = segment.string_or_empty("path") + &segment.string_or_empty("fileName");
-    if !device.exists(&path).await.map_err(appwrite_storage::storage_error)? {
+    if !device.exists(&path).await? {
         return Err(Error::new(missing));
     }
 

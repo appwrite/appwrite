@@ -14,7 +14,7 @@ use appwrite_core::platform::params::{Input, Parameter, ProjectUid, SdkOptions};
 use appwrite_core::platform::{ActionContext, Context, Labels, Route};
 use appwrite_core::{Error, Result, ok, params};
 
-use crate::api::{self, METRIC_READS};
+use crate::api::{self};
 use crate::http::database_fields::Field;
 use crate::metadata::{Graph, Metadata};
 use crate::transaction::{self, Read, Staged};
@@ -56,6 +56,24 @@ impl Input for TransactionId {
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         let db = context.db()?;
         let value = context.optional(name, Json::Null, &Nullable(api::uid(&db)))?;
+        Ok(value.as_str().map(str::to_owned))
+    }
+}
+
+/// A `transactionId` checked by `new UID()`, as DocumentsDB and VectorsDB take it.
+pub struct ProductTransactionId;
+
+impl Parameter for ProductTransactionId {
+    fn metadata(&self) -> Json {
+        Field::TransactionId.metadata()
+    }
+}
+
+impl Input for ProductTransactionId {
+    type Output = Option<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Json::Null, &Nullable(appwrite_core::validators::uid()))?;
         Ok(value.as_str().map(str::to_owned))
     }
 }
@@ -128,10 +146,13 @@ pub(crate) async fn read(
     transaction_id: Option<String>,
 ) -> Result<Response> {
     let db = context.db()?;
-    let database = api::database(context, &db, &database_id).await?;
+    let database = api::database(context, api, &db, &database_id).await?;
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
 
     let queries = Query::parse_queries(&queries, false)?;
+    if queries.iter().any(|query| query.method().is_join()) {
+        return Err(context.refuse(Unported::Join));
+    }
     let selects = Query::group_by_type(&queries)?.selections;
     // A read within a transaction is served here when it names no queries and the collection
     // has no relationships (PHP's transaction read neither projects nor skips relationships
@@ -143,7 +164,7 @@ pub(crate) async fn read(
         return Err(context.refuse(Unported::DedicatedDatabase));
     };
     if let Some(transaction_id) = &transaction_id {
-        let staged = match transaction::transaction(context, &db, transaction_id).await? {
+        let staged = match transaction::transaction(context, api, &db, transaction_id).await? {
             Some(transaction) => {
                 transaction::replay(&transaction::logs(&db, &transaction).await?, &parents.table, &document_id)
             }
@@ -171,7 +192,7 @@ pub(crate) async fn read(
 
         let reads = metadata.reads(&parents.table, [&document]);
         let database_sequence = parents.database_sequence();
-        context.resource_metric(METRIC_READS, reads, "database", parents.database.id(), &database_sequence);
+        context.resource_metric(api.reads_metric(), reads, "database", parents.database.id(), &database_sequence);
         context.debug_operations(reads);
         return model::render_document(context.render(), api, document);
     }
@@ -187,7 +208,7 @@ pub(crate) async fn read(
 
     let reads = metadata.reads(&parents.table, [&document]);
     let database_sequence = parents.database_sequence();
-    context.resource_metric(METRIC_READS, reads, "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.reads_metric(), reads, "database", parents.database.id(), &database_sequence);
     context.debug_operations(reads);
     model::render_document(context.render(), api, document)
 }

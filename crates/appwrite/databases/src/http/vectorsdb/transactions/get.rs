@@ -1,17 +1,18 @@
 //! `GET /v1/vectorsdb/transactions/:transactionId`:
 //! `Modules/Databases/Http/VectorsDB/Transactions/Get.php`.
 
-use utopia_http::Method;
+use utopia_http::{Method, Response};
 
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Labels, Route};
-use appwrite_core::{ok, param, params};
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok, params};
 
-use crate::LABELS;
 use crate::http::databases::transactions::GROUPS;
+use crate::http::databases::transactions::get::get;
+use crate::{Api, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("transactionId", Uid, "Transaction ID."),
+params! { Params {
+    transaction_id: param!("transactionId", Uid, "Transaction ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -21,12 +22,16 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "getTransaction",
     scopes: &["vectorsdb.documents.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "transaction/{request.transactionId}", ..LABELS },
+    labels: Labels { usage_resource: "transaction/{request.transactionId}", ..PRODUCT_LABELS },
     summary: "Get transaction",
     description: "/docs/references/vectorsdb/get-transaction.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transaction")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    get(context, Api::Vectors, &params.transaction_id).await
+}

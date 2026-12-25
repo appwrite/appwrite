@@ -6,8 +6,9 @@ rules:
       hook applies no limit. Set abuse: &[Limit::attempts(...)] in the route's
       Labels, or narrow the scope. Routes served by PHP (serve: Php) are left
       to guest-write-without-abuse-limit. Allowlisted: VCS provider webhook
-      receivers (/v1/vcs/*/events), which verify a provider signature, and
-      actions that call require_server(context), which refuses guests.
+      receivers (/v1/vcs/*/events), which verify a provider signature,
+      actions that call require_server(context), which refuses guests, and
+      the OAuth2 callback whose action only forwards to the redirect.
     languages: [rust]
     severity: WARNING
     metadata:
@@ -18,9 +19,24 @@ rules:
         - "**/crates/appwrite/**"
     patterns:
       - pattern: "const $NAME: Route = $ROUTE;"
+      # The OAuth2 form_post callback, when the action() it serves only forwards the form to the redirect.
+      - pattern-either:
+          - patterns:
+              - pattern: "const $NAME: Route = $ROUTE;"
+              - metavariable-regex:
+                  metavariable: $ROUTE
+                  regex: (?s)^(?!.*"/v1/account/sessions/oauth2/callback/.*\bserve:\s*Rust\(action\))
+          - patterns:
+              - pattern: "const $NAME: Route = $ROUTE;"
+              - pattern-not-inside: |
+                  const $NAME: Route = $ROUTE;
+                  ...
+                  async fn action(...) -> $REPLY {
+                    Ok(super::forward(context, params))
+                  }
       - metavariable-regex:
           metavariable: $ROUTE
-          regex: (?s)^[\w:]*route!.*\b(?:serve:\s*Rust\b|action:)
+          regex: (?s)^[\w:]*route!.*\b(?:serve:\s*(?:Rust|Ready)\b|action:)
       - metavariable-regex:
           metavariable: $ROUTE
           regex: (?s)^[\w:]*route!\s*[({]\s*(?:Method::)?(?:POST|PUT|PATCH|DELETE)\b

@@ -41,7 +41,7 @@ async fn action(context: &mut Context) -> Result<Response> {
 
     let device = crate::device(context)?;
     let path = caption.string_or_empty("path");
-    if path.is_empty() || !device.exists(&path).await.map_err(appwrite_storage::storage_error)? {
+    if path.is_empty() || !device.exists(&path).await? {
         return Err(Error::new(missing));
     }
     let mut response = Response::new();

@@ -4,7 +4,7 @@ mod support;
 
 use std::sync::Arc;
 
-use appwrite_core::platform::DefaultHooks;
+use appwrite_core::platform::{DefaultHooks, Module};
 use appwrite_core::unported::HEADER;
 use serde_json::json;
 use support::{document, key, remove_databases, stack, strings};
@@ -114,6 +114,107 @@ async fn cloud_database_models_are_declined_before_authentication() {
         assert_eq!(response.headers[HEADER], "databaseReplicas");
     }
     remove_databases("schema-cloud");
+}
+
+/// Every product route PHP keeps in Cloud says so by itself, so a route added later cannot
+/// forget it. The bulk writes are sent an operator, which Cloud never serves.
+#[utopia_async::test]
+async fn cloud_product_routes_carry_their_handover() {
+    let pools = support::pools("products-cloud").await;
+    let platform = support::platform_configured(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        support::fake_redis(support::Commands::default()),
+        None,
+        "cloud",
+        Arc::new(DefaultHooks),
+        |config| {
+            config.development = true;
+            config.ready_routes = true;
+        },
+    )
+    .await
+    .module(&appwrite_databases::Databases);
+    let operator = json!({"method": "increment", "attribute": "", "values": [1]});
+    let body = json!({"data": {"count": operator}, "documents": [{"$id": "a", "count": operator}]});
+    let mut declined = 0;
+    for route in appwrite_databases::Databases.routes() {
+        let (method, path) = (route.method().as_str(), route.path());
+        let Some(rest) = path.strip_prefix("/v1/documentsdb").or_else(|| path.strip_prefix("/v1/vectorsdb")) else {
+            continue;
+        };
+        let write = method != "GET" && rest.contains("/documents") && !rest.ends_with("/query");
+        let single = method == "POST" || rest.contains(":documentId");
+        let (reason, sent) = match rest {
+            "" | "/:databaseId" => (Some("databaseReplicas"), None),
+            _ if method == "GET" && rest.ends_with("/documents") && path.starts_with("/v1/documentsdb") => {
+                (Some("slowQueryLog"), None)
+            }
+            _ if write && single => (Some("writeShape"), Some(json!({"data": {"count": 1}}))),
+            _ if write => (Some("operator"), Some(body.clone())),
+            _ => (None, None),
+        };
+        let labels = route.labels();
+        assert_eq!(labels.before_auth.is_some(), reason.is_some(), "{method} {path}");
+        assert_eq!(labels.before_abuse.is_some(), rest.ends_with("/operations"), "{method} {path}");
+        let Some(reason) = reason else {
+            continue;
+        };
+        let response = support::send_json(&platform, method, &path.replace(':', ""), &[], sent.as_ref()).await;
+        assert_eq!(response.headers.get(HEADER).map(String::as_str), Some(reason), "{method} {path}");
+        declined += 1;
+    }
+    assert_eq!(declined, 27);
+    remove_databases("products-cloud");
+}
+
+#[utopia_async::test]
+async fn cloud_bulk_writes_outside_the_served_shape_are_declined_before_authentication() {
+    let pools = support::pools("bulk-cloud").await;
+    support::seed(&pools).await;
+    let platform = support::platform_configured(
+        &pools,
+        Arc::new(utopia_cache::Memory::new()),
+        support::fake_redis(support::Commands::default()),
+        None,
+        "cloud",
+        Arc::new(DefaultHooks),
+        |config| {
+            config.development = true;
+            config.ready_routes = true;
+        },
+    )
+    .await
+    .module(&appwrite_databases::Databases);
+    let operator = json!({"method": "increment", "attribute": "", "values": [1]});
+    for (path, items) in [
+        ("/v1/databases/legacy/collections/books/documents", "documents"),
+        ("/v1/tablesdb/legacy/tables/books/rows", "rows"),
+    ] {
+        let staged = format!("{path}?transactionId=staged");
+        let plain = json!({"$id": "a", "count": 1});
+        for (method, target, body, reason) in [
+            ("DELETE", path, json!({"transactionId": "staged"}), Some("transaction")),
+            ("PATCH", staged.as_str(), json!({"data": {"count": 1}}), Some("transaction")),
+            ("PATCH", path, json!({"data": {"count": operator}}), Some("operator")),
+            ("PATCH", path, json!({"data": {"count": operator.to_string()}}), Some("operator")),
+            ("PUT", path, json!({items: [plain, {"$id": "b", "count": operator}]}), Some("operator")),
+            ("PATCH", path, json!({"data": json!({"count": operator}).to_string()}), Some("writeShape")),
+            ("PUT", path, json!({items: [json!({"$id": "b", "count": operator}).to_string()]}), Some("writeShape")),
+            ("PATCH", path, json!({"data": {"count": 1}, "queries": []}), None),
+            ("PUT", path, json!({items: [plain]}), None),
+            ("PATCH", path, json!({"queries": [operator.to_string()]}), None),
+            ("PUT", path, json!({items: []}), None),
+            ("DELETE", path, json!({"queries": []}), None),
+        ] {
+            let response = support::send_json(&platform, method, target, &[], Some(&body)).await;
+            assert_eq!(response.headers.get(HEADER).map(String::as_str), reason, "{method} {target} {body}");
+            // The project has the tables service disabled: its access check answers 403.
+            let checked = matches!(response.status, 401 | 403);
+            assert!(reason.is_some() || checked, "{method} {target}: {}", response.raw);
+        }
+    }
+    remove_databases("bulk-cloud");
 }
 
 /// Recorded with PHP Response::output at a92fdd5605 and SQLite::getAttributeWidth

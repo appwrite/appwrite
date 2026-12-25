@@ -60,7 +60,7 @@ pub mod status {
 
 /// `deviceForVideos`.
 fn device(context: &Context) -> Result<Arc<dyn Device>> {
-    appwrite_storage::device::videos(&context.project.id).map_err(appwrite_storage::storage_error)
+    appwrite_storage::device::videos(&context.project.id).map_err(Into::into)
 }
 
 /// The whole file at `path`, `missing` when there is none.

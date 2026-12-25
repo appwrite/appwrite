@@ -42,11 +42,7 @@ async fn action(context: &mut Context) -> Result<Response> {
     // Stored before segments kept their size.
     if size == 0 {
         size = device.file_size(&path).await.map_err(|error| {
-            if error.is_not_found() {
-                Error::new(ErrorType::VideoRenditionSegmentNotFound)
-            } else {
-                appwrite_storage::storage_error(error)
-            }
+            if error.is_not_found() { Error::new(ErrorType::VideoRenditionSegmentNotFound) } else { error.into() }
         })? as i64;
     }
 

@@ -12,7 +12,6 @@ use utopia_database::{Document, Value};
 use utopia_http::{Method, Response};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::event::delete_message;
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
 use appwrite_core::platform::{ActionContext, Labels, Route};
 use appwrite_core::telemetry::{CommitState, TransactionCommits};
@@ -23,7 +22,7 @@ use super::GROUPS;
 use crate::http::database_fields::StrictFlag;
 use crate::unported::Unported;
 use crate::write::WRITE_LIMITS;
-use crate::{Api, commit as replay, staging, transaction, write};
+use crate::{Api, commit as replay, staging, transaction};
 
 params! { Params {
     transaction_id: param!("transactionId", ProjectUid, "Transaction ID."),
@@ -111,7 +110,7 @@ pub(crate) async fn update(
     let trusted = context.is_key() || context.is_privileged();
     let read = db.get_document("transactions", id, Vec::new(), false);
     let found = if trusted { db.authorization().skip(read).await? } else { read.await? };
-    if found.is_empty() || transaction::mismatch(&found) {
+    if found.is_empty() || transaction::mismatch(api, &found) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     if !staging::pending(&found) {
@@ -126,7 +125,6 @@ pub(crate) async fn update(
     // still be declined to PHP.
     let writing = AtomicBool::new(false);
     let mut replayed = None;
-    let mut readback = None;
     let commits = Commits::of(context);
     let claimed = if commit {
         // What is staged is read first: nothing is written until the commit is known to be served.
@@ -168,10 +166,10 @@ pub(crate) async fn update(
                 let outcome = replay::replay(&target, api, &plan, checked).await;
                 match outcome {
                     Ok(mut done) => {
-                        // Armed before anything else is awaited: the writes stand from here on.
+                        // Started before anything else is awaited: the writes stand from here on.
                         let created = operation.and_then(|operation| plan.created(operation));
-                        let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
-                        readback = Some((check, slot, done.snapshot.take()));
+                        let check = crate::readback::Commit::transaction(context, created, logs.len(), slot.is_ok());
+                        check.begin(context.jobs(), slot, done.snapshot.take());
                         replayed = Some((target, plan, done));
                     }
                     Err(failure) => {
@@ -200,6 +198,11 @@ pub(crate) async fn update(
                     stored = Some(done);
                     break;
                 }
+                // The status is stored: only a hook after its commit failed.
+                Err(error) if db.failed_after_commit(&error) => {
+                    commits.add(CommitState::Committed);
+                    break;
+                }
                 Err(error) if replayed.is_none() => {
                     fail(context, &commits, &db, id).await;
                     return Err(error.into());
@@ -210,44 +213,47 @@ pub(crate) async fn update(
                 Err(_) => utopia_async::sleep(Duration::from_millis(100 * attempt)).await,
             }
         }
-        // After the status, as in `Update.php`: the events read their rows one by one.
-        if let Some((target, plan, done)) = replayed {
-            let writes = done.writes;
-            context.events().batch = replay::emissions(&target, api, &plan, done).await;
-            let sequence = sequence_text(&plan.database);
-            context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
-        }
-        match stored {
+        let committed = match stored {
             Some(done) if !done.is_empty() => done,
             _ => {
                 let mut committed = found;
                 committed.put("status", Value::from("committed"));
                 committed
             }
+        };
+        // In the order of `Update.php`: the status, the cleanup, then the events, which read their rows
+        // one by one.
+        queue_cleanup(context, &committed).await;
+        if let Some((target, plan, done)) = replayed {
+            let writes = done.writes;
+            let events = context.events();
+            events.batch = replay::emissions(&target, api, &plan, done).await;
+            events.batch_transaction = Some(id.to_owned());
+            let sequence = sequence_text(&plan.database);
+            context.resource_metric(api.writes_metric(), writes, "database", plan.database.id(), &sequence);
         }
+        committed
     } else {
         let outcome = claim(&db, trusted, id, "rolled_back", None, &writing).await;
         if writing.load(Ordering::SeqCst) {
             context.commit();
         }
-        match outcome? {
+        let rolled_back = match outcome? {
             Claim::Taken(rolled_back) => rolled_back,
             Claim::Settled | Claim::Staged => return Err(Error::new(ErrorType::TransactionNotReady)),
-        }
+        };
+        queue_cleanup(context, &rolled_back).await;
+        rolled_back
     };
 
-    // The worker removes what the transaction staged: its `$sequence` goes as a string.
-    let mut cleanup = claimed.clone();
-    cleanup.put("$sequence", Value::from(sequence_text(&claimed).as_str()));
-    let document = php_std::Value::Array(cleanup.plain_copy()).to_json();
-    let message = delete_message(&context.project().message_payload(), "document", document);
-    context.events().deletes.push(message);
+    super::render(&claimed)
+}
 
-    let mut response = super::render(&claimed)?;
-    if let Some((check, slot, snapshot)) = readback {
-        check.schedule(&mut response, slot, snapshot);
-    }
-    Ok(response)
+/// `queueCleanup()`: the worker removes what the transaction staged. Its `$sequence` goes as a string.
+async fn queue_cleanup(context: &ActionContext<'_>, transaction: &Document) {
+    let mut cleanup = transaction.clone();
+    cleanup.put("$sequence", Value::from(sequence_text(transaction).as_str()));
+    context.enqueue_delete("document", php_std::Value::Array(cleanup.plain_copy()).to_json()).await;
 }
 
 fn status(status: &str) -> Document {
@@ -259,7 +265,7 @@ fn status(status: &str) -> Document {
 /// Marks a claimed transaction that wrote nothing `failed`. When that cannot be stored, it is tried
 /// again after the answer, which a stopping process waits for.
 async fn fail(context: &ActionContext<'_>, commits: &Commits, db: &Database, id: &str) {
-    if db.authorization().skip(db.update_document("transactions", id, status("failed"))).await.is_ok() {
+    if store_failed(db, id).await {
         commits.add(CommitState::Failed);
         return;
     }
@@ -270,13 +276,19 @@ async fn fail(context: &ActionContext<'_>, commits: &Commits, db: &Database, id:
     context.jobs().spawn(async move {
         for seconds in FAILED_RETRIES {
             utopia_async::sleep(Duration::from_secs(seconds)).await;
-            if db.authorization().skip(db.update_document("transactions", &id, status("failed"))).await.is_ok() {
+            if store_failed(&db, &id).await {
                 commits.add(CommitState::Failed);
                 return;
             }
         }
         tracing::error!("a transaction failed, but its status could not be stored");
     });
+}
+
+/// Whether `failed` is stored, which an error raised after its commit does not change.
+async fn store_failed(db: &Database, id: &str) -> bool {
+    let stored = db.authorization().skip(db.update_document("transactions", id, status("failed"))).await;
+    stored.map_or_else(|error| db.failed_after_commit(&error), |_| true)
 }
 
 /// `$claim()`: the transaction read again under a lock and marked `status`, so a concurrent
@@ -293,7 +305,7 @@ async fn claim(
     expected: Option<usize>,
     writing: &AtomicBool,
 ) -> Result<Claim> {
-    let work = db.with_transaction(|| async move {
+    let work = replay::with_transaction(db, || async move {
         // A retry starts over: a failed attempt rolled its write back.
         writing.store(false, Ordering::SeqCst);
         let current = db.get_document("transactions", id, Vec::new(), true).await?;

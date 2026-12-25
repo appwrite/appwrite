@@ -1,6 +1,6 @@
 # Security rules
 
-In-repo Semgrep rules for Appwrite coding standards. For PHP: route declarations (scope, `api` group, abuse limits), authorization skips and global disables, credential responses and sensitive output, guest-reachable input validation (URL, redirect, map params), outbound client settings, client IP and forwarded headers, nested document permissions, secrets and randomness, process / filesystem / SQL / XML / dynamic-code use in request-serving code, and the conventions in `AGENTS.md` that are precise enough to check (regular expressions, `search` params on list endpoints). For Rust (`crates/appwrite` and `apps`): guest-reachable writes without an abuse limit, authorization bypasses, credentials in logs and response models, forwarded client headers, and HTTP clients other than the shared one.
+In-repo Semgrep rules for Appwrite coding standards. For PHP: route declarations (scope, `api` group, abuse limits), authorization skips and global disables, credential responses and sensitive output, guest-reachable input validation (URL, redirect, map params), outbound client settings, client IP and forwarded headers, nested document permissions, secrets and randomness, process / filesystem / SQL / XML / dynamic-code use in request-serving code, and the conventions in `AGENTS.md` that are precise enough to check (regular expressions, `search` params on list endpoints). For Rust (`crates/appwrite` and `apps`): guest-reachable writes without an abuse limit, authorization bypasses, credentials in logs and response models, forwarded client headers, HTTP clients other than the shared one and their TLS / redirect settings, secret comparisons and env defaults, and cookie flags.
 
 These run in CI (`Checks / Rules` in `.github/workflows/ci.yml`, and the scheduled `Scan Rules` job in `.github/workflows/security-scan.yml`). They do not replace PHPStan or Trivy.
 
@@ -98,7 +98,7 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | ROLE_GUESTS-scoped `Assoc` param of any name, in a class with no `ALLOWED_*` constant | **ERROR** `unbounded-map-to-outbound` |
 | Same param in a class declaring `ALLOWED_HEADERS` / `ALLOWED_QUERY` / `ALLOWED_COOKIES` / `ALLOWED_OPTIONS` / `ALLOWED_KEYS` | ok |
 | `BLOCKED_*` / `DENIED_*` / `DISALLOWED_*` / `FORBIDDEN_*` header or host list | **ERROR** `header-blocklist-filter` |
-| Guest-scoped POST/PUT/PATCH/DELETE with no `abuse` label (mock and `/v1/vcs/*/events` allowlisted) | **WARNING** `guest-write-without-abuse-limit` |
+| Guest-scoped POST/PUT/PATCH/DELETE with no `abuse` label (allowlisted: mock, signature-verified receivers (`/v1/vcs/*/events`, an `action()` that throws on a failed `JobsSecret::verify()`), and the OAuth2 callback that injects only request and response) | **WARNING** `guest-write-without-abuse-limit` |
 | Any read of `X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-Host` / `-Proto`, … (`getHeader`, `getHeaderLine`, `getHeaders()[…]`, `getServer`, Swoole `header[…]`) | **ERROR** `client-ip-header` |
 | `Request::getIP()`, unrelated `x-*` headers | ok |
 | Placeholder secret literal (`your-secret-key`, `your-api-key`, `changeme`, `insecure-secret`, …) outside Doctor, or another class's `PLACEHOLDER` as a `getEnv` default | **ERROR** `default-secret-placeholder` |
@@ -129,17 +129,24 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 
 | Pattern | Result |
 | --- | --- |
-| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers and `require_server(context)` actions allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
+| Rust-served POST/PUT/PATCH/DELETE `route!` with a guest scope and no `abuse:` (VCS webhook receivers, `require_server(context)` actions, and the OAuth2 callback whose action only forwards to the redirect allowlisted) | **WARNING** `guest-route-without-abuse-limit` |
 | Same route served by PHP, or whose `labels:` is a named constant | ok |
 | `set_status(false)`, `disable()` or `Databases::unchecked()` in a service crate, or `skip()` around `get_document` / `find` / `find_one` of a non-allowlisted name | **ERROR** `authorization-bypass` |
 | Same `skip()` inside `if context.is_key() \|\| context.is_privileged()`, of an allowlisted or variable collection, or `mod tests` | ok |
 | `secret`, `password`, `token`, `jwt`, `*_token`, … as a value or inline `{secret}` in `tracing::*!`, `println!`, `dbg!` | **ERROR** `credential-exposure` |
 | `serialize_entry("secret", &model.secret)` for every caller, or a credential rule in a `Model` outside `sensitive(…)` | **ERROR** `credential-exposure` |
 | The words in a log message, `token.id`, `has_secret = …`, `render.sensitive` / `hide_credentials` / `credential(…)` | ok |
-| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map | **ERROR** `forwarded-header-read` |
+| Any read of `X-Forwarded-For`, `X-Forwarded-IP`, `X-Real-IP`, `CF-Connecting-IP`, … from a request or header map (a proxy relaying `X-Forwarded-For` with the socket address appended allowlisted) | **ERROR** `forwarded-header-read` |
 | `context.ip()`, `context.client_ip()`, `context.forwarded(…)` | ok |
 | `hyper_util` legacy client, `hyper::client::conn`, `reqwest`, `ureq`, `isahc`, `surf`, `curl`, … | **ERROR** `unshared-http-client` |
 | `utopia_client::Client` | ok |
+| `==` / `!=` on a `secret`, `signature`, `hmac`, `digest` or `otp` value (literals, constants and `None` left alone) | **ERROR** `secret-comparison` |
+| `utopia_auth::hash_equals(known, provided)` | ok |
+| `with_ssl_verification(false)`, `http_client_with_tls(true)` | **ERROR** `tls-verification-off` |
+| The same calls with a configured value (`webhook.security`, `origin.is_self_signed()`) | ok |
+| `add_cookie(Cookie { … })` without `http_only: Some(true)` | **ERROR** `cookie-without-http-only` |
+| `env_or("…SECRET…", "literal")`, `env("…_KEY…").unwrap_or("literal")` (key version selectors, DSNs, hosts, public keys excluded) | **ERROR** `secret-env-default` |
+| `with_follow_redirects(true)`, `with_max_redirects(n)` outside the executor clients | **WARNING** `client-follows-redirects` |
 
 ## Rules
 
@@ -180,7 +187,12 @@ Review the `baseline.json` diff like code: an added ERROR entry should come with
 | `rust.appwrite.credential-exposure` | ERROR | Secrets, tokens or password hashes in a log line or an ungated response field. |
 | `rust.appwrite.forwarded-header-read` | ERROR | Forwarded client IP / host / proto headers read directly. |
 | `rust.appwrite.unshared-http-client` | ERROR | Outgoing HTTP that bypasses `utopia_client::Client`. |
+| `rust.appwrite.secret-comparison` | ERROR | Secrets compared with `==` / `!=` instead of `hash_equals`. |
+| `rust.appwrite.tls-verification-off` | ERROR | TLS verification turned off with a literal. |
+| `rust.appwrite.cookie-without-http-only` | ERROR | Cookies that are not `HttpOnly`. |
+| `rust.appwrite.secret-env-default` | ERROR | Secret env vars with a non-empty literal default. |
 | `rust.appwrite.guest-route-without-abuse-limit` | WARNING | Guest-reachable Rust writes with no abuse limit. |
+| `rust.appwrite.client-follows-redirects` | WARNING | Outbound clients that follow redirects. |
 
 ## Fixtures
 
@@ -210,4 +222,5 @@ New rules should add an entry to `explainers` in that script; without one the fi
 - Taint from a guest `url` param to a distant outbound client call. The param-level `guest-url-without-publicurl` and `redirect-param-without-validator` rules cover the declaration instead.
 - Promoting the WARNING classes to ERROR. Each has live debt on the current tree (tracked in `baseline.json`); promote once that debt is cleared.
 - Rust routes whose scopes come from a module constant with a general name (`WRITE` in the TablesDB transactions), or whose labels are a named constant. Semgrep sees one file at a time. A test over the registered routes would cover both.
+- Rust rules for debug output (clippy's `dbg_macro` covers it), raw SQL (queries are parameterised) and weak randomness (no non-CSPRNG source is used in `crates/appwrite`).
 - A Rust rule for a missing scope. `scopes:` is a required field of `route!`, and the request hook refuses a route with an empty list.

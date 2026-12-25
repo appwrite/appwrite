@@ -81,6 +81,11 @@ impl utopia_pools::Adapter<Pooled> for Backing {
 
 type Connections = utopia_pools::Pool<Pooled, Backing>;
 
+/// How many connections of `connections` wait to be used again.
+fn idle(connections: &Connections) -> usize {
+    utopia_pools::Adapter::count(connections.adapter())
+}
+
 /// A pool of `size` connections, each the adapter `make` gives.
 fn connections_of(
     name: &str,
@@ -187,7 +192,68 @@ async fn test_transaction_begin_and_commit_are_timed_as_phases() {
     assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
 }
 
-/// The same on an adapter running one transaction per attempt (Mongo's sessions).
+/// A connection goes back to its pool after a call that failed, and its place is free again after
+/// a call dropped while it ran, in a transaction and outside one.
+#[utopia_async::test]
+async fn test_a_failed_or_dropped_call_leaves_its_pool_whole() {
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections(&probe);
+    let pool = handle(connections.clone());
+    let size = connections.size();
+
+    pool.list().await.unwrap();
+    assert_eq!((connections.count(), idle(&connections)), (size, 1));
+
+    let refused = || async { Err::<(), _>(utopia_database::Error::database("refused")) };
+    with_transaction(&pool, refused).await.unwrap_err();
+    assert_eq!((connections.count(), idle(&connections)), (size, 1));
+
+    let endless = || std::future::pending::<utopia_database::Result<()>>();
+    let dropped = utopia_async::timeout(Duration::from_millis(20), with_transaction(&pool, endless)).await;
+    assert!(dropped.is_err());
+    assert_eq!((connections.count(), idle(&connections)), (size, 0));
+
+    probe.slow_reads(Duration::from_secs(5));
+    let dropped =
+        utopia_async::timeout(Duration::from_millis(20), pool.count(&collection("movies"), vec![], None)).await;
+    assert!(dropped.is_err());
+    assert_eq!((connections.count(), idle(&connections)), (size, 0));
+}
+
+/// A request's connections count for the time they were held: a transaction from its start to
+/// its end, whatever it calls, a call that fails, and one dropped while it runs.
+#[utopia_async::test]
+async fn test_held_connections_are_timed_by_what_they_were_held_for() {
+    let ms = Duration::from_millis;
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let held = |timings: &utopia_pools::Timings, hold: utopia_pools::Hold| -> Duration {
+        timings.seconds().iter().filter(|second| second.hold() == hold).map(|second| second.held()).sum()
+    };
+
+    let timings = Arc::new(utopia_pools::Timings::default());
+    let body = || async {
+        pool.list().await?;
+        utopia_async::sleep(ms(30)).await;
+        Err::<(), _>(utopia_database::Error::database("refused"))
+    };
+    timings.clone().scope(async { with_transaction(&pool, body).await.unwrap_err() }).await;
+    assert!(held(&timings, utopia_pools::Hold::Transaction) >= ms(30), "{:?}", timings.seconds());
+    assert_eq!(held(&timings, utopia_pools::Hold::Read), Duration::ZERO, "{:?}", timings.seconds());
+
+    let timings = Arc::new(utopia_pools::Timings::default());
+    let endless = || std::future::pending::<utopia_database::Result<()>>();
+    let dropped = timings.clone().scope(with_transaction(&pool, endless));
+    assert!(utopia_async::timeout(ms(30), dropped).await.is_err());
+    assert!(held(&timings, utopia_pools::Hold::Transaction) >= ms(20), "{:?}", timings.seconds());
+
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { pool.list().await.unwrap() }).await;
+    assert!(held(&timings, utopia_pools::Hold::Read) > Duration::ZERO, "{:?}", timings.seconds());
+    assert!(timings.seconds().iter().all(|second| second.pool() == timings.pools()[0].name()));
+}
+
+/// A transaction's phases on an adapter running one transaction per attempt (Mongo's sessions).
 #[utopia_async::test]
 async fn test_session_transaction_begin_and_commit_are_timed_as_phases() {
     let mut probe = Probe::new("memory");
@@ -363,10 +429,13 @@ async fn test_an_exhausted_pool_fails_the_call_with_its_exception_marked() {
     assert_eq!(error.code(), 0);
     assert_eq!(error.message(), "Pool 'busy' could not provide a connection within 0s (size 1, active 1, idle 0)");
     assert!(utopia_database::adapter::pool::is_exhausted(&error));
+    assert_eq!(error.pool(), Some("busy"));
     connections.destroy(&held);
     down.store(true, Ordering::SeqCst);
     let refused = pool.list().await.unwrap_err();
     assert!(!utopia_database::adapter::pool::is_exhausted(&refused));
+    let wrapped = utopia_database::Error::database("list failed").with_previous(refused);
+    assert_eq!(wrapped.pool(), Some("busy"), "a wrapped failure still names its pool");
 }
 
 /// Within a request's [`tracking_writes`], a read leaves it clean, a write that got a connection
