@@ -10,7 +10,7 @@ use utopia_query::schema::feature::Databases;
 use super::exec::ParamType;
 use super::exec::Prepared;
 use super::{Engine, Sql};
-use crate::adapter::{Adapter, SqlSchema};
+use crate::adapter::{Adapter, SqlSchema, with_transaction};
 use crate::error::{Error, Kind, Result};
 use crate::event::Event;
 use crate::query::query_error;
@@ -70,31 +70,12 @@ impl Sql {
         if self.exists(&name).await? {
             return Ok(true);
         }
-        let schema = self.schema();
-        if let SqlSchema::PostgreSql(pg) = &schema {
-            for extension in ["postgis", "vector", "pg_trgm"] {
-                let sql = pg.create_extension(extension).map_err(query_error)?.query;
-                // The extension may already exist through a concurrent worker.
-                if let Err(e) = self.execute_statement(&sql, Event::DatabaseCreate).await
-                    && e.kind() != Kind::Driver
-                {
-                    return Err(e);
-                }
-            }
-            let collation = pg
-                .create_collation("utf8_ci_ai", &[("provider", "icu"), ("locale", "und-u-ks-level1")], false)
-                .map_err(query_error)?
-                .query;
-            if let Err(e) = self.execute_statement(&collation, Event::DatabaseCreate).await
-                && e.kind() != Kind::Driver
-            {
-                return Err(e);
-            }
+        if self.engine != Engine::Postgres {
+            return self.create_schema(&name).await;
         }
-        // Last: a schema that exists tells concurrent workers that its extensions and collation do too.
-        let sql = schema.create_database(&name).map_err(query_error)?.query;
-        match self.execute_statement(&sql, Event::DatabaseCreate).await {
-            Err(error) if self.engine == Engine::Postgres => {
+        // One transaction: concurrent workers see the schema only once its extensions and collation are there too.
+        match with_transaction(self, || self.create_schema_with_prerequisites(&name)).await {
+            Err(error) => {
                 if self.exists(&name).await? {
                     Ok(true)
                 } else {
@@ -103,6 +84,36 @@ impl Sql {
             }
             created => created,
         }
+    }
+
+    async fn create_schema(&self, name: &str) -> Result<bool> {
+        let sql = self.schema().create_database(name).map_err(query_error)?.query;
+        self.execute_statement(&sql, Event::DatabaseCreate).await
+    }
+
+    async fn create_schema_with_prerequisites(&self, name: &str) -> Result<bool> {
+        let created = self.create_schema(name).await?;
+        if let SqlSchema::PostgreSql(schema) = &self.schema() {
+            let mut prerequisites = Vec::new();
+            for extension in ["postgis", "vector", "pg_trgm"] {
+                prerequisites.push(schema.create_extension(extension).map_err(query_error)?.query);
+            }
+            prerequisites.push(
+                schema
+                    .create_collation("utf8_ci_ai", &[("provider", "icu"), ("locale", "und-u-ks-level1")], false)
+                    .map_err(query_error)?
+                    .query,
+            );
+            for sql in &prerequisites {
+                // It may already exist through a concurrent worker.
+                if let Err(error) = with_transaction(self, || self.execute_statement(sql, Event::DatabaseCreate)).await
+                    && error.kind() != Kind::Driver
+                {
+                    return Err(error);
+                }
+            }
+        }
+        Ok(created)
     }
 
     /// `update()`: renames a database. Postgres renames the schema;
