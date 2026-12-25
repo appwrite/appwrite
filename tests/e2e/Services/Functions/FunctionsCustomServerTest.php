@@ -3535,6 +3535,8 @@ final class FunctionsCustomServerTest extends Scope
             'activate' => true
         ]);
 
+        $this->useRust();
+
         foreach (['', '*/*'] as $runs => $accept) {
             $execution = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/executions', array_merge([
                 'content-type' => 'application/json',
