@@ -32,14 +32,19 @@ trait Tables
             if ($dbForProject->collectionExists(Database::METADATA)) {
                 throw new Duplicate('The tables of a new project already exist');
             }
+            // Of two creates that both came this far, only one gets the metadata table. Database::create() would accept it.
+            $schema = $dbForProject->getAdapter();
+            $schema->create($schema->getDatabase());
+            $definition = Database::collectionDefinition();
+            $schema->createCollection($definition->getId(), $definition->attributes(), $definition->indexes());
             // Only a table that was not there before is removed again
-            $created[Database::METADATA] = Database::METADATA;
+            $created[] = Database::METADATA;
             $dbForProject->create();
 
             $adapter = new AdapterDatabase($dbForProject);
             $name = $adapter->getCollectionName();
             if (!$dbForProject->collectionExists($name)) {
-                $created[$name] = $name;
+                $created[] = $name;
             }
             $audit = new Audit($adapter);
             $audit->setup();
@@ -53,21 +58,17 @@ trait Tables
                 }
 
                 if (!$dbForProject->collectionExists($key)) {
-                    $created[$key] = $key;
+                    $created[] = (string) $key;
                 }
 
-                try {
-                    $dbForProject->createCollection(Collection::create(
-                        id: $key,
-                        attributes: $collection['attributes'],
-                        indexes: $collection['indexes'],
-                    ));
-                } catch (Duplicate) {
-                    unset($created[$key]);
-                }
+                $dbForProject->createCollection(Collection::create(
+                    id: $key,
+                    attributes: $collection['attributes'],
+                    indexes: $collection['indexes'],
+                ));
             }
         } catch (\Throwable $error) {
-            $this->removeProject($dbForPlatform, $dbForProject, $project, \array_values($created));
+            $this->removeProject($dbForPlatform, $dbForProject, $project, $created);
 
             throw $error;
         }
@@ -117,9 +118,16 @@ trait Tables
                 // A create that failed halfway can leave a table without its entry in the metadata
                 if ($dbForProject?->collectionExists($collection)) {
                     $dbForProject->getAdapter()->deleteCollection($collection);
+                    // A cached definition would make a later create skip the table
+                    if ($collection !== Database::METADATA) {
+                        $dbForProject->purgeCachedCollection($collection);
+                    }
                 }
             } catch (\Throwable $error) {
-                Console::error('Failed to remove table ' . $collection . ' of project ' . $project->getSequence() . ': ' . $error->getMessage());
+                Console::error('Failed to remove table ' . $collection . ' of project ' . $project->getSequence() . ' or its cached definition, the rest stays: ' . $error->getMessage());
+
+                // The metadata table stays too, so no later create can use this number
+                return;
             }
         }
     }
