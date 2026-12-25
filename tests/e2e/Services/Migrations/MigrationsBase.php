@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Migrations;
 use Appwrite\Tests\Retry;
 use CURLFile;
 use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Services\Functions\FunctionsBase;
@@ -545,6 +546,7 @@ trait MigrationsBase
     /**
      * Appwrite E2E Migration Tests
      */
+    #[Group('documentsdb')]
     public function testCreateAppwriteMigration(): void
     {
         $response = $this->performMigrationSync([
@@ -1136,6 +1138,7 @@ trait MigrationsBase
         $this->assertStringContainsString('API key has scopes this migration was not granted', implode("\n", $result['errors']));
     }
 
+    #[Group('documentsdb')]
     public function testAppwriteMigrationRejectsTablesDBKeyForDocumentsDB(): void
     {
         ['databaseId' => $databaseId] = $this->createSourceDocumentsDBDocument();
@@ -1185,6 +1188,7 @@ trait MigrationsBase
         }
     }
 
+    #[Group('documentsdb')]
     public function testAppwriteMigrationAcceptsDocumentsDBScopedKey(): void
     {
         ['databaseId' => $databaseId, 'collectionId' => $collectionId, 'documentId' => $documentId] = $this->createSourceDocumentsDBDocument();
@@ -1216,6 +1220,7 @@ trait MigrationsBase
         }
     }
 
+    #[Group('documentsdb')]
     public function testAppwriteMigrationRejectsDocumentsDBKeyWithoutIndexScope(): void
     {
         ['databaseId' => $databaseId] = $this->createSourceDocumentsDBDocument();
@@ -7039,6 +7044,7 @@ trait MigrationsBase
     /**
     * DocumentsDB (schemaless)
     */
+    #[Group('documentsdb')]
     public function testAppwriteMigrationDocumentsDBDatabase(): array
     {
         $response = $this->client->call(Client::METHOD_POST, '/documentsdb', [
@@ -7288,6 +7294,7 @@ trait MigrationsBase
         ]);
     }
 
+    #[Group('documentsdb')]
     #[Depends('testAppwriteMigrationDocumentsDBDatabase')]
     public function testAppwriteMigrationDocumentsDBCollection(array $data): array
     {
@@ -7349,6 +7356,7 @@ trait MigrationsBase
         ];
     }
 
+    #[Group('documentsdb')]
     #[Depends('testAppwriteMigrationDocumentsDBCollection')]
     public function testAppwriteMigrationDocumentsDBDocument(array $data): void
     {
@@ -7421,6 +7429,7 @@ trait MigrationsBase
      * schemaless DocumentsDB (/documentsdb) in a single run and verify results.
      * Uses a dedicated isolated source project to avoid interference from other tests.
      */
+    #[Group('documentsdb')]
     public function testAppwriteMigrationMixedDatabases(): void
     {
         // Create a fresh isolated source project for this test
@@ -8705,6 +8714,7 @@ trait MigrationsBase
         $this->client->call(Client::METHOD_DELETE, '/vectorsdb/' . $databaseId, $headers);
     }
 
+    #[Group('documentsdb')]
     public function testCreateDocumentsDBJSONExport(): void
     {
         $headers = [
@@ -8770,6 +8780,7 @@ trait MigrationsBase
         $this->client->call(Client::METHOD_DELETE, '/documentsdb/' . $databaseId, $headers);
     }
 
+    #[Group('documentsdb')]
     public function testCreateDocumentsDBJSONImport(): void
     {
         $headers = [
