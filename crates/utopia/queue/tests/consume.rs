@@ -160,6 +160,25 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_queue_consumed_until_empty_returns() {
+    let (js, queue, stream, worker) = queue("empty", Duration::from_secs(30)).await;
+    publish(&js, &queue, 2).await;
+    let calls = AtomicUsize::new(0);
+
+    let handler = async |_: &Delivery| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let consume = worker.consume(Consume::fixed(1, 0).until_empty(), std::future::pending::<()>(), handler);
+    tokio::time::timeout(Duration::from_secs(20), consume).await.expect("the queue is empty").unwrap();
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(left(&js, &queue).await, (0, 0), "every message is committed");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
     let (js, queue, stream, worker) = queue("long", Duration::from_secs(1)).await;
     publish(&js, &queue, 1).await;
