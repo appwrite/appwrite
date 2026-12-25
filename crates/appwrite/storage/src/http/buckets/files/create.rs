@@ -19,7 +19,6 @@ use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::event::BucketContext;
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
-use appwrite_core::unported::refuse;
 use appwrite_core::validators::{CustomId, uid};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -101,6 +100,8 @@ struct UploadSession<'a> {
     chunks: i64,
     file_size: i64,
     meta: Map<String, Json>,
+    /// The file key `meta`'s envelope opens to, set before the chunk is stored.
+    cipher: Option<Cipher>,
     created_in_request: bool,
 }
 
@@ -195,6 +196,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         chunks,
         file_size,
         meta,
+        cipher: None,
         created_in_request: false,
     };
 
@@ -249,14 +251,6 @@ impl UploadSession<'_> {
             .authorization()
             .skip(self.db.get_document(&self.collection, &self.file_id, Vec::new(), false))
             .await?;
-        // An unfinished upload whose key a project key wraps is PHP's to continue. Only the lock is taken so
-        // far, and it is released before the refusal leaves.
-        if encryption::project_keyed(&existing)
-            && contents::int(&existing, file_attr::CHUNKS_UPLOADED, 0)
-                != contents::int(&existing, file_attr::CHUNKS_TOTAL, 1)
-        {
-            return Err(refuse(context, contents::ProjectKey));
-        }
         // Past this point the storage device and database may be mutated: never fall back to PHP.
         context.commit();
 
@@ -331,8 +325,11 @@ impl UploadSession<'_> {
         let raw_bytes =
             utopia_async::fs::read(&self.file_tmp_name).await.map_err(|e| Error::internal(e.to_string()))?;
         let upload_bytes = if let Some(envelope) = self.meta.get("encryption").filter(|v| !v.is_null()).cloned() {
-            let cipher = encryption::unwrap_envelope(context, &envelope)?;
-            encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?
+            // A key that does not open fails here, before anything of the chunk is written.
+            let cipher = encryption::open_envelope(context, &self.file_id, &envelope).await?;
+            let encrypted = encrypt_chunk(&cipher, &raw_bytes, self.chunk, self.chunks, &mut self.meta)?;
+            self.cipher = Some(cipher);
+            encrypted
         } else {
             raw_bytes
         };
@@ -422,10 +419,7 @@ impl UploadSession<'_> {
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
 
         let info = self.storage.file_info(&self.path).await.map_err(contents::storage_error)?;
-        let mut cipher = match self.meta.get("encryption").filter(|v| !v.is_null()) {
-            Some(envelope) => Some(encryption::unwrap_envelope(context, envelope)?),
-            None => None,
-        };
+        let mut cipher = self.cipher.clone();
 
         let has_existing = !existing.is_empty();
         let expected_size = match &cipher {

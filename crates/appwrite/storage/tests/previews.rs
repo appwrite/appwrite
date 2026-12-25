@@ -1,6 +1,6 @@
 //! `GET .../files/:fileId/preview` as its callers see it, over images on the local device and
 //! the response cache on the filesystem: a resize rendered and recorded on a miss, the same
-//! bytes served on the hit that follows, what is refused to PHP, and PHP's errors. Each test
+//! bytes served on the hit that follows, and PHP's errors. Each test
 //! names the PHP it mirrors: `src/Appwrite/Platform/Modules/Storage/Http/Buckets/Files/Preview/Get.php`
 //! and the `api` group's cache hooks in `app/controllers/shared/api.php`.
 
@@ -96,7 +96,7 @@ async fn serving(test: &str) -> (Platform, Database) {
     put(&db, &dir, "gif", "photo.gif", "image/gif", &image(OutputFormat::Gif)).await;
     put(&db, &dir, "text", "notes.txt", "text/plain", b"not an image").await;
     put(&db, &dir, "broken", "broken.png", "image/png", &image(OutputFormat::Png)[..60]).await;
-    // Its key wrapped by the project's key, which is not served yet.
+    // Its key wrapped by a project key the platform has no row for.
     let metadata = r#"{"encryption":{"key":"a2V5","projectKey":"1:1"}}"#;
     let extra = [("metadata", Value::from(metadata)), ("openSSLCipher", Value::from("aes-256-gcm-segmented"))];
     put_with(&db, &dir, "projectkey", "photo.png", "image/png", &image(OutputFormat::Png), &extra).await;
@@ -486,17 +486,16 @@ async fn heic_and_avif_previews_render_through_libheif() {
     cleanup(test);
 }
 
-/// What this port leaves to PHP: a file whose key is wrapped by its project's key, refused with
-/// `general_not_implemented` and its reason, nothing rendered or recorded.
+/// A preview of a file whose key is wrapped by a project key is rendered here (`tests/project_keys.rs`); one
+/// whose project key has no row is a server error, nothing rendered or recorded.
 #[utopia_async::test]
-async fn a_project_keyed_file_is_refused_to_php() {
-    let (platform, db) = serving("previews-refused").await;
+async fn a_project_keyed_file_without_its_key_is_a_server_error() {
+    let (platform, db) = serving("previews-project-key").await;
     let answer = preview(&platform, "projectkey", "width=10", &[ADA]).await;
-    assert_eq!(answer.kind(), "general_not_implemented");
-    assert_eq!(answer.header("x-appwrite-unported-reason"), "projectKey");
+    assert_eq!((answer.status, answer.kind().as_str()), (500, "general_server_error"));
     settle().await;
     assert!(db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap().is_empty());
-    cleanup("previews-refused");
+    cleanup("previews-project-key");
 }
 
 /// PHP's own answers: invalid params, a damaged image and a missing file.
