@@ -527,10 +527,10 @@ trait MigrationsBase
         $port = \parse_url('tcp://' . \stream_socket_get_name($server, false), PHP_URL_PORT);
 
         try {
-            // This test runs in the API container, so the internal host reaches the listener.
+            // This test runs in the API container, which this subdomain of the deployment resolves to.
             $migration = $this->performMigrationExpectingFailure([
                 'resources' => [Resource::TYPE_USER],
-                'endpoint' => 'http://' . System::getEnv('_APP_MIGRATION_HOST') . ':' . $port . '/v1',
+                'endpoint' => 'http://private.appwrite.test:' . $port . '/v1',
                 'projectId' => $this->getProject()['$id'],
                 'apiKey' => $this->getProject()['apiKey'],
             ]);
