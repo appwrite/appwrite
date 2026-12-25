@@ -158,13 +158,18 @@ pub(super) async fn run(
         .get(&version, &function.string_or_empty("runtime"))
         .ok_or_else(|| Error::internal("runtime"))?;
     let spec = specification(&function.string_or_empty("runtimeSpecification"));
-    let body = job["body"].as_str().unwrap_or_default().to_owned();
+    let variables = variables(context, function, deployment, &job);
+    // Taken, not copied: the request waits with it while the function runs.
+    let body = match job["body"].take() {
+        Value::String(body) => body,
+        _ => String::new(),
+    };
     let headers = job["headers"].as_object().cloned().unwrap_or_default();
     let request = ExecutionRequest {
         project_id: context.project().id.clone(),
         deployment_id: deployment.id().to_owned(),
         body: (!body.is_empty()).then_some(body),
-        variables: variables(context, function, deployment, &job),
+        variables,
         timeout: function.get("timeout").map_or(0, utopia_database::value::to_long).max(0) as u64,
         image: runtime.image.clone(),
         source: deployment.string_or_empty("buildPath"),
@@ -247,7 +252,7 @@ pub(super) async fn run(
     })?;
     reply.insert("x-appwrite-execution-id".into(), json!(id));
     let mut execution = completed.execution;
-    execution["responseBody"] = json!(body);
+    execution["responseBody"] = Value::String(body);
     execution["responseHeaders"] = Value::Array(name_values(&reply, None));
     let utopia_database::Value::Array(fields) = utopia_database::Value::from_json(&execution) else {
         return Err(Error::internal("Invalid execution document"));

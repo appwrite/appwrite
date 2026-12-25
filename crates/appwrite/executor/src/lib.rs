@@ -151,10 +151,8 @@ impl Executor {
         multipart.set_str("runtimeEntrypoint", &req.runtime_entrypoint);
         multipart.set_bool("logging", req.logging);
         multipart.set_str("restartPolicy", "always");
-        if let Some(body) = req.body.as_deref()
-            && !body.is_empty()
-        {
-            multipart.set_str("body", body);
+        if let Some(body) = req.body.filter(|body| !body.is_empty()) {
+            multipart.parts.push(("body".to_owned(), MultipartValue::Text(body)));
         }
 
         let content_type = multipart.export_header();
@@ -303,7 +301,8 @@ impl BodyMultipart {
         format!("multipart/form-data; boundary={}", self.boundary)
     }
 
-    fn export_body(&self) -> Vec<u8> {
+    /// Takes the parts, so that a large body is not held twice while the function runs.
+    fn export_body(self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(b"--");
         out.extend_from_slice(self.boundary.as_bytes());
