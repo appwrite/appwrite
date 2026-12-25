@@ -7,13 +7,10 @@ use utopia_http::Method;
 
 use crate::HealthStatus;
 
-/// The local volumes PHP checks, by the name its error gives each.
-const VOLUMES: [(&str, &str); 4] = [
-    ("Uploads", "/storage/uploads"),
-    ("Cache", "/storage/cache"),
-    ("Config", "/storage/config"),
-    ("Certs", "/storage/certificates"),
-];
+/// The local volumes of the Rust API, by the name PHP's error gives each. PHP's API also checks
+/// `Config` and `Certs`, volumes this service does not mount: the proxy and the certificates
+/// worker own them.
+const VOLUMES: [(&str, &str); 2] = [("Uploads", "/storage/uploads"), ("Cache", "/storage/cache")];
 
 params! { Params {} }
 

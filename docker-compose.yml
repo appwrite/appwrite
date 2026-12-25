@@ -328,9 +328,6 @@ services:
       - appwrite-cache:/storage/cache:rw
       # Uploaded files, the same volume the PHP API writes.
       - appwrite-uploads:/storage/uploads:rw
-      # The two volumes the local storage health check looks at beside those above.
-      - appwrite-config:/storage/config:rw
-      - appwrite-certificates:/storage/certificates:rw
     depends_on:
       - appwrite
       - redis
