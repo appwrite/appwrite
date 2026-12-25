@@ -3,10 +3,12 @@ use super::fields::Field;
 use appwrite_core::console::email::{TemplateId, TemplateLocale};
 use appwrite_core::platform::Context;
 use appwrite_core::platform::params::{Input, Parameter};
+use appwrite_core::switches::Switch;
 use appwrite_core::{Error, Result};
+use php_std::value as php;
 use serde_json::{Value, json};
 use utopia_emails::EmailValidator;
-use utopia_validators::object::{ArrayList, Hostname, Nullable, Range, Text, Validator, WhiteList};
+use utopia_validators::object::{ArrayList, Boolean, Hostname, Nullable, Range, Text, Validator, WhiteList};
 
 pub(super) struct Policy;
 
@@ -316,4 +318,90 @@ fn normalized(value: &Value) -> Option<Vec<String>> {
     }
 
     Some(fingerprints)
+}
+
+pub(super) struct Labels;
+
+impl Parameter for Labels {
+    fn metadata(&self) -> Value {
+        Field::Labels.metadata()
+    }
+}
+
+impl Input for Labels {
+    type Output = Vec<String>;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let alphanumeric = Text::NUMBERS.into_iter().chain(Text::ALPHABET_UPPER).chain(Text::ALPHABET_LOWER);
+        let validator = ArrayList::new(Text::new(36).with_allow_list(alphanumeric), 1000);
+        let value = context.required(name, &validator)?;
+
+        let mut labels = Vec::new();
+        for label in php::array_values(&value).filter_map(php::to_string) {
+            let label = label.to_string();
+            if !labels.contains(&label) {
+                labels.push(label);
+            }
+        }
+        Ok(labels)
+    }
+}
+
+pub(super) struct Enabled;
+
+impl Parameter for Enabled {
+    fn metadata(&self) -> Value {
+        Field::Enabled.metadata()
+    }
+}
+
+impl Input for Enabled {
+    type Output = bool;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<bool> {
+        Ok(php::truthy(&context.required(name, &Boolean::default())?))
+    }
+}
+
+pub(super) struct Protocol;
+
+impl Parameter for Protocol {
+    fn metadata(&self) -> Value {
+        Field::Protocol.metadata()
+    }
+}
+
+impl Input for Protocol {
+    type Output = Switch;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Switch> {
+        let state = context.state.clone();
+        one_of(context, name, &state.switches.protocols)
+    }
+}
+
+pub(super) struct Service;
+
+impl Parameter for Service {
+    fn metadata(&self) -> Value {
+        Field::Service.metadata()
+    }
+}
+
+impl Input for Service {
+    type Output = Switch;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Switch> {
+        let state = context.state.clone();
+        one_of(context, name, &state.switches.services)
+    }
+}
+
+fn one_of(context: &mut Context, name: &str, switches: &[Switch]) -> Result<Switch> {
+    let ids: Vec<&str> = switches.iter().map(|switch| switch.id.as_str()).collect();
+    let validator = WhiteList::strict(&ids);
+    let id = context.required_str(name, &validator)?;
+
+    let switch = switches.iter().find(|switch| switch.id == id).cloned();
+    switch.ok_or_else(|| Error::invalid_param(name, &validator.description()))
 }
