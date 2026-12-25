@@ -704,7 +704,7 @@
               "value": "0.0.0.0"
             }
           ],
-          "errors": "function_synchronous_timeout (408): Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds.\nError Code: 408",
+          "errors": "Synchronous function execution timed out. Use asynchronous execution instead, or ensure the execution duration doesn't exceed 30 seconds.\nError Code: 408",
           "logs": "",
           "duration": "seconds"
         }
