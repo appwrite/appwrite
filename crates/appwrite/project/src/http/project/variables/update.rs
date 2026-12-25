@@ -1,7 +1,7 @@
 use super::store;
 use crate::http::project::inputs::{UpdatedFlag, UpdatedText, UpdatedVariableKey};
 use crate::http::project::*;
-use crate::model::Variable;
+use crate::model::{Variable, VariableRow};
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Reply};
@@ -35,15 +35,8 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let Params { variable_id, key, value, secret, description } = params;
 
     let db = ctx.db()?;
-    let variable = store::find(&db, &variable_id).await?;
-    if secret == Some(false) && variable.boolean("secret") == Some(true) {
-        return Err(Error::new(ErrorType::VariableCannotUnsetSecret));
-    }
-
     let changes_deployments = key.is_some() || value.is_some() || secret.is_some();
-    if !changes_deployments && description.is_none() {
-        return Err(Error::new(ErrorType::GeneralArgumentInvalid));
-    }
+    let is_empty = !changes_deployments && description.is_none();
 
     let mut updates = Document::default();
     if let Some(key) = key {
@@ -61,7 +54,20 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     }
 
     ctx.commit();
-    let updated = db.update_document(store::COLLECTION, variable.id(), updates).await.map_err(store::refusal)?;
+    let transaction = db.with_transaction(|| async {
+        let variable = VariableRow(db.get_document(store::COLLECTION, &variable_id, Vec::new(), true).await?);
+        if !variable.is_of_project() {
+            return Ok(Err(ErrorType::VariableNotFound));
+        }
+        if secret == Some(false) && variable.0.boolean("secret") == Some(true) {
+            return Ok(Err(ErrorType::VariableCannotUnsetSecret));
+        }
+        if is_empty {
+            return Ok(Err(ErrorType::GeneralArgumentInvalid));
+        }
+        db.update_document(store::COLLECTION, variable.0.id(), updates.clone()).await.map(Ok)
+    });
+    let updated = transaction.await.map_err(store::refusal)?.map_err(Error::new)?;
     if changes_deployments {
         store::mark_outdated(&db).await?;
     }
