@@ -197,16 +197,17 @@ impl Executor {
                 body = parts.remove("body");
                 parts.into_iter().map(|(k, v)| (k, Value::String(String::from_utf8_lossy(&v).into_owned()))).collect()
             }
-            "application/json" => {
-                let value: Value = serde_json::from_slice(&resp_bytes).map_err(|_| ExecutorError::Http {
-                    status: 0,
-                    message: format!("Failed to parse response: {}", resp_text()),
-                })?;
-                match value {
-                    Value::Object(map) => map.into_iter().collect(),
-                    _ => HashMap::new(),
+            "application/json" => match serde_json::from_slice(&resp_bytes) {
+                Ok(Value::Object(map)) => map.into_iter().collect(),
+                Ok(Value::String(message)) if status >= 400 => {
+                    return Err(ExecutorError::Http { status, message });
                 }
-            }
+                Ok(Value::Null) | Err(_) => {
+                    let message = format!("Failed to parse response: {}", resp_text());
+                    return Err(ExecutorError::Http { status: 0, message });
+                }
+                Ok(_) => HashMap::new(),
+            },
             _ => {
                 if status >= 400 {
                     return Err(ExecutorError::Http { status, message: resp_text().into_owned() });
