@@ -1,0 +1,173 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "notification": {
+            "title": "Notification",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Notification ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Notification creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Notification update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "messageId": {
+                    "description": "Stable message ID used for dedup.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["session.create"]
+                },
+                "type": {
+                    "description": "Notification type: info, warning, error. A monitor alert's notification takes its severity, which can also be critical.",
+                    "type": "string",
+                    "default": "info",
+                    "examples": ["info"]
+                },
+                "channel": {
+                    "description": "Channel: email, sms, push, console, webhook.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["email"]
+                },
+                "resourceType": {
+                    "description": "Resource type this notification is addressed to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["users"]
+                },
+                "resourceId": {
+                    "description": "Resource ID this notification is addressed to.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "parentResourceType": {
+                    "description": "Parent resource type for the notification.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["projects"]
+                },
+                "parentResourceId": {
+                    "description": "Parent resource ID for the notification.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "projectId": {
+                    "description": "Project the notification pertains to.",
+                    "type": ["string", "null"],
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "teamId": {
+                    "description": "Organization the notification pertains to. Empty when the notification is not about an organization.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "subjectType": {
+                    "description": "Kind of thing the notification is about, such as alerts. Empty when it is about nothing that changes.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["alerts"]
+                },
+                "subjectId": {
+                    "description": "ID of the thing the notification is about. Each later change to it updates this notification. Empty when subjectType is empty.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5bb8c16897e"]
+                },
+                "status": {
+                    "description": "Where the subject stands: firing, acknowledged or resolved for an alert. Empty when subjectType is empty.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["firing"]
+                },
+                "title": {
+                    "description": "Notification title.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["New sign-in detected"]
+                },
+                "body": {
+                    "description": "Notification body.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["A new device signed in to your account."]
+                },
+                "read": {
+                    "description": "Whether the notification has been read.",
+                    "type": ["boolean", "null"],
+                    "default": false,
+                    "examples": [false]
+                },
+                "firstSeen": {
+                    "description": "First time the notification was viewed from a notification logo.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "lastSeen": {
+                    "description": "Most recent time the notification was viewed from a notification logo.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                }
+            },
+            "required": [
+                "$id",
+                "$createdAt",
+                "$updatedAt",
+                "type",
+                "channel",
+                "resourceType",
+                "resourceId",
+                "parentResourceType",
+                "parentResourceId",
+                "teamId",
+                "subjectType",
+                "subjectId",
+                "status",
+                "title",
+                "body"
+            ]
+        },
+        "notificationList": {
+            "title": "Notifications List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of notifications that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "notifications": {
+                    "description": "List of notifications.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/notification"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "notifications"]
+        }
+    }
+}

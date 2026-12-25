@@ -13,7 +13,7 @@ pub(crate) struct TransactionList {
     pub transactions: Vec<Transaction>,
 }
 
-/// Keep the order and defaults of Response/Model/Transaction.php.
+/// Keep the order and defaults of `transaction` in `app/config/models/databases.json`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Transaction {

@@ -5,6 +5,7 @@ namespace Tests\E2E\Services\Alerts;
 use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\System\System;
 
 trait AlertsBase
 {
@@ -236,7 +237,7 @@ trait AlertsBase
         $this->assertSame('critical', $this->getMonitor($older['body']['$id'])['body']['severity']);
 
         $raised = $this->createMonitor(['severity' => 'info']);
-        $this->assertFalse($this->client->call(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $legacy)['body']['critical']);
+        $this->assertFalse($this->callAlerts(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $legacy)['body']['critical']);
         $raised = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $raised['body']['$id'], $legacy, ['critical' => true]);
         $this->assertSame(200, $raised['headers']['status-code']);
         $this->assertTrue($raised['body']['critical']);
@@ -244,7 +245,7 @@ trait AlertsBase
 
         // 2.8.0 clients get the current shape, with no `critical` flag.
         $current = \array_merge($this->headers(), ['x-appwrite-response-format' => '2.8.0']);
-        $response = $this->client->call(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $current);
+        $response = $this->callAlerts(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $current);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('critical', $response['body']['severity']);
         $this->assertArrayNotHasKey('critical', $response['body']);
@@ -354,7 +355,7 @@ trait AlertsBase
         $this->assertSame(200, $after['headers']['status-code']);
         $this->assertSame([$second['body']['$id']], \array_column($after['body']['monitors'], '$id'));
 
-        $untotaled = $this->client->call(Client::METHOD_GET, '/monitors', $this->headers(), [
+        $untotaled = $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers(), [
             'queries' => [Query::search('search', $name)->toString()],
             'total' => false,
         ]);
@@ -375,6 +376,31 @@ trait AlertsBase
 
         $cursor = $this->listMonitors([Query::cursorAfter(new Document(['$id' => 'missing']))->toString()]);
         $this->assertSame(400, $cursor['headers']['status-code']);
+    }
+
+    /**
+     * Read requests of monitors, alerts and escalations go straight to Rust when the Rust endpoint is set.
+     *
+     * @param array<string, mixed> $headers
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>
+     */
+    protected function callAlerts(string $method, string $path, array $headers, array $params = []): array
+    {
+        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
+        if ($rust === '') {
+            return $this->client->call($method, $path, $headers, $params);
+        }
+
+        $headers['host'] = (string) \parse_url($this->endpoint, PHP_URL_HOST);
+        // A declined request must fail here instead of being served by the PHP fallback.
+        $headers['x-appwrite-fallback'] = '1';
+        $this->client->setEndpoint($rust);
+        try {
+            return $this->client->call($method, $path, $headers, $params);
+        } finally {
+            $this->client->setEndpoint($this->endpoint);
+        }
     }
 
     /**
@@ -415,7 +441,7 @@ trait AlertsBase
      */
     protected function getMonitor(string $monitorId): array
     {
-        return $this->client->call(Client::METHOD_GET, '/monitors/' . $monitorId, $this->headers());
+        return $this->callAlerts(Client::METHOD_GET, '/monitors/' . $monitorId, $this->headers());
     }
 
     /**
@@ -424,7 +450,7 @@ trait AlertsBase
      */
     protected function listMonitors(array $queries = []): array
     {
-        return $this->client->call(Client::METHOD_GET, '/monitors', $this->headers(), [
+        return $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers(), [
             'queries' => $queries,
         ]);
     }
@@ -435,7 +461,7 @@ trait AlertsBase
      */
     protected function listAlerts(array $queries = []): array
     {
-        return $this->client->call(Client::METHOD_GET, '/alerts', $this->headers(), [
+        return $this->callAlerts(Client::METHOD_GET, '/alerts', $this->headers(), [
             'queries' => $queries,
         ]);
     }
