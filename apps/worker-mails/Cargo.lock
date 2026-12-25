@@ -2010,6 +2010,7 @@ dependencies = [
  "serde_json",
  "tokio-rustls",
  "utopia-async",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
  "utopia-telemetry",
@@ -2110,7 +2111,6 @@ dependencies = [
  "time",
  "tokio",
  "tokio-rustls",
- "utopia-client",
  "utopia-dns",
  "webpki-roots",
 ]

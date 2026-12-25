@@ -130,6 +130,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "any_ascii"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90c6333e01ba7235575b6ab53e5af10f1c327927fd97c36462917e289557ea64"
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -260,12 +266,34 @@ dependencies = [
 name = "appwrite-avatars"
 version = "0.1.0"
 dependencies = [
+ "any_ascii",
  "appwrite-core",
+ "bytes",
+ "futures-util",
+ "hex",
+ "html5ever",
+ "http-body-util",
+ "image",
  "qrcodegen",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.24",
+ "tower",
+ "tracing",
  "utopia-async",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-database",
+ "utopia-dns",
  "utopia-http",
  "utopia-image",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-storage",
+ "utopia-svg",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -303,6 +331,7 @@ dependencies = [
  "backtrace",
  "base64 0.22.1",
  "bytes",
+ "crc32fast",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
@@ -325,6 +354,7 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.10.9",
  "socket2",
+ "time",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -348,6 +378,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-span",
+ "utopia-storage",
  "utopia-system",
  "utopia-telemetry",
  "utopia-user-agent",
@@ -685,7 +716,6 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "crc32fast",
  "futures-util",
  "hex",
  "http",
@@ -703,7 +733,6 @@ dependencies = [
  "utopia-client",
  "utopia-compression",
  "utopia-database",
- "utopia-dsn",
  "utopia-http",
  "utopia-image",
  "utopia-lock",
@@ -6536,6 +6565,7 @@ dependencies = [
  "serde_json",
  "tokio-rustls",
  "utopia-async",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
  "utopia-telemetry",

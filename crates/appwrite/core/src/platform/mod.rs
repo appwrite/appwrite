@@ -295,6 +295,9 @@ pub struct Labels {
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
     pub resource_type: Option<&'static str>,
+    /// `services`: the other services whose switches the route respects besides its namespace's,
+    /// as team photos (`avatars`) do Teams'.
+    pub services: &'static [&'static str],
     /// `usage.resource`: the resource the route's usage counts against, as a path template
     /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
     /// edition's [`Hooks::usage_resource_path`] says so.
@@ -327,6 +330,7 @@ impl Labels {
         dry_run: false,
         log_refusals: false,
         resource_type: None,
+        services: &[],
         usage_resource: "",
         read_ahead: None,
         before_auth: None,

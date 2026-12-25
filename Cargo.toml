@@ -136,6 +136,7 @@ utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
 utopia-storage = { path = "crates/utopia/storage", version = "0.1.0", default-features = false }
+utopia-svg = { path = "crates/utopia/svg", version = "0.1.0" }
 utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
@@ -307,9 +308,12 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 hmac = "0.12"
 # XML parsing for utopia-cdn's CloudFront responses and the drawings utopia-svg sanitizes.
 quick-xml = "0.41"
-# utopia-svg: the encodings a drawing may be in, and the parsers its tests read the result with.
-encoding_rs = "0.8"
+# HTML: the icons a page links, for appwrite-avatars' favicons, and what utopia-svg's tests read.
 html5ever = "0.40"
+# Latin forms of the letters appwrite-avatars' initials font lacks.
+any_ascii = "0.3"
+# utopia-svg: the encodings a drawing may be in, and the other parsers its tests read the result with.
+encoding_rs = "0.8"
 markup5ever_rcdom = "0.40"
 roxmltree = "0.21"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
