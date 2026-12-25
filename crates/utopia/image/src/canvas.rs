@@ -131,12 +131,13 @@ pub struct Canvas {
 /// The bytes one output pixel costs while an image is encoded to `format`: the canvas it is
 /// read from, the encoder's own copy and its working memory. From the peak memory of single
 /// renders of 12 and 24 megapixel sources at outputs of 0.6 to 24 megapixels, rounded up.
-/// GIF and HEIC were not measured: GIF is charged as PNG, HEIC as AVIF.
+/// AVIF and HEIC take the larger of libheif's encoders and the pure-Rust one. GIF was not
+/// measured and is charged as PNG.
 const fn output_bytes(format: OutputFormat) -> u64 {
     match format {
         OutputFormat::Jpeg | OutputFormat::Png | OutputFormat::Gif => 10,
         OutputFormat::Webp => 16,
-        OutputFormat::Avif | OutputFormat::Heic => 20,
+        OutputFormat::Avif | OutputFormat::Heic => 22,
     }
 }
 

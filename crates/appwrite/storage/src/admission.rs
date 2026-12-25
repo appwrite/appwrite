@@ -6,7 +6,7 @@ use appwrite_core::{Error, Result};
 use utopia_async::sync::{Mutex as Turn, Notify};
 use utopia_system::{MEMORY_FREEZE_RATIO, MemoryUse};
 
-/// Holds work back while the memory in use, with what the work running has yet to take, leaves
+/// Holds work back while the memory in use, with what the work running was admitted for, leaves
 /// no room for it below [`MEMORY_FREEZE_RATIO`] of the limit.
 #[derive(Clone)]
 pub(crate) struct Admission(Arc<Shared>);
@@ -25,8 +25,6 @@ struct Running {
     count: usize,
     /// What the work running was admitted for, in bytes.
     reserved: u64,
-    /// The memory in use when nothing was running: what is not this work's.
-    idle: u64,
 }
 
 /// The share of work that was admitted, given back when it ends.
@@ -82,12 +80,11 @@ impl Shared {
         // admitted on the same reading.
         let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(memory) = (self.read)() {
-            if running.count == 0 {
-                running.idle = memory.used;
-            }
-            // Work admitted a moment ago has not taken its memory yet, and work that has is in
-            // the reading already: the larger of the two counts, not their sum.
-            let used = memory.used.max(running.idle.saturating_add(running.reserved));
+            // Work admitted a moment ago has not taken its memory yet, so what it was admitted
+            // for counts beside the reading. Memory it has taken is then counted twice, which
+            // holds work back longer than needed rather than admit too much: the reading alone
+            // cannot tell the work's memory from what else the process holds.
+            let used = memory.used.saturating_add(running.reserved);
             let room = (memory.limit as f64 * MEMORY_FREEZE_RATIO) as u64;
             if running.count > 0 && used.saturating_add(need) > room {
                 return false;
@@ -135,6 +132,24 @@ mod tests {
             runtime.block_on(task).unwrap().unwrap();
         }
         assert_eq!(most.load(Ordering::SeqCst), 2);
+        assert_eq!(admission.0.running.lock().unwrap().reserved, 0);
+    }
+
+    /// A caller that waits longer than its request lasts is dropped by the server: it leaves the
+    /// line without a share, and the next caller takes its turn.
+    #[test]
+    fn a_caller_that_gives_up_waiting_leaves_nothing_behind() {
+        let runtime = utopia_async::Builder::multi_thread().threads(2).blocking_threads(8).build().unwrap();
+        let admission = Admission::new(small);
+        runtime.block_on(async {
+            let (first, second) = (admission.admit(NEED).await, admission.admit(NEED).await);
+            let waiting = utopia_async::timeout(Duration::from_millis(50), admission.run(NEED, || ())).await;
+            assert!(waiting.is_err());
+            assert_eq!(admission.0.running.lock().unwrap().reserved, 2 * NEED);
+            drop(first);
+            utopia_async::timeout(Duration::from_secs(5), admission.run(NEED, || ())).await.unwrap().unwrap();
+            drop(second);
+        });
         assert_eq!(admission.0.running.lock().unwrap().reserved, 0);
     }
 
