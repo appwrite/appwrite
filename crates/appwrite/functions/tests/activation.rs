@@ -62,7 +62,7 @@ async fn each_rule_that_moves_is_announced_once_as_it_is_stored() {
     seeded.platform.create_document("schedules", document("sc1", &[], &[("active", true.into())])).await.unwrap();
     seeded
         .project
-        .update_document("functions", "fn1", document("", &[], &[("scheduleId", "sc1".into())]))
+        .update_document("functions", "fn1", document("fn1", &[], &[("scheduleId", "sc1".into())]))
         .await
         .unwrap();
     let project = seeded.platform.get_document("projects", "p1", vec![], false).await.unwrap();
