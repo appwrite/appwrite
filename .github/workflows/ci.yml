@@ -780,6 +780,9 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-maintenance/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
@@ -860,7 +863,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-maintenance apps/worker-screenshots apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -1024,6 +1027,22 @@ jobs:
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-mails
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-mails
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push worker-maintenance
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
@@ -1760,7 +1779,10 @@ jobs:
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
-            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
+            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock" \
+            "POST /v1/monitors/usage" "PATCH /v1/monitors/usage/unknown" "DELETE /v1/monitors/unknown" \
+            "POST /v1/organization/escalations" "PATCH /v1/organization/escalations/unknown" \
+            "DELETE /v1/organization/escalations/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ "$served" != "rust" ]; then
@@ -1778,7 +1800,7 @@ jobs:
           writes+='|DatabasesCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Databases|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
           writes+='|DatabasesCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
-          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?|GetRowInnerJoinMatched'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           schema+='|CreateCollectionInline\w+|UpdateCollectionKeepsOmittedFlags|DisableCollection'
           schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
@@ -1907,7 +1929,7 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Advisor
 
-      - name: Run alerts reads on Rust
+      - name: Run alerts on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |
@@ -2046,8 +2068,9 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
             /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
-            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2248,7 +2271,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transaction
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId join
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId join
             /v1/documentsdb/:databaseId/collections/:collectionId/documents bulk
             /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
             /v1/documentsdb/transactions/:transactionId transaction
@@ -3046,6 +3071,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}" appwrite-worker-maintenance-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${GITHUB_SHA}" appwrite-worker-maintenance-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev:after
@@ -3134,6 +3162,16 @@ jobs:
               --tag appwrite-worker-mails-dev:before \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_WORKER_MAINTENANCE_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-maintenance-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_WORKER_MAINTENANCE_IMAGE"; then
+            docker tag "$BEFORE_WORKER_MAINTENANCE_IMAGE" appwrite-worker-maintenance-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-maintenance/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-maintenance/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-maintenance" \
+              --tag appwrite-worker-maintenance-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
           BEFORE_SCREENSHOTS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${BENCHMARK_BEFORE_SHA}"
           if docker pull "$BEFORE_SCREENSHOTS_IMAGE"; then
             docker tag "$BEFORE_SCREENSHOTS_IMAGE" appwrite-worker-screenshots-dev:before
@@ -3190,6 +3228,9 @@ jobs:
           fi
           if docker image inspect appwrite-worker-mails-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-mails-dev:before appwrite-worker-mails-dev
+          fi
+          if docker image inspect appwrite-worker-maintenance-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-maintenance-dev:before appwrite-worker-maintenance-dev
           fi
           if docker image inspect appwrite-worker-screenshots-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-screenshots-dev:before appwrite-worker-screenshots-dev
@@ -3269,6 +3310,7 @@ jobs:
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
+          docker tag appwrite-worker-maintenance-dev:after appwrite-worker-maintenance-dev
           docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev
           docker tag appwrite-worker-webhooks-dev:after appwrite-worker-webhooks-dev
           docker tag appwrite-rust-dev:after appwrite-rust-dev

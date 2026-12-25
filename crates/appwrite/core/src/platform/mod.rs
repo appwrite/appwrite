@@ -295,6 +295,9 @@ pub struct Labels {
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
     pub resource_type: Option<&'static str>,
+    /// `services`: the other services whose switches the route respects besides its namespace's,
+    /// as team photos (`avatars`) do Teams'.
+    pub services: &'static [&'static str],
     /// `usage.resource`: the resource the route's usage counts against, as a path template
     /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
     /// edition's [`Hooks::usage_resource_path`] says so.
@@ -327,6 +330,7 @@ impl Labels {
         dry_run: false,
         log_refusals: false,
         resource_type: None,
+        services: &[],
         usage_resource: "",
         read_ahead: None,
         before_auth: None,
@@ -350,17 +354,25 @@ pub struct Limit {
     pub failures: bool,
     /// Counts for trusted callers (keys, privileged users) too.
     pub everyone: bool,
+    /// Only successful requests count: the limit is read on arrival and a
+    /// request that succeeds takes its hit after the action.
+    pub successes: bool,
 }
 
 impl Limit {
     /// `Limit::attempts($by, $limit, $seconds)`: every request counts.
     pub const fn attempts(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
-        Limit { by, limit, seconds, failures: false, everyone: false }
+        Limit { by, limit, seconds, failures: false, everyone: false, successes: false }
+    }
+
+    /// `Limit::successes($by, $limit, $seconds)`: only successful requests count.
+    pub const fn successes(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
+        Limit { by, limit, seconds, failures: false, everyone: false, successes: true }
     }
 
     /// `Limit::failures($by, $limit, $seconds)`: only failed requests count.
     pub const fn failures(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
-        Limit { by, limit, seconds, failures: true, everyone: false }
+        Limit { by, limit, seconds, failures: true, everyone: false, successes: false }
     }
 
     /// `everyone: true`: the limit counts for trusted callers too.
@@ -878,6 +890,13 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The permissions of a function, a site or a variable of either, for the project's `team`
+    /// (`Permission::getPermissions()`), CE's list by default. Only these ask the hook: other
+    /// resources with the same list in CE keep it in every edition.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        crate::compute::permissions(team, project)
+    }
+
     /// The function templates an edition offers besides CE's, in the form of
     /// `app/config/templates/function.json`. None by default.
     fn function_templates(&self) -> Vec<crate::compute::templates::FunctionTemplate> {
@@ -1038,6 +1057,21 @@ pub trait Hooks: Send + Sync + 'static {
         _context: &'a mut Context,
         _database: &'a utopia_database::Document,
     ) -> BoxFuture<'a, Result<Option<Database>>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// The databases of `product` (a database's `type`) as an edition's `database` model renders
+    /// them, one for each of `documents` in their order, for the routes that read databases. `db`
+    /// is the handle that read them. `None`, the default, renders CE's model, which an edition with
+    /// a model of its own never answers with: the route then stays with PHP. An edition that cannot
+    /// read what its model needs fails the request.
+    fn database_models<'a>(
+        &'a self,
+        _context: &'a Context,
+        _db: &'a Database,
+        _product: &'a str,
+        _documents: &'a [utopia_database::Document],
+    ) -> BoxFuture<'a, Result<Option<Vec<crate::response::rules::Content>>>> {
         Box::pin(async { Ok(None) })
     }
 

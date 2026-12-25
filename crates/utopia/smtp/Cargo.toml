@@ -17,12 +17,12 @@ thiserror.workspace = true
 time = { workspace = true, features = ["formatting"] }
 tokio = { workspace = true, features = ["io-util", "net", "time"] }
 tokio-rustls.workspace = true
-utopia-client.workspace = true
 utopia-dns.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+utopia-client.workspace = true
 
 [package.metadata.utopia]
 category = "transport"

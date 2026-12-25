@@ -1,0 +1,27 @@
+rules:
+  - id: rust.appwrite.client-follows-redirects
+    message: >
+      Outgoing client follows redirects (with_follow_redirects(true),
+      with_max_redirects(n)). A redirect can send the request, and its
+      credentials, to a host the caller did not name. Leave redirects off,
+      or keep the client on with_destinations(PublicInternet) when the URL
+      comes from a caller. The executor clients are out of scope: their endpoint
+      is the operator's own service.
+    languages: [rust]
+    severity: WARNING
+    metadata:
+      category: correctness
+      technology: [rust]
+    paths:
+      include:
+        - "**/crates/appwrite/**"
+        - "**/apps/**"
+      exclude:
+        - "**/crates/appwrite/executor/**"
+        - "**/apps/worker-functions/src/executor.rs"
+    patterns:
+      - pattern-either:
+          - pattern: $CLIENT.with_follow_redirects(true)
+          - pattern: $CLIENT.with_max_redirects($HOPS)
+      - pattern-not: $CLIENT.with_max_redirects(0)
+      - pattern-not-inside: mod tests { ... }

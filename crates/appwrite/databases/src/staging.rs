@@ -128,6 +128,35 @@ pub(crate) async fn staged_document(
     }
 }
 
+/// `TransactionState::stagedView()`: the document `id` as `known`, the operations staged so far,
+/// leave it, read without the caller's permissions; `None` when they leave it as stored. Only for
+/// the caller's right to update it, never for an answer.
+pub(crate) async fn staged_view(
+    context: &mut ActionContext<'_>,
+    databases_db: &Database,
+    known: &[Document],
+    parents: &Parents,
+    (api, collection_id): (Api, &str),
+    id: &str,
+) -> Result<Option<Document>> {
+    let table = &parents.table;
+    let staged = transaction::replay(known, table, id);
+    let stored = match staged {
+        Staged::None => return Ok(None),
+        Staged::Unported => return Err(context.refuse(Unported::Transaction)),
+        Staged::Created(_) | Staged::Deleted => Document::empty(),
+        Staged::Changed { .. } => {
+            let read = databases_db.get_document(table, id, Vec::new(), false);
+            databases_db.authorization().skip(read).await.map_err(|error| refused(error, api, collection_id))?
+        }
+    };
+    match transaction::overlay(stored, staged) {
+        Read::Found(document) => Ok(Some(document)),
+        Read::Missing => Ok(Some(Document::empty())),
+        Read::Unported => Err(context.refuse(Unported::Transaction)),
+    }
+}
+
 /// The operations staged in `transaction`, none when it is missing or not pending
 /// (`getTransactionState()`).
 pub(crate) async fn known(db: &Database, transaction: &Document) -> Result<Vec<Document>> {

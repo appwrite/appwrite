@@ -28,5 +28,5 @@ pub const ROUTE: Route = appwrite_core::route!(
 );
 
 async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
-    schema::get_database(&context.db()?, Api::Documents, &params.database_id).await
+    schema::get_database(context, Api::Documents, &params.database_id).await
 }

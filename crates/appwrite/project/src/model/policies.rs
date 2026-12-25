@@ -88,17 +88,7 @@ impl Policy {
                 ("password-dictionary", deny_list("passwordDictionary", "passwordDictionaryDenyList"))
             }
             "password-history" => ("password-history", limit("passwordHistory")),
-            "password-strength" => {
-                let stored = project.auth("passwordStrength");
-                let settings = Settings::PasswordStrength {
-                    min: integer(stored, "min", 8),
-                    uppercase: flag(stored, "uppercase", false),
-                    lowercase: flag(stored, "lowercase", false),
-                    number: flag(stored, "number", false),
-                    symbols: flag(stored, "symbols", false),
-                };
-                ("password-strength", settings)
-            }
+            "password-strength" => return Some(Self::password_strength(project.auth("passwordStrength"))),
             "password-personal-data" => {
                 ("password-personal-data", deny_list("personalDataCheck", "personalDataDenyList"))
             }
@@ -162,6 +152,18 @@ impl Policy {
         };
 
         Some(Self { id, settings })
+    }
+
+    pub fn password_strength(stored: Option<&Value>) -> Self {
+        let settings = Settings::PasswordStrength {
+            min: integer(stored, "min", 8),
+            uppercase: flag(stored, "uppercase", false),
+            lowercase: flag(stored, "lowercase", false),
+            number: flag(stored, "number", false),
+            symbols: flag(stored, "symbols", false),
+        };
+
+        Self { id: "password-strength", settings }
     }
 }
 

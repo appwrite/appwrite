@@ -134,6 +134,8 @@ pub struct User {
     pub email_is_canonical: Option<bool>,
     pub password_pwned: Option<bool>,
     pub impersonator: Option<bool>,
+    /// The photo the user uploaded, or the placeholder a deletion stored.
+    pub photo_id: Option<String>,
     pub targets: Nested<Target>,
     pub sessions: Sessions,
     pub memberships: Vec<Membership>,
@@ -175,6 +177,7 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
+            photo_id: d.string("photoId"),
             targets: Nested::of(d, "targets"),
             sessions: Nested::of(d, "sessions"),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),

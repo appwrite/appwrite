@@ -655,9 +655,10 @@ Http::init()
             $shouldCheckAbuse = $abuseEnabled && $limit->counts($trusted);
 
             try {
-                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, &$closestLimit): bool {
-                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds.
-                    $result = $shouldCheckAbuse ? $timeLimit->check() : $timeLimit->peek();
+                $isRateLimited = $timelimit($limit->key($values), $max, $limit->seconds, function (TimeLimit $timeLimit) use ($response, $shouldCheckAbuse, $limit, &$closestLimit): bool {
+                    // A failure limit's hit is reserved here too, atomically, and given back if the request succeeds. A
+                    // success limit is only read here, and takes its hit once the request succeeded.
+                    $result = $shouldCheckAbuse && ! $limit->successes ? $timeLimit->check() : $timeLimit->peek();
                     if ($result->limit && ($result->remaining < $closestLimit || is_null($closestLimit))) {
                         $closestLimit = $result->remaining;
                         $response->addHeader('X-RateLimit-Limit', (string) $result->limit)
@@ -1029,7 +1030,8 @@ Http::shutdown()
     ->inject('params')
     ->action(function (Route $route, Request $request, Document $project, User $user, callable $timelimit, Authorization $authorization, array $pathParams) {
         // Shutdown hooks run only when the request did not throw, so it is not a failure: give back the hits its
-        // failure limits reserved on arrival. A request that failed never gets here and keeps them.
+        // failure limits reserved on arrival, and count it against its success limits. A request that failed never
+        // gets here: it keeps its failure hits and costs its success limits nothing.
         if (System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') === 'disabled') {
             return;
         }
@@ -1040,7 +1042,9 @@ Http::shutdown()
         // Only the limits init counted for this caller reserved anything, so only those have a hit to give back.
         /** @var list<Limit> $limits */
         $limits = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->failures && $limit->counts($trusted));
-        if ($limits === []) {
+        /** @var list<Limit> $successes */
+        $successes = \array_filter($route->getLabel('abuse', []), fn (Limit $limit): bool => $limit->successes && $limit->counts($trusted));
+        if ($limits === [] && $successes === []) {
             return;
         }
 
@@ -1053,6 +1057,17 @@ Http::shutdown()
                 $timelimit($limit->key($values), $limit->limit, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->release());
             } catch (\Throwable $th) {
                 // The response is already decided; a limiter outage must not turn it into a 500.
+                \error_log((string) $th);
+            }
+        }
+
+        // The request succeeded, so its success limits take their hit now.
+        $increasedLimitProjects = \array_filter(\array_map('trim', \explode(',', System::getEnv('_APP_OPTIONS_ABUSE_INCREASED_LIMIT_PROJECTS', ''))));
+        $multiplier = \in_array($project->getId(), $increasedLimitProjects, true) ? 100 : 1;
+        foreach ($successes as $limit) {
+            try {
+                $timelimit($limit->key($values), $limit->limit * $multiplier, $limit->seconds, fn (TimeLimit $timeLimit) => $timeLimit->check());
+            } catch (\Throwable $th) {
                 \error_log((string) $th);
             }
         }

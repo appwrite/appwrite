@@ -56,6 +56,20 @@ impl Catalogs {
     }
 }
 
+/// `Permission::getPermissions()`: the owners and developers of the project's team, of all its
+/// projects or of this one.
+pub(crate) fn permissions(team: &str, project: &str) -> Vec<String> {
+    let mut permissions = Vec::new();
+    for prefix in [String::new(), format!("project-{project}-")] {
+        for action in ["read", "update", "delete"] {
+            for role in ["owner", "developer"] {
+                permissions.push(format!("{action}(\"team:{team}/{prefix}{role}\")"));
+            }
+        }
+    }
+    permissions
+}
+
 /// `Runtimes::allowList()`, of a list already split at its commas.
 fn allow_list(names: &[String]) -> Vec<String> {
     names.iter().map(|name| name.trim()).filter(|name| !matches!(*name, "" | "0")).map(str::to_owned).collect()
@@ -79,4 +93,31 @@ fn values<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Re
         .into_iter()
         .map(|(_, value)| serde_json::from_value(value).map_err(D::Error::custom))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::DefaultHooks;
+
+    #[test]
+    fn compute_permissions_are_the_owners_and_developers_by_default() {
+        assert_eq!(
+            DefaultHooks.compute_permissions("t1", "p1"),
+            [
+                r#"read("team:t1/owner")"#,
+                r#"read("team:t1/developer")"#,
+                r#"update("team:t1/owner")"#,
+                r#"update("team:t1/developer")"#,
+                r#"delete("team:t1/owner")"#,
+                r#"delete("team:t1/developer")"#,
+                r#"read("team:t1/project-p1-owner")"#,
+                r#"read("team:t1/project-p1-developer")"#,
+                r#"update("team:t1/project-p1-owner")"#,
+                r#"update("team:t1/project-p1-developer")"#,
+                r#"delete("team:t1/project-p1-owner")"#,
+                r#"delete("team:t1/project-p1-developer")"#,
+            ]
+        );
+    }
 }

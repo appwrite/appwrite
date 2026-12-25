@@ -227,6 +227,11 @@ error_types! {
     StorageFileAlreadyExists => ("storage_file_already_exists", 409, "A storage file with the requested ID already exists."),
     StorageFileNotFound => ("storage_file_not_found", 404, "The requested file could not be found."),
     StorageDeviceNotFound => ("storage_device_not_found", 400, "The requested storage device could not be found."),
+    AvatarNotFound => ("avatar_not_found", 404, "The request avatar could not be found."),
+    AvatarImageNotFound => ("avatar_image_not_found", 404, "The requested image was not found at the URL."),
+    AvatarRemoteUrlFailed => ("avatar_remote_url_failed", 404, "Failed to fetch favicon from the requested URL."),
+    AvatarIconNotFound => ("avatar_icon_not_found", 404, "The requested favicon could not be found."),
+    AvatarSvgSanitizationFailed => ("avatar_svg_sanitization_failed", 400, "SVG sanitization failed."),
     StorageFileEmpty => ("storage_file_empty", 400, "Empty file passed to the endpoint."),
     StorageFileTypeUnsupported => ("storage_file_type_unsupported", 400, "The given file extension is not supported."),
     StorageImageResolutionExceeded => ("storage_image_resolution_exceeded", 400, "The image resolution exceeds the maximum allowed for processing."),
@@ -254,8 +259,16 @@ error_types! {
     InsightNotFound => ("insight_not_found", 404, "Insight with the requested ID could not be found."),
     ReportNotFound => ("report_not_found", 404, "Report with the requested ID could not be found."),
     MonitorNotFound => ("monitor_not_found", 404, "Monitor with the requested ID could not be found."),
+    MonitorAlreadyExists => ("monitor_already_exists", 409, "Monitor with the same ID already exists. Try again with a different ID."),
+    MonitorRulesInvalid => ("monitor_rules_invalid", 400, "The monitor's rules are invalid. A usage monitor takes one rule comparing a metric with a threshold, optionally scoped with equal('resourceType') and equal('resourceId') rules."),
+    MonitorTypeMismatch => ("monitor_type_mismatch", 400, "The monitor is of a different type. Update it with the route for its type."),
+    MonitorResourceNotFound => ("monitor_resource_not_found", 400, "The resource the monitor watches could not be found in this project."),
     AlertNotFound => ("alert_not_found", 404, "Alert with the requested ID could not be found."),
+    AlertResolved => ("alert_resolved", 400, "The alert has resolved. Only a firing alert can be acknowledged."),
     EscalationNotFound => ("escalation_not_found", 404, "Escalation with the requested ID could not be found in this organization."),
+    EscalationAlreadyExists => ("escalation_already_exists", 409, "Escalation with the same ID already exists. Try again with a different ID."),
+    EscalationInUse => ("escalation_in_use", 409, "The escalation is used by a monitor. Move its monitors to another escalation or to `notify` roles first."),
+    EscalationMemberNotFound => ("escalation_member_not_found", 400, "A step names a user who is not a member of the organization."),
     ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
     WebhookNotFound => ("webhook_not_found", 404, "Webhook with the requested ID could not be found."),
     PlatformNotFound => ("platform_not_found", 404, "Platform with the requested ID could not be found."),
@@ -267,6 +280,8 @@ error_types! {
     RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionInProgress => ("execution_in_progress", 400, "Can't delete ongoing execution. Please wait for execution to finish before deleting it."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
+    VariableAlreadyExists => ("variable_already_exists", 409, "Variable with the same ID already exists in this project. Try again with a different ID."),
+    VariableCannotUnsetSecret => ("variable_cannot_unset_secret", 400, "Secret variables cannot be marked as non-secret. Please re-create the variable if this is your intention."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
     TopicAlreadyExists => ("topic_already_exists", 409, "Topic with the request ID already exists."),
@@ -479,6 +494,19 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// A device's exceptions keep their code only when it is a missing file's.
+impl From<utopia_storage::Error> for Error {
+    #[track_caller]
+    fn from(error: utopia_storage::Error) -> Self {
+        match error {
+            utopia_storage::Error::NotFound { message, code: 404 } => {
+                Error::with_code(ErrorType::GeneralUnknown, message, 404)
+            }
+            other => Error::internal(other.to_string()),
+        }
+    }
+}
 
 /// Database exceptions as the API reports them: the error hook's mapping
 /// (`general.php`: authorization, timeout, cache, structure) and the ones actions

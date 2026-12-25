@@ -264,6 +264,9 @@ class Update extends Action
 
                 $commit = function () use ($authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
                     $state = [];
+                    // Another attempt counts from zero
+                    $totalOperations = 0;
+                    $databaseOperations = [];
 
                     foreach ($operations as $operation) {
                         $databaseInternalId = $operation['databaseInternalId'];
@@ -901,10 +904,10 @@ class Update extends Action
                 }
             }
 
-            $state[$collectionId][$documentId] = $dbForDatabases->upsertDocument(
-                $collectionId,
-                $this->stripResponseMetadata($existingDoc),
-            );
+            $existingDoc = $this->stripResponseMetadata($existingDoc);
+            $doc = $dbForDatabases->upsertDocument($collectionId, clone $existingDoc);
+            // An empty result does not replace the merged document
+            $state[$collectionId][$documentId] = $doc->isEmpty() ? $existingDoc : $doc;
             return;
         }
 
@@ -913,7 +916,9 @@ class Update extends Action
                 $collectionId,
                 $this->stripResponseMetadata(new Document($data)),
             );
-            $state[$collectionId][$doc->getId()] = $doc;
+            if (!$doc->isEmpty()) {
+                $state[$collectionId][$doc->getId()] = $doc;
+            }
         });
     }
 

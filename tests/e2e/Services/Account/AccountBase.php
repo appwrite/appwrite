@@ -541,12 +541,12 @@ trait AccountBase
         // Gmail ignores dots and anything after a plus, so each of these reaches one inbox
         $inbox = 'inbox' . bin2hex(random_bytes(6));
         $aliases = [];
-        for ($i = 0; $i < 11; $i++) {
+        for ($i = 0; $i < 2; $i++) {
             $local = $i % 2 === 0 ? $inbox : \implode('.', \str_split($inbox, 3));
             $aliases[] = $local . '+' . $i . ($i % 3 === 0 ? '@googlemail.com' : '@gmail.com');
         }
 
-        $create = fn (string $email): array => $this->client->call(Client::METHOD_POST, '/account', [
+        $create = fn (string $email, string $password = 'password'): array => $this->client->call(Client::METHOD_POST, '/account', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             // Inbox aliases share a count on the console only
@@ -556,16 +556,16 @@ trait AccountBase
         ], [
             'userId' => Id::unique(),
             'email' => $email,
-            'password' => 'password',
+            'password' => $password,
         ]);
 
         // Test for SUCCESS
-        foreach (\array_slice($aliases, 0, 10) as $email) {
-            $this->assertEquals(201, $create($email)['headers']['status-code'], $email);
-        }
+        // A failed signup costs nothing: only accounts created count
+        $this->assertEquals(400, $create($aliases[1], 'short')['headers']['status-code']);
+        $this->assertEquals(201, $create($aliases[0])['headers']['status-code']);
 
         // Test for FAILURE
-        $this->assertEquals(429, $create($aliases[10])['headers']['status-code']);
+        $this->assertEquals(429, $create($aliases[1])['headers']['status-code']);
 
         // Another inbox keeps its own count
         $this->assertEquals(201, $create('other' . bin2hex(random_bytes(6)) . '@gmail.com')['headers']['status-code']);
