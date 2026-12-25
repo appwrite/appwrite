@@ -1660,6 +1660,14 @@ jobs:
             /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/databases/transactions /v1/tablesdb/transactions \
             /v1/databases/transactions/unknown /v1/tablesdb/transactions/unknown "${schema_paths[@]}" \
+            /v1/documentsdb /v1/documentsdb/unknown /v1/documentsdb/unknown/collections /v1/documentsdb/unknown/collections/unknown \
+            /v1/documentsdb/unknown/collections/unknown/indexes /v1/documentsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/documentsdb/unknown/collections/unknown/documents /v1/documentsdb/unknown/collections/unknown/documents/unknown \
+            /v1/documentsdb/transactions /v1/documentsdb/transactions/unknown \
+            /v1/vectorsdb /v1/vectorsdb/unknown /v1/vectorsdb/unknown/collections /v1/vectorsdb/unknown/collections/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/indexes /v1/vectorsdb/unknown/collections/unknown/indexes/unknown \
+            /v1/vectorsdb/unknown/collections/unknown/documents /v1/vectorsdb/unknown/collections/unknown/documents/unknown \
+            /v1/vectorsdb/transactions /v1/vectorsdb/transactions/unknown \
             /v1/proxy/rules /v1/proxy/rules/unknown \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
             /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
