@@ -44,6 +44,8 @@ pub(crate) struct Caller {
     pub(crate) token_expire: Option<i64>,
     /// The user an impersonator acts as, in place of `user`.
     pub(crate) target: Option<User>,
+    /// Whether it asked for admin mode, which carries the console's session.
+    pub(crate) console: bool,
     /// The roles of admin mode, `None` outside it.
     pub(crate) admin: Option<Vec<String>>,
 }
@@ -97,7 +99,7 @@ pub(crate) async fn caller(state: &State, request: &Request, project: &Arc<Proje
     // The project whose users these are: its session cookie and its `sessionsInvalidatedAt`.
     let home = if admin { state.projects.console() } else { project.clone() };
     let invalidated_at = home.auth(INVALIDATED).and_then(Value::as_str);
-    let mut caller = Caller::default();
+    let mut caller = Caller { console: admin, ..Caller::default() };
 
     let ((id, secret), _) = identity::session_in(request, &state.hooks.project_names(&home).session, true);
     if let Some((user, session)) = identity::session_user(&users, &id, &secret, invalidated_at).await?
@@ -140,7 +142,7 @@ pub(crate) async fn caller(state: &State, request: &Request, project: &Arc<Proje
 
     // A blocked user is refused by the API; here it connects as a guest.
     if caller.user.as_ref().is_some_and(|user| user.status == Some(false)) {
-        return Ok(Caller::default());
+        return Ok(Caller { console: admin, ..Caller::default() });
     }
 
     if let Some(user) = caller.user.as_ref().filter(|user| user.impersonator == Some(true)) {

@@ -27,6 +27,7 @@ sha1.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
 tokio-websockets = { workspace = true, features = ["server"] }
 tracing.workspace = true
+utopia-abuse = { workspace = true, features = ["redis"] }
 utopia-async.workspace = true
 utopia-database.workspace = true
 utopia-http.workspace = true
