@@ -219,7 +219,7 @@ pub(super) async fn run(
         Err(error) => {
             timeout = matches!(error, ExecutorError::Timeout(_));
             let (message, code) = if timeout {
-                (Error::new(ErrorType::FunctionSynchronousTimeout).to_string(), 408)
+                (Error::new(ErrorType::FunctionSynchronousTimeout).message.into_owned(), 408)
             } else {
                 error.execution_error()
             };

@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use memchr::memmem;
 use serde_json::{Map, Value};
 use utopia_client::{Client, Error as ClientError};
 
@@ -198,17 +199,12 @@ impl Executor {
             }
             "application/json" => {
                 let value: Value = serde_json::from_slice(&resp_bytes).map_err(|_| ExecutorError::Http {
-                    status,
+                    status: 0,
                     message: format!("Failed to parse response: {}", resp_text()),
                 })?;
                 match value {
                     Value::Object(map) => map.into_iter().collect(),
-                    _ => {
-                        return Err(ExecutorError::Http {
-                            status,
-                            message: format!("Failed to parse response: {}", resp_text()),
-                        });
-                    }
+                    _ => HashMap::new(),
                 }
             }
             _ => {
@@ -220,11 +216,7 @@ impl Executor {
         };
 
         if status >= 400 {
-            let message = parsed
-                .get("message")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| resp_text().into_owned());
+            let message = parsed.get("message").and_then(Value::as_str).unwrap_or_default().to_owned();
             return Err(ExecutorError::Http { status, message });
         }
 
@@ -354,7 +346,7 @@ pub fn parse_multipart(boundary: &str, body: &[u8]) -> HashMap<String, Vec<u8>> 
         if section == b"--" || section.starts_with(b"--") {
             continue;
         }
-        let Some(sep) = find_subslice(section, b"\r\n\r\n") else {
+        let Some(sep) = memmem::find(section, b"\r\n\r\n") else {
             continue;
         };
         let header_block = String::from_utf8_lossy(&section[..sep]);
@@ -389,19 +381,12 @@ pub fn parse_multipart(boundary: &str, body: &[u8]) -> HashMap<String, Vec<u8>> 
 fn split_bytes<'a>(haystack: &'a [u8], needle: &[u8]) -> Vec<&'a [u8]> {
     let mut out = Vec::new();
     let mut start = 0;
-    while let Some(pos) = find_subslice(&haystack[start..], needle) {
+    while let Some(pos) = memmem::find(&haystack[start..], needle) {
         out.push(&haystack[start..start + pos]);
         start += pos + needle.len();
     }
     out.push(&haystack[start..]);
     out
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 #[cfg(test)]
