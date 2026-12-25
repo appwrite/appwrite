@@ -145,20 +145,10 @@ pub(in crate::platform) async fn auth(
             context.project.id.clone()
         };
         scopes = vec!["teams.read".to_owned(), "projects.read".to_owned()];
-        let project_prefix = format!("project-{project_id}");
-        for admin_role in admin_roles {
-            let team_wide = !admin_role.starts_with("project-");
-            // Role names carry no '-', so everything before the last '-'
-            // must be exactly `project-{projectId}`: a prefix match would
-            // leak a grant on project `app2` to project `app`.
-            let scope = admin_role.rfind('-').map_or("", |at| &admin_role[..at]);
-            if team_wide || (project_id != Project::CONSOLE && scope == project_prefix) {
-                let r =
-                    if team_wide { admin_role.clone() } else { admin_role.rsplit('-').next().unwrap_or("").to_owned() };
-                scopes.extend(role_scopes(&r));
-                extra_roles.push(r.clone());
-                role = r;
-            }
+        for (name, granted) in admin::granted(&admin_roles, &project_id, role_scopes) {
+            scopes.extend(granted);
+            extra_roles.push(name.clone());
+            role = name;
         }
         // The console's project list and project read the platform
         // database, where permissions limit an admin to their projects.

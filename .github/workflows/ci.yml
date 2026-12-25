@@ -1609,7 +1609,11 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
-            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
+            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
+            /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
+            /v1/alerts /v1/alerts/unknown /v1/monitors /v1/monitors/unknown \
+            /v1/organization/escalations /v1/organization/escalations/unknown \
+            /v1/migrations /v1/migrations/unknown; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
               [ "$served" = "rust" ] && break
@@ -1635,6 +1639,22 @@ jobs:
             "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
             "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
             "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "POST /v1/messaging/providers/appwrite" "PATCH /v1/messaging/providers/appwrite/unknown" \
+            "POST /v1/messaging/providers/apns" "PATCH /v1/messaging/providers/apns/unknown" \
+            "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
+            "POST /v1/messaging/providers/fcm" "PATCH /v1/messaging/providers/fcm/unknown" \
+            "POST /v1/messaging/providers/mailgun" "PATCH /v1/messaging/providers/mailgun/unknown" \
+            "POST /v1/messaging/providers/resend" "PATCH /v1/messaging/providers/resend/unknown" \
+            "POST /v1/messaging/providers/sendgrid" "PATCH /v1/messaging/providers/sendgrid/unknown" \
+            "POST /v1/messaging/providers/ses" "PATCH /v1/messaging/providers/ses/unknown" \
+            "POST /v1/messaging/providers/smtp" "PATCH /v1/messaging/providers/smtp/unknown" \
+            "POST /v1/messaging/providers/bird-sms" "PATCH /v1/messaging/providers/bird-sms/unknown" \
+            "POST /v1/messaging/providers/msg91" "PATCH /v1/messaging/providers/msg91/unknown" \
+            "POST /v1/messaging/providers/telesign" "PATCH /v1/messaging/providers/telesign/unknown" \
+            "POST /v1/messaging/providers/telnyx" "PATCH /v1/messaging/providers/telnyx/unknown" \
+            "POST /v1/messaging/providers/textmagic" "PATCH /v1/messaging/providers/textmagic/unknown" \
+            "POST /v1/messaging/providers/twilio" "PATCH /v1/messaging/providers/twilio/unknown" \
+            "POST /v1/messaging/providers/vonage" "PATCH /v1/messaging/providers/vonage/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
@@ -1769,6 +1789,35 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Notifications/NotificationsConsoleClientTest.php \
             --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run advisor reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Advisor
+
+      - name: Run alerts reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Alerts \
+            --exclude-group documentsdb
+
+      - name: Run migration reads on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Migrations \
+            --exclude-group documentsdb
 
       - name: Run locale reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
