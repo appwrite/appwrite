@@ -263,7 +263,8 @@ export function ConsoleLayout({
             {headerBanner}
             {/* Promos never share the screen with another strip. Only the
                 first one shows, and none does while an alert is up, here or in
-                the page. A strip that is not showing renders no element. */}
+                the page. A strip that is not showing renders no element.
+                Rewind turns into a floating card when it loses its place. */}
             {!hideHeader ? (
               <div className="[&>*+*]:hidden [*+&]:hidden group-has-[main_[data-header-alert]]/console:hidden">
                 <RewindPromoBanner />

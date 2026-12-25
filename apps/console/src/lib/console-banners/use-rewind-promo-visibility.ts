@@ -11,7 +11,7 @@ import { isConsoleBannerVisible } from './visibility'
 
 const REWIND_PROMO_BANNER = getConsoleBannerById(REWIND_PROMO_BANNER_ID)!
 
-/** Whether the Rewind strip is due: in the console, for people signed in. */
+/** Whether Rewind is promoted, as a strip or a card: in the console, for people signed in. */
 export function useIsRewindPromoVisible(): boolean {
   const { pathname } = useLocation()
   const { account, isAuthenticated } = useAuth()

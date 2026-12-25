@@ -47,8 +47,7 @@ const ACCOUNT = {
   emailVerification: true,
   phoneVerification: false,
   mfa: false,
-  // The Rewind strip hides the bar until it is dismissed.
-  prefs: { 'console.dismissedBanners': 'rewind-2026-12' },
+  prefs: {},
   targets: [],
   accessedAt: NOW,
 } satisfies Partial<Models.User<Models.Preferences>>
