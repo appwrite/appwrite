@@ -8,6 +8,8 @@ pub const COUNTRIES: &str = "app/config/locale/countries.json";
 pub const CURRENCIES: &str = "app/config/locale/currencies.json";
 pub const EUROPEAN_UNION: &str = "app/config/locale/eu.json";
 pub const FONT: &str = "app/assets/fonts/inter-v8-latin-regular.ttf";
+pub const FUNCTION_FRAMEWORKS: &str = "app/config/function-frameworks.json";
+pub const FUNCTION_TEMPLATES: &str = "app/config/templates/function.json";
 pub const LANGUAGES: &str = "app/config/locale/languages.json";
 pub const LOCALES: &str = "app/config/locale/codes.json";
 pub const ORGANIZATION_SCOPES: &str = "app/config/scopes/organization.json";
@@ -18,7 +20,7 @@ pub const RUNTIME_STAGES: &str = "app/config/runtime-stages.json";
 pub const TRANSLATIONS: &str = "app/config/locale/translations";
 pub const VIDEO_CODECS: &str = "app/config/videos-codecs.json";
 
-const ALL: [&str; 22] = [
+const ALL: [&str; 24] = [
     "app/config/avatars/browsers",
     "app/config/avatars/browsers.json",
     "app/config/avatars/credit-cards",
@@ -32,6 +34,8 @@ const ALL: [&str; 22] = [
     CURRENCIES,
     EUROPEAN_UNION,
     FONT,
+    FUNCTION_FRAMEWORKS,
+    FUNCTION_TEMPLATES,
     LANGUAGES,
     LOCALES,
     ORGANIZATION_SCOPES,
