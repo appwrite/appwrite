@@ -7,6 +7,7 @@ use std::sync::{
 
 use appwrite_core::ErrorType;
 use appwrite_core::auth::jwt;
+use appwrite_core::bus::events::ExecutionCompleted;
 use appwrite_core::platform::{BoxFuture, Context, ExecutionStatus, Hooks, Measure, Platform};
 use appwrite_core::shadow::Shadow;
 use serde_json::{Value, json};
@@ -430,7 +431,12 @@ impl appwrite_core::queue::Broker for Failure {
 }
 struct Failing(Arc<Failure>);
 impl Hooks for Failing {
-    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
+    fn execution_usage<'a>(
+        &'a self,
+        context: &'a Context,
+        _: &'a ExecutionCompleted,
+        message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move { message["edition"] = json!(context.project.id) })
     }
 

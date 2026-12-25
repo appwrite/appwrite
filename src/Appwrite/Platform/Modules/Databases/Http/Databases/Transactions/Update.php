@@ -326,7 +326,9 @@ class Update extends Action
                                 $this->handleUpsertOperation($dbForDatabases, $collectionId, $documentId, $data, $createdAt, $state, $operation->getPermissions() !== []);
                                 break;
                             case 'delete':
-                                $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
+                                $this->forgetRemoved($dbForDatabases, $state, function () use ($dbForDatabases, $collectionId, $documentId, $createdAt, &$state): void {
+                                    $this->handleDeleteOperation($dbForDatabases, $collectionId, $documentId, $createdAt, $state);
+                                });
                                 break;
                             case 'increment':
                             case 'decrement':
@@ -361,7 +363,10 @@ class Update extends Action
                                 $databaseOperations[$databaseInternalId] = ($databaseOperations[$databaseInternalId] ?? 0) + $count;
                                 break;
                             case 'bulkDelete':
-                                $count = $this->handleBulkDeleteOperation($dbForDatabases, $collectionId, $data, $createdAt, $state, $bulkDocuments[$operation->getId()]);
+                                $count = 0;
+                                $this->forgetRemoved($dbForDatabases, $state, function () use ($dbForDatabases, $collectionId, $data, $createdAt, &$state, &$bulkDocuments, $operation, &$count): void {
+                                    $count = $this->handleBulkDeleteOperation($dbForDatabases, $collectionId, $data, $createdAt, $state, $bulkDocuments[$operation->getId()]);
+                                });
                                 $totalOperations += $count;
                                 $databaseOperations[$databaseInternalId] = ($databaseOperations[$databaseInternalId] ?? 0) + $count;
                                 break;
@@ -840,11 +845,15 @@ class Update extends Action
         $dependent = isset($state[$collectionId][$documentId]);
 
         if ($dependent) {
-            $state[$collectionId][$documentId] = $dbForDatabases->updateDocument(
+            $document = $dbForDatabases->updateDocument(
                 $collectionId,
                 $documentId,
                 $this->stripResponseMetadata(new Document($data)),
             );
+            if ($document->isEmpty()) {
+                throw new NotFoundException('');
+            }
+            $state[$collectionId][$documentId] = $document;
             return;
         }
 
@@ -932,6 +941,55 @@ class Update extends Action
     }
 
     /**
+     * Run a delete, then drop the rows it removed through relationships from the state.
+     *
+     * A delete purges every row it removes or changes, so only purged rows are looked up again.
+     *
+     * @param Database $dbForDatabases
+     * @param array<string, array<string, Document>> &$state
+     * @param callable(): void $delete
+     * @return void
+     * @throws \Utopia\Database\Exception
+     */
+    private function forgetRemoved(Database $dbForDatabases, array &$state, callable $delete): void
+    {
+        if ($state === []) {
+            $delete();
+            return;
+        }
+
+        // The cache and some databases ignore the case of an ID
+        $purges = \array_change_key_case($dbForDatabases->getCache()->recordPurges($delete));
+
+        foreach ($state as $collectionId => $documents) {
+            $candidates = \array_filter(
+                \array_map(\strval(...), \array_keys($documents)),
+                fn (string $documentId): bool => isset($purges[\strtolower($dbForDatabases->getCacheBaseKeys($collectionId, $documentId)[1])]),
+            );
+
+            foreach (\array_chunk($candidates, \max(1, $dbForDatabases->getMaxQueryValues())) as $batch) {
+                $stored = [];
+                $rows = $dbForDatabases->getAuthorization()->skip(fn () => $dbForDatabases->skipRelationships(
+                    fn () => $dbForDatabases->find($collectionId, [
+                        Query::equal('$id', $batch),
+                        Query::select(['$id']),
+                        Query::limit(\count($batch)),
+                    ])
+                ));
+                foreach ($rows as $row) {
+                    $stored[\strtolower($row->getId())] = true;
+                }
+
+                foreach ($batch as $documentId) {
+                    if (!isset($stored[\strtolower($documentId)])) {
+                        unset($state[$collectionId][$documentId]);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Handle delete operation
      *
      * @param Database $dbForDatabases
@@ -953,7 +1011,9 @@ class Update extends Action
         $dependent = isset($state[$collectionId][$documentId]);
 
         if ($dependent) {
-            $dbForDatabases->deleteDocument($collectionId, $documentId);
+            if (!$dbForDatabases->deleteDocument($collectionId, $documentId)) {
+                throw new NotFoundException('');
+            }
             unset($state[$collectionId][$documentId]);
             return;
         }

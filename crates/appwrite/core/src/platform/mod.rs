@@ -1040,9 +1040,15 @@ pub trait Hooks: Send + Sync + 'static {
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
     /// Edits the usage message of an execution that ran within the request `context` serves,
-    /// before it is published: `{project, metrics, reduce}` as CE builds it. Cloud adds what its
-    /// `Usage` listener and `Event\Message\Usage` add: the client, the team and the time.
-    fn execution_usage<'a>(&'a self, _context: &'a Context, _message: &'a mut Value) -> BoxFuture<'a, ()> {
+    /// before it is published: `{project, metrics, reduce}` as CE builds it for `event`. Cloud
+    /// adds what its `Usage` listener and `Event\Message\Usage` add: the run's request, the client,
+    /// the region, the team and the time.
+    fn execution_usage<'a>(
+        &'a self,
+        _context: &'a Context,
+        _event: &'a crate::bus::events::ExecutionCompleted,
+        _message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
 
