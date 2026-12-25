@@ -505,6 +505,29 @@ pub const RUNTIMES: StaticSchema = StaticSchema {
     },
 };
 
+pub const FUNCTION_FRAMEWORKS: StaticSchema = StaticSchema {
+    collection: "frameworks",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 128),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
+pub const FUNCTION_TEMPLATES: StaticSchema = StaticSchema {
+    collection: "templates",
+    attributes: || {
+        vec![
+            Attribute::string("id", 128),
+            Attribute::string("name", 256),
+            Attribute::string("useCases", 128).array(true),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
 // The shared static query validator supplies the ID. Provider parameters are not filterable.
 pub const CONSOLE_OAUTH2_PROVIDERS: StaticSchema = StaticSchema { collection: "providers", attributes: Vec::new };
 

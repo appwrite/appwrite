@@ -871,6 +871,12 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The function templates an edition offers besides CE's, in the form of
+    /// `app/config/templates/function.json`. None by default.
+    fn function_templates(&self) -> Vec<crate::compute::templates::FunctionTemplate> {
+        Vec::new()
+    }
+
     /// The attributes an edition's `site` model adds after CE's, each rendered as the site
     /// document holds it or as its default. Cloud's `Site` model adds `analyticsEnabled` and
     /// `analyticsPropertyId`. None by default.
