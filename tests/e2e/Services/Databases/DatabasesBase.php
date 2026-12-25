@@ -5993,7 +5993,7 @@ trait DatabasesBase
         /**
          * An empty ID, which "0" is too, gets a generated one
          */
-        $generated = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $data['moviesId'], '0'), array_merge([
+        $generated = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $data['moviesId']) . '/0', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
