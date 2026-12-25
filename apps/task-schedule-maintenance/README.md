@@ -41,7 +41,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_CONNECTIONS_QUEUE` | `connections.queue` | | Shared queue connections, `name=dsn[,name=dsn]`; the `queue` one unless the variable above names another |
 | `_APP_CONNECTIONS_DB_CONSOLE` | `connections.console` | `_APP_DB_*` | The platform database's DSN, `[name=]dsn[,name=dsn]`; the last one, as in PHP |
 | `_APP_DB_ADAPTER` / `_APP_DB_HOST` / `_APP_DB_PORT` / `_APP_DB_USER` / `_APP_DB_PASS` / `_APP_DB_SCHEMA` | `database.*` (`_APP_DB_PASS` env-only) | `postgresql://postgresql:5432/appwrite` | Self-hosted platform database |
-| `_APP_DATABASE_PLATFORM_NAMESPACE` | `database.namespace` | `_console`, `console15x` on Appwrite Cloud | Prefix of the platform's tables |
+| `_APP_DATABASE_PLATFORM_NAMESPACE` | `database.namespace` | `_console` | Prefix of the platform's tables |
 | `_APP_CONNECTIONS_LOCKS` | `connections.locks` | `_APP_REDIS_*` | Lock connections, `name=dsn[,name=dsn]`; the last one holds the claims, as in PHP. `redis://` or `redis-multiplexing://` only |
 | `_APP_REDIS_HOST` / `_APP_REDIS_PORT` / `_APP_REDIS_USER` / `_APP_REDIS_PASS` | `redis.*` (`_APP_REDIS_PASS` env-only) | `redis:6379` | Self-hosted Redis fallback for queues and claims |
 | `_APP_REDIS_TIMEOUT` | `redis.timeout` | `3` | Seconds the claims' Redis may take to connect or reply, unless the lock DSN sets `connectTimeout` / `readTimeout` |
