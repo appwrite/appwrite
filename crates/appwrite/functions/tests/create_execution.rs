@@ -191,6 +191,20 @@ async fn immediate_only() {
         assert_eq!(reply.status, 405);
         assert_eq!(reply.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("executionForm"));
     }
+    // PHP refuses text that is not UTF-8 in an asynchronous execution. Only a form can hold it.
+    let reply = send_body(
+        &api,
+        "POST",
+        "/v1/functions/fn1/executions",
+        &[
+            ("content-type", "application/x-www-form-urlencoded"),
+            ("x-appwrite-shadow", "1"),
+            ("x-appwrite-shadow-key", "test"),
+        ],
+        "async=true&path=/%FF".into(),
+    )
+    .await;
+    assert_eq!(reply.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("invalidFormEncoding"));
     assert_eq!(count.0.load(Ordering::Relaxed), 0);
     for (flag, headers, body) in [
         (json!(true), json!({}), ""),
@@ -558,6 +572,16 @@ async fn subscribers_get_only_the_rendered_execution() {
             format!("functions.fn1.executions.{}.create", reply["body"]["$id"].as_str().unwrap())
         );
         assert!(!event.to_string().contains("private"));
+    }
+    // The event names the session's user, also when the request sends a key too.
+    let key = key(&["executions.write"]);
+    for callers in [&[ADA][..], &[ADA, ("x-appwrite-key", &key)]] {
+        let reply = dry(&api, "fn1", callers, json!({"async":true})).await;
+        let queues = reply["effects"]["queues"].as_array().unwrap();
+        for queue in ["v1-functions", "v1-webhooks"] {
+            let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
+            assert_eq!(event["payload"]["user"]["$id"], "u1", "{queue}");
+        }
     }
     remove_databases("subscribers");
 }

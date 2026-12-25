@@ -4468,6 +4468,20 @@ trait ProjectBase
         }
     }
 
+    /**
+     * An edition's plan may not offer every email policy.
+     *
+     * @param array<string, mixed> $response
+     */
+    private function isRefusedByPlan(array $response): bool
+    {
+        $message = $response['body']['message'] ?? '';
+
+        return $response['headers']['status-code'] === 401
+            && \str_starts_with($message, 'Your plan does not support ')
+            && \str_ends_with($message, ' email validation.');
+    }
+
     public function testPolicyRoutes(): void
     {
         // The changed policies must not reach the other tests.
@@ -4476,6 +4490,7 @@ trait ProjectBase
 
         try {
             $headers = \array_merge([
+                'host' => (string) \parse_url($this->endpoint, PHP_URL_HOST),
                 'content-type' => 'application/json',
                 'x-appwrite-project' => $this->getProject()['$id'],
             ], $this->getHeaders());
@@ -4488,7 +4503,7 @@ trait ProjectBase
                 return \array_column($list['body']['policies'], null, '$id');
             };
             $expected = $stored();
-            $guest = \array_intersect_key($headers, ['content-type' => true, 'x-appwrite-project' => true]);
+            $guest = \array_intersect_key($headers, ['host' => true, 'content-type' => true, 'x-appwrite-project' => true]);
 
             // Values unlike the defaults.
             $changes = [
@@ -4513,7 +4528,8 @@ trait ProjectBase
                 'session-limit' => ['total' => 5],
                 'user-limit' => ['total' => 100],
             ];
-            $this->assertEqualsCanonicalizing(\array_keys($expected), \array_keys($changes));
+            // An edition may have more policies.
+            $this->assertSame([], \array_diff(\array_keys($changes), \array_keys($expected)));
 
             foreach ($changes as $policy => $params) {
                 $this->assertNotSame($params, \array_intersect_key($expected[$policy], $params), $policy);
@@ -4525,6 +4541,10 @@ trait ProjectBase
                 $this->assertSame($expected, $stored(), $policy . ' after refused requests');
 
                 $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
+                if ($this->isRefusedByPlan($response)) {
+                    $this->assertSame($expected, $stored(), $policy . ' refused by the plan');
+                    continue;
+                }
                 $this->assertSame(200, $response['headers']['status-code'], $policy);
                 // This one answers with the policy, the others with the project.
                 $this->assertSame($policy === 'password-strength' ? $policy : $this->getProject()['$id'], $response['body']['$id'], $policy);
@@ -4581,6 +4601,9 @@ trait ProjectBase
                 ['/project/auth/free-emails', $headers, 'deny-free-email', ['enabled' => true]],
             ] as [$path, $sent, $policy, $params]) {
                 $response = $client->call(Client::METHOD_PATCH, $path, $sent, $params);
+                if ($this->isRefusedByPlan($response)) {
+                    continue;
+                }
                 $this->assertSame(200, $response['headers']['status-code'], $path);
 
                 $stored = $client->call(Client::METHOD_GET, '/project/policies/' . $policy, $headers);

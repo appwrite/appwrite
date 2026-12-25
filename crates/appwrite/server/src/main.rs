@@ -238,24 +238,24 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes DocumentsDB, VectorsDB, Locale, Project, Proxy, Reviews, Console reads, Storage, S3 and
-        // Webhooks, and the Advisor, Alerts and Migrations reads, and accepts `localhost`.
+        // Development also routes Avatars, DocumentsDB, VectorsDB, Locale, Project, Proxy, Reviews, Console reads, Storage, S3,
+        // Webhooks, monitors and escalations, and the Advisor, Alerts and Migrations reads, and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || Path(`/v1/project`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || Path(`/v1/migrations`) || PathRegexp(`^/v1/migrations/[^/]+$`)))) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/locale`) || Path(`/v1/project`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || PathPrefix(`/v1/webhooks`) || PathRegexp(`^/v1/projects/[^/]+/webhooks`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || Path(`/v1/migrations`) || PathRegexp(`^/v1/migrations/[^/]+$`)))) && {guard}",
             prefixes(&[&modules[..5], &["documentsdb", "vectorsdb"], &modules[5..]].concat())
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
             assert_eq!(normalised(&compose_rule(&development, router)), expected, "{router}");
         }
 
-        // The self-hosted file routes the same modules plus Storage, Locale and S3 (retired from PHP) on the configured domains.
+        // The self-hosted file routes the same modules plus Avatars, Storage, Locale and S3 on the configured domains.
         let self_hosted = std::fs::read_to_string(root().join("docker-compose.yml")).unwrap();
         let hosts = "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`))";
         let expected = format!(
-            "{hosts} && ({} || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
+            "{hosts} && ({} || PathPrefix(`/v1/avatars`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/s3`)) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -277,7 +277,6 @@ mod tests {
             "/v1/health",
             "/v1/project",
             "/v1/projects",
-            "/v1/avatars",
             "/v1/notifications",
             "/v1/reports",
             "/v1/alerts",
@@ -380,6 +379,11 @@ mod tests {
             "/v1/avatars/flags/:code",
             "/v1/avatars/browsers/:code",
             "/v1/avatars/credit-cards/:code",
+            "/v1/avatars/image",
+            "/v1/avatars/favicon",
+            "/v1/avatars/screenshots",
+            "/v1/avatars/photo",
+            "/v1/avatars/teams/:teamId/photo",
             "/v1/locale/codes",
             "/v1/locale/currencies",
             "/v1/locale/languages",

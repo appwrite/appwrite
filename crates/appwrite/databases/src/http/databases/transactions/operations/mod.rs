@@ -256,7 +256,16 @@ pub(crate) async fn stage(
             if action == "delete" {
                 may_delete(&databases_db.authorization(), parents, &document)?;
             } else {
-                authorize(databases_db, parents, action, document_id, &document, &data)
+                // Whether it creates is decided by the document as the caller reads it.
+                let creates = action == "create" || (action == "upsert" && document.is_empty());
+                let view = if creates {
+                    None
+                } else {
+                    let owner = (api, collection_id);
+                    let view = staging::staged_view(context, databases_db, &known, parents, owner, document_id).await?;
+                    Some(view.unwrap_or(document))
+                };
+                authorize(databases_db, parents, action, document_id, view.as_ref(), &data)
                     .await
                     .map_err(|error| staging::refused(error, api, collection_id))?;
             }
@@ -272,24 +281,24 @@ pub(crate) async fn stage(
     Ok(response)
 }
 
-/// Whether the caller may create or update the document with `data`, as the commit then does.
+/// Whether the caller may create the document with `data` or, given its staged `view`, update it.
 async fn authorize(
     databases_db: &Database,
     parents: &Parents,
     action: &str,
     document_id: &str,
-    document: &Document,
+    view: Option<&Document>,
     data: &Array,
 ) -> utopia_database::Result<()> {
-    if action == "create" || (action == "upsert" && document.is_empty()) {
+    let Some(view) = view else {
         let mut data = data.clone();
         data.set(key("$id"), Value::from(document_id));
         return databases_db.authorize_create(&parents.table, &Document::new(data)?, None).await;
-    }
+    };
     // PHP checks update permission with an empty patch for counter changes.
     let patch =
         if matches!(action, "increment" | "decrement") { Document::empty() } else { Document::new(data.clone())? };
-    databases_db.authorize_update(&parents.table, document, &patch, None).await
+    databases_db.authorize_update(&parents.table, view, &patch, None).await
 }
 
 /// A delete needs the permission of the collection or, with document security, of the document.

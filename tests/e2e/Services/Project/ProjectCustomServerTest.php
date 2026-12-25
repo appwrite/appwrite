@@ -3917,12 +3917,20 @@ final class ProjectCustomServerTest extends Scope
             ]);
         };
 
+        $getLimit = function () use ($serverHeaders): int {
+            $policy = $this->client->call(Client::METHOD_GET, '/project/policies/user-limit', $serverHeaders);
+
+            $this->assertSame(200, $policy['headers']['status-code']);
+
+            return $policy['body']['total'];
+        };
+
         // Step 1: Set user limit to 3
         $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/user-limit', $serverHeaders, [
             'total' => 3,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(3, $this->getPolicy('user-limit')['body']['total']);
+        $this->assertSame(3, $getLimit());
 
         // Create 3 users - all should succeed
         for ($i = 1; $i <= 3; $i++) {
@@ -3940,7 +3948,7 @@ final class ProjectCustomServerTest extends Scope
             'total' => 4,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(4, $this->getPolicy('user-limit')['body']['total']);
+        $this->assertSame(4, $getLimit());
 
         // User 4 now succeeds
         $response = $signup();
@@ -3956,7 +3964,7 @@ final class ProjectCustomServerTest extends Scope
             'total' => null,
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $this->getPolicy('user-limit')['body']['total']);
+        $this->assertSame(0, $getLimit());
 
         // User 5 now succeeds
         $response = $signup();
