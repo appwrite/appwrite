@@ -1365,6 +1365,7 @@ jobs:
             app/config/avatars
             app/config/scopes
             app/config/locale
+            app/config/templates
             app/config/storage/logos
             docs/references
 
@@ -1915,6 +1916,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
             --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run the Project suite through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Project \
+            --exclude-group abuseEnabled
+
       - name: Run Console reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -1931,12 +1942,13 @@ jobs:
         run: |
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
-            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|ListTemplatesWithOldParams|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2113,8 +2125,8 @@ jobs:
       - name: Verify the Rust API refused nothing as unported
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
-          # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # `route reason` lines, each a refusal the suites are expected to reach: the Account and Project
+          # suites' OAuth2 sign-ins with providers Rust has no port of (appwrite_account::unported).
           # The filtered transaction suites also stage bulk upserts and numeric changes.
           # A commit that replays staged operations still goes to PHP; only rollback and an empty commit are served.
           # Rust declines these batches before staging. The direct create/update comparison disables fallback.
@@ -2139,6 +2151,7 @@ jobs:
             /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
             /v1/documentsdb/transactions/:transactionId transaction
             /v1/vectorsdb/transactions/:transactionId transaction
+            /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
         run: |
           docker compose logs --no-log-prefix appwrite-rust \

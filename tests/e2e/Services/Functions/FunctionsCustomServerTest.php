@@ -3751,6 +3751,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testListRuntimesAndSpecificationsTotal(): void
     {
+        $this->useRust();
+
         $headers = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -3775,6 +3777,11 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(200, $specifications['headers']['status-code']);
         $this->assertEquals(0, $specifications['body']['total']);
         $this->assertNotEmpty($specifications['body']['specifications']);
+
+        // Test for FAILURE: without a key
+        $specifications = $this->client->call(Client::METHOD_GET, '/functions/specifications', $headers);
+        $this->assertSame(401, $specifications['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $specifications['body']['type']);
     }
 
 
@@ -4144,6 +4151,8 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testListFunctionFrameworksWithQueries(): void
     {
+        $this->useRust();
+
         $list = fn (array $queries): array => $this->client->call(Client::METHOD_GET, '/functions/frameworks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
