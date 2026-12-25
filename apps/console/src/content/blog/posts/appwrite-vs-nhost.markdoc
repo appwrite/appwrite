@@ -2,8 +2,8 @@
 layout: post
 title: "Appwrite vs Nhost: which open-source backend to choose?"
 metaTitle: "Appwrite vs Nhost: features, auth, and pricing compared"
-description: "Appwrite vs Nhost: compare APIs, databases, auth, functions, messaging, and pricing, and see why Appwrite is the more complete open-source backend for apps."
-date: 2026-12-15
+description: "Compare Appwrite and Nhost across APIs, databases, auth, functions, messaging, and pricing, and discover why Appwrite is the more complete backend."
+date: 2026-12-25
 cover: /images/blog/appwrite-vs-nhost/cover.avif
 timeToRead: 9
 author: atharva
@@ -20,7 +20,7 @@ faqs:
   - question: "Is Nhost built on Hasura?"
     answer: "Yes. Nhost uses Hasura to generate its instant GraphQL API on top of PostgreSQL, and its realtime updates come from Hasura GraphQL subscriptions. Permissions are also defined in Hasura."
   - question: "Which languages do Nhost Functions support?"
-    answer: "Nhost Functions run Node.js, written in JavaScript or TypeScript. Other languages require Nhost Run, which deploys your own Docker containers. Appwrite Functions support Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, and Rust on Appwrite Cloud, and self-hosted Appwrite adds .NET, Java, Kotlin, Swift, and C++."
+    answer: "Nhost Functions run Node.js, written in JavaScript or TypeScript. Other languages require Nhost Run, which deploys your own Docker containers. Appwrite Functions support Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, Rust, .NET, Java, and Kotlin on Appwrite Cloud. Self-hosted Appwrite additionally supports Swift and C++."
   - question: "How much does Nhost cost compared to Appwrite?"
     answer: "Nhost has a free Starter plan limited to one project that pauses after one week of inactivity, Pro from $25 per month, and Team from $599 per month. Appwrite has a free plan and Pro from $25 per month, and the Appwrite plan also covers messaging and frontend hosting."
   - question: "How do I migrate from Nhost to Appwrite?"
@@ -41,7 +41,7 @@ Teams that move from Nhost to Appwrite usually want more choice and fewer outsid
 - **Messaging included.** Email, SMS, and push through [Appwrite Messaging](/products/messaging).
 - **Frontend hosting included.** Deploy static and SSR apps with [Appwrite Sites](/products/sites), next to your backend.
 - **Teams built in.** [Teams](/docs/products/auth/teams) let you share data with groups of users without custom tables.
-- **One-click migration.** Appwrite has a [built-in Nhost migration](/docs/advanced/migrations/nhost) for users, databases, and files.
+- **Built-in migration.** Appwrite provides a dedicated [Nhost migration tool](/docs/advanced/migrations/nhost) for transferring users, databases, and files directly from the Appwrite Console.
 
 # Appwrite vs Nhost at a glance
 
@@ -77,15 +77,15 @@ Teams that move from Nhost to Appwrite usually want more choice and fewer outsid
 
 Nhost also offers [Nhost Run](https://nhost.io/product/run) for deploying your own Docker containers, and an AI add-on called Graphite.
 
-# APIs and databases: GraphQL-only vs your choice
+# APIs and databases: GraphQL-first vs API flexibility
 
-Nhost's data layer is Hasura. Your tables live in PostgreSQL, Hasura generates the GraphQL API, and permissions are written as Hasura rules. That works well if your whole team wants GraphQL. If not, you are working against the stack.
+Nhost's data layer is Hasura. Your tables live in PostgreSQL, Hasura generates the GraphQL API, and permissions are written as Hasura rules. That works well for teams that prefer GraphQL. While Hasura also supports configurable REST endpoints, Appwrite provides native REST, GraphQL, and Realtime APIs across its platform.
 
 Appwrite lets each part of your app use the API that fits it:
 
 | API | Appwrite | Nhost |
 | --- | --- | --- |
-| REST | [Yes](/docs/apis/rest) | Not the primary data API |
+| REST | [Yes](/docs/apis/rest) | Configurable through Hasura |
 | GraphQL | [Yes](/docs/apis/graphql), every REST endpoint except OAuth | Yes, through Hasura |
 | Realtime | [WebSocket channels](/docs/apis/realtime) | GraphQL subscriptions |
 | Typed SDKs | Web, mobile, and server SDKs | JavaScript and Dart SDKs |
@@ -99,6 +99,8 @@ Appwrite also gives you more than one database model, in one project:
 | [VectorsDB](/docs/products/databases/vectorsdb) | Embeddings and vector search for AI features |
 | [Managed PostgreSQL](/docs/products/databases/postgresql) | Raw SQL with extensions like pgvector and PostGIS, HA replicas, connection pooling, branches, and point-in-time recovery |
 | Managed MySQL | Teams already standardized on MySQL |
+
+Managed PostgreSQL and MySQL are available on paid Appwrite Cloud plans and provide direct database connections without the Appwrite API abstraction layer.
 
 If you chose Nhost for PostgreSQL, Appwrite managed PostgreSQL gives you the raw engine, connected with `psql` or any driver, without the Hasura layer in between.
 
@@ -123,7 +125,7 @@ Appwrite Teams make multi-tenant and collaborative apps simpler. You add users t
 
 [Nhost Functions](https://nhost.io/product/functions) run JavaScript and TypeScript on Node.js and can react to database event triggers. For any other language, you package your code as a Docker container and deploy it with Nhost Run.
 
-[Appwrite Functions](/docs/products/functions) run in isolated [runtimes](/docs/products/functions/runtimes) for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, and Rust on Appwrite Cloud. Self-hosted Appwrite adds .NET, Java, Kotlin, Swift, and C++. Each function deploys on its own and can be triggered by:
+[Appwrite Functions](/docs/products/functions) support Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, Rust, .NET, Java, and Kotlin on Appwrite Cloud. Self-hosted Appwrite additionally supports Swift and C++. Each function runs in an isolated [runtime](/docs/products/functions/runtimes), deploys on its own, and can be triggered by:
 
 - HTTP requests
 - Events, such as a new user, a new row, or an uploaded file
@@ -133,12 +135,13 @@ Your team writes backend logic in the language it already knows, with no contain
 
 # Storage, messaging, and hosting
 
-[Nhost Storage](https://nhost.io/product/storage) offers buckets, image transformations through URL parameters, and a CDN. Appwrite Storage covers the same basics and adds more:
+[Nhost Storage](https://nhost.io/product/storage) offers buckets, image transformations through URL parameters, and a CDN. Appwrite Storage offers comprehensive file management capabilities, including:
 
 - File and bucket level [permissions](/docs/products/storage/permissions)
 - [Image transformations](/docs/products/storage/images) for resizing, cropping, and format conversion
 - Encryption for uploaded files when bucket encryption is enabled
-- Adaptive video streaming with [Appwrite Videos](/products/videos)
+
+Appwrite also offers adaptive video streaming through [Appwrite Videos](/products/videos), turning files stored in your buckets into HLS, DASH, and CMAF streams.
 
 Beyond storage, Appwrite includes two services that Nhost does not list as products:
 
@@ -163,7 +166,7 @@ Nhost offers Graphite, an AI service billed as a separate add-on, plus auto-embe
 | Inactive free projects | Pause after one week | Pause after one week |
 | Entry paid plan | Pro from $25/month | Pro from $25/month, with $15 in compute credits |
 | Next tier | Enterprise | Team from $599/month |
-| Messaging and hosting | Included in the platform | Not included |
+| Messaging and hosting | Built-in messaging and hosting, with usage limits and provider costs where applicable | Not included |
 | Self-hosting | Free | Free |
 
 Source: [Nhost pricing](https://nhost.io/pricing). The Nhost Starter plan includes a 1 GB database, 1 GB of storage, and 10 functions. The Appwrite Free plan includes 75,000 monthly active users, 2 GB of storage, and unlimited hosted sites. See [Appwrite pricing](/pricing) for full limits.
@@ -201,7 +204,7 @@ Nhost is a solid GraphQL backend, but it keeps you inside Hasura, Node.js, and a
 
 | Choose | If you need |
 | --- | --- |
-| **Appwrite** | A complete backend with REST, GraphQL, and Realtime, functions in any major language, messaging, and hosting, managed or self-hosted |
+| **Appwrite** | A complete backend with REST, GraphQL, and Realtime, functions in 10+ language runtimes, messaging, and hosting, managed or self-hosted |
 | **Nhost** | A PostgreSQL and Hasura GraphQL stack with Node.js functions |
 
 # Get started with your Nhost to Appwrite migration
