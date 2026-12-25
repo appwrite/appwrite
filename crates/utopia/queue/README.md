@@ -123,6 +123,8 @@ On NATS JetStream a message goes to `q.<name>.normal` with `Content-Type: applic
 
 On Redis a message is pushed onto `utopia-queue.queue.<name>`.
 
+`Publisher::age` is `getQueueAge()`: how many seconds the oldest message no worker has taken yet has waited, 0 when none is waiting or the queue does not exist. A producer reads it to hold back while consumers are behind.
+
 A message that could not be enqueued is returned as an error and counted in `messaging.publish.failures`, by queue (`messaging.destination.name`), on the process's global OpenTelemetry meter provider. Install the provider before making the publisher.
 
 ## What stays in PHP

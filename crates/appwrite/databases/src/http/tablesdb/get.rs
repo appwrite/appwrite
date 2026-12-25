@@ -5,7 +5,6 @@ use appwrite_core::{Result, ok};
 use utopia_http::{Method, Response};
 
 use crate::http::databases::get::{Params, get};
-use crate::http::schema;
 use crate::{Api, GROUPS, LABELS};
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -15,7 +14,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "get",
     scopes: &["databases.read"],
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}", before_auth: Some(schema::database_route), ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}", ..LABELS },
     summary: "Get database",
     description: "/docs/references/tablesdb/get.md",
     group: "tablesdb",

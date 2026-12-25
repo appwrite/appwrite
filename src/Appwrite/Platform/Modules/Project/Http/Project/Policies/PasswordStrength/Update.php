@@ -75,41 +75,45 @@ class Update extends Action
         Authorization $authorization,
         Event $queueForEvents,
     ): void {
-        $auths = $project->getAttribute('auths', []);
-        $auths['passwordStrength'] = \array_merge([
-            'min' => 8,
-            'uppercase' => false,
-            'lowercase' => false,
-            'number' => false,
-            'symbols' => false,
-        ], $auths['passwordStrength'] ?? []);
+        $project = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $authorization, $project, $min, $uppercase, $lowercase, $number, $symbols): Document {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true));
 
-        if ($min !== null) {
-            $auths['passwordStrength']['min'] = $min;
-        }
-        if ($uppercase !== null) {
-            $auths['passwordStrength']['uppercase'] = $uppercase;
-        }
-        if ($lowercase !== null) {
-            $auths['passwordStrength']['lowercase'] = $lowercase;
-        }
-        if ($number !== null) {
-            $auths['passwordStrength']['number'] = $number;
-        }
-        if ($symbols !== null) {
-            $auths['passwordStrength']['symbols'] = $symbols;
-        }
+            $auths = $project->getAttribute('auths', []);
+            $auths['passwordStrength'] = \array_merge([
+                'min' => 8,
+                'uppercase' => false,
+                'lowercase' => false,
+                'number' => false,
+                'symbols' => false,
+            ], $auths['passwordStrength'] ?? []);
 
-        $project = $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
-            'auths' => $auths,
-        ])));
+            if ($min !== null) {
+                $auths['passwordStrength']['min'] = $min;
+            }
+            if ($uppercase !== null) {
+                $auths['passwordStrength']['uppercase'] = $uppercase;
+            }
+            if ($lowercase !== null) {
+                $auths['passwordStrength']['lowercase'] = $lowercase;
+            }
+            if ($number !== null) {
+                $auths['passwordStrength']['number'] = $number;
+            }
+            if ($symbols !== null) {
+                $auths['passwordStrength']['symbols'] = $symbols;
+            }
+
+            return $authorization->skip(fn () => $dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+                'auths' => $auths,
+            ])));
+        });
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
         $queueForEvents
             ->setParam('projectId', $project->getId())
             ->setParam('policy', 'password-strength');
 
-        $response->dynamic(new Document(\array_merge($auths['passwordStrength'], [
+        $response->dynamic(new Document(\array_merge($project->getAttribute('auths', [])['passwordStrength'], [
             '$id' => 'password-strength',
         ])), Response::MODEL_POLICY_PASSWORD_STRENGTH);
     }
