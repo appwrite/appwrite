@@ -2201,9 +2201,11 @@ jobs:
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
           # PHP records a project's first ping. The ping test checks that Rust declines it.
+          # Scheduled executions are created by PHP. The scheduled cancel tests create one each.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
             /v1/ping first-ping
+            /v1/functions/:functionId/executions executionForm
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
