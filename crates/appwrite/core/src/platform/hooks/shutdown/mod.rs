@@ -143,14 +143,12 @@ pub(in crate::platform) fn prepare(
     let runs_hooks = status.as_u16() < 400 && !context.state.is_shadow();
     let kept = runs_hooks.then(|| context.state.hooks.finishing(&context)).flatten();
     let user_agent = context.user_agent("");
-    // PHP's events carry the `user` resource's context: empty for a project
-    // or an organization key, the account for an account key.
-    // An action may name the event's user itself (`setUser()`).
-    let actor = match (&context.events.actor, &context.key, context.roles_user()) {
-        (Some(actor), _, _) => actor.clone(),
-        (None, Some(key), Some(u)) if key.kind == KeyType::Account => u.message_payload(),
-        (None, Some(_), _) | (None, None, None) => event::empty_user(),
-        (None, None, Some(u)) => u.message_payload(),
+    // The event's user is the one the action names (`setUser()`), else the one the
+    // request signed in as, whatever key it sends too.
+    let actor = match (&context.events.actor, context.roles_user()) {
+        (Some(actor), _) => actor.clone(),
+        (None, Some(user)) => user.message_payload(),
+        (None, None) => event::empty_user(),
     };
     let audit_actor = audits::actor(
         context.roles_user(),
