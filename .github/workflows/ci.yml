@@ -717,7 +717,7 @@ jobs:
       # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
       # nextest runs the tests with the ignored ones, with the workspace's features so nothing
       # builds twice; it runs no doctests, so cargo test runs those.
-      # utopia-video's ignored tests drive a real ffmpeg.
+      # utopia-video's and worker-videos' ignored tests drive a real ffmpeg.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -788,6 +788,9 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-videos/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-videos/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-videos/Cargo.toml -- --include-ignored &&
               cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
@@ -865,7 +868,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-maintenance apps/worker-screenshots apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates; then
+            crates apps/task-schedule-alerts apps/task-schedule-executions apps/task-schedule-functions apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-maintenance apps/worker-screenshots apps/worker-videos apps/worker-webhooks apps/task-schedule-maintenance app/config/locale/templates app/config/locale/languages.json; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -1061,6 +1064,22 @@ jobs:
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-screenshots
                 type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-screenshots
               cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push worker-videos
+            if: runner.environment == 'self-hosted' && matrix.group == 'Workers'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-videos/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-videos-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-videos
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-videos
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-videos,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
               build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
@@ -3079,6 +3098,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}" appwrite-worker-videos-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${GITHUB_SHA}" appwrite-worker-videos-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev:after
@@ -3184,6 +3206,16 @@ jobs:
               --tag appwrite-worker-screenshots-dev:before \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_VIDEOS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-videos-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_VIDEOS_IMAGE"; then
+            docker tag "$BEFORE_VIDEOS_IMAGE" appwrite-worker-videos-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-videos/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-videos/Dockerfile \
+              --cache-from "type=registry,ref=${GCRUNNER_REGISTRY_PULL}/appwrite:buildcache-worker-videos" \
+              --tag appwrite-worker-videos-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
           BEFORE_WEBHOOKS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${BENCHMARK_BEFORE_SHA}"
           if docker pull "$BEFORE_WEBHOOKS_IMAGE"; then
             docker tag "$BEFORE_WEBHOOKS_IMAGE" appwrite-worker-webhooks-dev:before
@@ -3236,6 +3268,9 @@ jobs:
           fi
           if docker image inspect appwrite-worker-screenshots-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-screenshots-dev:before appwrite-worker-screenshots-dev
+          fi
+          if docker image inspect appwrite-worker-videos-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-videos-dev:before appwrite-worker-videos-dev
           fi
           if docker image inspect appwrite-worker-webhooks-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-webhooks-dev:before appwrite-worker-webhooks-dev
@@ -3314,6 +3349,7 @@ jobs:
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
           docker tag appwrite-worker-maintenance-dev:after appwrite-worker-maintenance-dev
           docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev
+          docker tag appwrite-worker-videos-dev:after appwrite-worker-videos-dev
           docker tag appwrite-worker-webhooks-dev:after appwrite-worker-webhooks-dev
           docker tag appwrite-rust-dev:after appwrite-rust-dev
           docker compose up -d --wait --no-build
