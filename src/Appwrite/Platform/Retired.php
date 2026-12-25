@@ -23,7 +23,7 @@ use Utopia\System\System;
  */
 final class Retired
 {
-    public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3'];
+    public const array MODULES = ['users', 'storage', 'teams', 'locale', 's3', 'avatars'];
 
     /** Set by the Rust API on what it declines to this process: never sent back. */
     private const string DECLINED = 'x-appwrite-fallback';
@@ -104,7 +104,7 @@ final class Retired
     /** Returns the Rust API endpoint for `$request`, supporting split Storage deployments. */
     public static function endpoint(Request $request): string
     {
-        if (\in_array(self::module(self::path($request)), ['storage', 's3'], true)) {
+        if (\in_array(self::module(self::path($request)), ['storage', 's3', 'avatars'], true)) {
             return System::getEnv('_APP_RUST_STORAGE_ENDPOINT', '') ?: System::getEnv('_APP_RUST_GRAPHQL_ENDPOINT', '');
         }
 
