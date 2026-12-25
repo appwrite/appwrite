@@ -653,6 +653,21 @@ test.describe('admin explorer (mocked API)', () => {
     expect(remove?.body).toEqual({ reason: 'Ticket 4825' })
   })
 
+  test("starts a firewall rule from a session's address", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${VICTIM}?section=sessions`, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('row').filter({ hasText: '203.0.113.10' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Create firewall rule' }).click()
+
+    // Only new sign-ups: people already on the address keep the Console.
+    const drawer = page.getByRole('dialog', { name: 'Create Console rule' })
+    await expect(drawer.getByLabel('Name')).toHaveValue('Block sign-ups from 203.0.113.10')
+    await expect(drawer.getByPlaceholder('e.g. /v1/account')).toHaveValue('/v1/account')
+    expect(calls.filter((c) => c.method === 'POST' && c.path.startsWith('/admin/waf/rules'))).toHaveLength(0)
+  })
+
   test('turns off MFA from the Actions menu', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
