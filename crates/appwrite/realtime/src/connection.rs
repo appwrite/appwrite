@@ -6,12 +6,11 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
-use utopia_http::Request;
 use utopia_span::Span;
 
+use crate::drain::Membership;
 use crate::message;
-use crate::open::open;
-use crate::server::Server;
+use crate::open::{Opened, Refusal};
 
 /// The largest message a client may send (PHP: `setPackageMaxLength(64000)`).
 const LARGEST_MESSAGE: usize = 64_000;
@@ -22,12 +21,17 @@ const WRITE: Duration = Duration::from_secs(1);
 /// How long a client's remaining bytes are discarded after a close frame, before its socket is closed.
 const LINGER: Duration = Duration::from_secs(1);
 
-/// Serves the connection on `stream`, whose upgrade answered `request`, until either side ends it.
-pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, server: &Server, request: &Request) {
+/// Serves the connection on `stream` until either side ends it. `opening` decides whether it is
+/// let in; `membership` is its place among the open connections, held until it ends.
+pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    membership: Membership,
+    opening: impl Future<Output = Result<Opened, Refusal>>,
+) {
     let limits = Limits::default().max_payload_len(Some(LARGEST_MESSAGE));
     let mut socket = ServerBuilder::new().limits(limits).serve(stream);
     let span = Span::new("realtime.open");
-    let opened = match open(&server.state, request).await {
+    let opened = match opening.await {
         Ok(opened) => opened,
         Err(refusal) => {
             span.set("realtime.success", false).set("realtime.response_code", i64::from(refusal.code)).finish();
@@ -44,13 +48,12 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, server: 
         .set("project.id", opened.project.as_str())
         .set("realtime.subscription_count", opened.subscriptions.len() as i64)
         .finish();
-    let registry = &server.registry;
-    let (id, close) = registry.join(&opened.project);
+    membership.place(&opened.project);
     if send(&mut socket, Message::text(opened.greeting)).await {
         loop {
             tokio::select! {
                 biased;
-                () = close.notified() => {
+                () = membership.closing() => {
                     if send(&mut socket, Message::close(Some(CloseCode::GOING_AWAY), "")).await {
                         linger(&mut socket).await;
                     }
@@ -77,7 +80,6 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, server: 
             }
         }
     }
-    registry.leave(id);
 }
 
 /// Writes the close frame the socket queued, then [`linger`]s.

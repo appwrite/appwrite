@@ -24,6 +24,7 @@ use appwrite_core::platform::State;
 
 use crate::connection;
 use crate::drain::{Registry, drain};
+use crate::open::open;
 
 /// What the container's check asks, answered to loopback callers only.
 pub(crate) const HEALTH_PATH: &str = "/v1/realtime/health";
@@ -45,7 +46,7 @@ pub(crate) struct Options {
 
 pub(crate) struct Server {
     pub(crate) state: Arc<State>,
-    pub(crate) registry: Registry,
+    pub(crate) registry: Arc<Registry>,
     stopping: AtomicBool,
 }
 
@@ -71,7 +72,7 @@ pub(crate) fn signals() -> mpsc::Receiver<()> {
 /// spread over the drain time. A second stop closes them at once.
 pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::Receiver<()>) -> std::io::Result<()> {
     let listener = TcpListener::bind(options.address).await?;
-    let server = Arc::new(Server { state, registry: Registry::default(), stopping: AtomicBool::new(false) });
+    let server = Arc::new(Server { state, registry: Arc::new(Registry::default()), stopping: AtomicBool::new(false) });
     let mut warned = None;
     loop {
         let (stream, remote) = tokio::select! {
@@ -128,10 +129,11 @@ fn answer(server: &Arc<Server>, request: Request<Incoming>, remote: SocketAddr) 
     let Some(accept) = handshake(&request) else {
         return plain(StatusCode::BAD_REQUEST);
     };
-    // A request that was already on its way in when the listener closed.
-    if stopping {
+    // A request that was already on its way in when the listener closed is refused here. One
+    // that is let in is among the open connections before its answer leaves.
+    let Some(membership) = (!stopping).then(|| server.registry.join()).flatten() else {
         return plain(StatusCode::SERVICE_UNAVAILABLE);
-    }
+    };
     let server = server.clone();
     let (parts, body) = request.into_parts();
     let client = utopia_http::Request::from_http(&parts, Bytes::new(), Some(remote));
@@ -139,7 +141,10 @@ fn answer(server: &Arc<Server>, request: Request<Incoming>, remote: SocketAddr) 
     tokio::spawn(async move {
         // The upgraded stream starts with whatever hyper had read past the request.
         match hyper::upgrade::on(request).await {
-            Ok(upgraded) => connection::serve(TokioIo::new(upgraded), &server, &client).await,
+            Ok(upgraded) => {
+                let opening = open(&server.state, &client);
+                connection::serve(TokioIo::new(upgraded), membership, opening).await;
+            }
             Err(error) => tracing::debug!(%error, "upgrade failed"),
         }
     });
