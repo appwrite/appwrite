@@ -20,7 +20,7 @@ pub const RUNTIME_STAGES: &str = "app/config/runtime-stages.json";
 pub const TRANSLATIONS: &str = "app/config/locale/translations";
 pub const VIDEO_CODECS: &str = "app/config/videos-codecs.json";
 
-const ALL: [&str; 24] = [
+const ALL: &[&str] = &[
     "app/config/avatars/browsers",
     "app/config/avatars/browsers.json",
     "app/config/avatars/credit-cards",
