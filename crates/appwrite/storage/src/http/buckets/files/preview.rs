@@ -416,9 +416,12 @@ async fn render_preview(context: &Context, req: &PreviewRequest, source: Bytes, 
     let canvas = utopia_async::spawn_blocking(move || Canvas::decode(&header, limits()))
         .await
         .map_err(|error| Error::internal(error.to_string()))?
-        .map_err(|error| map_image_error(error, &source))?;
+        .map_err(|error| map_image_error(error, declared(&source)))?;
     let focus = if req.gravity == "auto" { resolve_auto_focus(context, req, &canvas, &source).await? } else { None };
-    let canvas = canvas.apply(req.transform(focus)).map_err(|error| map_image_error(error, &source))?;
+    let canvas = canvas.apply(req.transform(focus)).map_err(|error| map_image_error(error, declared(&source)))?;
+    // The canvas shares the file: a preview that waits for memory holds it once.
+    let size = (canvas.width(), canvas.height());
+    drop(source);
 
     let asked = std::time::Instant::now();
     let rendered = MEMORY
@@ -432,7 +435,7 @@ async fn render_preview(context: &Context, req: &PreviewRequest, source: Bytes, 
     let histogram = |name| context.state.telemetry.histogram(name, Some("s"), None, Some(&RENDERING_BUCKETS));
     let (rendered, waited, rendering) = rendered;
     histogram(WAITING).record(waited.as_secs_f64(), &[]);
-    let data = rendered.map_err(|error| map_image_error(error, &source))?;
+    let data = rendered.map_err(|error| map_image_error(error, size))?;
     histogram(RENDERING).record(rendering.as_secs_f64(), &[]);
     Ok(Bytes::from(data))
 }
@@ -464,11 +467,16 @@ async fn resolve_auto_focus(
     Ok(None)
 }
 
-fn map_image_error(error: utopia_image::Error, source: &[u8]) -> Error {
+fn map_image_error(error: utopia_image::Error, size: (u32, u32)) -> Error {
     match error {
-        utopia_image::Error::LimitExceeded => resolution_exceeded(source),
+        utopia_image::Error::LimitExceeded => resolution_exceeded(size),
         other => Error::with_message(ErrorType::StorageFileTypeUnsupported, other.to_string()),
     }
+}
+
+/// The size `source`'s header declares; 0 by 0 when it cannot be read.
+fn declared(source: &[u8]) -> (u32, u32) {
+    Canvas::dimensions(source).unwrap_or((0, 0))
 }
 
 /// The init hook's hit: the cached bytes when the entry and its record exist and the caller
@@ -586,8 +594,7 @@ fn extension(path: &str) -> String {
 
 /// `storage-image-limits`: `_APP_IMAGES_LIMIT_WIDTH`, `_HEIGHT` and `_MEMORY`, each its
 /// default when unset or not positive.
-fn resolution_exceeded(source: &[u8]) -> Error {
-    let (width, height) = Canvas::dimensions(source).unwrap_or((0, 0));
+fn resolution_exceeded((width, height): (u32, u32)) -> Error {
     Error::with_message(
         ErrorType::StorageImageResolutionExceeded,
         format!("Image resolution {width}x{height} exceeds the maximum allowed for processing"),
