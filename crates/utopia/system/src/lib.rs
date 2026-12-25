@@ -478,6 +478,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 pub struct MemoryUse {
     /// The working set: what is in use and cannot be reclaimed at once.
     pub used: u64,
+    /// The most it may use.
     pub limit: u64,
 }
 
