@@ -28,13 +28,17 @@ trait Tables
 
         try {
             $dbForProject = $databaseFactory->provisioning($project);
+            // Only a table that was not there before is removed again
             if (!$dbForProject->collectionExists(Database::METADATA)) {
-                $created[] = Database::METADATA;
+                $created[Database::METADATA] = Database::METADATA;
             }
             $dbForProject->create();
 
             $adapter = new AdapterDatabase($dbForProject);
-            $created[] = $adapter->getCollectionName();
+            $name = $adapter->getCollectionName();
+            if (!$dbForProject->collectionExists($name)) {
+                $created[$name] = $name;
+            }
             $audit = new Audit($adapter);
             $audit->setup();
 
@@ -46,7 +50,9 @@ trait Tables
                     continue;
                 }
 
-                $created[] = (string) $key;
+                if (!$dbForProject->collectionExists($key)) {
+                    $created[$key] = $key;
+                }
 
                 try {
                     $dbForProject->createCollection(Collection::create(
@@ -55,11 +61,11 @@ trait Tables
                         indexes: $collection['indexes'],
                     ));
                 } catch (Duplicate) {
-                    \array_pop($created);
+                    unset($created[$key]);
                 }
             }
         } catch (\Throwable $error) {
-            $this->removeProject($dbForPlatform, $dbForProject, $project, $created);
+            $this->removeProject($dbForPlatform, $dbForProject, $project, \array_values($created));
 
             throw $error;
         }
