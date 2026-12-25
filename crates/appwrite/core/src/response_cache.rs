@@ -182,7 +182,7 @@ impl Entry {
     /// payload again when it is stale, missed or changed. `db` skips authorization.
     pub async fn write(&self, db: &Database, store: &Store) {
         let text = |value: Option<&str>| value.map_or(utopia_database::Value::Null, utopia_database::Value::from);
-        let signature = hex::encode(Md5::digest(&self.payload));
+        let checksum = hex::encode(Md5::digest(&self.payload));
         let now = Timestamp::now();
         let mut log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
         if log.is_empty() {
@@ -192,7 +192,7 @@ impl Entry {
             document.put("resourceType", text(self.resource_type.as_deref()));
             document.put("mimeType", text(Some(&self.mime_type)));
             document.put("accessedAt", now.into());
-            document.put("signature", text(Some(&signature)));
+            document.put("signature", text(Some(&checksum)));
             match db.create_document("cache", document).await {
                 Ok(_) => {
                     store.save(&self.key, &self.payload).await;
@@ -216,7 +216,7 @@ impl Entry {
                 tracing::warn!(error = %e, "cache entry update failed");
             }
         }
-        if stale || self.missed || log.string_or_empty("signature") != signature {
+        if stale || self.missed || log.string_or_empty("signature") != checksum {
             store.save(&self.key, &self.payload).await;
         }
     }
