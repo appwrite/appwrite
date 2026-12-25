@@ -5,6 +5,7 @@ use Ahc\Jwt\JWTException;
 use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\SigningKey;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Auth\Validator\PasswordPwned\Appwrite as PasswordPwnedAppwrite;
 use Appwrite\Auth\Validator\PasswordPwned\HIBP as PasswordPwnedHIBP;
 use Appwrite\Auth\Validator\PasswordPwned\Mock as PasswordPwnedMock;
@@ -814,6 +815,12 @@ return function (Container $context): void {
             default => throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unknown _APP_PWNED_PASSWORDS_DSN scheme: ' . $dsn->getScheme()),
         };
     }, ['cache']);
+
+    $context->set('emailExchange', fn (Cache $cache) => new EmailExchange(
+        \explode(',', (string) System::getEnv('_APP_CONSOLE_MX_DENYLIST', '')),
+        \explode(',', (string) System::getEnv('_APP_DNS', '8.8.8.8')),
+        $cache,
+    ), ['cache']);
 
     $context->set('dbForProject', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Document $project, Response $response, Publisher $publisher, Event $queueForEvents, FunctionPublisher $publisherForFunctions, Webhook $queueForWebhooks, Realtime $queueForRealtime, UsageContext $usage, Request $request) {
         if ($project->isEmpty() || $project->getId() === 'console') {

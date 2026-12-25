@@ -66,6 +66,62 @@ final class AccountConsoleClientTest extends Scope
         $this->assertEquals('user_auth_method_unsupported', $response['body']['type']);
     }
 
+    public function testCreateAccountDeniedMailServer(): void
+    {
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+
+        /**
+         * Test for FAILURE
+         */
+        foreach (['/account' => ['password' => 'password'], '/account/tokens/email' => [], '/account/tokens/magic-url' => []] as $path => $params) {
+            $response = $this->client->call(Client::METHOD_POST, $path, $headers, [
+                'userId' => Id::unique(),
+                'email' => \uniqid() . '@temporary.webapp.com',
+                ...$params,
+            ]);
+
+            $this->assertEquals(400, $response['headers']['status-code'], $path);
+            $this->assertEquals('user_email_disposable', $response['body']['type'], $path);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $email = \uniqid() . '@mailbox.webapp.com';
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE of a change to a denied mail server
+         */
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/email', [
+            ...$headers,
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $session['cookies']['a_session_' . $this->getProject()['$id']],
+        ], [
+            'email' => \uniqid() . '@temporary.webapp.com',
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('user_email_disposable', $response['body']['type']);
+    }
+
     /**
      * Test that account deletion succeeds even with active team memberships.
      * When the user is the sole owner and only member of a team, the team

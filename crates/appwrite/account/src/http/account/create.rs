@@ -104,7 +104,7 @@ pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<R
     let Some(meta) = Metadata::parse(&email) else {
         return Err(Error::new(ErrorType::GeneralInvalidEmail));
     };
-    context.check_email_policy(&meta)?;
+    context.check_email_policy(&email, &meta).await?;
 
     let user_id = if user_id == "unique()" { appwrite_core::database::unique_id() } else { user_id };
     let proof = proofs::proof();

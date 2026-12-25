@@ -335,8 +335,18 @@ impl<'a> ActionContext<'a> {
         self.0.state.pwned.is_pwned(password).await
     }
 
-    pub fn check_email_policy(&self, meta: &crate::database::users::Metadata) -> Result<()> {
-        crate::database::users::check_email_policy(self.0, meta)
+    /// The project's email policies, then the mail servers the console refuses.
+    pub async fn check_email_policy(&self, email: &str, meta: &crate::database::users::Metadata) -> Result<()> {
+        crate::database::users::check_email_policy(self.0, meta)?;
+        if meta.is_free != Some(true) && self.denies_exchange(email).await {
+            return Err(crate::Error::new(crate::ErrorType::UserEmailDisposable));
+        }
+        Ok(())
+    }
+
+    /// Whether this is the console and `email` is received on a mail server it refuses.
+    pub async fn denies_exchange(&self, email: &str) -> bool {
+        self.0.project.is_console() && self.0.state.exchange.denies(&self.0.state.cache, email).await
     }
 
     pub async fn validate_password(&self, password: &str, user: Option<&User>) -> Result<()> {

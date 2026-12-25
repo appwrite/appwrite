@@ -176,7 +176,7 @@ pub async fn create_user(context: &mut ActionContext<'_>, input: NewUser) -> Res
     }
 
     let meta = Metadata::of(email.as_deref());
-    context.check_email_policy(&meta)?;
+    context.check_email_policy(email.as_deref().unwrap_or_default(), &meta).await?;
 
     let plaintext = input.hash.name() == "plaintext";
     let password = input.password.filter(|p| !p.is_empty());

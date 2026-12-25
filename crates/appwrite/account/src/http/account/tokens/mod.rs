@@ -68,7 +68,7 @@ pub(crate) async fn register(
     let Some(meta) = Metadata::parse(email) else {
         return Err(Error::new(ErrorType::GeneralInvalidEmail));
     };
-    context.check_email_policy(&meta)?;
+    context.check_email_policy(email, &meta).await?;
 
     let proof = proofs::proof();
     let now = Value::from(Timestamp::now());

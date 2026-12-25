@@ -179,7 +179,7 @@ async fn register(context: &mut ActionContext<'_>, db: &Database, address: &Addr
         return Err(Error::new(ErrorType::UserEmailAlreadyExists));
     }
     let metadata = users::Metadata::of(Some(&address.email));
-    context.check_email_policy(&metadata)?;
+    context.check_email_policy(&address.email, &metadata).await?;
     let id = unique_id();
     let hash = proofs::hash_password(proofs::session_secret()).await?;
     let proof = proofs::proof();

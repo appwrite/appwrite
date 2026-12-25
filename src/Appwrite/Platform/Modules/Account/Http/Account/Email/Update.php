@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Email;
 
 use Appwrite\Auth\MFA\Type;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Auth\Validator\Password;
 use Appwrite\Auth\Validator\PasswordDictionary;
 use Appwrite\Auth\Validator\PasswordPwned;
@@ -79,6 +80,7 @@ class Update extends Action
             ->inject('authorization')
             ->inject('passwordsDictionary')
             ->inject('pwnedPasswords')
+            ->inject('emailExchange')
             ->callback($this->action(...));
     }
 
@@ -97,6 +99,7 @@ class Update extends Action
         Authorization $authorization,
         array $passwordsDictionary,
         PasswordPwned $pwnedPasswords,
+        EmailExchange $emailExchange,
     ): void {
         // passwordUpdate will be empty if the user has never set a password
         $passwordUpdate = $user->getAttribute('passwordUpdate');
@@ -189,6 +192,10 @@ class Update extends Action
 
         if ((($project->getId() === 'console') || empty($plan) || ($plan['supportsCorporateEmailValidation'] ?? false)) && ($project->getAttribute('auths', [])['corporateEmails'] ?? false) && !$emailMetadata['emailIsCorporate']) {
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
+        }
+
+        if ($project->getId() === 'console' && !$emailMetadata['emailIsFree'] && !$emailExchange->isValid($email)) {
+            throw new Exception(Exception::USER_EMAIL_DISPOSABLE);
         }
 
         $updates = new Document([

@@ -7,6 +7,7 @@ use Appwrite\Auth\AuthDevice;
 use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\OIDC\IdTokenVerifier;
 use Appwrite\Auth\OIDC\Jwks;
+use Appwrite\Auth\Validator\EmailExchange;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Detector\Detector;
@@ -119,6 +120,7 @@ class Create extends Base
             ->inject('queueForRealtime')
             ->inject('authDevice')
             ->inject('publisherForDeletes')
+            ->inject('emailExchange')
             ->callback($this->action(...));
     }
 
@@ -151,6 +153,7 @@ class Create extends Base
         Realtime $queueForRealtime,
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
+        EmailExchange $emailExchange,
     ): void {
         $profile = new Document(Config::getParam('oAuthProviders', [])[$provider]['idToken'] ?? []);
         if ($profile->isEmpty()) {
@@ -244,7 +247,7 @@ class Create extends Base
         $newUser = null;
         $newTarget = null;
         if ($user->isEmpty()) {
-            [$newUser, $newTarget, $ground] = $this->resolveUser($user, $provider, $sub, $providerEmail, $isVerified, $name, $dbForProject, $project, $plan, $proofForPassword, $authorization, $mqtt, $queueForRealtime, $bus);
+            [$newUser, $newTarget, $ground] = $this->resolveUser($user, $provider, $sub, $providerEmail, $isVerified, $name, $dbForProject, $project, $plan, $proofForPassword, $authorization, $mqtt, $queueForRealtime, $bus, $emailExchange);
             $grounds = $ground === null ? [] : ['identities' => $ground->getId()];
         }
 
@@ -263,7 +266,7 @@ class Create extends Base
         $wasVerified = $newUser === null && $user->getAttribute('emailVerification', false);
 
         $backfilled = empty($user->getAttribute('email')) && !empty($providerEmail);
-        $backfillEmail = $backfilled ? $this->backfillEmail($user, $providerEmail, $isVerified, $dbForProject, $project, $plan) : null;
+        $backfillEmail = $backfilled ? $this->backfillEmail($user, $providerEmail, $isVerified, $dbForProject, $project, $plan, $emailExchange) : null;
 
         // Mirrors the browser OAuth2 flow, which turns the provider's `expires_in`
         // into an absolute timestamp. Unknown expiry stays null rather than
@@ -504,7 +507,7 @@ class Create extends Base
      * user. Mutates `$user` in place and returns the address; the caller persists it and reserves its email
      * target with the rest of the sign-in, under the user row lock.
      */
-    private function backfillEmail(User $user, string $providerEmail, bool $isVerified, Database $dbForProject, Document $project, array $plan): string
+    private function backfillEmail(User $user, string $providerEmail, bool $isVerified, Database $dbForProject, Document $project, array $plan, EmailExchange $emailExchange): string
     {
         [$email, $emails, $emailMetadata, $canonicalize] = $this->parseEmail($providerEmail, $isVerified, $project, $plan);
 
@@ -516,7 +519,7 @@ class Create extends Base
             throw new Exception(Exception::USER_ALREADY_EXISTS);
         }
 
-        $this->assertEmailPolicy($emailMetadata, $email, $canonicalize, $project, $plan);
+        $this->assertEmailPolicy($emailMetadata, $email, $canonicalize, $project, $plan, $emailExchange);
 
         $user->setAttribute('email', $email);
         // Never downgrade an already-verified user; only ever promote to verified
