@@ -10,8 +10,12 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
-serde_json.workspace = true
+serde.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }
 utopia-http.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

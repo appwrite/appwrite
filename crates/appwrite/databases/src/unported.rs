@@ -9,9 +9,12 @@ use appwrite_core::unported::Reason;
 /// Why a Databases request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
-    /// A `transactionId`: reads of a transaction's staged changes (`TransactionState`), and
-    /// writes staged in one.
+    /// A `transactionId`: a read or a staged write that needs what the port of `TransactionState`
+    /// does not replay, a staged write of a collection with relationships, or a staged increment
+    /// or decrement of its own route.
     Transaction,
+    /// The commit of a transaction with a staged update or upsert that sets permissions.
+    TransactionPermissions,
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.
     DedicatedDatabase,
@@ -19,6 +22,12 @@ pub enum Unported {
     Join,
     /// A write of several documents at once (`documents` or `rows`).
     Bulk,
+    /// An update containing an operator.
+    Operator,
+    /// A delete on a collection with relationships, or a write setting a relationship attribute.
+    RelationshipWrite,
+    /// A payload outside the single writes served live.
+    WriteShape,
     /// An adapter without upserts, including the shadow overlay.
     UpsertAdapter,
     /// A list of a project with as many lists in flight in this process as its database's pool
@@ -26,41 +35,68 @@ pub enum Unported {
     ProjectLists,
     /// A list while a caller has waited long for a connection of its database's pool.
     PoolWait,
+    /// Cloud's database response includes replica details resolved by PHP.
+    DatabaseReplicas,
+    /// A schema type without a Rust response model.
+    SchemaModel,
+    /// A DocumentsDB document list, which Cloud's PHP serves with its own class.
+    SlowQueryLog,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 7] = [
+pub const ALL: [Unported; 14] = [
     Unported::Transaction,
+    Unported::TransactionPermissions,
     Unported::DedicatedDatabase,
     Unported::Join,
     Unported::Bulk,
+    Unported::Operator,
+    Unported::RelationshipWrite,
+    Unported::WriteShape,
     Unported::UpsertAdapter,
     Unported::ProjectLists,
     Unported::PoolWait,
+    Unported::DatabaseReplicas,
+    Unported::SchemaModel,
+    Unported::SlowQueryLog,
 ];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Unported::Transaction => "transaction",
+            Unported::TransactionPermissions => "transactionPermissions",
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
             Unported::Bulk => "bulk",
+            Unported::Operator => "operator",
+            Unported::RelationshipWrite => "relationshipWrite",
+            Unported::WriteShape => "writeShape",
             Unported::UpsertAdapter => "upsertAdapter",
             Unported::ProjectLists => "projectLists",
             Unported::PoolWait => "poolWait",
+            Unported::DatabaseReplicas => "databaseReplicas",
+            Unported::SchemaModel => "schemaModel",
+            Unported::SlowQueryLog => "slowQueryLog",
         }
     }
 
     fn message(self) -> &'static str {
         match self {
-            Unported::Transaction => "Requests within a transaction are not served here yet.",
+            Unported::Transaction => "This request within a transaction is not served here yet.",
+            Unported::TransactionPermissions => "Commits that set permissions are not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
             Unported::UpsertAdapter => "This database adapter cannot upsert documents.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
+            Unported::Operator => "Updates with operators are served by PHP.",
+            Unported::RelationshipWrite => "Writes that can change relationships are served by PHP.",
+            Unported::WriteShape => "This write is served by PHP.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
+            Unported::DatabaseReplicas => "Cloud database replica details are served by PHP.",
+            Unported::SchemaModel => "This schema model is served by PHP.",
+            Unported::SlowQueryLog => "This document list is served by PHP.",
         }
     }
 }
@@ -92,7 +128,22 @@ mod tests {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
         assert_eq!(
             names,
-            ["transaction", "dedicatedDatabase", "join", "bulk", "upsertAdapter", "projectLists", "poolWait"]
+            [
+                "transaction",
+                "transactionPermissions",
+                "dedicatedDatabase",
+                "join",
+                "bulk",
+                "operator",
+                "relationshipWrite",
+                "writeShape",
+                "upsertAdapter",
+                "projectLists",
+                "poolWait",
+                "databaseReplicas",
+                "schemaModel",
+                "slowQueryLog",
+            ]
         );
     }
 }

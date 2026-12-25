@@ -44,7 +44,8 @@ pub(in crate::platform) fn formats(context: &mut Context) {
     }
     let locale = string_param(&context.request, "locale")
         .unwrap_or_else(|| context.request.header_or_empty("x-appwrite-locale").to_owned());
-    if !locale.is_empty() && state.translations.has(&locale) {
+    // Only a code of the catalog counts, as in PHP: `de-unknown` is not `de`.
+    if state.locale_codes.as_deref().is_some_and(|codes| crate::locale::codes::contains(codes, &locale)) {
         context.locale = locale;
     }
 }
@@ -54,9 +55,9 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
     // Request filters for an older response format: `general.php` adds them,
     // and the first read of the params runs them, before its headers.
     if let Some(format) = context.format
-        && !context.route.namespace.is_empty()
+        && !context.route.namespace().is_empty()
     {
-        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+        let model = format!("{}.{}", context.route.namespace(), context.route.sdk_method());
         let mut params = context.request.params().clone();
         // `V20` (before 1.8.0) reads the project database and the route's
         // collection.
@@ -78,8 +79,8 @@ pub(in crate::platform) async fn filters(context: &mut Context) -> Result<()> {
         });
         crate::request::apply(format, &model, &mut params, related).await?;
         set_params(context, params);
-    } else if context.format.is_none() && !context.route.namespace.is_empty() {
-        let model = format!("{}.{}", context.route.namespace, context.route.sdk_method);
+    } else if context.format.is_none() && !context.route.namespace().is_empty() {
+        let model = format!("{}.{}", context.route.namespace(), context.route.sdk_method());
         let mut params = context.request.params().clone();
         if crate::request::unversioned(&model, &mut params) {
             set_params(context, params);
@@ -118,7 +119,8 @@ pub(in crate::platform) fn force_https(context: &mut Context) -> Result<()> {
                 ));
             }
             let url = format!("https://{}{}", context.request.hostname(), context.request.uri());
-            let mut response = Response::with_body(StatusCode::MOVED_PERMANENTLY, "text/html", Bytes::new());
+            let mut response =
+                Response::with_body(StatusCode::MOVED_PERMANENTLY, "", Bytes::new()).with_default_content_type();
             response.add("location", &url);
             context.send(response);
         }

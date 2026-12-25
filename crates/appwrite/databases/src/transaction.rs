@@ -6,14 +6,13 @@
 //! a snapshot across them, and so does this: the same reads, in the same order.
 //!
 //! Rust serves the staged state only where it rebuilds it exactly as PHP does. Where an
-//! operation needs PHP's in-memory query matching (`bulkUpdate`, `bulkDelete`) or a value PHP
+//! operation needs an unsupported filter or a value PHP
 //! would add with its own type juggling, [`Staged::Unported`] hands the request to PHP.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use appwrite_core::database::documents::sequence_text;
-use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
 use php_std::value::Number;
@@ -21,9 +20,9 @@ use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
 use utopia_query::{Method, OrderDirection, Value as QValue};
 
-/// `isTransactionTypeMismatch()` of either document API: legacy and TablesDB, a missing type
-/// being legacy.
-const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+use crate::Api;
+
+pub(crate) mod model;
 
 /// The state the staged operations leave one document in (`replay()`, one entry of its state).
 #[derive(Debug, Clone)]
@@ -46,11 +45,15 @@ pub(crate) enum Staged {
 /// endpoint's own check): refused as not found when a key or privileged user names a missing one,
 /// or when it is of a type the API does not serve. `None` when it is not pending, or not visible
 /// to the caller, so the read sees the stored document alone.
-pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id: &str) -> Result<Option<Document>> {
+pub(crate) async fn transaction(
+    context: &impl crate::api::Caller,
+    api: Api,
+    db: &Database,
+    transaction_id: &str,
+) -> Result<Option<Document>> {
     let trusted = crate::api::trusted(context);
-    let read = db.get_document("transactions", transaction_id, Vec::new(), false);
-    let transaction = if trusted { db.authorization().skip(read).await? } else { read.await? };
-    if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(&transaction)) {
+    let transaction = crate::staging::transaction(context, db, transaction_id).await?;
+    if (trusted && transaction.is_empty()) || (!transaction.is_empty() && mismatch(api, &transaction)) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[transaction_id]));
     }
     let pending = matches!(transaction.get("status"), Some(Value::Str(status)) if status.as_bytes() == b"pending");
@@ -58,13 +61,10 @@ pub(crate) async fn transaction(context: &Context, db: &Database, transaction_id
 }
 
 /// `isTransactionTypeMismatch()`: `getAttribute('type') ?: 'legacy'` outside the allowed types.
-fn mismatch(transaction: &Document) -> bool {
+pub(crate) fn mismatch(api: Api, transaction: &Document) -> bool {
     match transaction.get("type") {
-        Some(kind) if kind.truthy() => match kind {
-            Value::Str(kind) => !ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()),
-            _ => true,
-        },
-        _ => false,
+        Some(kind) if kind.truthy() => !api.serves(transaction),
+        _ => !api.allowed_types().contains(&"legacy"),
     }
 }
 
@@ -113,34 +113,40 @@ pub(crate) fn replay(operations: &[Document], table: &str, document_id: &str) ->
 /// The state `operations` leave every document of collection `table` in (`replay()`'s
 /// `$state[$collectionId]`), in the order PHP's array holds them: by the first operation that
 /// stages each. A document no operation stages has no entry. `None` where [`replay()`] would be
-/// [`Staged::Unported`] for any document of the table, and for `bulkUpdate` and `bulkDelete`
-/// whatever they match. Each entry is the state [`replay()`] gives that document alone.
+/// [`Staged::Unported`] for any document of the table.
 pub(crate) fn replay_table(operations: &[Document], table: &str) -> Option<Vec<(String, Staged)>> {
     let mut entries: Vec<(String, Staged)> = Vec::new();
     let mut positions: HashMap<String, usize> = HashMap::new();
-    // A state PHP fails to reach (an update after a delete) fails its whole read.
-    let mut apply = |id: String, next: &mut dyn FnMut(Staged) -> Option<Staged>| -> Option<()> {
-        let reached = |staged: Staged| Some(staged).filter(|staged| !matches!(staged, Staged::Unported));
-        match positions.get(&id) {
-            Some(&position) => {
-                let entry = &mut entries[position].1;
-                *entry = reached(next(std::mem::replace(entry, Staged::None))?)?;
-            }
-            None => {
-                let staged = reached(next(Staged::None)?)?;
-                if !matches!(staged, Staged::None) {
-                    positions.insert(id.clone(), entries.len());
-                    entries.push((id, staged));
-                }
-            }
-        }
-        Some(())
-    };
     for operation in operations {
         if collection_of(operation) != table {
             continue;
         }
         let action = text(operation.get("action"));
+        if matches!(action.as_str(), "bulkUpdate" | "bulkDelete") {
+            let change = BulkChange::parse(&action, operation.get("data")?)?;
+            for (_, entry) in &mut entries {
+                *entry = change.apply(std::mem::replace(entry, Staged::None))?;
+            }
+            continue;
+        }
+        // A state PHP fails to reach (an update after a delete) fails its whole read.
+        let mut apply = |id: String, next: &mut dyn FnMut(Staged) -> Option<Staged>| -> Option<()> {
+            let reached = |staged: Staged| Some(staged).filter(|staged| !matches!(staged, Staged::Unported));
+            match positions.get(&id) {
+                Some(&position) => {
+                    let entry = &mut entries[position].1;
+                    *entry = reached(next(std::mem::replace(entry, Staged::None))?)?;
+                }
+                None => {
+                    let staged = reached(next(Staged::None)?)?;
+                    if !matches!(staged, Staged::None) {
+                        positions.insert(id.clone(), entries.len());
+                        entries.push((id, staged));
+                    }
+                }
+            }
+            Some(())
+        };
         let named = operation.get("documentId").map(|id| text(Some(id)));
         let data = operation.get("data").cloned().unwrap_or(Value::Null);
         // The document each operation stages, as `step()` names it: any other is left as it is.
@@ -157,7 +163,6 @@ pub(crate) fn replay_table(operations: &[Document], table: &str) -> Option<Vec<(
                 }
                 continue;
             }
-            "bulkUpdate" | "bulkDelete" => return None,
             _ => continue,
         };
         if let Some(id) = id {
@@ -206,10 +211,56 @@ fn step(state: Staged, operation: &Document, document_id: &str) -> Option<Staged
             }
             next
         }
-        // In-memory query matching over the staged documents: PHP's alone for now.
-        "bulkUpdate" | "bulkDelete" => return None,
+        "bulkUpdate" | "bulkDelete" => BulkChange::parse(&action, &data)?.apply(state)?,
         _ => state,
     })
+}
+
+/// PHP filters only documents already in the log, before merging them with stored rows.
+/// Parse once per operation for list reads. Other query shapes still need PHP.
+struct BulkChange {
+    filters: Vec<Filter>,
+    patch: Option<Array>,
+}
+
+impl BulkChange {
+    fn parse(action: &str, data: &Value) -> Option<Self> {
+        let data = fields(data)?;
+        let Value::Array(queries) = data.get_str("queries")? else { return None };
+        // An empty filter list matches every live entry staged so far.
+        let mut filters = Vec::new();
+        for raw in queries.values() {
+            let Value::Str(raw) = raw else { return None };
+            let query = Query::parse_bytes(raw.as_bytes(), false).ok()?;
+            let attribute = query.attribute();
+            if attribute.is_empty() || attribute.contains('.') || !scalar_filter(&query) {
+                return None;
+            }
+            if attribute.starts_with('$') && !id_filter(&query) {
+                return None;
+            }
+            if !matches!(query.method(), Method::IsNull | Method::IsNotNull) && query.values().is_empty() {
+                return None;
+            }
+            filters.push(Filter::from(&query));
+        }
+        let patch = if action == "bulkUpdate" { Some(fields(data.get_str("data")?)?) } else { None };
+        Some(Self { filters, patch })
+    }
+
+    fn apply(&self, state: Staged) -> Option<Staged> {
+        let document = match &state {
+            Staged::Created(document) | Staged::Changed { document, .. } => document,
+            _ => return Some(state),
+        };
+        if !matches(document, &self.filters)? {
+            return Some(state);
+        }
+        Some(match &self.patch {
+            Some(patch) => assign(state, patch),
+            None => Staged::Deleted,
+        })
+    }
 }
 
 /// The document a `create` or `upsert` stages: `$documentId ?? $data['$id']`, an operation
@@ -233,25 +284,36 @@ fn bulk_item(action: &str, state: Staged, fields: Array) -> Option<Staged> {
 /// An `upsert` or one document of a `bulkUpsert` (`upsert()`): laid over the staged document, or
 /// a new document, created when the transaction deleted the stored one so its values are not
 /// merged back in.
-fn upsert(state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
-    let fresh = |fields: Array| {
-        let mut document = Document::from_array_unchecked(fields);
-        document.put("$id", Value::from(document_id));
-        document
-    };
-    Some(match state {
-        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, fields, false),
-        Staged::Deleted => Staged::Created(fresh(fields)),
-        Staged::None => Staged::Changed { upsert: true, document: fresh(fields), increments: Vec::new() },
-        Staged::Unported => return None,
-    })
+fn upsert(mut state: Staged, fields: Array, document_id: &str) -> Option<Staged> {
+    // An earlier update may have staged only a patch. PHP sets the operation's ID
+    // on every upsert so later bulk filters can match it before the stored row is read.
+    match &mut state {
+        Staged::Created(document) | Staged::Changed { document, .. } => {
+            document.put("$id", Value::from(document_id));
+            Some(assign(state, &fields))
+        }
+        Staged::Deleted | Staged::None => {
+            let mut document = Document::from_array_unchecked(fields);
+            document.put("$id", Value::from(document_id));
+            // Staged without any, a new document reads with none, as it would once stored.
+            if document.get("$permissions").is_none_or(|value| matches!(value, Value::Null)) {
+                document.put("$permissions", Value::Array(Array::new()));
+            }
+            Some(if matches!(state, Staged::Deleted) {
+                Staged::Created(document)
+            } else {
+                Staged::Changed { upsert: true, document, increments: Vec::new() }
+            })
+        }
+        Staged::Unported => None,
+    }
 }
 
 /// An `update` of the document: its values laid over the staged ones, cancelling increments of
 /// the same attributes, or a new `update` entry.
 fn update(state: Staged, fields: Array) -> Staged {
     match state {
-        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, fields, false),
+        staged @ (Staged::Created(_) | Staged::Changed { .. }) => assign(staged, &fields),
         // `$state[...][$id]` exists with `exists => false` after a delete: PHP's `isset()` is true
         // for it, and `setAttribute()` on its missing `document` throws. PHP alone handles it.
         Staged::Deleted | Staged::Unported => Staged::Unported,
@@ -261,14 +323,13 @@ fn update(state: Staged, fields: Array) -> Staged {
     }
 }
 
-/// `fields` set on a staged entry, `$id` skipped unless `with_id` (`bulkUpsert` sets it too), each
-/// cancelling a pending increment of the same attribute. The action stays what it was.
-fn assign(staged: Staged, fields: Array, with_id: bool) -> Staged {
+/// Preserve the staged ID and action. Each assignment cancels a pending increment of that field.
+fn assign(staged: Staged, fields: &Array) -> Staged {
     let set = |document: &mut Document, increments: Option<&mut Vec<(String, Number)>>| {
         let mut increments = increments;
         for (key, value) in fields.iter() {
             let key = key_text(key);
-            if key == "$id" && !with_id {
+            if key == "$id" {
                 continue;
             }
             if let Some(increments) = increments.as_deref_mut() {
@@ -308,7 +369,7 @@ fn increment(state: Staged, action: &str, fields: &Array) -> Option<Staged> {
     };
     let value = match fields.get_str("value") {
         None | Some(Value::Null) => Number::Int(1),
-        Some(value) => number(value)?,
+        Some(value) => counter_amount(value)?,
     };
     let delta = if action == "increment" { value } else { negate(value) };
     match &mut entry {
@@ -389,6 +450,18 @@ fn attribute_of(fields: &Array) -> String {
     fields.get_str("attribute").or_else(|| fields.get_str("column")).map(|v| text(Some(v))).unwrap_or_default()
 }
 
+/// PHP adds numeric strings as numbers when building the staged view. Keep the
+/// original operand in the log for the database's integer and decimal handling.
+pub(crate) fn counter_amount(value: &Value) -> Option<Number> {
+    match value {
+        Value::Str(s) => {
+            let (amount, _) = php_std::value::numeric_bytes_ex(s.as_bytes())?;
+            as_f64(amount).is_finite().then_some(amount)
+        }
+        _ => number(value),
+    }
+}
+
 /// A plain integer or float. PHP would also add numeric strings, booleans and nulls with its own
 /// juggling; Rust leaves those to PHP.
 fn number(value: &Value) -> Option<Number> {
@@ -438,7 +511,7 @@ fn number_value(n: Number) -> Value {
 }
 
 /// An operation's `data`: the attributes of a document, as an array or a decoded document.
-fn fields(data: &Value) -> Option<Array> {
+pub(crate) fn fields(data: &Value) -> Option<Array> {
     match data {
         Value::Array(fields) | Value::Object(fields) => Some(fields.clone()),
         Value::Ext(Ext::Document(document)) => Some(document.as_array().clone()),
@@ -451,7 +524,7 @@ fn id_of(fields: &Array) -> Option<String> {
 }
 
 /// A scalar as PHP's string interpolation reads it.
-fn text(value: Option<&Value>) -> String {
+pub(crate) fn text(value: Option<&Value>) -> String {
     value.map(to_text).unwrap_or_default()
 }
 
@@ -472,6 +545,20 @@ const SCALAR_TYPES: [&str; 8] = ["string", "varchar", "text", "mediumtext", "lon
 /// without a timestamp the pending treatment, and ranks it by its place in the transaction.
 const ORDER_INTERNALS: [&str; 4] = ["", "$sequence", "$createdAt", "$updatedAt"];
 
+/// Internal IDs are absent from schema attributes. Keep the validator's value counts.
+fn id_filter(query: &Query) -> bool {
+    if query.attribute() != "$id" {
+        return false;
+    }
+    let values = query.values();
+    let valid_count = match query.method() {
+        Method::Equal => !values.is_empty(),
+        Method::NotEqual => values.len() == 1,
+        _ => false,
+    };
+    valid_count && values.values().all(|value| matches!(value, QValue::Str(_)))
+}
+
 /// Whether a list over staged rows with `queries` is served here: only limits, offsets, orders
 /// (`orderAsc`, `orderDesc`) by a scalar attribute of `collection` or by `$createdAt`,
 /// `$updatedAt` or `$sequence`, and the filters [`matches()`] evaluates as
@@ -491,21 +578,29 @@ pub(crate) fn listable(queries: &[Query], collection: &Document) -> bool {
         Method::OrderAsc | Method::OrderDesc => {
             ORDER_INTERNALS.contains(&query.attribute()) || scalar(query.attribute())
         }
-        Method::Equal
+        _ => id_filter(query) || (scalar_filter(query) && scalar(query.attribute())),
+    })
+}
+
+/// Filters shared by list reads and bulk replay. The staged field itself is checked
+/// by `matches()` because operations can precede schema validation.
+fn scalar_filter(query: &Query) -> bool {
+    match query.method() {
+        Method::Between | Method::NotBetween if query.values().len() != 2 => false,
+        Method::Between
+        | Method::NotBetween
+        | Method::Equal
         | Method::NotEqual
         | Method::LessThan
         | Method::LessThanEqual
         | Method::GreaterThan
         | Method::GreaterThanEqual
         | Method::IsNull
-        | Method::IsNotNull => {
-            scalar(query.attribute())
-                && query.values().values().all(|value| {
-                    matches!(value, QValue::Null | QValue::Bool(_) | QValue::Int(_) | QValue::Float(_) | QValue::Str(_))
-                })
-        }
+        | Method::IsNotNull => query.values().values().all(|value| {
+            matches!(value, QValue::Null | QValue::Bool(_) | QValue::Int(_) | QValue::Float(_) | QValue::Str(_))
+        }),
         _ => false,
-    })
+    }
 }
 
 /// A staged document as a plain read sees it (`resolveStaged()`): the document, whether it
@@ -530,7 +625,7 @@ pub(crate) fn resolve(
     stored_matches: &HashSet<String>,
     filters: &[Query],
 ) -> Option<Vec<Resolved>> {
-    let filtered: Vec<&str> = filters.iter().map(|filter| filter.attribute()).collect();
+    let filters: Vec<Filter> = filters.iter().map(Filter::from).collect();
     let mut resolved = Vec::new();
     let mut pending = 0;
     for (id, state) in staged {
@@ -551,8 +646,8 @@ pub(crate) fn resolve(
             .iter()
             .map(|(key, _)| key_text(key))
             .chain(increments.iter().map(|(attribute, _)| attribute.clone()))
-            .any(|attribute| filtered.contains(&attribute.as_str()));
-        let matched = if is_pending || touched { matches(&document, filters)? } else { stored_matches.contains(id) };
+            .any(|attribute| filters.iter().any(|filter| filter.attribute == attribute));
+        let matched = if is_pending || touched { matches(&document, &filters)? } else { stored_matches.contains(id) };
         let place = is_pending.then(|| {
             pending += 1;
             pending - 1
@@ -569,27 +664,50 @@ fn pend(document: Document, increments: &[(String, Number)], id: &str) -> Option
     Some(document)
 }
 
+/// Convert query operands to database values once per filter, before walking staged rows.
+struct Filter {
+    attribute: String,
+    method: Method,
+    values: Array,
+}
+
+impl From<&Query> for Filter {
+    fn from(query: &Query) -> Self {
+        Self {
+            attribute: query.attribute().to_owned(),
+            method: query.method(),
+            values: utopia_database::value::from_query_array(query.values()),
+        }
+    }
+}
+
 /// `documentMatchesFilters()` for the filters [`listable()`] accepts, with PHP's loose
 /// comparisons (`in_array()`, `<`, `>`); `None` for a value that is not a scalar.
-pub(crate) fn matches(document: &Document, filters: &[Query]) -> Option<bool> {
+fn matches(document: &Document, filters: &[Filter]) -> Option<bool> {
     for filter in filters {
-        let value = document.get(filter.attribute()).cloned().unwrap_or(Value::Null);
-        if !scalar(&value) {
+        let value = document.get(&filter.attribute).unwrap_or(&Value::Null);
+        if !scalar(value) {
             return None;
         }
-        let values = utopia_database::value::from_query_array(filter.values());
+        let values = &filter.values;
         // `$values[0]`, `null` when missing.
-        let first = values.get(&ArrayKey::Int(0)).cloned().unwrap_or(Value::Null);
+        let first = values.get(&ArrayKey::Int(0)).unwrap_or(&Value::Null);
         let null = matches!(value, Value::Null);
-        let matched = match filter.method() {
-            Method::Equal => php_std::sort::in_array(&value, &values, false),
-            Method::NotEqual => !php_std::sort::in_array(&value, &values, false),
+        let matched = match filter.method {
+            Method::Equal => php_std::sort::in_array(value, values, false),
+            Method::NotEqual => !php_std::sort::in_array(value, values, false),
             // `$docValue < $values[0]`, `$docValue <= $values[0]`.
-            Method::LessThan => !null && value.compare(&first) < 0,
-            Method::LessThanEqual => !null && value.compare(&first) <= 0,
+            Method::LessThan => !null && value.compare(first) < 0,
+            Method::LessThanEqual => !null && value.compare(first) <= 0,
             // `$docValue > $values[0]` is `$values[0] < $docValue` to PHP.
-            Method::GreaterThan => !null && first.compare(&value) < 0,
-            Method::GreaterThanEqual => !null && first.compare(&value) <= 0,
+            Method::GreaterThan => !null && first.compare(value) < 0,
+            Method::GreaterThanEqual => !null && first.compare(value) <= 0,
+            Method::Between | Method::NotBetween => {
+                // Both predicates reject missing fields. PHP includes both endpoints.
+                let last = values.get(&ArrayKey::Int(1))?;
+                let inside = first.compare(value) <= 0 && value.compare(last) <= 0;
+                !null && inside == (filter.method == Method::Between)
+            }
             Method::IsNull => null,
             Method::IsNotNull => !null,
             _ => return None,

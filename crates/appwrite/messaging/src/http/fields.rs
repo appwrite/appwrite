@@ -1,0 +1,31 @@
+//! Fields topics and providers share.
+
+use serde_json::{Value, json};
+use utopia_validators::object::{Nullable, Range};
+
+use appwrite_core::Result;
+use appwrite_core::platform::Context;
+use appwrite_core::platform::params::{Input, Parameter};
+
+pub(super) const MAX_QOS: i64 = 1;
+/// `APP_PUSH_LEDGER_RETENTION` in `app/init/constants.php`.
+pub(super) const PUSH_LEDGER_RETENTION: i64 = 60 * 60 * 24 * 7;
+
+/// A number up to a maximum, or null for the default. The outer `None` is one that was not sent.
+pub(super) struct Setting(pub i64);
+impl Parameter for Setting {
+    fn metadata(&self) -> Value {
+        json!({"validator": "Range", "min": 0, "max": self.0, "default": null, "optional": true, "nullable": true})
+    }
+}
+impl Input for Setting {
+    type Output = Option<Option<i64>>;
+    fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
+        let value = context.optional(name, Value::Null, &Nullable(Range::new(0, self.0)))?;
+        Ok(context.param(name).is_some().then(|| Range::value(&value)))
+    }
+}
+
+pub(super) fn integer(value: Option<i64>) -> utopia_database::Value {
+    value.map(utopia_database::Value::Int).unwrap_or(utopia_database::Value::Null)
+}

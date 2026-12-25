@@ -15,6 +15,7 @@ use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Capability;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\IndexDependency as IndexDependencyValidator;
 use Utopia\Database\Validator\Key;
@@ -105,9 +106,30 @@ class Delete extends Action
             throw new Exception($this->getIndexDependencyException(), params: [$key]);
         }
 
-        if ($attribute->getAttribute('status') === 'available') {
+        $available = $attribute->getAttribute('status') === 'available';
+
+        if ($available) {
             $attribute->setAttribute('status', 'deleting');
             $attribute = $dbForProject->updateDocument('attributes', $attribute->getId(), new Document(['status' => 'deleting']));
+        }
+
+        // The worker only mirrors the library's index changes onto available records, so an index still
+        // being built would keep the deleted column. Read after marking the column, since creating an index
+        // checks the column again after storing the index, and the cached collection can lag behind both.
+        $indexes = $authorization->skip(fn () => $dbForProject->find('indexes', [
+            Query::equal('collectionInternalId', [$collection->getSequence()]),
+            Query::equal('databaseInternalId', [$db->getSequence()]),
+            Query::limit($dbForProject->getLimitForIndexes()),
+        ]));
+
+        foreach ($indexes as $index) {
+            if ($index->getAttribute('status') === 'processing' && \in_array($key, $index->getAttribute('attributes', []), true)) {
+                if ($available) {
+                    $dbForProject->updateDocument('attributes', $attribute->getId(), new Document(['status' => 'available']));
+                }
+
+                throw new Exception($this->getIndexDependencyException(), params: [$key]);
+            }
         }
 
         $dbForProject->purgeCachedDocument('database_' . $db->getSequence(), $collectionId);

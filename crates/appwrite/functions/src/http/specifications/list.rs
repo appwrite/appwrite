@@ -1,0 +1,37 @@
+use appwrite_compute::specifications::{self, SpecificationType};
+use appwrite_core::platform::params::Bool;
+use appwrite_core::platform::{ActionContext, Reply, Route};
+use appwrite_core::{Result, ok, params};
+use utopia_http::Method;
+
+use crate::{GROUPS, LABELS};
+
+params! { Params {
+    kind: param!("type", SpecificationType, "Specification type to list. Can be one of: runtimes, builds. Defaults to runtimes."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
+
+pub const ROUTE: Route = appwrite_core::route!(
+    Method::GET, "/v1/functions/specifications",
+    namespace: "functions",
+    name: "listSpecifications",
+    sdk: "listSpecifications",
+    scopes: &["functions.read"],
+    groups: GROUPS,
+    labels: LABELS,
+    summary: "List specifications",
+    description: "List allowed function specifications for this instance.",
+    group: "runtimes",
+    auth: &["Key", "Admin"],
+    params: Params,
+    responses: &[ok!("specificationList")],
+    serve: Ready(action),
+);
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { kind, total } = params;
+
+    let list = specifications::list(context, kind, total);
+
+    Ok(context.ok(&list))
+}

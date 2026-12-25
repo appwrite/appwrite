@@ -56,7 +56,7 @@ use crate::change::Change;
 use crate::collection::Collection;
 use crate::database;
 use crate::document::Document;
-use crate::error::{Error, Kind, Result};
+use crate::error::{Error, Kind, Mark, Result};
 use crate::event::Event;
 use crate::index::Index;
 use crate::query::Query;
@@ -233,7 +233,13 @@ pub fn process_exception(e: Error) -> Error {
         MAXIMUM_TIME_EXPIRED | EXCEEDED_TIME_LIMIT => mapped(Kind::Timeout, "Query timed out"),
         DUPLICATE_KEY | DUPLICATE_KEY_ON_UPDATE => match violated_index(e.message()) {
             Some(index) if index != "_uid" && index != "_id_" => mapped(Kind::Unique, crate::error::UNIQUE_MESSAGE),
-            _ => mapped(Kind::Duplicate, "Document already exists"),
+            index => {
+                let mut error = mapped(Kind::Duplicate, "Document already exists");
+                if index.is_some_and(|index| index == "_uid") {
+                    error.mark(Mark::Identifier);
+                }
+                error
+            }
         },
         NAMESPACE_EXISTS => mapped(Kind::Duplicate, "Collection already exists"),
         INDEX_OPTIONS_CONFLICT => mapped(Kind::Duplicate, "Index already exists"),
@@ -246,36 +252,16 @@ pub fn process_exception(e: Error) -> Error {
     }
 }
 
-/// `getViolatedIndex($message)`: the index a duplicate key error names
-/// (`... index: <name> dup key ...`).
+/// `getViolatedIndex($message)`: the index a duplicate key error names, at the first `index:` of the
+/// message. The collation of an index that has one stands between its name and the value, which may
+/// hold the same words.
 pub fn violated_index(message: &str) -> Option<String> {
-    // `/index:\s*(\S+)\s+dup key/`
-    let bytes = message.as_bytes();
-    let space = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c');
-    let mut from = 0;
-    while let Some(at) = message[from..].find("index:") {
-        let mut i = from + at + "index:".len();
-        while i < bytes.len() && space(bytes[i]) {
-            i += 1;
-        }
-        let start = i;
-        while i < bytes.len() && !space(bytes[i]) {
-            i += 1;
-        }
-        // `\S+` backtracks: the name is the longest run of non-spaces after
-        // which spaces and `dup key` follow, else a shorter one cannot be.
-        if i > start {
-            let mut j = i;
-            while j < bytes.len() && space(bytes[j]) {
-                j += 1;
-            }
-            if j > i && bytes[j..].starts_with(b"dup key") {
-                return Some(message[start..i].to_owned());
-            }
-        }
-        from += at + 1;
-    }
-    None
+    // `/^(?:(?!index:).)*index:\s*(\S+)\s+(?:collation:|dup key)/s`
+    let space = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c');
+    let named = message.split_once("index:")?.1.trim_start_matches(space);
+    let (name, rest) = named.split_once(space)?;
+    let rest = rest.trim_start_matches(space);
+    (!name.is_empty() && (rest.starts_with("collation:") || rest.starts_with("dup key"))).then(|| name.to_owned())
 }
 
 /// The client's [`Options`] of a call: the session when one is given, and
@@ -561,6 +547,17 @@ impl Mongo {
 impl Adapter for Mongo {
     fn state(&self) -> &State {
         &self.state
+    }
+
+    /// A standalone server ignores `for_update`, and a write that matches
+    /// no row still succeeds. Only a session transaction aborts on a
+    /// competing delete.
+    fn locks_rows(&self) -> bool {
+        self.transaction_session().is_some()
+    }
+
+    fn engine_name(&self) -> &'static str {
+        "mongodb"
     }
 
     /// `setDatabase()`: also points the client at it, so operations follow
@@ -953,6 +950,37 @@ impl Adapter for Mongo {
         self.update_document_impl(collection, id, document).await
     }
 
+    async fn update_document_fields(
+        &self,
+        collection: &Collection,
+        id: &str,
+        document: Document,
+        requested: &Document,
+        _skip_permissions: bool,
+    ) -> Result<Document> {
+        // With a transaction, the read and write share a snapshot. A
+        // competing edit aborts the write, so retain PHP's normalization
+        // of stored defaults and BSON types inside that transaction.
+        if self.transaction_session().is_some() {
+            return self.update_document_impl(collection, id, document).await;
+        }
+
+        // MongoDB standalone has no read lock. Project the encoded document
+        // onto the input keys, including explicit nulls, before building
+        // either $set or an operator pipeline. Never replay a merged row.
+        let mut patch = Document::default();
+        for key in requested.keys() {
+            let key = key.to_owned();
+            if let Some(value) = document.as_array().get(&key) {
+                patch.as_array_mut().set(key, value.clone());
+            }
+        }
+        if !patch.is_empty() {
+            self.update_document_impl(collection, id, patch).await?;
+        }
+        Ok(document)
+    }
+
     async fn update_documents(
         &self,
         collection: &Collection,
@@ -1150,4 +1178,32 @@ pub(crate) fn batch(reply: &BsonDocument, field: &str) -> (Vec<Value>, Option<i6
         },
     };
     (rows, id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// PHP: `EngineErrorMappingTest::testAMongoDuplicateNamesTheDocumentIdOnlyWhenTheServerDoes`.
+    #[test]
+    fn a_duplicate_names_the_document_id_only_when_the_server_does() {
+        const COLLATION: &str = "collation: { locale: \"en\", caseLevel: false, caseFirst: \"off\", strength: 1, numericOrdering: false, alternate: \"non-ignorable\", maxVariable: \"punct\", normalization: false, backwards: false, version: \"57.1\" }";
+        let identifier = format!("index: _uid {COLLATION} dup key: {{ _uid: \"CollationKey(0x29)\" }}");
+        let unique = format!("index: slug {COLLATION} dup key: {{ slug: \"CollationKey(0x29)\" }}");
+        for (index, kind, identifier) in [
+            (identifier.as_str(), Kind::Duplicate, true),
+            (unique.as_str(), Kind::Unique, false),
+            ("index: _uid dup key: { _uid: \"a\" }", Kind::Duplicate, true),
+            ("index: slug dup key: { slug: \"index: _uid dup key\" }", Kind::Unique, false),
+            ("index: ? { slug: \"index: _uid dup key\" }", Kind::Duplicate, false),
+            ("index: _id_ dup key: { _id: 1 }", Kind::Duplicate, false),
+            ("index: slug dup key: { slug: \"a\" }", Kind::Unique, false),
+            ("", Kind::Duplicate, false),
+        ] {
+            let error = Error::new(Kind::Mongo, format!("E11000 duplicate key error collection: orders {index}"));
+            let mapped = process_exception(error.with_code(DUPLICATE_KEY));
+            assert_eq!((mapped.kind(), mapped.is_marked(Mark::Identifier)), (kind, identifier), "{index}");
+            assert_eq!(mapped.php_class().ends_with("\\Identifier"), identifier, "{index}");
+        }
+    }
 }

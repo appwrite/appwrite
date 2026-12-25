@@ -19,6 +19,10 @@ use crate::store::{Claim, MemoryStore, Store};
 use crate::trigger::Trigger;
 use crate::{BoxError, Error};
 
+/// How far an incremental sync reaches back past the previous one. A writer
+/// stamps a change before committing it, so a read between the two misses it.
+const SYNC_OVERLAP: Duration = Duration::from_secs(10);
+
 /// The cadences and identity of a [`Scheduler`]. Every field has a default
 /// ([`Options::default`]), so name the ones that differ:
 ///
@@ -145,7 +149,8 @@ type OnError<D> = Box<dyn Fn(&Error, Option<&Row<D>>) + Send + Sync>;
 ///   additions, updates and removals, including hard deletes.
 /// - Leadership and the watermark share one claim: replicas sharing a
 ///   [`Store`] elect one dispatcher, a standby takes over when the claim
-///   expires, and a deposed leader's late commit is fenced. Failover trades
+///   expires, and a deposed leader's late commit is fenced. The leader renews
+///   its claim while its handler runs. Failover trades
 ///   duplicates, never losses; [`Occurrence::key`] lets consumers drop them.
 ///
 /// One instance is one loop: reconciliation, selection and the commit all
@@ -327,7 +332,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     pub async fn reconcile(&mut self, full: bool) -> Result<(), Error> {
         let started = Instant::now();
         let sync_start = self.now();
-        let since = self.last_sync_at;
+        let since = self.last_sync_at.map(|at| earlier(at, SYNC_OVERLAP));
 
         // A change feed cannot report a hard delete, so only a full snapshot
         // converges removals; incremental syncs fill the gaps between them.
@@ -560,11 +565,11 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
             if due > self.now() {
                 self.wait(due).await?;
+            }
 
-                // Only a waited batch can have outlived the tick's election.
-                if self.elect().await?.is_none() {
-                    return Ok(());
-                }
+            // The wait, or the batches before this one, can have outlived the tick's election.
+            if self.elect().await?.is_none() {
+                return Ok(());
             }
 
             batch.retain(|occurrence| self.is_current(occurrence));
@@ -576,7 +581,16 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             let delay = (self.now() - due).as_seconds_f64().max(0.0);
             let count = batch.len();
 
-            if let Err(error) = handler(batch).await {
+            let (handled, held) = {
+                let mut handling = pin!(handler(batch));
+                tokio::select! {
+                    biased;
+                    handled = &mut handling => (handled, true),
+                    // The new leader sends this window again; what is in flight still settles.
+                    () = self.hold() => (handling.await, false),
+                }
+            };
+            if let Err(error) = handled {
                 self.metrics.error("dispatch");
                 return Err(Error::Handler(error));
             }
@@ -585,8 +599,36 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             for _ in 0..count {
                 self.metrics.dispatch_delay.record(delay, &[]);
             }
+            if !held {
+                return Ok(());
+            }
         }
         Ok(())
+    }
+
+    /// Renews the claim three times a lease, so a handler slower than the lease keeps it.
+    /// Returns once another instance has taken it.
+    async fn hold(&mut self) {
+        loop {
+            self.clock.sleep(self.lease / 3).await;
+            match self.renew().await {
+                Ok(true) => {}
+                Ok(false) => return,
+                // The next renewal may succeed, and the commit meets the same store.
+                Err(_) => self.metrics.error("lease"),
+            }
+        }
+    }
+
+    /// Extends the claim by a lease; `false` when this instance no longer holds it.
+    async fn renew(&mut self) -> Result<bool, Error> {
+        match self.store.load().await? {
+            Some(claim) if claim.token == self.token => {
+                let renewed = Claim { expires_at: later(self.now(), self.lease), ..claim };
+                self.store.swap(Some(&self.token), &renewed).await
+            }
+            _ => Ok(false),
+        }
     }
 
     /// Advances the watermark past the last tick's window, renews the
@@ -646,7 +688,12 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// only once its work has settled, because the window is committed after the last hand-over
     /// returns. An error means "do not commit": the loop returns it ([`Error::Handler`]) and the
     /// whole tick is delivered again on the next run. To run the loop on a spawned task, give it
-    /// a handler that owns what it captures (`async move |due| …`).
+    /// a handler that owns what it captures (`async move |due| …`). A store that times out or
+    /// drops its connection does not end the loop: it counts as
+    /// `schedule.error.total{stage="store"}`, the tick goes uncommitted and is delivered again,
+    /// and the loop retries a tick later. One still failing more than a lease after its first
+    /// error does: the loop returns the error. The turn that met the first error does not count,
+    /// since it may have spent longer than a lease in the handler.
     ///
     /// `stop` is the shutdown signal: any future that completes with `()`, such as a
     /// cancellation token's, a `Notify`'s, or `async { tokio::signal::ctrl_c().await.ok(); }`
@@ -671,6 +718,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         mut stop: Pin<&mut impl Future<Output = ()>>,
     ) -> Result<(), Error> {
         let mut pause = Duration::ZERO;
+        // How long the store has been failing, from its first error on: the pauses and the turns
+        // since, so neither a stepping wall clock nor a slow command stretches the limit.
+        let mut outage: Option<Duration> = None;
         loop {
             // Stopping wins over a pause that has also run out.
             tokio::select! {
@@ -679,16 +729,37 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 () = self.clock.sleep(pause) => {}
             }
 
-            if self.elect().await?.is_none() {
-                pause = self.tick;
-                continue;
+            let started = Instant::now();
+            match self.turn(handler).await {
+                Ok(true) => outage = None,
+                Ok(false) => {
+                    outage = None;
+                    pause = self.tick;
+                    continue;
+                }
+                // A store that cannot be reached is an outage to ride out, not a reason to stop:
+                // the window stays uncommitted and is delivered again, and the lease fences
+                // whichever instance leads once the store answers. More than a lease after the
+                // first error it is returned: a timeout does not make the connection reopen, so
+                // one that has gone silent would fail every retry.
+                Err(Error::Redis(error))
+                    if error.is_io_error()
+                        || error.is_connection_dropped()
+                        || error.is_connection_refusal()
+                        || error.is_timeout() =>
+                {
+                    self.metrics.error("store");
+                    self.clear_pending();
+                    let failing = outage.map_or(Duration::ZERO, |outage| outage + pause + started.elapsed());
+                    if failing > self.lease {
+                        return Err(Error::Redis(error));
+                    }
+                    outage = Some(failing);
+                    pause = self.tick;
+                    continue;
+                }
+                Err(error) => return Err(error),
             }
-
-            self.sync_if_due().await?;
-
-            let occurrences = self.tick().await?;
-            self.deliver(occurrences, handler).await?;
-            self.commit().await?;
 
             // Pause to the next tick boundary of the wall clock, not for a tick from here.
             let tick = self.tick.as_nanos() as i128;
@@ -698,6 +769,31 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
             pause = Duration::from_nanos(u64::try_from(ahead).unwrap_or(u64::MAX));
         }
+    }
+
+    /// One turn of the loop as leader: reconcile if due, then tick, deliver and commit. `false`
+    /// when this instance does not lead, or has nothing loaded to tick against yet.
+    async fn turn(
+        &mut self,
+        handler: &mut impl AsyncFnMut(Vec<Occurrence<S::Payload>>) -> Result<(), BoxError>,
+    ) -> Result<bool, Error> {
+        if self.elect().await?.is_none() {
+            return Ok(false);
+        }
+
+        self.sync_if_due().await?;
+
+        // With nothing loaded yet, a tick would find nothing due and commit the window as
+        // covered: every run in it would be lost. The first load that succeeds catches up.
+        if self.last_sync_at.is_none() {
+            self.next_sync_at = None;
+            return Ok(false);
+        }
+
+        let occurrences = self.tick().await?;
+        self.deliver(occurrences, handler).await?;
+        self.commit().await?;
+        Ok(true)
     }
 
     /// Confirms or takes leadership: the current claim when this instance

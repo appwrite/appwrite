@@ -186,6 +186,37 @@ final class SwooleRequestTest extends TestCase
         return $request;
     }
 
+    /** `request_size_matches_php` in `crates/utopia/http/tests/server.rs` sends the same requests to Rust. */
+    public function testSizeCountsRequestHeaders(): void
+    {
+        foreach ([
+            'guest' => [[], 'application/json', '{}', 84],
+            'session' => [['Cookie: a_session_p=abc%2Fdef; theme=dark'], 'application/json', '{}', 126],
+            'key' => [['X-Appwrite-Key: fixture'], 'application/json', '{}', 108],
+            'repeated cookies' => [['Cookie: a=b', 'cookie: c=d'], 'application/json', '{}', 101],
+            'empty cookie' => [['Cookie:'], 'application/json', '{}', 93],
+            'repeated header' => [['X-Test: first', 'X-Test: second'], 'application/json', '{}', 106],
+            'repeated user agent' => [['User-Agent: agent', 'User-Agent: test'], 'application/json', '{}', 101],
+            'padded value' => [['X-Test:   a b'], 'application/json', '{}', 96],
+            'body of 0' => [[], 'text/plain', '0', 76],
+            'form' => [[], 'application/x-www-form-urlencoded', 'a=1&b=2', 106],
+        ] as $name => [$headers, $contentType, $body, $size]) {
+            $request = SwooleRequest::create(['parse_cookie' => false, 'parse_files' => false]);
+            \assert($request instanceof SwooleRequest);
+            $request->parse(\implode("\r\n", [
+                'POST /size HTTP/1.1',
+                'Host: localhost',
+                'Connection: close',
+                ...$headers,
+                'Content-Type: ' . $contentType,
+                'Content-Length: ' . \strlen($body),
+                '',
+                $body,
+            ]));
+            $this->assertSame($size, (new Request($request))->getSize(), $name);
+        }
+    }
+
     public function testSizeCountsTheJSONBody(): void
     {
         $body = \json_encode(['data' => \str_repeat('a', 100_000)], JSON_THROW_ON_ERROR);

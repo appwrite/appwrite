@@ -1590,7 +1590,7 @@ class ClickHouse extends SQL
     {
         $tableName = $this->getInsertedAtTableName($type);
         $month = $partition === null ? null : DateTime::createFromFormat('!Ym', $partition);
-        if ($partition !== null && ($month === false || $month?->format('Ym') !== $partition)) {
+        if ($partition !== null && ($month === false || $month->format('Ym') !== $partition)) {
             throw new Exception("Invalid partition '{$partition}'. Expected YYYYMM");
         }
 

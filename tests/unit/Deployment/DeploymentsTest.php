@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Deployment;
 
+use Appwrite\Auth\Key;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Extend\Exception;
+use Appwrite\Functions\RuntimeStages;
 use OpenRuntimes\Orchestrator\Model\Artifact\Artifact;
 use OpenRuntimes\Orchestrator\Model\Artifact\DownloadArtifact;
 use OpenRuntimes\Orchestrator\Model\Volume;
@@ -209,6 +211,12 @@ final class DeploymentsTest extends TestCase
         $this->assertSame(['users.read'], Deployments::scopes($site));
     }
 
+    public function testClaimsNameTheFunctionOrSite(): void
+    {
+        $this->assertSame(['functionId' => 'function1'], Deployments::claims(new Document(['$id' => 'function1', '$collection' => 'functions'])));
+        $this->assertSame(['siteId' => 'site1'], Deployments::claims(new Document(['$id' => 'site1', '$collection' => 'sites'])));
+    }
+
     private function buildPayload(array $vars, string $projectId = 'project1'): array
     {
         // Presigned-URL and ephemeral-key signing both run before the
@@ -244,6 +252,35 @@ final class DeploymentsTest extends TestCase
             $this->assertStringContainsString(\json_encode("A\x00C\x00M\x00E_KEY"), $error->getMessage());
             $this->assertStringNotContainsString('secret', $error->getMessage());
         }
+    }
+
+    public function testPayloadWarnsBeforeBuildingOnADeprecatedRuntime(): void
+    {
+        $command = $this->buildPayload([])['command'];
+        $this->assertStringNotContainsString('Warning', (string) $command);
+        $this->assertStringStartsWith("'/usr/local/server/helpers/build.sh'", $command);
+
+        $previous = Config::getParam('runtime-stages');
+        $runtime = \array_key_first(Config::getParam('runtimes-v2'));
+        Config::setParam('runtime-stages', RuntimeStages::fromJson(\json_encode([$runtime => ['deprecatedAt' => '2020-01-01', 'frozenAt' => '2099-01-31']])));
+        try {
+            $command = $this->buildPayload([])['command'];
+        } finally {
+            Config::setParam('runtime-stages', $previous);
+        }
+
+        $this->assertStringStartsWith("'echo' 'Warning: runtime ", $command);
+        $this->assertStringContainsString('From January 31, 2099, new builds on it will be refused.', $command);
+        $this->assertLessThan(\strpos($command, '/usr/local/server/helpers/build.sh'), \strpos($command, 'Warning'));
+    }
+
+    public function testPayloadKeyNamesTheFunctionItBuilds(): void
+    {
+        $payload = $this->buildPayload([]);
+
+        $key = Key::decode(new Document(['$id' => 'project1']), new Document(), new Document(), $payload['environment']['APPWRITE_FUNCTION_API_KEY']);
+        $this->assertSame('function1', $key->getFunctionId());
+        $this->assertSame('', $key->getSiteId());
     }
 
     public function testPayloadKeepsLegacyKeysTheClusterAccepts(): void

@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-publish:
     name: Build and Publish
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-build-publish/runner=image
 
     steps:
     - name: Checkout repository
@@ -56,7 +56,7 @@ jobs:
 
   rust-apps:
     name: Build and Publish / ${{ matrix.app }}
-    runs-on: ubuntu-24.04
+    runs-on: gcrunner=${{ github.run_id }}-rust-apps-${{ strategy.job-index }}/runner=image
     strategy:
       fail-fast: false
       matrix:
@@ -66,6 +66,7 @@ jobs:
           - worker-mails
           - worker-screenshots
           - worker-webhooks
+          - task-schedule-maintenance
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

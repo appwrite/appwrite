@@ -13,6 +13,7 @@ mod config;
 mod db;
 mod events;
 mod executor;
+mod project_key;
 mod runtimes;
 
 use std::collections::HashMap;
@@ -39,7 +40,7 @@ use utopia_span::{Exporter, Failure, Level, Sentry, Span, Stdout};
 use utopia_telemetry::OtlpExporter;
 
 use crate::config::{Config, OpenSslKeys};
-use crate::db::Databases;
+use crate::db::{Databases, ScheduleStore};
 use crate::events::{
     ALLOWLIST_HEADERS_REQUEST, ALLOWLIST_HEADERS_RESPONSE, DeploymentPayload, FunctionMessage, FunctionRecord,
     ProjectContext, Publishers, Redelivery, UserContext, build_execution_message, build_function_event_message,
@@ -304,9 +305,17 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
     // One-shot scheduled execution claiming (`type == "schedule"` && `execution.scheduleId != ""`).
     let schedule_id = msg.schedule_id();
     if msg.msg_type == "schedule" && !schedule_id.is_empty() {
-        enqueue_scheduled_execution(state, &project, &msg.execution_id(), &schedule_id, &msg.function_id)
-            .await
-            .map_err(|e| (QueueFailure::Retry, e))?;
+        enqueue_scheduled_execution(
+            &state.db,
+            async |payload| state.publishers.publish_function(payload).await,
+            resolve_platform(state, &Map::new()),
+            &project,
+            &msg.execution_id(),
+            &schedule_id,
+            &msg.function_id,
+        )
+        .await
+        .map_err(|e| (QueueFailure::Retry, e))?;
         return Ok(());
     }
 
@@ -474,17 +483,19 @@ async fn process_message(state: &AppState, delivery: &Delivery, span: &Span) -> 
     }
 }
 
-/// Claims a one-shot execution schedule (`SELECT ... FOR UPDATE`, `active = false`), enqueues a
+/// Claims a one-shot execution schedule (`active = false`), enqueues a
 /// runnable `type: "schedule"` message, and deletes the schedule row.
 async fn enqueue_scheduled_execution(
-    state: &AppState,
+    db: &impl ScheduleStore,
+    publish: impl AsyncFnOnce(&Value) -> Result<String, String>,
+    platform: Map<String, Value>,
     project: &ProjectContext,
     execution_id: &str,
     schedule_id: &str,
     fallback_function_id: &str,
 ) -> Result<(), String> {
     let now = datetime::now();
-    let Some(claimed) = state.db.claim_schedule(schedule_id, &now).await? else {
+    let Some(claimed) = db.claim_schedule(schedule_id, &now).await? else {
         return Ok(());
     };
     let function_id = claimed
@@ -495,7 +506,7 @@ async fn enqueue_scheduled_execution(
         .unwrap_or(fallback_function_id);
 
     if function_id.is_empty() {
-        let _ = state.db.delete_schedule(schedule_id).await;
+        let _ = db.delete_schedule(schedule_id).await;
         return Ok(());
     }
 
@@ -515,18 +526,22 @@ async fn enqueue_scheduled_execution(
         "path": claimed.data.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("/"),
         "headers": claimed.data.get("headers").cloned().unwrap_or_else(|| json!([])),
         "method": claimed.data.get("method").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("POST"),
-        "platform": resolve_platform(state, &Map::new()),
+        "platform": platform,
         "eventId": "",
     });
 
-    if let Err(err) = state.publishers.publish_function(&follow_up).await {
+    if let Err(err) = publish(&follow_up).await {
         // Publish failed: release the claim so a later retry can publish it.
-        let _ = state.db.release_schedule(schedule_id, &datetime::now()).await;
+        if let Err(release) = db.release_schedule(schedule_id, &datetime::now()).await {
+            return Err(format!(
+                "Failed to publish execution {execution_id}: {err}. Recovery failed for schedule {schedule_id}: {release}"
+            ));
+        }
         return Err(err);
     }
 
     // Once published, keep the schedule inactive even if cleanup fails so it cannot double-fire.
-    if !state.db.delete_schedule(schedule_id).await? {
+    if !db.delete_schedule(schedule_id).await? {
         return Err("Failed to remove claimed execution schedule".to_owned());
     }
     Ok(())
@@ -611,17 +626,16 @@ async fn fail_before_execution(
     dispatch_execution_completed(state, span, project, function, &execution, spec).await;
 }
 
-/// Executes a function via the OpenRuntimes Executor and dispatches all post-execution events.
-///
-/// Only returns `Err` **before** the Executor is called. Once the Executor call begins, any error
-/// is recorded onto the execution document and acknowledged so user code is never run twice.
+/// Build the worker inputs without opening a connection to any service.
 #[expect(clippy::too_many_arguments)]
-async fn execute(
-    state: &AppState,
-    span: &Span,
+fn prepare_execution(
+    key: &str,
+    domain: &str,
+    protocol: &str,
+    runtime: &appwrite_runtimes::RuntimeInfo,
+    deployment: &DeploymentPayload,
     project: &ProjectContext,
     function: &FunctionRecord,
-    embedded_deployment: Option<DeploymentPayload>,
     trigger: &str,
     path: &str,
     method: &str,
@@ -632,62 +646,27 @@ async fn execute(
     jwt: Option<&str>,
     event: Option<&str>,
     event_data: Option<&str>,
-    execution_id: Option<&str>,
+    execution_id: &str,
     created_at: Option<&str>,
-) -> Result<(), (QueueFailure, String)> {
+) -> Result<(Map<String, Value>, ExecutionRequest), (QueueFailure, String)> {
     let mut headers = strip_reserved_headers(raw_headers, &["x-appwrite-client-ip"]);
     let spec = specification(&function.runtime_specification);
-
-    span.set("function.id", function.id.as_str());
-    span.set("deployment.id", function.deployment_id.as_str());
-    span.set("execution.trigger", trigger);
-
-    // Resolve deployment: prefer embedded payload (zero DB reads on `http`), else query Project DB.
-    let deployment = match embedded_deployment {
-        Some(dep) => Some(dep),
-        None => {
-            state.db.get_deployment(project, &function.deployment_id).await.map_err(|e| (QueueFailure::Retry, e))?
-        }
-    };
-
-    let Some(deployment) = deployment else {
-        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    };
-    if deployment.resource_id != function.id {
-        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    }
-    if deployment.status != "ready" {
-        let msg = "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again.";
-        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
-        return Ok(());
-    }
-
-    let Some(runtime) = state.runtimes.get(&function.version, &function.runtime) else {
-        return Err((QueueFailure::Retry, format!("Runtime \"{}\" is not supported", function.runtime)));
-    };
-
     // Mint ephemeral API key JWT (`API_KEY_EPHEMERAL . "_" . jwt`).
     let jwt_expiry = function.timeout.saturating_add(60);
     let api_key_jwt = sign_hs256(
-        &state.keys.current,
+        key,
         json!({
             KEY_PURPOSE_CLAIM: KEY_PURPOSE,
             "projectId": project.id,
             "projectSequence": project.sequence,
             "scopes": function_scopes(&function.scopes),
+            "functionId": function.id,
             "exp": unix_now().saturating_add(jwt_expiry as i64),
         }),
     )
     .map_err(|e| (QueueFailure::Retry, format!("sign ephemeral api key: {e}")))?;
 
-    let execution_id = execution_id.map(str::to_owned).unwrap_or_else(|| id::unique().unwrap_or_default());
-    span.set("execution.id", execution_id.as_str());
-
-    headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
+    headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.to_owned()));
     headers.insert("x-appwrite-key".into(), Value::String(format!("{API_KEY_EPHEMERAL}_{api_key_jwt}")));
     headers.insert("x-appwrite-trigger".into(), Value::String(trigger.to_owned()));
     headers.insert("x-appwrite-event".into(), Value::String(event.unwrap_or("").to_owned()));
@@ -702,7 +681,7 @@ async fn execute(
     let permissions = if user.id.is_empty() { json!([]) } else { json!([format!("read(\"user:{}\")", user.id)]) };
 
     let mut execution = Map::new();
-    execution.insert("$id".into(), Value::String(execution_id.clone()));
+    execution.insert("$id".into(), Value::String(execution_id.to_owned()));
     execution.insert("$permissions".into(), permissions);
     execution.insert("$createdAt".into(), Value::String(created_at.unwrap_or(&now).to_owned()));
     execution.insert("$updatedAt".into(), Value::String(now));
@@ -743,9 +722,8 @@ async fn execute(
     for (k, v) in &function.vars {
         vars.insert(k.clone(), Value::String(v.clone()));
     }
-    let api_hostname =
-        platform.get("apiHostname").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&state.config.domain);
-    let endpoint = format!("{}://{api_hostname}/v1", state.config.protocol());
+    let api_hostname = platform.get("apiHostname").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(domain);
+    let endpoint = format!("{}://{api_hostname}/v1", protocol);
 
     vars.insert("APPWRITE_FUNCTION_API_ENDPOINT".into(), Value::String(endpoint));
     vars.insert("APPWRITE_FUNCTION_ID".into(), Value::String(function.id.clone()));
@@ -776,32 +754,114 @@ async fn execute(
     let runtime_entrypoint =
         if function.version == "v2" { String::new() } else { format!("nohup helpers/start.sh \"{cmd}\"") };
 
+    let request = ExecutionRequest {
+        project_id: project.id.clone(),
+        deployment_id: deployment.id.clone(),
+        body: (!body.is_empty()).then(|| body.to_owned()),
+        variables: vars,
+        timeout: function.timeout,
+        image: runtime.image.clone(),
+        source: deployment.build_path.clone(),
+        entrypoint: deployment.entrypoint.clone(),
+        version: function.version.clone(),
+        path: path.to_owned(),
+        method: method.to_owned(),
+        headers,
+        cpus: spec.cpus,
+        memory: spec.memory,
+        logging: function.logging,
+        runtime_entrypoint,
+    };
+    Ok((execution, request))
+}
+
+/// Executes a function via the OpenRuntimes Executor and dispatches all post-execution events.
+///
+/// Only returns `Err` **before** the Executor is called. Once the Executor call begins, any error
+/// is recorded onto the execution document and acknowledged so user code is never run twice.
+#[expect(clippy::too_many_arguments)]
+async fn execute(
+    state: &AppState,
+    span: &Span,
+    project: &ProjectContext,
+    function: &FunctionRecord,
+    embedded_deployment: Option<DeploymentPayload>,
+    trigger: &str,
+    path: &str,
+    method: &str,
+    raw_headers: &Map<String, Value>,
+    platform: &Map<String, Value>,
+    data: Option<&str>,
+    user: &UserContext,
+    jwt: Option<&str>,
+    event: Option<&str>,
+    event_data: Option<&str>,
+    execution_id: Option<&str>,
+    created_at: Option<&str>,
+) -> Result<(), (QueueFailure, String)> {
+    let spec = specification(&function.runtime_specification);
+
+    span.set("function.id", function.id.as_str());
+    span.set("deployment.id", function.deployment_id.as_str());
+    span.set("execution.trigger", trigger);
+
+    // Resolve deployment: prefer embedded payload (zero DB reads on `http`), else query Project DB.
+    let deployment = match embedded_deployment {
+        Some(dep) => Some(dep),
+        None => {
+            state.db.get_deployment(project, &function.deployment_id).await.map_err(|e| (QueueFailure::Retry, e))?
+        }
+    };
+
+    let Some(deployment) = deployment else {
+        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
+        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        return Ok(());
+    };
+    if deployment.resource_id != function.id {
+        let msg = "The execution could not be completed because a corresponding deployment was not found. A function deployment needs to be created before it can be executed. Please create a deployment for your function and try again.";
+        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        return Ok(());
+    }
+    if deployment.status != "ready" {
+        let msg = "The execution could not be completed because the build is not ready. Please wait for the build to complete and try again.";
+        fail_before_execution(state, span, msg, project, function, trigger, path, method, user, jwt, event).await;
+        return Ok(());
+    }
+
+    let Some(runtime) = state.runtimes.get(&function.version, &function.runtime) else {
+        return Err((QueueFailure::Retry, format!("Runtime \"{}\" is not supported", function.runtime)));
+    };
+
+    let execution_id = execution_id.map(str::to_owned).unwrap_or_else(|| id::unique().unwrap_or_default());
+    span.set("execution.id", execution_id.as_str());
+    let (mut execution, request) = prepare_execution(
+        &state.keys.signing,
+        &state.config.domain,
+        state.config.protocol(),
+        runtime,
+        &deployment,
+        project,
+        function,
+        trigger,
+        path,
+        method,
+        raw_headers,
+        platform,
+        data,
+        user,
+        jwt,
+        event,
+        event_data,
+        &execution_id,
+        created_at,
+    )?;
+
     // --- Point of no return: Executor call begins ---
     let duration_start = microtime_now();
     let mut exec_error: Option<(String, i64)> = None;
 
-    match state
-        .executor
-        .create_execution(ExecutionRequest {
-            project_id: project.id.clone(),
-            deployment_id: deployment.id.clone(),
-            body: (!body.is_empty()).then(|| body.to_owned()),
-            variables: vars,
-            timeout: function.timeout,
-            image: runtime.image.clone(),
-            source: deployment.build_path.clone(),
-            entrypoint: deployment.entrypoint.clone(),
-            version: function.version.clone(),
-            path: path.to_owned(),
-            method: method.to_owned(),
-            headers,
-            cpus: spec.cpus,
-            memory: spec.memory,
-            logging: function.logging,
-            runtime_entrypoint,
-        })
-        .await
-    {
+    match state.executor.create_execution(request).await {
         Ok(mut resp) => {
             let status = if resp.status_code >= 500 { "failed" } else { "completed" };
             resp.headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
@@ -907,7 +967,7 @@ fn resolve_user_jwt(
     }
     let exp = unix_now().saturating_add(function.timeout.saturating_add(60) as i64);
     sign_hs256(
-        &state.keys.current,
+        &state.keys.signing,
         json!({
             "projectId": project.id,
             "userId": user.id,
@@ -944,13 +1004,8 @@ fn parse_timestamp_unix(raw: &str) -> Option<i64> {
     if trimmed.is_empty() {
         return None;
     }
-    if let Ok(dt) = OffsetDateTime::parse(trimmed, &Rfc3339) {
-        return Some(dt.unix_timestamp());
-    }
-    let normalized = trimmed.replace(' ', "T");
-    let with_tz =
-        if normalized.ends_with('Z') || normalized.contains('+') { normalized } else { format!("{normalized}Z") };
-    OffsetDateTime::parse(&with_tz, &Rfc3339).ok().map(|dt| dt.unix_timestamp())
+    let parsed = php_std::datetime::DateTime::new(trimmed.as_bytes(), None, &php_std::datetime::TzInfo::utc()).ok()?;
+    (1..=9999).contains(&parsed.fields().0).then(|| parsed.timestamp())
 }
 
 fn format_unix_sql(unix: i64) -> String {
@@ -1035,4 +1090,95 @@ fn parse_sentry_dsn(raw: &str) -> Result<String, String> {
         return Err("missing Sentry host".to_owned());
     }
     Ok(format!("https://{}@{host}/{}", String::from_utf8_lossy(key), String::from_utf8_lossy(project_id)))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::db::ClaimedSchedule;
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    enum Schedule {
+        #[default]
+        Active,
+        Claimed,
+        Deleted,
+    }
+
+    #[derive(Default)]
+    struct Schedules {
+        state: Cell<Schedule>,
+        fail_release: bool,
+    }
+
+    impl ScheduleStore for Schedules {
+        async fn claim_schedule(&self, id: &str, _: &str) -> Result<Option<ClaimedSchedule>, String> {
+            assert_eq!(id, "sched-1");
+            if self.state.get() != Schedule::Active {
+                return Ok(None);
+            }
+            self.state.set(Schedule::Claimed);
+            let mut data = Map::new();
+            data.insert("functionId".into(), json!("function"));
+            Ok(Some(ClaimedSchedule { data }))
+        }
+
+        async fn release_schedule(&self, id: &str, _: &str) -> Result<(), String> {
+            assert_eq!(id, "sched-1");
+            if self.fail_release {
+                return Err("database unavailable".into());
+            }
+            self.state.set(Schedule::Active);
+            Ok(())
+        }
+
+        async fn delete_schedule(&self, id: &str) -> Result<bool, String> {
+            assert_eq!(id, "sched-1");
+            Ok(self.state.replace(Schedule::Deleted) != Schedule::Deleted)
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_publish_releases_schedule_for_redelivery() {
+        let db = Schedules::default();
+        let project = ProjectContext::default();
+        let mut accepted = Vec::new();
+        let mut offline = true;
+        let mut publish = async |message: &Value| {
+            assert_eq!(db.state.get(), Schedule::Claimed);
+            if std::mem::take(&mut offline) {
+                return Err("queue unavailable".to_owned());
+            }
+            accepted.push(message["execution"]["$id"].clone());
+            Ok("queued".to_owned())
+        };
+
+        let first = enqueue_scheduled_execution(&db, &mut publish, Map::new(), &project, "exec-1", "sched-1", "").await;
+        assert_eq!(first.unwrap_err(), "queue unavailable");
+        assert_eq!(db.state.get(), Schedule::Active);
+
+        enqueue_scheduled_execution(&db, &mut publish, Map::new(), &project, "exec-1", "sched-1", "").await.unwrap();
+        assert_eq!(db.state.get(), Schedule::Deleted);
+        assert_eq!(accepted, ["exec-1"]);
+    }
+
+    #[tokio::test]
+    async fn reports_both_publish_and_release_failures() {
+        let db = Schedules { fail_release: true, ..Default::default() };
+        let error = enqueue_scheduled_execution(
+            &db,
+            async |_| Err("queue unavailable".to_owned()),
+            Map::new(),
+            &ProjectContext::default(),
+            "exec-1",
+            "sched-1",
+            "",
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("exec-1: queue unavailable"), "{error}");
+        assert!(error.contains("sched-1: database unavailable"), "{error}");
+    }
 }

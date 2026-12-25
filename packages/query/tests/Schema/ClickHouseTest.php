@@ -238,17 +238,17 @@ class ClickHouseTest extends TestCase
 
     public function testDoesNotImplementForeignKeys(): void
     {
-        $this->assertNotInstanceOf(ForeignKeys::class, new Schema()); // @phpstan-ignore method.alreadyNarrowedType
+        $this->assertNotInstanceOf(ForeignKeys::class, new Schema());
     }
 
     public function testDoesNotImplementProcedures(): void
     {
-        $this->assertNotInstanceOf(Procedures::class, new Schema()); // @phpstan-ignore method.alreadyNarrowedType
+        $this->assertNotInstanceOf(Procedures::class, new Schema());
     }
 
     public function testDoesNotImplementTriggers(): void
     {
-        $this->assertNotInstanceOf(Triggers::class, new Schema()); // @phpstan-ignore method.alreadyNarrowedType
+        $this->assertNotInstanceOf(Triggers::class, new Schema());
     }
 
     public function testDropIfExists(): void

@@ -48,13 +48,19 @@ export const heCatalog: EnCatalog = {
         newAgent: 'סוכן חדש',
         buildSection: 'בניית המוצר',
         deploySection: 'פריסה',
+        observeSection: 'ניטור',
         protectSection: 'הגנה',
         newDatabase: 'מסד נתונים חדש',
         newUser: 'משתמש חדש',
         newBucket: 'באקט חדש',
         newFunction: 'פונקציה חדשה',
+        newSandbox: 'Sandbox חדש',
         newMessage: 'הודעה חדשה',
+        newVideo: 'סרטון חדש',
+        newAnalyticsProperty: 'נכס אנליטיקה חדש',
+        newMonitor: 'מוניטור חדש',
         newFirewallRule: 'כלל Firewall חדש',
+        reviewRepository: 'סקירת קוד ל-repo',
         newSite: 'אתר חדש',
       },
       permissions: {
@@ -67,6 +73,11 @@ export const heCatalog: EnCatalog = {
         createTopics: 'אין לך הרשאה ליצור נושאי הודעות.',
         createFirewallRules: 'אין לך הרשאה ליצור כללי Firewall.',
         createSites: 'אין לך הרשאה ליצור אתרים.',
+        createSandboxes: 'אין לך הרשאה ליצור Sandboxes.',
+        createVideos: 'אין לך הרשאה ליצור סרטונים.',
+        createAnalyticsProperties: 'אין לך הרשאה ליצור נכסי אנליטיקה.',
+        createMonitors: 'אין לך הרשאה לנהל מוניטורים.',
+        addReviewRepositories: 'אין לך הרשאה להוסיף repos.',
       },
       accountMenu: {
         ...enCatalog.app.header.accountMenu,
@@ -244,6 +255,7 @@ export const heCatalog: EnCatalog = {
         messaging: 'הודעות',
         videos: 'סרטונים',
         sandboxes: 'Sandboxes',
+        ai: 'AI',
         reviews: 'סקירת קוד',
         sites: 'אתרים',
         distribution: 'הפצה',
@@ -306,7 +318,7 @@ export const heCatalog: EnCatalog = {
         'open-factory': { lineOne: 'מפעל התוכנה', lineTwo: 'בקוד פתוח' },
       },
       heroDescriptionLineOne:
-        'Appwrite היא פלטפורמת ענן מוכוונת MCP וסוכנים לבנייה ולהרחבה של אפליקציות במהירות המחשבה.', // pragma: allowlist secret
+        'Appwrite היא פלטפורמת ענן מוכוונת MCP וסוכנים לבנייה, לפריסה ולהרחבה של אפליקציות במהירות המחשבה.', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'תנו לסוכנים שלכם אימות, מסדי נתונים, אחסון, פונקציות, הודעות, Realtime ואירוח - הכל במקום אחד.',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -441,6 +453,7 @@ export const heCatalog: EnCatalog = {
           deploy: 'פריסה',
           protect: 'הגנה',
           observeAndProtect: 'ניטור והגנה',
+          observe: 'ניטור',
         },
         items: {
           ...enCatalog.website.products.navigation.items,

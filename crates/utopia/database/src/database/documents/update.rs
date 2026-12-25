@@ -11,6 +11,7 @@ use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event, Written};
+use crate::filter::Filter;
 use crate::operator::Operator;
 use crate::permission::PermissionType;
 use crate::query::Query;
@@ -21,6 +22,80 @@ use crate::validator::structure::Structure;
 use crate::value::{Ext, Str, Value};
 
 impl Database {
+    /// Unmodified attributes whose decode filters were turned off during this update's internal
+    /// read (`!is_filtering()` or listed in `filter_exclusions()`).
+    ///
+    /// Returns `(skip_encode, restore_stored)`:
+    /// - `skip_encode`: every unmodified attribute with at least one skipped filter, so `encode`
+    ///   does not corrupt raw values or fail on unregistered filters.
+    /// - `restore_stored`: the subset with *partial* exclusions (some filters decoded `old` while
+    ///   others were skipped), which `keep_undecoded` restores from storage so a partially decoded
+    ///   value (such as decrypted plaintext under `skip_filters(["json"])`) is never persisted.
+    fn skipped_unmodified(&self, collection: &Collection, requested: &Document) -> Result<(Vec<String>, Vec<String>)> {
+        let filtering = self.is_filtering();
+        let excluded = self.filter_exclusions();
+        if filtering && excluded.as_ref().is_none_or(|e| e.is_empty()) {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut skip_encode = Vec::new();
+        let mut restore_stored = Vec::new();
+        for attribute in collection.attributes()? {
+            if attribute.filters.is_empty() || requested.has(&attribute.key) {
+                continue;
+            }
+            if !filtering {
+                skip_encode.push(attribute.key.clone());
+                continue;
+            }
+            if let Some(off) = excluded.as_ref() {
+                let any_skipped = attribute.filters.iter().any(|f| off.iter().any(|(n, _)| n == f));
+                if any_skipped {
+                    skip_encode.push(attribute.key.clone());
+                    let all_skipped = attribute.filters.iter().all(|f| off.iter().any(|(n, _)| n == f));
+                    if !all_skipped {
+                        restore_stored.push(attribute.key.clone());
+                    }
+                }
+            }
+        }
+        Ok((skip_encode, restore_stored))
+    }
+
+    /// Sets the attributes `keys` ([`undecoded`]) of the encoded `document` to what the stored row
+    /// of `old` holds: encoding a value that did not decode would lose what is stored. A key whose
+    /// stored value is null or absent is left as encoded.
+    pub(crate) async fn keep_undecoded(
+        &self,
+        collection: &Collection,
+        old: &Document,
+        document: &mut Document,
+        keys: &[String],
+    ) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let read = self.inner.adapter.get_document(collection, old.id(), Vec::new(), true);
+        // Boxed: every update's future would hold this read otherwise.
+        let row = Box::pin(self.authorization().skip(self.with_document_tenant(old, read))).await?;
+        let mut row = self.cast_after_document(collection, row)?;
+        // The column of `api.key` is `apikey`, as `decode()` reads it.
+        for key in keys {
+            let column = crate::adapter::filter(key);
+            if !row.has(key)
+                && let Some(stored) = row.raw(&column).cloned()
+            {
+                row.put(key.as_str(), stored);
+            }
+        }
+        let row = self.casting(collection, row)?;
+        for key in keys {
+            if let Some(stored) = row.raw(key).filter(|stored| !matches!(stored, Value::Null)) {
+                document.put(key.as_str(), stored.clone());
+            }
+        }
+        Ok(())
+    }
+
     /// Updates the document `id` with the attributes `document` carries
     /// (`updateDocument()`): operators applied, related documents related;
     /// returns it as stored and decoded, an empty document when it does not
@@ -38,6 +113,27 @@ impl Database {
         id: &'a str,
         document: Document,
     ) -> BoxFuture<'a, Result<Document>> {
+        self.update_document_inner(collection, id, document, false)
+    }
+
+    /// The relationship hook preserves the stored timestamp by leaving it
+    /// alone. A timestamp copied from a previous read is not a requested edit.
+    pub(crate) fn update_linked_document<'a>(
+        &'a self,
+        collection: &'a str,
+        id: &'a str,
+        document: Document,
+    ) -> BoxFuture<'a, Result<Document>> {
+        self.update_document_inner(collection, id, document, self.is_preserving_dates())
+    }
+
+    fn update_document_inner<'a>(
+        &'a self,
+        collection: &'a str,
+        id: &'a str,
+        document: Document,
+        keep_date: bool,
+    ) -> BoxFuture<'a, Result<Document>> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(async move { parts.update_document(self, collection, id, document).await });
         }
@@ -47,6 +143,7 @@ impl Database {
             }
 
             let collection = self.silent(self.get_collection(collection)).await?;
+            self.check_nesting(&collection, &document).await?;
             let preparation = self.nested_preparation(None, true);
             let new_updated_at = document.updated_at().map(str::to_owned);
             let target = metadata_target(&collection, id);
@@ -56,6 +153,7 @@ impl Database {
                     let (collection, document, preparation, new_updated_at) =
                         (&collection, document.clone(), &preparation, &new_updated_at);
                     async move {
+                        super::super::readback::begin_links(collection);
                         let authorization = self.authorization();
                         let old = authorization
                             .skip(self.silent(self.skip_query_hooks(self.read_document(
@@ -66,6 +164,7 @@ impl Database {
                             ))))
                             .await?
                             .0;
+                        let pre = super::super::readback::take_grants(collection.id(), id);
                         if old.is_empty() {
                             return Ok((Document::empty(), false));
                         }
@@ -103,6 +202,9 @@ impl Database {
                         if self.inner.adapter.shared_tables() {
                             merged.set(str_key(document::TENANT), old.tenant().unwrap_or(Value::Null));
                         }
+                        // Retain the requested keys separately from the full
+                        // document used for validation, hooks and the response.
+                        let mut requested = document;
                         let document = Document::new(merged)?;
 
                         // Ahead of change detection: a dropped attribute is never persisted, so
@@ -134,12 +236,18 @@ impl Database {
                             }
                         }
 
-                        if should_update {
+                        let mut date_sent = false;
+                        if should_update && !keep_date {
                             let updated_at = match new_updated_at {
-                                Some(u) if self.is_preserving_dates() => u.clone(),
+                                Some(u) if self.is_preserving_dates() => {
+                                    date_sent = true;
+                                    u.clone()
+                                }
                                 _ => time,
                             };
-                            document.put(document::UPDATED_AT, Value::Str(Str::from(updated_at)));
+                            let value = Value::Str(Str::from(updated_at));
+                            requested.put(document::UPDATED_AT, value.clone());
+                            document.put(document::UPDATED_AT, value);
                         }
 
                         // Check if document was updated after the request timestamp
@@ -156,7 +264,15 @@ impl Database {
                             }
                         }
 
-                        let mut document = self.encode(collection, document, true).await?;
+                        let (skipped, restore_stored) = self.skipped_unmodified(collection, &requested)?;
+                        let mut undecoded = undecoded(collection, &old, &document)?;
+                        for key in restore_stored {
+                            if !undecoded.contains(&key) {
+                                undecoded.push(key);
+                            }
+                        }
+                        let mut document = self.encode_skipping(collection, document, true, &skipped).await?;
+                        self.keep_undecoded(collection, &old, &mut document, &undecoded).await?;
 
                         if self.is_validating() {
                             let validator = Structure::new(collection.document().clone(), self.profile())
@@ -177,15 +293,18 @@ impl Database {
                         let document = self.cast_before(collection, document)?;
 
                         authorization
-                            .skip(self.inner.adapter.update_document(
+                            .skip(self.inner.adapter.update_document_fields(
                                 collection,
                                 old.id(),
                                 document.clone(),
+                                &requested,
                                 skip_permissions_update,
                             ))
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
+                        super::super::readback::observe_update(self, collection, &old, &requested, date_sent, pre);
+                        self.observe_written(collection.id(), &old);
                         self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
                             collection: collection.id().to_owned(),
                             document: document.clone(),
@@ -417,6 +536,7 @@ impl Database {
         if updates.is_empty() {
             return Ok(0);
         }
+        self.check_nesting(&collection, &updates).await?;
 
         if self.checks_grants()
             && self.relationship_hook().is_some_and(|h| h.is_enabled())
@@ -530,8 +650,10 @@ impl Database {
             }
             new.extend(queries.iter().cloned());
 
-            let batch =
-                self.silent(self.skip_query_hooks(self.fetch(&collection, new, PermissionType::Update, false))).await?;
+            // In an enclosing transaction the callback checks the original timestamp.
+            // Keep the entire batch stable from this read through the write.
+            let read = self.fetch_read(&collection, new, PermissionType::Update, false, self.adapter().locks_rows());
+            let batch = self.silent(self.skip_query_hooks(read)).await?.documents;
 
             if batch.is_empty() {
                 break;
@@ -671,6 +793,34 @@ pub(crate) fn reject_joins(queries: &[Query], message: &str) -> Result<()> {
         return Err(Error::query(message));
     }
     Ok(())
+}
+
+/// The filtered attributes of `document` whose stored value did not decode (`false`, or a list
+/// with one) and that it leaves as `old` has them. One with both `json` and `encrypt` is also
+/// taken when it is an empty list, which is what `json` decodes any other text to.
+pub(crate) fn undecoded(collection: &Collection, old: &Document, document: &Document) -> Result<Vec<String>> {
+    let failed = |value: &Value| match value {
+        Value::Array(items) => items.values().any(|item| matches!(item, Value::Bool(false))),
+        value => matches!(value, Value::Bool(false)),
+    };
+    let filtered = |attribute: &Attribute, name: &str| attribute.filters.iter().any(|filter| filter == name);
+    let maybe_failed = |attribute: &Attribute, value: &Value| {
+        matches!(value, Value::Array(items) if items.is_empty())
+            && filtered(attribute, Filter::Json.as_str())
+            && filtered(attribute, "encrypt")
+    };
+    let kept = |attribute: &Attribute| {
+        old.raw(&attribute.key).is_some_and(|stored| {
+            (failed(stored) || maybe_failed(attribute, stored))
+                && document.raw(&attribute.key).is_some_and(|v| values_equal(v, stored))
+        })
+    };
+    Ok(collection
+        .attributes()?
+        .iter()
+        .filter(|attribute| !attribute.filters.is_empty() && kept(attribute))
+        .map(|attribute| attribute.key.clone())
+        .collect())
 }
 
 /// Sets each of `keys` back to its stored value, or removes it when the

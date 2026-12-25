@@ -28,8 +28,12 @@ use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::Context;
+use appwrite_core::unported::{Reason, refuse};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
+
+use crate::encryption::{self, WholeCipher};
+use crate::schema::{self, bucket as bucket_attr, file as file_attr};
 
 /// `APP_STORAGE_READ_BUFFER`: the most of a file read whole, and the widest
 /// range served as asked.
@@ -60,6 +64,12 @@ pub enum Kind {
     View,
 }
 
+#[derive(Clone, Copy)]
+enum CompressionKind {
+    Zstd,
+    Gzip,
+}
+
 /// A file's bytes, ready to send.
 enum Contents {
     /// Read whole.
@@ -68,7 +78,7 @@ enum Contents {
     Streamed { first: Bytes, rest: Rest, length: i64 },
 }
 
-type Rest = utopia_async::sync::mpsc::Receiver<io::Result<Bytes>>;
+type Rest = utopia_async::sync::mpsc::Receiver<Result<Bytes>>;
 
 /// Serves the file's bytes for `kind`.
 pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
@@ -79,13 +89,13 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id, false).await?.1;
-
-    let path = file.string_or_empty("path");
-    let device = crate::device::files(&context.project.id).map_err(storage_error)?;
-    if !device.exists(&path).await.map_err(storage_error)? {
-        return Err(Error::with_message(ErrorType::StorageFileNotFound, format!("File not found in {path}")));
+    if encryption::project_keyed(&file) {
+        return Err(refuse(context, ProjectKey));
     }
-    let size = int(&file, "sizeOriginal", 0);
+
+    let path = file.string_or_empty(file_attr::PATH);
+    let device = crate::device::files(&context.project.id).map_err(storage_error)?;
+    let size = int(&file, file_attr::SIZE_ORIGINAL, 0);
 
     let range = range(context, kind, size)?;
     let mut response = Response::new();
@@ -139,30 +149,32 @@ pub(crate) async fn file(
     file_id: &str,
     transformations: bool,
 ) -> Result<(Document, Document)> {
-    let bucket = db.authorization().skip(db.get_document("buckets", bucket_id, Vec::new(), false)).await?;
-    let enabled = bucket.get("enabled").is_some_and(Value::truthy);
+    let bucket = db.authorization().skip(db.get_document(schema::BUCKETS, bucket_id, Vec::new(), false)).await?;
+    let enabled = bucket.get(bucket_attr::ENABLED).is_some_and(Value::truthy);
     if bucket.is_empty() || (!enabled && !context.is_key() && !context.is_privileged()) {
         return Err(Error::new(ErrorType::StorageBucketNotFound));
     }
     // `getAttribute('transformations', true)`: unset (or `null`) is on.
     if transformations
-        && bucket.get("transformations").is_some_and(|value| !matches!(value, Value::Null) && !value.truthy())
+        && bucket
+            .get(bucket_attr::TRANSFORMATIONS)
+            .is_some_and(|value| !matches!(value, Value::Null) && !value.truthy())
         && !context.is_key()
         && !context.is_privileged()
     {
         return Err(Error::new(ErrorType::StorageBucketTransformationsDisabled));
     }
-    appwrite_core::platform::remember(&context.project.id, "buckets", &bucket);
+    appwrite_core::platform::remember(&context.project.id, schema::BUCKETS, &bucket);
     let sequence = sequence_text(&bucket);
     let token = context.resource_token.as_ref();
     let is_token = token.is_some_and(|token| token.bucket_internal_id == sequence);
-    let file_security = bucket.get("fileSecurity").is_some_and(Value::truthy);
+    let file_security = bucket.get(bucket_attr::FILE_SECURITY).is_some_and(Value::truthy);
     let read = bucket.permissions_by_type(PermissionType::Read).unwrap_or_default();
     let valid = context.authorization.is_valid(&Input::new(PermissionType::Read, read));
     if !file_security && !valid && !is_token {
         return Err(Error::with_message(ErrorType::UserUnauthorized, context.authorization.description()));
     }
-    let collection = format!("bucket_{sequence}");
+    let collection = schema::bucket_collection(&sequence);
     let read = db.get_document(&collection, file_id, Vec::new(), false);
     let file = if file_security && !valid && !is_token { read.await? } else { db.authorization().skip(read).await? };
     // An empty file has no sequence (`null`), which no token's matches.
@@ -170,7 +182,7 @@ pub(crate) async fn file(
         return Err(Error::new(ErrorType::UserUnauthorized));
     }
     // A file stays incomplete until its final chunk is joined and scanned.
-    if file.is_empty() || int(&file, "chunksUploaded", 0) < int(&file, "chunksTotal", 1) {
+    if file.is_empty() || int(&file, file_attr::CHUNKS_UPLOADED, 0) < int(&file, file_attr::CHUNKS_TOTAL, 1) {
         return Err(Error::new(ErrorType::StorageFileNotFound));
     }
     Ok((bucket, file))
@@ -180,17 +192,21 @@ pub(crate) async fn file(
 /// the preview reads them (`$deviceForFiles->read($path)`, then `decrypt()` and
 /// `decompress()`).
 pub(crate) async fn whole(context: &Context, device: Arc<dyn Device>, file: &Document, path: &str) -> Result<Bytes> {
-    let size = int(file, "sizeOriginal", 0);
-    match contents(context, device, file, path, size, None).await? {
-        Contents::Whole(bytes) => Ok(bytes),
-        Contents::Streamed { first, mut rest, .. } => {
+    let size = int(file, file_attr::SIZE_ORIGINAL, 0);
+    let result = match contents(context, device, file, path, size, None).await {
+        Ok(Contents::Whole(bytes)) => Ok(bytes),
+        Ok(Contents::Streamed { first, mut rest, .. }) => {
             let mut out = first.to_vec();
             while let Some(chunk) = rest.recv().await {
-                out.extend_from_slice(&chunk.map_err(|error| Error::internal(error.to_string()))?);
+                out.extend_from_slice(&chunk?);
             }
             Ok(out.into())
         }
-    }
+        Err(err) => Err(err),
+    };
+    result.map_err(|err| {
+        if err.kind == ErrorType::StorageFileNotFound { Error::new(ErrorType::StorageFileNotFound) } else { err }
+    })
 }
 
 /// The bytes `start` to `end` the `Range` header asks for, `None` without
@@ -227,8 +243,8 @@ fn range(context: &Context, kind: Kind, size: i64) -> Result<Option<(i64, i64)>>
 
 /// The type, caching, security and disposition headers, in PHP's order.
 fn headers(response: &mut Response, kind: Kind, file: &Document) {
-    let mime = file.string_or_empty("mimeType");
-    let name = file.string_or_empty("name");
+    let mime = file.string_or_empty(file_attr::MIME_TYPE);
+    let name = file.string_or_empty(file_attr::NAME);
     let cache = "private, max-age=3888000"; // 45 days
     match kind {
         Kind::Download => {
@@ -287,7 +303,16 @@ fn peak() -> i64 {
         }
         usage.assume_init()
     };
-    (usage.ru_maxrss as i64).max(0) * 1024
+    let rss = (usage.ru_maxrss as i64).max(0);
+    // macOS reports `ru_maxrss` in bytes; Linux reports KiB.
+    #[cfg(target_os = "macos")]
+    {
+        rss
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        rss.saturating_mul(1024)
+    }
 }
 
 /// The file's bytes, or the range `start` to `end` of them, as the actions read them.
@@ -299,48 +324,46 @@ async fn contents(
     size: i64,
     range: Option<(i64, i64)>,
 ) -> Result<Contents> {
-    let cipher = file.string_or_empty("openSSLCipher");
+    let cipher = file.string_or_empty(file_attr::OPENSSL_CIPHER);
     // `getAttribute('algorithm', Compression::NONE)`: absent is `none`, `null` is no algorithm.
-    let algorithm = match file.get("algorithm") {
+    let algorithm = match file.get(file_attr::ALGORITHM) {
         None => Some("none".to_owned()),
         Some(Value::Null) => None,
-        Some(_) => Some(file.string_or_empty("algorithm")),
+        Some(_) => Some(file.string_or_empty(file_attr::ALGORITHM)),
     };
 
     // `Encryption::isSegmented()`: read by range and streamed, never held whole.
     if cipher == Cipher::NAME && algorithm.as_deref() == Some("none") {
-        let key = file_key(context, file)?;
+        let key = encryption::open_file(context, file)?;
         if let Some((start, end)) = range {
-            let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(storage_error)?;
+            let bytes = key.range(device.as_ref(), path, size, start, end).await.map_err(|e| read_error(path, e))?;
             return Ok(Contents::Whole(bytes.into()));
         }
         if size > READ_BUFFER {
-            let path = path.to_owned();
+            let stream_path = path.to_owned();
+            let err_path = path.to_owned();
             let read = move |mut sink: Channel| async move {
-                (key.stream(device.as_ref(), &path, size, &mut sink).await, sink)
+                (key.stream(device.as_ref(), &stream_path, size, &mut sink).await, sink)
             };
-            return stream(size, read, false).await;
+            return stream(size, err_path, read, false).await;
         }
         // Sent from here even when empty, so a zero-byte file never falls through to the stored bytes.
         let stored = read(device.as_ref(), path, 0, None).await?;
         return Ok(Contents::Whole(key.decrypt(&stored, 0, true).map_err(storage_error)?.into()));
     }
 
-    let mut source: Option<Vec<u8>> = None;
-    if !cipher.is_empty() {
-        let stored = read(device.as_ref(), path, 0, None).await?;
-        source = Some(decrypt(context, file, &cipher, &stored)?);
-    }
-    let decompressed = match algorithm.as_deref() {
-        Some("zstd") => Some(Zstd::new().decompress(&stored_or(source.take(), device.as_ref(), path).await?)),
-        Some("gzip") => Some(Gzip::new().decompress(&stored_or(source.take(), device.as_ref(), path).await?)),
+    let whole_cipher = if !cipher.is_empty() { Some(encryption::whole_cipher(context, file, &cipher)?) } else { None };
+    let compression = match algorithm.as_deref() {
+        Some("zstd") => Some(CompressionKind::Zstd),
+        Some("gzip") => Some(CompressionKind::Gzip),
         _ => None,
     };
-    if let Some(decompressed) = decompressed {
-        source = Some(decompressed.map_err(|error| Error::internal(error.to_string()))?);
-    }
 
-    if let Some(source) = source {
+    if whole_cipher.is_some() || compression.is_some() {
+        let stored = read(device.as_ref(), path, 0, None).await?;
+        let source = utopia_async::spawn_blocking(move || decode_whole(&stored, whole_cipher, compression))
+            .await
+            .map_err(|error| Error::internal(error.to_string()))??;
         return Ok(Contents::Whole(match range {
             Some((start, end)) => {
                 Bytes::copy_from_slice(php_std::string::substr(&source, start, Some(end - start + 1)))
@@ -348,6 +371,7 @@ async fn contents(
             None => source.into(),
         }));
     }
+
     if let Some((start, end)) = range {
         return Ok(Contents::Whole(read(device.as_ref(), path, start as u64, Some((end - start + 1) as u64)).await?));
     }
@@ -356,16 +380,28 @@ async fn contents(
     }
     // One backend read pins the representation, even if an S3 writer replaces and deletes its
     // path while this response is still being delivered.
-    let path = path.to_owned();
-    let read = move |mut sink: Channel| async move { (device.stream(&path, &mut sink, 0, None, None).await, sink) };
-    stream(size, read, true).await
+    let stream_path = path.to_owned();
+    let err_path = path.to_owned();
+    let read =
+        move |mut sink: Channel| async move { (device.stream(&stream_path, &mut sink, 0, None, None).await, sink) };
+    stream(size, err_path, read, true).await
 }
 
-/// `$source`, else the stored bytes.
-async fn stored_or(source: Option<Vec<u8>>, device: &dyn Device, path: &str) -> Result<Vec<u8>> {
-    match source {
-        Some(source) => Ok(source),
-        None => Ok(read(device, path, 0, None).await?.to_vec()),
+/// Decrypts and/or decompresses a whole stored file buffer on a blocking thread.
+fn decode_whole(stored: &[u8], cipher: Option<WholeCipher>, compression: Option<CompressionKind>) -> Result<Vec<u8>> {
+    let decrypted = match cipher {
+        Some(cipher) => Some(cipher.decrypt(stored)?),
+        None => None,
+    };
+    let input = decrypted.as_deref().unwrap_or(stored);
+    match compression {
+        Some(CompressionKind::Zstd) => {
+            Zstd::new().decompress(input).map_err(|error| Error::internal(error.to_string()))
+        }
+        Some(CompressionKind::Gzip) => {
+            Gzip::new().decompress(input).map_err(|error| Error::internal(error.to_string()))
+        }
+        None => Ok(decrypted.unwrap_or_else(|| stored.to_vec())),
     }
 }
 
@@ -375,82 +411,40 @@ async fn stored_or(source: Option<Vec<u8>>, device: &dyn Device, path: &str) -> 
 /// its `read()` would spool what passes 2 MiB to a temporary file first.
 async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>) -> Result<Bytes> {
     if device.kind() != DeviceType::Local {
-        let mut out = Vec::with_capacity(length.unwrap_or(0).min(READ_BUFFER as u64) as usize);
+        let mut out = Vec::new();
+        let hint = length.unwrap_or(0).min(READ_BUFFER as u64) as usize;
         let mut sink = |chunk: Bytes| {
+            if out.is_empty() && hint > chunk.len() {
+                out.reserve(hint);
+            }
             out.extend_from_slice(&chunk);
             Ok(())
         };
-        device.stream(path, &mut sink, offset, length, None).await.map_err(storage_error)?;
+        device.stream(path, &mut sink, offset, length, None).await.map_err(|e| read_error(path, e))?;
         return Ok(out.into());
     }
     let length = match length {
         None if offset == 0 => {
-            Some(device.file_size(path).await.map_err(storage_error)?).filter(|size| *size > 1 << 20)
+            Some(device.file_size(path).await.map_err(|e| read_error(path, e))?).filter(|size| *size > 1 << 20)
         }
         length => length,
     };
-    let body = device.read(path, offset, length, None, None).await.map_err(storage_error)?;
+    let body = device.read(path, offset, length, None, None).await.map_err(|e| read_error(path, e))?;
     body.bytes().await.map_err(|error| Error::internal(error.to_string()))
 }
 
-/// `Encryption::decrypt($data)` of a whole stored file: a segmented one with
-/// its own key, else the single AES-128-GCM envelope of files written before
-/// segmented encryption, under `_APP_OPENSSL_KEY_V<openSSLVersion>`.
-fn decrypt(context: &Context, file: &Document, cipher: &str, data: &[u8]) -> Result<Vec<u8>> {
-    if cipher == Cipher::NAME {
-        return file_key(context, file)?.decrypt(data, 0, true).map_err(storage_error);
-    }
-    let failed = || Error::with_message(ErrorType::GeneralServerError, format!("Failed to decrypt file {}", file.id()));
-    if cipher != "aes-128-gcm" {
-        return Err(failed());
-    }
-    let key = master(context, &file.string_or_empty("openSSLVersion"));
-    let iv = hex::decode(file.string_or_empty("openSSLIV")).map_err(|_| failed())?;
-    let tag = hex::decode(file.string_or_empty("openSSLTag")).map_err(|_| failed())?;
-    appwrite_core::crypto::open_encoded(&key, data, &iv, &tag).ok_or_else(failed)
-}
+/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`): not served yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProjectKey;
 
-/// `EncryptionKey::get($version)`: `_APP_OPENSSL_KEY_V<version>`, empty when unset.
-fn master(context: &Context, version: &str) -> String {
-    if version == "1" {
-        return context.state.config.openssl_key_v1.clone();
+impl Reason for ProjectKey {
+    fn name(self) -> &'static str {
+        "projectKey"
     }
-    appwrite_core::crypto::env_key(version).unwrap_or_default()
-}
 
-/// `Encryption::open()`: the file's own key, unwrapped from its metadata
-/// (`metadata.encryption`: `{"key": <base64>, "version": <master key version>}`).
-fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
-    let metadata = match file.json("metadata") {
-        Some(serde_json::Value::String(text)) => serde_json::from_str(&text).unwrap_or_default(),
-        Some(json) => json,
-        None => serde_json::Value::Null,
-    };
-    let Some(envelope) = metadata.get("encryption").filter(|envelope| !envelope.is_null()) else {
-        return Err(Error::with_message(
-            ErrorType::GeneralServerError,
-            format!("File {} has no encryption key", file.id()),
-        ));
-    };
-    let text = |key: &str| match envelope.get(key) {
-        Some(serde_json::Value::String(s)) => s.clone(),
-        Some(serde_json::Value::Number(n)) => n.to_string(),
-        _ => String::new(),
-    };
-    let version = text("version");
-    let master = master(context, &version);
-    use base64::Engine;
-    let wrapped = base64::engine::general_purpose::STANDARD.decode(text("key")).ok();
-    if let Some(wrapped) = wrapped
-        && !master.is_empty()
-        && let Ok(cipher) = Cipher::unwrap(&wrapped, master.as_bytes())
-    {
-        return Ok(cipher);
+    fn message(self) -> &'static str {
+        "Files whose key is wrapped by a project key are not served here yet."
     }
-    Err(Error::with_message(
-        ErrorType::GeneralServerError,
-        format!("Unable to unwrap the file key. Please check _APP_OPENSSL_KEY_V{version} in .env file."),
-    ))
 }
 
 /// The sink a streamed read writes to: a channel the response body reads,
@@ -458,7 +452,7 @@ fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
 /// the client takes them. With `captured`, a read that runs past the size or
 /// stops short of it fails, as PHP checks `$remaining`.
 struct Channel {
-    sender: utopia_async::sync::mpsc::Sender<io::Result<Bytes>>,
+    sender: utopia_async::sync::mpsc::Sender<Result<Bytes>>,
     remaining: i64,
     captured: bool,
 }
@@ -481,7 +475,7 @@ impl Sink for Channel {
 /// first chunk: a read that fails before it is the request's error, as PHP
 /// throws before it has sent anything; one that fails later cuts the body
 /// short.
-async fn stream<F, Fut>(size: i64, read: F, captured: bool) -> Result<Contents>
+async fn stream<F, Fut>(size: i64, path: String, read: F, captured: bool) -> Result<Contents>
 where
     F: FnOnce(Channel) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = (utopia_storage::Result<()>, Channel)> + Send + 'static,
@@ -491,9 +485,9 @@ where
     utopia_async::spawn(async move {
         let (result, channel) = read(channel).await;
         let error = match result {
-            Ok(()) if channel.captured && channel.remaining != 0 => Some(io::Error::other("Incomplete file read.")),
+            Ok(()) if channel.captured && channel.remaining != 0 => Some(Error::internal("Incomplete file read.")),
             Ok(()) => None,
-            Err(error) => Some(io::Error::other(error.to_string())),
+            Err(error) => Some(read_error(&path, error)),
         };
         if let Some(error) = error {
             let _ = channel.sender.send(Err(error)).await;
@@ -501,7 +495,7 @@ where
     });
     match receiver.recv().await {
         None => Ok(Contents::Whole(Bytes::new())),
-        Some(Err(error)) => Err(Error::internal(error.to_string())),
+        Some(Err(error)) => Err(error),
         Some(Ok(first)) => Ok(Contents::Streamed { first, rest: receiver, length: size }),
     }
 }
@@ -518,7 +512,7 @@ async fn digest(mut response: Response, contents: Contents) -> Result<Response> 
             hasher.update(&first);
             let mut length = first.len();
             while let Some(chunk) = rest.recv().await {
-                let chunk = chunk.map_err(|error| Error::internal(error.to_string()))?;
+                let chunk = chunk?;
                 hasher.update(&chunk);
                 length += chunk.len();
             }
@@ -533,10 +527,25 @@ async fn digest(mut response: Response, contents: Contents) -> Result<Response> 
     Ok(response)
 }
 
-/// A device or cipher failure: PHP's `StorageException`, which no handler
-/// catches, is an unknown error.
+/// Maps a missing object directly from the single `GET`/`read` call to `StorageFileNotFound`,
+/// avoiding a separate `HEAD` (`exists()`) round-trip on every file read.
+fn read_error(path: &str, error: utopia_storage::Error) -> Error {
+    match error {
+        utopia_storage::Error::NotFound { .. } => {
+            Error::with_message(ErrorType::StorageFileNotFound, format!("File not found in {path}"))
+        }
+        other => storage_error(other),
+    }
+}
+
+/// Maps storage device errors from non-read operations.
 pub(crate) fn storage_error(error: utopia_storage::Error) -> Error {
-    Error::internal(error.to_string())
+    match error {
+        utopia_storage::Error::NotFound { message, code: 404 } => {
+            Error::with_code(ErrorType::GeneralUnknown, message, 404)
+        }
+        other => Error::internal(other.to_string()),
+    }
 }
 
 /// `getAttribute($key, $default)` of an integer attribute.

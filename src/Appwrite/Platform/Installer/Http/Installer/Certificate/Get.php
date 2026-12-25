@@ -86,7 +86,7 @@ class Get extends Action
         }
 
         foreach (explode("\n", $route) as $line) {
-            $fields = preg_split('/\s+/', trim($line));
+            $fields = array_values(array_filter(explode(' ', strtr(trim($line), "\t", ' ')), fn (string $field) => $field !== ''));
             if (isset($fields[1]) && $fields[1] === '00000000' && isset($fields[2])) {
                 $hex = $fields[2];
                 if (strlen($hex) !== 8) {

@@ -191,6 +191,7 @@ pub static DEPLOYMENT: Model = Model {
         rule("status", "enum", Default::Str("")),
         string("buildLogs", ""),
         integer("buildDuration", 0),
+        optional(rule("buildStartedAt", "datetime", Default::Null)),
         string("providerRepositoryName", ""),
         string("providerRepositoryOwner", ""),
         string("providerRepositoryUrl", ""),
@@ -357,7 +358,17 @@ pub fn format(render: Render, kind: Kind, list: bool, content: &mut Content) {
                 content.set(key("size"), size);
                 let build_time = or(content, "buildDuration", Plain::from(""));
                 content.set(key("buildTime"), build_time);
-                unset(content, &["sourceSize", "buildDuration", "totalSize", "screenshotLight", "screenshotDark"]);
+                unset(
+                    content,
+                    &[
+                        "sourceSize",
+                        "buildDuration",
+                        "buildStartedAt",
+                        "totalSize",
+                        "screenshotLight",
+                        "screenshotDark",
+                    ],
+                );
             }
             Kind::Variable => unset(content, &["secret"]),
             Kind::Site | Kind::Execution | Kind::Headers => {}
@@ -427,9 +438,28 @@ pub fn select(selected: &[String], items: &mut [Plain]) {
     }
 }
 
+/// `$response->output($document, $model)` for an event: the model before any format filter.
+pub fn payload(
+    render: Render,
+    model: &Model,
+    document: &Document,
+    attributes: &[ModelAttribute],
+) -> Result<serde_json::Value> {
+    Ok(Plain::Array(output(model, document, render.sensitive, attributes)?).to_json())
+}
+
 /// `$response->dynamic($document, $model)`: the model, through the client's format filters.
 pub fn one(context: &Context, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Response> {
-    let render = context.render();
+    render_one(context.render(), model, document, attributes)
+}
+
+/// Render one model with the filters available to a typed action.
+pub fn render_one(
+    render: Render,
+    model: &Model,
+    document: &Document,
+    attributes: &[ModelAttribute],
+) -> Result<Response> {
     let mut content = output(model, document, render.sensitive, attributes)?;
     format(render, model.kind, false, &mut content);
     json(&content)
@@ -446,7 +476,18 @@ pub fn list(
     attributes: &[ModelAttribute],
     selected: &[String],
 ) -> Result<Response> {
-    let render = context.render();
+    render_list(context.render(), model, total, documents, attributes, selected)
+}
+
+/// Keep the same format filters and selection order for typed actions.
+pub fn render_list(
+    render: Render,
+    model: &Model,
+    total: i64,
+    documents: &[Document],
+    attributes: &[ModelAttribute],
+    selected: &[String],
+) -> Result<Response> {
     let mut items = Vec::with_capacity(documents.len());
     for document in documents {
         let mut item = output(model, document, render.sensitive, attributes)?;
@@ -462,56 +503,59 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// The rules of a PHP model file: `(key, default, required, array, sensitive)`.
-    fn php_rules(file: &str) -> Vec<(String, String, bool, bool, bool)> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/Appwrite/Utopia/Response/Model").join(file);
-        let source = std::fs::read_to_string(path).unwrap();
-        source
-            .split("->addRule('")
-            .skip(1)
-            .map(|rest| {
-                let (name, body) = rest.split_once("',").unwrap();
-                let body = body.split_once("])").unwrap().0;
-                let default = body
-                    .split_once("'default' => ")
-                    .map(|(_, d)| d.split_once(",\n").map_or(d, |(d, _)| d).trim().to_owned())
-                    .unwrap_or_default();
-                let flag = |flag: &str| body.contains(&format!("'{flag}' => true"));
-                (name.to_owned(), default, !body.contains("'required' => false"), flag("array"), flag("sensitive"))
+    /// The rules of a model schema in `app/config/models/<service>.json`:
+    /// `(key, default, required, array, sensitive)`.
+    fn schema_rules(service: &str, model_key: &str) -> Vec<(String, serde_json::Value, bool, bool, bool)> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../app/config/models/{service}.json"));
+        let schemas: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let schema = &schemas["$defs"][model_key];
+        let required = schema["required"].as_array().unwrap();
+        schema["properties"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, property)| {
+                let flag = |option: &str| property["x-appwrite"][option] == true;
+                let default = if flag("defaultNow") {
+                    serde_json::Value::String("DateTime::now()".to_owned())
+                } else {
+                    property["default"].clone()
+                };
+                let required = required.iter().any(|key| key == name);
+                (name.clone(), default, required, property.get("items").is_some(), flag("sensitive"))
             })
             .collect()
     }
 
-    fn php_default(default: Default) -> String {
+    fn schema_default(default: Default) -> serde_json::Value {
         match default {
-            Default::Str(SPECIFICATION_DEFAULT) => "APP_COMPUTE_SPECIFICATION_DEFAULT".to_owned(),
-            Default::Str(s) => format!("'{s}'"),
-            Default::Bool(b) => b.to_string(),
-            Default::Int(i) => i.to_string(),
-            Default::Null => "null".to_owned(),
-            Default::List => "[]".to_owned(),
-            Default::Now => "DateTime::now()".to_owned(),
+            Default::Str(s) => serde_json::Value::String(s.to_owned()),
+            Default::Bool(b) => serde_json::Value::Bool(b),
+            Default::Int(i) => serde_json::json!(i),
+            Default::Null => serde_json::Value::Null,
+            Default::List => serde_json::json!([]),
+            Default::Now => serde_json::Value::String("DateTime::now()".to_owned()),
             Default::Strings(_) | Default::Object => unreachable!("no Functions or Sites rule uses {default:?}"),
         }
     }
 
-    /// Each model's rules are the PHP model's, in its order, with its defaults and flags.
+    /// Each model's rules are the schema's, in its order, with its defaults and flags.
     #[test]
     fn the_models_are_php_s() {
-        for (file, model) in [
-            ("Func.php", &FUNCTION),
-            ("Site.php", &SITE),
-            ("Deployment.php", &DEPLOYMENT),
-            ("Execution.php", &EXECUTION),
-            ("Variable.php", &VARIABLE),
-            ("Headers.php", &HEADERS),
+        for (service, model_key, model) in [
+            ("functions", "function", &FUNCTION),
+            ("sites", "site", &SITE),
+            ("functions", "deployment", &DEPLOYMENT),
+            ("functions", "execution", &EXECUTION),
+            ("functions", "variable", &VARIABLE),
+            ("functions", "headers", &HEADERS),
         ] {
-            let rust: Vec<(String, String, bool, bool, bool)> = model
+            let rust: Vec<(String, serde_json::Value, bool, bool, bool)> = model
                 .rules
                 .iter()
-                .map(|r| (r.key.to_owned(), php_default(r.default), r.required, r.array, r.sensitive))
+                .map(|r| (r.key.to_owned(), schema_default(r.default), r.required, r.array, r.sensitive))
                 .collect();
-            assert_eq!(rust, php_rules(file), "{file}");
+            assert_eq!(rust, schema_rules(service, model_key), "{model_key}");
         }
     }
 

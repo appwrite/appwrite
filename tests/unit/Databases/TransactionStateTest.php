@@ -239,6 +239,20 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(['name' => 'Cy'], $staged[0]->getArrayCopy());
     }
 
+    public function testReadOverMoreStagedRowsThanAQueryTakesValues(): void
+    {
+        $transaction = $this->shop();
+        $staged = $this->store->getMaxQueryValues() + 1;
+        $orders = \array_map(static fn (int $i): array => ['$id' => 'staged' . $i, 'customerId' => 'cy', 'total' => $i], \range(1, $staged));
+        $this->stage($transaction, 'bulkCreate', null, $orders, self::ORDERS_INTERNAL_ID);
+        $distinct = [Query::distinct(), Query::select(['customerId'])];
+
+        $this->assertSame(3 + $staged, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId()));
+        $this->assertCount(25, $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId()));
+        $this->assertSame(3, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), $distinct));
+        $this->assertSame($staged, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::distinct(), Query::select(['total'])]), 'the stored totals 10, 15 and 20 are among the staged ones');
+    }
+
     public function testDistinctReadWithoutIdsAppliesStagedWrites(): void
     {
         $transaction = $this->shop();
@@ -685,6 +699,18 @@ final class TransactionStateTest extends TestCase
         $this->stage($transaction, 'upsert', 'new', ['customerId' => 'cy'], self::ORDERS_INTERNAL_ID);
 
         $this->assertSame('new', $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId())->getId());
+    }
+
+    #[DataProvider('upsertActions')]
+    public function testUpsertOfANewDocumentReadsWithoutPermissionsAsAnEmptyList(string $action): void
+    {
+        $transaction = $this->shop();
+        $data = ['customerId' => 'cy'];
+        $this->stage($transaction, $action, 'new', $action === 'bulkUpsert' ? [['$id' => 'new', ...$data]] : $data, self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, 'new', $transaction->getId());
+
+        $this->assertSame([], $document->getArrayCopy()['$permissions'] ?? null);
     }
 
     private function order(int $total): string

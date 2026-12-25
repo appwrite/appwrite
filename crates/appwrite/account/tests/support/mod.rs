@@ -11,9 +11,11 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use appwrite_core::bus::events::{EmailVerified, RuleCreated, SessionCreated};
+use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Hooks, Platform, State};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -24,6 +26,7 @@ use utopia_cache::{Adapter, DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 /// What signs JWTs (`_APP_OPENSSL_KEY_V1`) in these tests.
 pub const OPENSSL_KEY: &str = "account-test-openssl-key";
@@ -57,19 +60,29 @@ pub type Commands = Arc<Mutex<Vec<String>>>;
 pub type Arguments = Arc<Mutex<Vec<Vec<String>>>>;
 
 /// A Redis that answers every command (`GET` misses, `PUBLISH` reaches no
-/// subscriber, the rest `+OK`) and records them. Returns its port.
+/// subscriber, `LPUSH` queues one job, the rest `+OK`) and records them. Returns its port.
 pub fn fake_redis(commands: Commands) -> u16 {
     recording_redis(commands, Arguments::default())
 }
 
 /// [`fake_redis`], keeping every argument of each command in `arguments` too.
 pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
+    serving_redis(commands, arguments, b"+OK\r\n")
+}
+
+/// [`fake_redis`], whose rate limits (scripts that answer the hits so far) are all used up.
+pub fn exhausted_redis() -> u16 {
+    serving_redis(Commands::default(), Arguments::default(), b":1000000\r\n")
+}
+
+/// A fake Redis that answers a script with `script`.
+fn serving_redis(commands: Commands, arguments: Arguments, script: &'static [u8]) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (commands, arguments) = (commands.clone(), arguments.clone());
-            std::thread::spawn(move || redis_session(stream, commands, arguments));
+            std::thread::spawn(move || redis_session(stream, commands, arguments, script));
         }
     });
     port
@@ -85,7 +98,7 @@ pub fn messages(arguments: &Arguments, command: &str, key: &str) -> Vec<Json> {
         .collect()
 }
 
-fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
+fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments, script: &[u8]) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -109,6 +122,8 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
+            "LPUSH" => b":1\r\n",
+            "EVAL" | "EVALSHA" => script,
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
@@ -287,7 +302,7 @@ fn filtered(key: &str, filter: &str) -> Attribute {
     attribute
 }
 
-fn strings(values: &[&str]) -> Value {
+pub fn strings(values: &[&str]) -> Value {
     utopia_database::value::list(values.iter().map(|v| Value::from(*v)))
 }
 
@@ -350,7 +365,7 @@ async fn user_collections(db: &Database) {
         Attribute::boolean("emailIsCorporate"),
         Attribute::boolean("emailIsDisposable"),
         Attribute::boolean("emailIsFree"),
-        filtered("prefs", "json"),
+        Attribute { size: Some(65535), ..filtered("prefs", "json") },
         filtered("sessions", "subQuerySessions"),
         filtered("tokens", "subQueryTokens"),
         filtered("authenticators", "subQueryAuthenticators"),
@@ -537,12 +552,24 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
         filtered("oAuthProviders", "json"),
+        // The onboarding hook records the app's first request here, once.
+        filtered("onboarding", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
-    let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
+    let keys = vec![
+        Attribute::string("resourceType", 64),
+        Attribute::string("resourceInternalId", 64),
+        Attribute::string("secret", 512),
+        Attribute::datetime("expire"),
+    ];
     platform.create_collection(collection("keys", keys)).await.unwrap();
     let rules = vec![
+        Attribute::string("type", 32),
+        Attribute::string("status", 128),
+        Attribute::string("search", 16384),
+        Attribute::string("owner", 16),
+        Attribute::string("region", 128),
         Attribute::string("domain", 256),
         Attribute::string("projectId", 64),
         Attribute::string("projectInternalId", 64),
@@ -740,13 +767,29 @@ pub async fn platform_configured(
     hooks: Arc<dyn Hooks>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
+    let metrics = Arc::new(MemoryTelemetry::new());
+    platform_measured(pools, cache, redis_port, shadow, edition, hooks, metrics, configure).await
+}
+
+/// [`platform_configured`], its metrics recorded in `metrics`.
+#[allow(clippy::too_many_arguments)]
+pub async fn platform_measured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    metrics: Arc<MemoryTelemetry>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_key = OPENSSL_KEY.to_owned();
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_key = OPENSSL_KEY.to_owned();
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
@@ -758,7 +801,7 @@ pub async fn platform_configured(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap().with_telemetry(metrics);
     Platform::new(Arc::new(state))
 }
 
@@ -818,7 +861,13 @@ pub async fn send_json(
             .or_insert_with(|| value.to_owned());
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers: response_headers }
+    let body =
+        if !body.is_empty() && response_headers.get("content-type").is_some_and(|kind| kind.starts_with("text/html")) {
+            Json::String(String::from_utf8_lossy(&body).into_owned())
+        } else {
+            serde_json::from_slice(&body).unwrap_or_default()
+        };
+    Answer { status, body, headers: response_headers }
 }
 
 /// `GET target` in project `p1`.
@@ -829,6 +878,60 @@ pub async fn get(platform: &Platform, target: &str, headers: &[(&str, &str)]) ->
 /// The background work a request leaves (the shutdown job, access times) has time to run.
 pub async fn settle() {
     utopia_async::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+/// CE's listeners, then one that keeps the events dispatched and whom or what each is about.
+#[derive(Clone, Default)]
+pub struct Dispatched(Arc<Mutex<Vec<(&'static str, String)>>>);
+
+impl Dispatched {
+    /// The events dispatched since the last call.
+    pub fn take(&self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+
+    /// The users whose address became verified since the last call.
+    pub fn verified(&self) -> Vec<String> {
+        self.take().into_iter().filter(|(event, _)| *event == "EmailVerified").map(|(_, id)| id).collect()
+    }
+}
+
+impl Listener for Dispatched {
+    fn name(&self) -> &'static str {
+        "dispatched"
+    }
+
+    fn events(&self) -> &'static [EventType] {
+        const { &[event::<EmailVerified>(), event::<RuleCreated>(), event::<SessionCreated>()] }
+    }
+
+    fn handle<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        event: &'a dyn Event,
+    ) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            let any = event as &dyn std::any::Any;
+            let subject = if let Some(event) = any.downcast_ref::<EmailVerified>() {
+                assert_eq!(event.user.email_verification, Some(true));
+                event.user.id.clone()
+            } else if let Some(event) = any.downcast_ref::<RuleCreated>() {
+                appwrite_core::database::documents::Attributes::string_or_empty(&event.rule, "domain")
+            } else {
+                any.downcast_ref::<SessionCreated>().unwrap().user.id.clone()
+            };
+            self.0.lock().unwrap().push((event.name(), subject));
+            Ok(())
+        })
+    }
+}
+
+impl Hooks for Dispatched {
+    fn listeners(&self) -> Vec<Box<dyn Listener>> {
+        let mut listeners = appwrite_core::bus::listeners();
+        listeners.push(Box::new(self.clone()));
+        listeners
+    }
 }
 
 /// A platform of an edition that queues audits, over the databases of
@@ -842,6 +945,8 @@ pub struct Stack {
     pub sent: Arguments,
     /// The databases' connections, for a second platform over them.
     pub pools: HashMap<String, Connections>,
+    pub metrics: Arc<MemoryTelemetry>,
+    pub dispatched: Dispatched,
 }
 
 pub async fn stack(test: &str, auths: &str) -> Stack {
@@ -855,29 +960,67 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
-    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, configure)
+    let dispatched = Dispatched::default();
+    let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
         .await
         .module(&appwrite_account::Account);
-    Stack { platform, console, db, cache, sent, pools }
+    Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
 }
 
 /// [`stack`] with the mock OAuth2 provider's routes too.
 pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
-    let pools = pools(test).await;
+    stack_over(pools(test).await, auths, |_| {}).await
+}
+
+/// [`stack_with_mock`] over `pools`, its configuration changed by `configure` first.
+pub async fn stack_over(
+    pools: HashMap<String, Connections>,
+    auths: &str,
+    configure: impl FnOnce(&mut Config),
+) -> Stack {
     let (console, db) = seed(&pools, auths).await;
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
-    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, |_| {})
+    let dispatched = Dispatched::default();
+    let hooks: Arc<dyn Hooks> = Arc::new(dispatched.clone());
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let platform = platform_measured(&pools, cache.clone(), redis, None, "cloud", hooks, metrics.clone(), configure)
         .await
         .module(&appwrite_account::Account)
         .module(&appwrite_account::mock::Mock);
-    Stack { platform, console, db, cache, sent, pools }
+    Stack { platform, console, db, cache, sent, pools, metrics, dispatched }
 }
 
 impl Stack {
+    /// The requests to `route` counted (`rust.writes.results`) under `result`.
+    pub fn results(&self, route: &str, result: &str) -> f64 {
+        self.counted(&[("http.route", route), ("result", result)])
+    }
+
+    /// The requests counted (`rust.writes.results`) under all of `expected`.
+    pub fn counted(&self, expected: &[(&str, &str)]) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            expected
+                .iter()
+                .all(|(name, value)| point.attributes.iter().any(|(n, v)| n == name && *v == (*value).into()))
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
+    /// The requests to `route` counted (`rust.writes.results`) as the console's, or as another project's.
+    pub fn counted_for(&self, route: &str, console: bool) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "rust.writes.results").unwrap_or_default();
+        let expected = [("http.route", route.into()), ("console", console.into())];
+        let counted = |point: &&utopia_telemetry::Point| {
+            expected.iter().all(|(name, value)| point.attributes.iter().any(|(n, v)| n == name && v == value))
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
     pub async fn send(&self, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> Answer {
         send_json(&self.platform, method, target, headers, Some(&body)).await
     }
@@ -973,4 +1116,42 @@ pub fn key(scopes: &[&str]) -> String {
 pub fn deleted_cookies(name: &str, attributes: &str) -> String {
     let gone = "deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Max-Age=0; path=/";
     format!("{name}_legacy={gone}{attributes}; HttpOnly, {name}={gone}{attributes}; HttpOnly; SameSite=None")
+}
+
+/// What the process logs while the guard lives.
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    pub fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+        (log, tracing::subscriber::set_default(subscriber))
+    }
+
+    /// What was logged since the last call.
+    pub fn take(&self) -> String {
+        String::from_utf8(std::mem::take(&mut *self.0.lock().unwrap())).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The fields of each OAuth2 refusal in `logged`.
+pub fn refusals(logged: &str) -> Vec<String> {
+    logged
+        .lines()
+        .filter_map(|line| line.split_once("OAuth2 sign-in refused "))
+        .map(|(_, fields)| fields.to_owned())
+        .collect()
 }

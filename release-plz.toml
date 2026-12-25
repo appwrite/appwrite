@@ -106,8 +106,16 @@ name = "utopia-lock"
 git_tag_name = "rs/lock/{{ version }}"
 
 [[package]]
+name = "utopia-messaging"
+git_tag_name = "rs/messaging/{{ version }}"
+
+[[package]]
 name = "utopia-mongo"
 git_tag_name = "rs/mongo/{{ version }}"
+
+[[package]]
+name = "utopia-mqtt"
+git_tag_name = "rs/mqtt/{{ version }}"
 
 [[package]]
 name = "utopia-php-std"
@@ -142,6 +150,10 @@ name = "utopia-storage"
 git_tag_name = "rs/storage/{{ version }}"
 
 [[package]]
+name = "utopia-svg"
+git_tag_name = "rs/svg/{{ version }}"
+
+[[package]]
 name = "utopia-system"
 git_tag_name = "rs/system/{{ version }}"
 
@@ -156,3 +168,7 @@ git_tag_name = "rs/user-agent/{{ version }}"
 [[package]]
 name = "utopia-validators"
 git_tag_name = "rs/validators/{{ version }}"
+
+[[package]]
+name = "utopia-vcs"
+git_tag_name = "rs/vcs/{{ version }}"

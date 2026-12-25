@@ -199,7 +199,9 @@ impl Relationships {
 
                 self.in_write(
                     collection.id(),
-                    self.update_value(
+                    // Boxed: inline, unoptimized builds copy it into every layer, which overflowed a worker's
+                    // stack with an update inside another transaction
+                    Box::pin(self.update_value(
                         &db,
                         collection,
                         &related_collection,
@@ -208,7 +210,7 @@ impl Relationships {
                         value,
                         old_value,
                         old_id,
-                    ),
+                    )),
                 )
                 .await?;
             }
@@ -313,10 +315,8 @@ impl Relationships {
                         {
                             return Err(Error::duplicate("Document already has a related document"));
                         }
-                        let mut related = related;
-                        related.put(two_way_key, value::string(document.id()));
-                        let related_id = related.id().to_owned();
-                        db.skip_relationships(db.update_document(rc, &related_id, related)).await?;
+                        self.link_related_document(db, related_collection, related.id(), two_way_key, document.id())
+                            .await?;
                     }
                 }
                 Some(Value::Ext(Ext::Document(value))) => {
@@ -521,7 +521,8 @@ impl Relationships {
 
                     if !related.is_empty() && attributes_differ(&related, &value) {
                         let related_id = related.id().to_owned();
-                        db.update_document(rc, &related_id, value.clone()).await?;
+                        let update = db.update_document(rc, &related_id, value.clone());
+                        crate::database::readback::track_link_update(rc, update).await?;
                         db.purge_cached_document(rc, &related_id).await?;
                     }
 
@@ -769,7 +770,7 @@ impl Relationships {
     /// gone or linked already is skipped (`linkRelatedDocument()`).
     ///
     /// Fails ([`crate::Kind::Authorization`]) without update permission on it.
-    async fn link_related_document(
+    pub(super) async fn link_related_document(
         &self,
         db: &Database,
         collection: &Collection,
@@ -777,10 +778,7 @@ impl Relationships {
         two_way_key: &str,
         document_id: &str,
     ) -> Result<()> {
-        let related = db
-            .authorization()
-            .skip(db.skip_relationships(db.skip_query_hooks(db.get_document(collection.id(), id, Vec::new(), true))))
-            .await?;
+        let related = self.lock_related_document(db, collection, id).await?;
 
         if related.is_empty() || related.get(two_way_key).is_some_and(|v| v.strict_eq(&value::string(document_id))) {
             return Ok(());
@@ -788,12 +786,18 @@ impl Relationships {
 
         self.authorize_link(db, collection, &related)?;
 
-        let mut link = Document::from_pairs([(two_way_key, value::string(document_id))])?;
-        if db.is_preserving_dates() {
-            link.put(document::UPDATED_AT, related.updated_at().map(value::string).unwrap_or(Value::Null));
-        }
-
-        db.skip_relationships(db.update_document(collection.id(), id, link)).await?;
+        let link = Document::from_pairs([(two_way_key, value::string(document_id))])?;
+        db.skip_relationships(db.update_linked_document(collection.id(), id, link)).await?;
         Ok(())
+    }
+
+    /// Lock the related document on adapters supporting row locks.
+    /// Only for one a plain read found:
+    /// locking a missing row locks the gap around it, which blocks other
+    /// creates.
+    async fn lock_related_document(&self, db: &Database, collection: &Collection, id: &str) -> Result<Document> {
+        db.authorization()
+            .skip(db.skip_relationships(db.skip_query_hooks(db.get_document(collection.id(), id, Vec::new(), true))))
+            .await
     }
 }

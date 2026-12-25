@@ -323,3 +323,203 @@ async fn an_edition_s_platform_hooks_queue_through_the_state_s_publisher() {
     assert_eq!(queued, [json!({ "collection": "projects", "id": "p1" }), json!({ "collection": "keys", "id": "k1" })]);
     remove_databases("platform-hooks");
 }
+
+/// Drive the typed adapter through the same HTTP service as the Teams reads.
+#[utopia_async::test]
+async fn typed_dispatch_validates_named_inputs_before_calling_the_action() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use appwrite_core::database::collections;
+    use appwrite_core::platform::params::{Bool, QueryList, Text, Uid};
+    use appwrite_core::platform::{ActionContext, Group, Labels, Module, Reply, Route};
+    use appwrite_core::{Result, ok, params, route};
+    use utopia_http::Method;
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    params! { Params {
+        team_id: param!("teamId", Uid, "Team ID."),
+        search: param!("search", Text(64, "all"), "Search term."),
+        total: param!("total", Bool(true), "Count results."),
+        filters: param!("filters", QueryList(&collections::TEAMS, "Teams"), "Team filters."),
+    } }
+
+    async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        Ok(context.ok(&(params.team_id, params.search, params.total, params.filters.into_inner().len())))
+    }
+
+    struct TypedTeams;
+    impl Module for TypedTeams {
+        fn name(&self) -> &'static str {
+            "teams"
+        }
+
+        fn routes(&self) -> Vec<Route> {
+            vec![route!(
+                Method::GET, "/v1/teams/:teamId/typed",
+                namespace: "teams",
+                name: "typedTeams",
+                sdk: "typed",
+                scopes: &["teams.read"],
+                groups: &[Group::Api, Group::Teams],
+                labels: Labels::NONE,
+                summary: "Typed dispatch",
+                description: "Exercise the generated reader.",
+                group: "teams",
+                auth: &["Session"],
+                params: Params,
+                responses: &[ok!("any")],
+                action: action,
+            )]
+        }
+    }
+
+    let platform = serving("typed_dispatch", "{}").await.module(&TypedTeams);
+    let path = "/v1/teams/team1/typed";
+    let defaults = get(&platform, &format!("{path}?teamId=ignored"), &[ADA]).await;
+    assert_eq!(defaults.status, 200);
+    assert_eq!(defaults.body, json!(["team1", "all", true, 0]));
+
+    let filters = query(r#"{"method":"limit","values":[1]}"#).replacen("queries", "filters", 1);
+    let provided = get(&platform, &format!("{path}?search=crew&total=false&{filters}"), &[ADA]).await;
+    assert_eq!(provided.status, 200);
+    assert_eq!(provided.body, json!(["team1", "crew", false, 1]));
+
+    let invalid = query(r#"{"method":"equal","attribute":"prefs","values":["x"]}"#).replacen("queries", "filters", 1);
+    let rejected = get(&platform, &format!("{path}?{invalid}"), &[ADA]).await;
+    assert_eq!(rejected.refusal(), (400, "general_argument_invalid"));
+    assert_eq!(
+        rejected.body["message"],
+        "Invalid `filters` param: Invalid query: Attribute not found in schema: prefs"
+    );
+    assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+    remove_databases("typed_dispatch");
+}
+
+#[utopia_async::test]
+async fn team_updates_check_access_and_replace_only_the_requested_fields() {
+    use support::{BOB, send_body};
+
+    let platform = serving("updates", "{}").await;
+    let json = ("content-type", "application/json");
+    let path = "/v1/teams/team1";
+    let prefs = "/v1/teams/team1/prefs";
+    let rename = r#"{"name":"Crew two"}"#;
+    let replace = r#"{"prefs":{"flags":[true,false]}}"#;
+    for (target, body) in [(path, rename), (prefs, replace)] {
+        let denied = send_body(&platform, "PUT", target, &[BOB, json], body.into()).await;
+        assert_eq!(denied.refusal(), (401, "user_unauthorized"));
+        let hidden = send_body(&platform, "PUT", target, &[DEE, json], body.into()).await;
+        assert_eq!(hidden.refusal(), (404, "team_not_found"));
+    }
+    let before = get(&platform, path, &[ADA]).await;
+    assert_eq!(before.body["name"], "Crew");
+    assert_eq!(before.body["prefs"], json!({"theme":"dark"}));
+
+    let owner = [ADA, json];
+    let renamed = send_body(&platform, "PUT", path, &owner, rename.into()).await;
+    assert_eq!(renamed.status, 200);
+    assert_eq!(renamed.body["name"], "Crew two");
+    assert_eq!(renamed.body["prefs"], before.body["prefs"]);
+    for _ in 0..2 {
+        let result = send_body(&platform, "PUT", prefs, &owner, replace.into()).await;
+        assert_eq!(result.status, 200);
+        assert_eq!(result.body, json!({"flags":[true,false]}));
+        assert_eq!(get(&platform, prefs, &[ADA]).await.body, result.body);
+    }
+    let nested = r#"{"prefs":{"panel":{},"order":[],"deep":{"inner":{}}}}"#;
+    let result = send_body(&platform, "PUT", prefs, &owner, nested.into()).await;
+    assert_eq!(result.status, 200);
+    assert_eq!(result.body, json!({"panel":{},"order":[],"deep":{"inner":{}}}));
+    let restored = send_body(&platform, "PUT", prefs, &owner, replace.into()).await;
+    assert_eq!(restored.status, 200);
+    let invalid = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{"$id":42}}"#.into()).await;
+    assert_eq!(invalid.refusal(), (400, "document_invalid_structure"));
+    assert_eq!(get(&platform, prefs, &[ADA]).await.body, json!({"flags":[true,false]}));
+    let cleared = send_body(&platform, "PUT", prefs, &owner, r#"{"prefs":{}}"#.into()).await;
+    assert_eq!(cleared.status, 200);
+    assert_eq!(cleared.body, json!({}));
+    let after = get(&platform, path, &[ADA]).await;
+    assert_eq!(after.body["name"], "Crew two");
+    assert_eq!(after.body["prefs"], json!({}));
+    remove_databases("updates");
+}
+
+#[utopia_async::test]
+async fn deleting_a_team_cleans_up_only_its_memberships() {
+    let pools = pools("team-delete").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let path = "/v1/teams/team1";
+    assert_eq!(support::send(&api, "DELETE", path, &[support::BOB]).await.status, 401);
+    assert_eq!(support::send(&api, "DELETE", path, &[ADA]).await.status, 204);
+    assert_eq!(get(&api, path, &[ADA]).await.status, 404);
+    for id in ["m0", "m1", "m2", "m3", "m5"] {
+        assert!(db.get_document("memberships", id, Vec::new(), false).await.unwrap().is_empty());
+    }
+    assert!(!db.get_document("memberships", "m4", Vec::new(), false).await.unwrap().is_empty());
+    remove_databases("team-delete");
+}
+
+/// A team that is gone by the time it is deleted was not found.
+#[utopia_async::test]
+async fn deleting_a_team_that_is_already_gone_is_not_found() {
+    let pools = pools("team-delete-gone").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let api = support::platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let path = "/v1/teams/team1";
+    // The API has read the team, and another connection removes it.
+    assert_eq!(get(&api, path, &[ADA]).await.status, 200);
+    assert!(db.delete_document("teams", "team1").await.unwrap());
+    let gone = support::send(&api, "DELETE", path, &[ADA]).await;
+    assert_eq!(gone.refusal(), (404, "team_not_found"));
+    remove_databases("team-delete-gone");
+}
+
+#[utopia_async::test]
+async fn team_creation_is_atomic_and_server_keys_do_not_join() {
+    let platform = serving("team-create", "{}").await;
+    let json = ("content-type", "application/json");
+    let payload = r#"{"teamId":"new-team","name":"New","roles":["editor"]}"#;
+    let created = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], payload.into()).await;
+    assert_eq!(created.status, 201);
+    assert_eq!(created.body["total"], 1);
+    let retry = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], payload.into()).await;
+    assert_eq!(retry.refusal(), (409, "team_already_exists"));
+    let members = get(&platform, "/v1/teams/new-team/memberships", &[ADA]).await;
+    assert_eq!(members.body["total"], 1);
+    let member = &members.body["memberships"][0];
+    assert_eq!(member["confirm"], true);
+    assert_eq!(member["roles"], json!(["editor", "owner"]));
+
+    let writer = key(&["teams.write"]);
+    let headers = [("x-appwrite-key", writer.as_str()), json];
+    let payload = r#"{"teamId":"unique()","name":"Service"}"#;
+    let server = support::send_body(&platform, "POST", "/v1/teams", &headers, payload.into()).await;
+    assert_eq!(server.status, 201);
+    assert_eq!(server.body["total"], 0);
+    assert_ne!(server.body["$id"], "unique()");
+    remove_databases("team-create");
+}
+
+/// A role leaves out the identifier `0`, so a team of that ID could not be stored.
+#[utopia_async::test]
+async fn a_new_team_cannot_have_the_id_zero() {
+    let platform = serving("team-zero", "{}").await;
+    let writer = key(&["teams.write", "teams.read"]);
+    let json = ("content-type", "application/json");
+    let as_key = ("x-appwrite-key", writer.as_str());
+    let body = |id: &str| json!({"teamId": id, "name": "Zero"}).to_string();
+    let before = get(&platform, "/v1/teams", &[as_key]).await.body["total"].clone();
+    for caller in [ADA, as_key] {
+        let answer = support::send_body(&platform, "POST", "/v1/teams", &[caller, json], body("0").into()).await;
+        assert_eq!(answer.refusal(), (400, "general_argument_invalid"), "{}", answer.body);
+    }
+    assert_eq!(get(&platform, "/v1/teams", &[as_key]).await.body["total"], before, "a refused team was stored");
+    for id in ["00", "0a", "unique()"] {
+        let answer = support::send_body(&platform, "POST", "/v1/teams", &[ADA, json], body(id).into()).await;
+        assert_eq!(answer.status, 201, "{id}: {}", answer.body);
+    }
+    remove_databases("team-zero");
+}

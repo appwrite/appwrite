@@ -1,0 +1,127 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "presence": {
+            "title": "Presence",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Presence ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["5e5ea5c16897e"]
+                },
+                "$createdAt": {
+                    "description": "Presence creation date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$updatedAt": {
+                    "description": "Presence update date in ISO 8601 format.",
+                    "type": "string",
+                    "format": "date-time",
+                    "default": "",
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "$permissions": {
+                    "description": "Presence permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": "",
+                    "examples": [
+                        ["read(\"any\")"]
+                    ]
+                },
+                "userId": {
+                    "description": "User ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["674af8f3e12a5f9ac0be"]
+                },
+                "status": {
+                    "description": "Presence status.",
+                    "type": ["string", "null"],
+                    "default": null,
+                    "examples": ["online"]
+                },
+                "source": {
+                    "description": "Presence source.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["HTTP"]
+                },
+                "expiresAt": {
+                    "description": "Presence expiry date in ISO 8601 format.",
+                    "type": ["string", "null"],
+                    "format": "date-time",
+                    "default": null,
+                    "examples": ["2020-10-15T06:38:00.000+00:00"]
+                },
+                "metadata": {
+                    "description": "Presence metadata.",
+                    "type": ["object", "null"],
+                    "default": null,
+                    "examples": [
+                        {
+                            "key": "value"
+                        }
+                    ]
+                }
+            },
+            "required": ["$id", "$createdAt", "$updatedAt", "$permissions", "userId", "source"]
+        },
+        "presenceList": {
+            "title": "Presences List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of presences that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "presences": {
+                    "description": "List of presences.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/presence"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "presences"]
+        },
+        "usagePresence": {
+            "title": "UsagePresence",
+            "type": "object",
+            "properties": {
+                "range": {
+                    "description": "Time range of the usage stats.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["30d"]
+                },
+                "usersOnlineTotal": {
+                    "description": "Current total number of online users.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [0]
+                },
+                "presences": {
+                    "description": "Aggregated number of online users per period.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "usage.json#/$defs/metric"
+                    },
+                    "default": [],
+                    "examples": [[]]
+                }
+            },
+            "required": ["range", "usersOnlineTotal", "presences"]
+        }
+    }
+}

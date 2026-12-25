@@ -101,3 +101,9 @@ Even with "unsupported" frameworks, Appwrite will attempt to detect the correct 
 
 1. **Manual configuration**: You can specify a custom install command, build command, and output directory in your build setting by selecting the **Other** framework option.
 2. **Static builds**: Most JavaScript frameworks (and some non-JavaScript ones) can generate static builds that work with Appwrite Sites.
+
+# Build runtimes {% #build-runtimes %}
+
+Each framework builds on a default runtime version, which you can change in your site's **Settings**. When a version reaches its end of life, it's retired in stages, and builds on it eventually stop. [Runtime lifecycle](/docs/products/sites/runtime-lifecycle) explains the stages and how to switch.
+
+{% partial file="runtimes-frameworks.md" /%}

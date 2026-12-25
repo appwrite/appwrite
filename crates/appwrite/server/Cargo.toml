@@ -14,20 +14,36 @@ path = "src/main.rs"
 
 [dependencies]
 appwrite-account.workspace = true
+appwrite-advisor.workspace = true
+appwrite-alerts.workspace = true
+appwrite-avatars.workspace = true
+appwrite-console.workspace = true
 appwrite-core.workspace = true
 appwrite-databases.workspace = true
 appwrite-functions.workspace = true
 appwrite-sites.workspace = true
 appwrite-health.workspace = true
+appwrite-locale.workspace = true
 appwrite-messaging.workspace = true
+appwrite-migrations.workspace = true
+appwrite-notifications.workspace = true
+appwrite-ping.workspace = true
+appwrite-presences.workspace = true
+appwrite-project.workspace = true
+appwrite-projects.workspace = true
+appwrite-proxy.workspace = true
+appwrite-reviews.workspace = true
+appwrite-s3.workspace = true
 appwrite-storage.workspace = true
 appwrite-teams.workspace = true
 appwrite-users.workspace = true
+appwrite-vcs.workspace = true
+appwrite-webhooks.workspace = true
+async-trait.workspace = true
 mimalloc.workspace = true
-tracing.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+tracing.workspace = true
+utopia-http.workspace = true
 
 [lints]
 workspace = true

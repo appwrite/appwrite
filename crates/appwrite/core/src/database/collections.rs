@@ -17,10 +17,13 @@ use utopia_query::schema::ColumnType;
 
 use super::QUERY_MAX_VALUES;
 
-/// The attributes a list endpoint may filter and order on: `(key, type,
-/// array)`, as the collection config declares them.
+/// An attribute a list endpoint may filter and order on: `(key, type, array)`, as the
+/// collection config declares it.
+pub type Field = (&'static str, ColumnType, bool);
+
+/// The attributes a list endpoint may filter and order on.
 pub struct Schema {
-    pub attributes: &'static [(&'static str, ColumnType, bool)],
+    pub attributes: &'static [Field],
 }
 
 const STRING: ColumnType = ColumnType::String;
@@ -50,6 +53,190 @@ pub const USERS: Schema = Schema {
 /// `Queries\Teams` (`billingPlan` is allowed, but not an attribute of the
 /// project's `teams`).
 pub const TEAMS: Schema = Schema { attributes: &[("name", STRING, false), ("total", INTEGER, false)] };
+
+/// `Queries\Presences`.
+pub const PRESENCES: Schema = Schema {
+    attributes: &[
+        ("userInternalId", ColumnType::Id, false),
+        ("userId", STRING, false),
+        ("expiresAt", DATETIME, false),
+        ("status", STRING, false),
+        ("source", STRING, false),
+    ],
+};
+
+/// `Queries\Notifications` on the platform database.
+pub const NOTIFICATIONS: Schema = Schema {
+    attributes: &[
+        ("read", BOOLEAN, false),
+        ("type", STRING, false),
+        ("channel", STRING, false),
+        ("messageId", STRING, false),
+        ("projectId", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("firstSeen", DATETIME, false),
+        ("lastSeen", DATETIME, false),
+        ("subjectType", STRING, false),
+        ("subjectId", STRING, false),
+        ("status", STRING, false),
+    ],
+};
+
+/// `Queries\Schedules` on the platform database.
+pub const SCHEDULES: Schema = Schema {
+    attributes: &[
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("projectId", STRING, false),
+        ("schedule", STRING, false),
+        ("active", BOOLEAN, false),
+        ("region", STRING, false),
+    ],
+};
+
+/// `Queries\Rules` on the platform database.
+pub const RULES: Schema = Schema {
+    attributes: &[
+        ("domain", STRING, false),
+        ("type", STRING, false),
+        ("trigger", STRING, false),
+        ("deploymentResourceType", STRING, false),
+        ("deploymentResourceId", STRING, false),
+        ("deploymentId", STRING, false),
+        ("deploymentVcsProviderBranch", STRING, false),
+    ],
+};
+
+/// `Queries\Webhooks` on the platform database, under the stored names.
+pub const WEBHOOKS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("url", STRING, false),
+        ("httpUser", STRING, false),
+        ("security", BOOLEAN, false),
+        ("events", STRING, true),
+        ("enabled", BOOLEAN, false),
+        ("logs", STRING, false),
+        ("attempts", INTEGER, false),
+    ],
+};
+
+/// `Queries\ReviewLearnings` on the project database.
+pub const REVIEW_LEARNINGS: Schema =
+    Schema { attributes: &[("repositoryId", STRING, false), ("author", STRING, false)] };
+
+/// `Queries\ReviewRepositories` on the platform database.
+pub const REVIEW_REPOSITORIES: Schema =
+    Schema { attributes: &[("installationId", STRING, false), ("providerRepositoryId", STRING, false)] };
+
+/// `Queries\ReviewEvents`.
+pub const REVIEW_EVENTS: Schema = Schema { attributes: &[("type", STRING, false), ("time", DATETIME, false)] };
+
+/// `Queries\Migrations`.
+pub const MIGRATIONS: Schema = Schema {
+    attributes: &[
+        ("status", STRING, false),
+        ("stage", STRING, false),
+        ("source", STRING, false),
+        ("destination", STRING, false),
+        ("resources", STRING, true),
+        ("statusCounters", STRING, false),
+        ("resourceData", STRING, false),
+        ("errors", STRING, true),
+        ("resourceId", STRING, false),
+        ("resourceInternalId", STRING, false),
+        ("resourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("parentResourceInternalId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("destinationResourceId", STRING, false),
+        ("destinationResourceInternalId", STRING, false),
+        ("destinationResourceType", STRING, false),
+    ],
+};
+
+/// `Queries\Reviews`.
+pub const REVIEWS: Schema = Schema {
+    attributes: &[
+        ("repositoryId", STRING, false),
+        ("providerPullRequestId", STRING, false),
+        ("providerPullRequestAuthor", STRING, false),
+        ("providerCommitHash", STRING, false),
+        ("trigger", STRING, false),
+        ("status", STRING, false),
+        ("verdict", STRING, false),
+        ("tier", STRING, false),
+    ],
+};
+
+/// `Queries\Reports`.
+pub const REPORTS: Schema = Schema {
+    attributes: &[
+        ("appId", STRING, false),
+        ("type", STRING, false),
+        ("targetType", STRING, false),
+        ("target", ColumnType::Text, false),
+        ("analyzedAt", DATETIME, false),
+    ],
+};
+
+/// `Queries\Insights`.
+pub const INSIGHTS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("severity", STRING, false),
+        ("status", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("analyzedAt", DATETIME, false),
+        ("dismissedAt", DATETIME, false),
+        ("dismissedBy", STRING, false),
+    ],
+};
+
+/// `Queries\Monitors` on the platform database.
+pub const MONITORS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("type", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("escalationId", STRING, false),
+        ("severity", STRING, false),
+        ("enabled", BOOLEAN, false),
+        ("status", STRING, false),
+        ("evaluatedAt", DATETIME, false),
+        ("triggeredAt", DATETIME, false),
+        ("search", STRING, false),
+    ],
+};
+
+/// `Queries\Alerts` (the `monitorAlerts` collection) on the platform database.
+pub const MONITOR_ALERTS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("monitorId", STRING, false),
+        ("status", STRING, false),
+        ("severity", STRING, false),
+        ("type", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("metric", STRING, false),
+        ("resolvedAt", DATETIME, false),
+        ("acknowledgedAt", DATETIME, false),
+        ("escalationId", STRING, false),
+        ("search", STRING, false),
+    ],
+};
+
+/// `Queries\Escalations` on the platform database.
+pub const ESCALATIONS: Schema =
+    Schema { attributes: &[("name", STRING, false), ("repeat", INTEGER, false), ("search", STRING, false)] };
 
 /// `Queries\Buckets`.
 pub const BUCKETS: Schema = Schema {
@@ -273,6 +460,32 @@ pub const MESSAGES: Schema = Schema {
     ],
 };
 
+/// `Queries\Platforms`: the four identifiers are stored as `key`.
+pub const PLATFORMS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("name", STRING, false),
+        ("hostname", STRING, false),
+        ("bundleIdentifier", STRING, false),
+        ("applicationId", STRING, false),
+        ("packageIdentifierName", STRING, false),
+        ("packageName", STRING, false),
+    ],
+};
+
+/// `Queries\VideoProfiles`.
+pub const VIDEO_PROFILES: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("codec", STRING, false),
+        ("width", INTEGER, false),
+        ("height", INTEGER, false),
+        ("videoBitRate", INTEGER, false),
+        ("audioBitRate", INTEGER, false),
+        ("search", STRING, false),
+    ],
+};
+
 /// `Queries\Logs`: `Queries\Executions` without `trigger`.
 pub const LOGS: Schema = Schema {
     attributes: &[
@@ -304,13 +517,18 @@ fn attribute(key: &str, kind: ColumnType, array: bool) -> Attribute {
 impl Schema {
     /// `new Queries\Base($collection, $allowedAttributes)`.
     pub fn validator(&self) -> Queries {
-        Queries::new(self.validators(), 0)
+        self.validator_with(&[])
+    }
+
+    /// [`Schema::validator`] that also accepts `fields`, which an edition adds.
+    pub fn validator_with(&self, fields: &[Field]) -> Queries {
+        Queries::new(self.validators(fields), 0)
     }
 
     /// The validator of a `Queries\Base` whose `isSelectQueryAllowed()`: `select` queries may
     /// name any of `selectable` (the collection's attributes), the internal ones and `$tenant`.
     pub fn validator_selecting(&self, selectable: &[&str]) -> Queries {
-        let mut validators = self.validators();
+        let mut validators = self.validators(&[]);
         let mut attributes: Vec<Attribute> = selectable.iter().map(|key| attribute(key, STRING, false)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
         attributes.push(attribute("$tenant", STRING, false));
@@ -318,23 +536,139 @@ impl Schema {
         Queries::new(validators, 0)
     }
 
-    fn validators(&self) -> Vec<Arc<dyn QueryValidator>> {
+    fn validators(&self, fields: &[Field]) -> Vec<Arc<dyn QueryValidator>> {
         let mut attributes: Vec<Attribute> =
-            self.attributes.iter().map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
+            self.attributes.iter().chain(fields).map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
-        let filter = Filter::with_options(
-            &attributes,
-            INTEGER.as_str(),
-            FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
-        );
-        vec![
-            Arc::new(Limit::default()),
-            Arc::new(Offset::default()),
-            Arc::new(Cursor::default()),
-            Arc::new(filter),
-            Arc::new(Order::new(&attributes, true, true)),
-        ]
+        list_validators(&attributes, INTEGER)
     }
+}
+
+/// A static list exposes only its declared fields and a string document ID.
+/// Use the same attributes for validation and the in-memory collection.
+pub struct StaticSchema {
+    pub collection: &'static str,
+    pub attributes: fn() -> Vec<Attribute>,
+}
+
+pub const CONTINENTS: StaticSchema = StaticSchema {
+    collection: "continents",
+    attributes: || vec![Attribute::string("name", 128), Attribute::string("code", 8)],
+};
+
+pub const COUNTRIES: StaticSchema = StaticSchema { collection: "countries", attributes: CONTINENTS.attributes };
+
+pub const PHONES: StaticSchema = StaticSchema {
+    collection: "phones",
+    attributes: || {
+        vec![Attribute::string("code", 16), Attribute::string("countryCode", 8), Attribute::string("countryName", 128)]
+    },
+};
+
+pub const CURRENCIES: StaticSchema = StaticSchema {
+    collection: "currencies",
+    attributes: || {
+        vec![
+            Attribute::string("symbol", 16),
+            Attribute::string("name", 128),
+            Attribute::string("symbolNative", 16),
+            Attribute::integer("decimalDigits"),
+            Attribute::float("rounding"),
+            Attribute::string("code", 8),
+            Attribute::string("namePlural", 128),
+        ]
+    },
+};
+
+pub const LANGUAGES: StaticSchema = StaticSchema {
+    collection: "languages",
+    attributes: || {
+        vec![Attribute::string("name", 128), Attribute::string("code", 8), Attribute::string("nativeName", 128)]
+    },
+};
+
+pub const LOCALE_CODES: StaticSchema = StaticSchema {
+    collection: "localeCodes",
+    attributes: || vec![Attribute::string("code", 16), Attribute::string("name", 128)],
+};
+
+pub const RUNTIMES: StaticSchema = StaticSchema {
+    collection: "runtimes",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 128),
+            Attribute::string("version", 128),
+            Attribute::string("base", 256),
+            Attribute::string("image", 256),
+            Attribute::string("logo", 128),
+            Attribute::string("supports", 128).array(true),
+            Attribute::string("stage", 32),
+        ]
+    },
+};
+
+pub const FUNCTION_FRAMEWORKS: StaticSchema = StaticSchema {
+    collection: "frameworks",
+    attributes: || {
+        vec![
+            Attribute::string("key", 128),
+            Attribute::string("name", 128),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
+pub const FUNCTION_TEMPLATES: StaticSchema = StaticSchema {
+    collection: "templates",
+    attributes: || {
+        vec![
+            Attribute::string("id", 128),
+            Attribute::string("name", 256),
+            Attribute::string("useCases", 128).array(true),
+            Attribute::string("runtimes", 128).array(true),
+        ]
+    },
+};
+
+// The shared static query validator supplies the ID. Provider parameters are not filterable.
+pub const CONSOLE_OAUTH2_PROVIDERS: StaticSchema = StaticSchema { collection: "providers", attributes: Vec::new };
+
+/// Each policy has its own fields, so only the ID is shared.
+pub const POLICIES: StaticSchema = StaticSchema { collection: "policies", attributes: Vec::new };
+
+pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
+    collection: "scopes",
+    attributes: || {
+        vec![
+            Attribute::string("description", 2048),
+            Attribute::string("category", 128),
+            Attribute::boolean("deprecated"),
+        ]
+    },
+};
+
+impl StaticSchema {
+    pub fn validator(&self) -> Queries {
+        let mut attributes = vec![Attribute::string("$id", 128)];
+        attributes.extend((self.attributes)());
+        Queries::new(list_validators(&attributes, STRING), 0)
+    }
+}
+
+fn list_validators(attributes: &[Attribute], id_type: ColumnType) -> Vec<Arc<dyn QueryValidator>> {
+    let filter = Filter::with_options(
+        attributes,
+        id_type.as_str(),
+        FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
+    );
+    vec![
+        Arc::new(Limit::default()),
+        Arc::new(Offset::default()),
+        Arc::new(Cursor::default()),
+        Arc::new(filter),
+        Arc::new(Order::new(attributes, true, true)),
+    ]
 }
 
 /// The collections of `$collections['projects']` (`projects.php` merged
@@ -393,16 +727,19 @@ pub fn project_global_collections() -> Vec<String> {
 mod tests {
 
     /// `DEPLOYMENTS_SELECTABLE` is every attribute of the `deployments` collection, in the order
-    /// `app/config/collections/projects.php` declares them.
+    /// `app/config/collections/projects.json` declares them.
     #[test]
     fn deployments_selectable_is_the_collection_s_attributes() {
         let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/collections/projects.php");
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/collections/projects.json");
         let source = std::fs::read_to_string(path).unwrap();
-        let (_, rest) = source.split_once("'$id' => Id::custom('deployments'),").unwrap();
-        let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
-        let keys: Vec<&str> =
-            attributes.split("(key: '").skip(1).map(|rest| rest.split_once('\'').unwrap().0).collect();
+        let collections: serde_json::Value = serde_json::from_str(&source).unwrap();
+        let keys: Vec<&str> = collections["deployments"]["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|attr| attr["key"].as_str().unwrap())
+            .collect();
         assert_eq!(keys, DEPLOYMENTS_SELECTABLE);
     }
 
@@ -411,20 +748,15 @@ mod tests {
     /// The top-level keys of a collections config file.
     fn keys(path: &str) -> Option<Vec<String>> {
         let source = std::fs::read_to_string(path).ok()?;
-        Some(
-            source
-                .lines()
-                .filter_map(|l| l.strip_prefix("    '"))
-                .filter_map(|l| l.split_once("' => ["))
-                .map(|(k, _)| k.to_owned())
-                .collect(),
-        )
+        let map: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&source).ok()?;
+        Some(map.into_iter().map(|(k, _)| k).collect())
     }
 
     #[test]
     fn project_collections_match_the_config() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../app/config/collections");
-        let (Some(projects), Some(common)) = (keys(&format!("{dir}/projects.php")), keys(&format!("{dir}/common.php")))
+        let (Some(projects), Some(common)) =
+            (keys(&format!("{dir}/projects.json")), keys(&format!("{dir}/common.json")))
         else {
             return;
         };
@@ -432,7 +764,26 @@ mod tests {
         assert_eq!(PROJECT_COLLECTIONS, config);
     }
 
-    /// The attributes of `Queries\<class>`: those of `collection` in `common.php` that its
+    /// A list accepts a field an edition adds in a filter and an order, and refuses it without one.
+    #[test]
+    fn an_edition_adds_its_filters() {
+        let accepts = |fields: &[Field], query: &str| {
+            RULES.validator_with(fields).is_valid(&utopia_database::value::list([Value::from(query)]))
+        };
+        let filter = r#"{"method":"equal","attribute":"protocol","values":["http"]}"#;
+        let order = r#"{"method":"orderDesc","attribute":"protocol"}"#;
+        let select = r#"{"method":"select","values":["protocol"]}"#;
+        let edition = [("protocol", STRING, false)];
+
+        for query in [filter, order] {
+            assert!(!accepts(&[], query), "{query}");
+            assert!(accepts(&edition, query), "{query}");
+        }
+        assert!(!accepts(&edition, select));
+        assert!(accepts(&[], r#"{"method":"equal","attribute":"domain","values":["example.com"]}"#));
+    }
+
+    /// The attributes of `Queries\<class>`: those of `collection` in `common.json` that its
     /// `ALLOWED_ATTRIBUTES` names, in the collection's order, as `(key, type, array)`.
     fn php_schema(class: &str, collection: &str) -> Vec<(String, String, bool)> {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
@@ -448,17 +799,17 @@ mod tests {
             .map(|name| name.trim().trim_matches('\''))
             .filter(|name| !name.is_empty())
             .collect();
-        let config = std::fs::read_to_string(format!("{root}/app/config/collections/common.php")).unwrap();
-        let (_, rest) = config.split_once(&format!("'$id' => Id::custom('{collection}'),")).unwrap();
-        let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
-        attributes
-            .split("Attribute::")
-            .skip(1)
-            .filter_map(|rest| {
-                let (kind, rest) = rest.split_once("(key: '")?;
-                let (key, rest) = rest.split_once('\'')?;
-                let line = rest.split_once('\n').map_or(rest, |(line, _)| line);
-                allowed.contains(&key).then(|| (key.to_owned(), kind.to_owned(), line.contains("array: true")))
+        let config = std::fs::read_to_string(format!("{root}/app/config/collections/common.json")).unwrap();
+        let collections: serde_json::Value = serde_json::from_str(&config).unwrap();
+        collections[collection]["attributes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|attr| {
+                let key = attr["key"].as_str()?;
+                let kind = attr["type"].as_str()?;
+                let array = attr["array"].as_bool().unwrap_or(false);
+                allowed.contains(&key).then(|| (key.to_owned(), kind.to_owned(), array))
             })
             .collect()
     }

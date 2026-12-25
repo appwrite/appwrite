@@ -26,6 +26,7 @@ import {
   type OAuth2SignInPromptSdkId,
 } from '@/lib/oauth2/sign-in-prompt'
 import { getOAuth2ProviderIconPath } from '@/lib/oauth2/provider-display'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import {
   downloadAsFile,
@@ -61,6 +62,7 @@ export function OAuth2ProviderHelpers({
     null,
   )
 
+  const environmentId = useActiveEnvironmentId(projectId)
   const iconPath = getOAuth2ProviderIconPath(providerId)
   const iconFilename =
     iconPath.split('/').pop()?.replace(/\.svg$/i, '') || providerId
@@ -85,6 +87,7 @@ export function OAuth2ProviderHelpers({
       sdk.id,
       buildOAuth2SignInPrompt({
         projectId,
+        environmentId,
         endpoint,
         providerId,
         providerName,
@@ -96,7 +99,7 @@ export function OAuth2ProviderHelpers({
       OAuth2SignInPromptSdkId,
       string
     >
-  }, [projectId, endpoint, providerId, providerName, iconSvg])
+  }, [projectId, environmentId, endpoint, providerId, providerName, iconSvg])
 
   const handleCopyIcon = async () => {
     if (copyBusy || downloadBusy) return

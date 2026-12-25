@@ -1,44 +1,47 @@
 //! `GET /v1/users/:userId/memberships`: `Modules/Users/Http/Users/Memberships/XList.php`.
 
-use utopia_database::{PermissionType, Query};
-use utopia_http::Response;
-use utopia_validators::object::Text;
-
-use appwrite_core::Result;
-use appwrite_core::database::documents::{self, Membership};
-use appwrite_core::database::memberships::team_names;
-use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::{Context, Route};
-use appwrite_core::response::{MembershipListModel, MembershipModel};
-use appwrite_core::validators::uid;
-
 use crate::READ;
 use crate::base;
+use appwrite_core::Result;
+use appwrite_core::database::collections;
+use appwrite_core::database::documents::Membership;
+use appwrite_core::database::memberships::team_names;
+use appwrite_core::platform::params::{Bool, QueryList, Text, Uid};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::response::{MembershipListModel, MembershipModel};
+use appwrite_core::{ok, params};
+use utopia_http::Response;
+
+params! { Params {
+    user_id: param!("userId", Uid, "User ID."),
+    queries: param!("queries", QueryList(&collections::MEMBERSHIPS, "Memberships"), "Array of query strings generated using the Query class provided by the SDK. [Learn more about queries](https://appwrite.io/docs/queries). Maximum of 100 queries are allowed, each 4096 characters long. You may filter on the following attributes: userId, teamId, invited, joined, confirm, roles"),
+    search: param!("search", Text(256, ""), "Search term to filter your list results. Max length: 256 chars."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+} }
 
 pub const ROUTE: Route = route!(
     GET "/v1/users/:userId/memberships",
     name: "listUserMemberships",
     sdk: "listMemberships",
     scopes: READ,
-    action: action
+    summary: "List user memberships",
+    description: "Get the user membership list by its unique ID.",
+    group: "memberships",
+    auth: &["Admin", "Key"],
+    params: Params,
+    responses: &[ok!("membershipList")],
+    serve: Rust(action)
 );
 
 /// `GET /v1/users/:userId/memberships`.
-pub async fn action(context: &mut Context) -> Result<Response> {
-    let user_id = context.required_str("userId", &uid())?;
-    let mut queries = context.queries(&collections::MEMBERSHIPS)?;
-    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = context.optional_bool("total", true)?;
-    let user = base::user_or_404(context, &user_id).await?;
-    if !search.is_empty() {
-        queries.push(Query::search("search", &search));
-    }
-    queries.push(Query::equal("userInternalId", [user.sequence.to_string()]));
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
     let db = context.db()?;
-    base::resolve_cursor(&db, "memberships", &mut queries, "Membership").await?;
-    let filters = Query::group_by_type(&queries)?.filters;
-    let memberships: Vec<Membership> = documents::all(&db.find("memberships", queries, PermissionType::Read).await?);
-    let total = if include_total { db.count("memberships", filters, Some(LIMIT_COUNT)).await? } else { 0 };
+    let user = base::load_user(&db, &params.user_id).await?;
+    let mut queries = params.queries;
+    queries.search(&params.search);
+    queries.push(Membership::for_user(&user));
+    queries.resolve_cursor::<Membership>(&db, "memberships", "Membership", |_| true).await?;
+    let (memberships, total) = context.search_page::<Membership>(&db, "memberships", queries, params.total).await?;
 
     let team_ids: Vec<&str> = memberships.iter().map(|m| m.team_id.as_str()).collect();
     let team_names = team_names(&db, &team_ids).await?;

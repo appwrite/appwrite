@@ -23,6 +23,8 @@ import {
   Folder,
   Zap,
   Globe,
+  Gauge,
+  GitPullRequest,
   Building2,
   FolderPlus,
   Plug2,
@@ -36,6 +38,7 @@ import {
   LayoutDashboard,
   BookOpen,
   Clock,
+  MessageSquarePlus,
 } from 'lucide-react'
 import {
   useAuth,
@@ -70,6 +73,7 @@ const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
   zeroAccount: false,
   organizationPlan: undefined,
   isPlanFetched: false,
+  reviewsEnabled: false,
 }
 import {
   canShowConnectSection,
@@ -81,11 +85,20 @@ import {
   canCreateSite,
   canWriteTopics,
   canWriteRules,
+  canWriteSandboxes,
+  canCreateVideo,
+  canCreateAnalyticsProperty,
+  canWriteMonitors,
+  canWriteReviewRepositories,
+  canSeeProjectNavItem,
   canShowOrgBillingNav,
 } from '@/lib/console-access-checks'
+import { VIDEOS_PRODUCT_ICON as VideosIcon } from '@/lib/videos/product-icon'
+import { ANALYTICS_PRODUCT_ICON as AnalyticsIcon } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON as SandboxesIcon } from '@/lib/sandboxes/product-icon'
 import { useAnalytics } from '@/hooks/use-analytics'
 import {
-  UPGRADE_ENTRY_TEST,
+  UPGRADE_COLUMN_TEST,
   claimAbTestExposure,
   useAbTestVariant,
 } from '@/lib/ab-tests'
@@ -221,9 +234,9 @@ const SupportPopoverLazy = lazy(() =>
     default: m.SupportPopover,
   })),
 )
-const FeedbackPopoverLazy = lazy(() =>
-  import('@/components/global/shared/FeedbackPopover').then((m) => ({
-    default: m.FeedbackPopover,
+const FeedbackDialogLazy = lazy(() =>
+  import('@/components/global/shared/FeedbackDialog').then((m) => ({
+    default: m.FeedbackDialog,
   })),
 )
 const ExperimentsPopoverLazy = lazy(() =>
@@ -575,6 +588,7 @@ export function ConsoleHeader({
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [impersonateDialogOpen, setImpersonateDialogOpen] = useState(false)
   const [switchAccountDialogOpen, setSwitchAccountDialogOpen] = useState(false)
+  const [feedbackDialogOpen, setFeedbackDialogOpen] = useState(false)
   const projectConnectDialog = useProjectConnectDialog()
   const [themeMounted, setThemeMounted] = useState(false)
   const { theme, resolvedTheme } = useTheme()
@@ -629,6 +643,7 @@ export function ConsoleHeader({
   const zeroAccount = activeConsoleData.zeroAccount
   const organizationPlan = activeConsoleData.organizationPlan
   const isPlanFetched = activeConsoleData.isPlanFetched
+  const reviewsEnabled = activeConsoleData.reviewsEnabled
   const { features, isCloud } = useConsoleProfile()
   const { catalog } = useI18n()
   const headerCopy = catalog.app.header
@@ -686,6 +701,26 @@ export function ConsoleHeader({
   const canCreateSiteFlag = canCreateSite(access, features)
   const canCreateTopicFlag = canWriteTopics(access, features)
   const canCreateFirewallRuleFlag = canWriteRules(access, features)
+  // Newer products show here where the sidebar shows them
+  const showSandboxes =
+    features.sandboxes && canSeeProjectNavItem(access, features, 'sandboxes')
+  const canCreateSandboxFlag = canWriteSandboxes(access, features)
+  const showVideos = canSeeProjectNavItem(access, features, 'videos')
+  const canCreateVideoFlag = canCreateVideo(access, features)
+  const showAnalytics =
+    features.analytics && canSeeProjectNavItem(access, features, 'analytics')
+  const canCreateAnalyticsPropertyFlag = canCreateAnalyticsProperty(
+    access,
+    features,
+  )
+  const showMonitors = canSeeProjectNavItem(access, features, 'monitors')
+  const canCreateMonitorFlag = canWriteMonitors(access, features)
+  const showReviews =
+    reviewsEnabled && canSeeProjectNavItem(access, features, 'reviews')
+  const canAddReviewRepositoryFlag = canWriteReviewRepositories(
+    access,
+    features,
+  )
 
   const selfService = organizationPlan?.selfService !== false
 
@@ -830,7 +865,7 @@ export function ConsoleHeader({
     (organizationPlan?.price ?? 0) === 0
   // The upgrade experiment tests the plan usage column on the projects list
   // against this button, for Free organizations whose members see billing.
-  const upgradeVariant = useAbTestVariant(UPGRADE_ENTRY_TEST, accountId)
+  const upgradeVariant = useAbTestVariant(UPGRADE_COLUMN_TEST, accountId)
   const inUpgradeExperiment =
     !!showUpgradeButton &&
     !!accountId &&
@@ -842,11 +877,11 @@ export function ConsoleHeader({
     (!inUpgradeExperiment || getUpgradeEntryPoints(upgradeVariant).header)
   const { track } = useAnalytics()
   useEffect(() => {
-    if (!inUpgradeExperiment || !claimAbTestExposure(UPGRADE_ENTRY_TEST)) return
+    if (!inUpgradeExperiment || !claimAbTestExposure(UPGRADE_COLUMN_TEST)) return
     // Plausible groups custom events by `action`, not by name.
     track('Experiment Exposed', {
       action: 'experiment-exposed',
-      experiment: UPGRADE_ENTRY_TEST.id,
+      experiment: UPGRADE_COLUMN_TEST.id,
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
@@ -1442,6 +1477,41 @@ export function ConsoleHeader({
                               <span>{headerCopy.createMenu.newFunction}</span>
                             </DropdownMenuItem>
                           )}
+                          {showSandboxes ? (
+                            !canCreateSandboxFlag ? (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="block">
+                                    <DropdownMenuItem
+                                      disabled
+                                      className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                    >
+                                      <SandboxesIcon className="h-4 w-4" />
+                                      <span>{headerCopy.createMenu.newSandbox}</span>
+                                    </DropdownMenuItem>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>{headerCopy.permissions.createSandboxes}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <DropdownMenuItem
+                                {...analyticsAttrs('create-sandbox')}
+                                onClick={() => {
+                                  navigate({
+                                    to: '/projects/$projectId/sandboxes',
+                                    params: { projectId },
+                                    search: { create: 'sandbox' },
+                                  })
+                                }}
+                                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                              >
+                                <SandboxesIcon className="h-4 w-4" />
+                                <span>{headerCopy.createMenu.newSandbox}</span>
+                              </DropdownMenuItem>
+                            )
+                          ) : null}
                           {!canCreateTopicFlag ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -1478,6 +1548,41 @@ export function ConsoleHeader({
                             </DropdownMenuItem>
                           )}
 
+                          {showVideos ? (
+                            !canCreateVideoFlag ? (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="block">
+                                    <DropdownMenuItem
+                                      disabled
+                                      className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                    >
+                                      <VideosIcon className="h-4 w-4" />
+                                      <span>{headerCopy.createMenu.newVideo}</span>
+                                    </DropdownMenuItem>
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>{headerCopy.permissions.createVideos}</p>
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <DropdownMenuItem
+                                {...analyticsAttrs('create-video')}
+                                onClick={() => {
+                                  navigate({
+                                    to: '/projects/$projectId/videos',
+                                    params: { projectId },
+                                    search: { create: 'video' },
+                                  })
+                                }}
+                                className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                              >
+                                <VideosIcon className="h-4 w-4" />
+                                <span>{headerCopy.createMenu.newVideo}</span>
+                              </DropdownMenuItem>
+                            )
+                          ) : null}
                           <DropdownMenuSeparator />
                           <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                             {headerCopy.createMenu.deploySection}
@@ -1515,13 +1620,91 @@ export function ConsoleHeader({
                             </DropdownMenuItem>
                           )}
 
-                          {isCloud ? (
+                          {showAnalytics || showMonitors ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                                {headerCopy.createMenu.observeSection}
+                              </DropdownMenuLabel>
+                              {showAnalytics ? (
+                                !canCreateAnalyticsPropertyFlag ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="block">
+                                        <DropdownMenuItem
+                                          disabled
+                                          className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                        >
+                                          <AnalyticsIcon className="h-4 w-4" />
+                                          <span>{headerCopy.createMenu.newAnalyticsProperty}</span>
+                                        </DropdownMenuItem>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{headerCopy.permissions.createAnalyticsProperties}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <DropdownMenuItem
+                                    {...analyticsAttrs('create-analytics-property')}
+                                    onClick={() => {
+                                      navigate({
+                                        to: '/projects/$projectId/analytics/add',
+                                        params: { projectId },
+                                      })
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                                  >
+                                    <AnalyticsIcon className="h-4 w-4" />
+                                    <span>{headerCopy.createMenu.newAnalyticsProperty}</span>
+                                  </DropdownMenuItem>
+                                )
+                              ) : null}
+                              {showMonitors ? (
+                                !canCreateMonitorFlag ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="block">
+                                        <DropdownMenuItem
+                                          disabled
+                                          className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                        >
+                                          <Gauge className="h-4 w-4" />
+                                          <span>{headerCopy.createMenu.newMonitor}</span>
+                                        </DropdownMenuItem>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{headerCopy.permissions.createMonitors}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <DropdownMenuItem
+                                    {...analyticsAttrs('create-monitor')}
+                                    onClick={() => {
+                                      navigate({
+                                        to: '/projects/$projectId/monitors',
+                                        params: { projectId },
+                                        search: { create: 'monitor' },
+                                      })
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                                  >
+                                    <Gauge className="h-4 w-4" />
+                                    <span>{headerCopy.createMenu.newMonitor}</span>
+                                  </DropdownMenuItem>
+                                )
+                              ) : null}
+                            </>
+                          ) : null}
+
+                          {isCloud || showReviews ? (
                             <>
                               <DropdownMenuSeparator />
                               <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                                 {headerCopy.createMenu.protectSection}
                               </DropdownMenuLabel>
-                              {!canCreateFirewallRuleFlag ? (
+                              {!isCloud ? null : !canCreateFirewallRuleFlag ? (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <span className="block">
@@ -1565,6 +1748,40 @@ export function ConsoleHeader({
                                   </span>
                                 </DropdownMenuItem>
                               )}
+                              {showReviews ? (
+                                !canAddReviewRepositoryFlag ? (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <span className="block">
+                                        <DropdownMenuItem
+                                          disabled
+                                          className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                                        >
+                                          <GitPullRequest className="h-4 w-4" />
+                                          <span>{headerCopy.createMenu.reviewRepository}</span>
+                                        </DropdownMenuItem>
+                                      </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>{headerCopy.permissions.addReviewRepositories}</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+                                ) : (
+                                  <DropdownMenuItem
+                                    {...analyticsAttrs('add-review-repository')}
+                                    onClick={() => {
+                                      navigate({
+                                        to: '/projects/$projectId/reviews/repositories',
+                                        params: { projectId },
+                                      })
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground"
+                                  >
+                                    <GitPullRequest className="h-4 w-4" />
+                                    <span>{headerCopy.createMenu.reviewRepository}</span>
+                                  </DropdownMenuItem>
+                                )
+                              ) : null}
                             </>
                           ) : null}
                         </>
@@ -1830,21 +2047,6 @@ export function ConsoleHeader({
                   <div
                     className={cn(
                       'hidden shrink-0',
-                      showMarketingLinks ? '@[1720px]:flex' : '@[800px]:flex',
-                    )}
-                  >
-                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
-                      <FeedbackPopoverLazy
-                        source="navbar"
-                        orgId={orgId}
-                        projectId={projectId ?? ''}
-                      />
-                    </Suspense>
-                  </div>
-
-                  <div
-                    className={cn(
-                      'hidden shrink-0',
                       showMarketingLinks ? '@[1720px]:flex' : '@[900px]:flex',
                     )}
                   >
@@ -2097,9 +2299,10 @@ export function ConsoleHeader({
                     )}
                   </div>
 
-                  {/* Same rule as the header Upgrade button; this one stays
-                      reachable when the header hides it on narrow screens. */}
-                  {showHeaderUpgrade && (
+                  {/* Every Free organization has this one, in either variant
+                      of the upgrade experiment: it stays reachable when the
+                      header button is hidden, by the test or a narrow screen. */}
+                  {showUpgradeButton && (
                     <div className="px-2 pb-2 pt-1">
                       <DropdownMenuItem
                         asChild
@@ -2213,6 +2416,19 @@ export function ConsoleHeader({
                           )}
                         </DropdownMenuItem>
                       )}
+
+                      <DropdownMenuItem
+                        className={ACCOUNT_MENU_ITEM_CLASS}
+                        onSelect={() => {
+                          window.setTimeout(() => {
+                            setFeedbackDialogOpen(true)
+                          }, 0)
+                        }}
+                        {...analyticsAttrs('account-menu-feedback')}
+                      >
+                        <MessageSquarePlus className="h-4 w-4" />
+                        <span>{t('Feedback')}</span>
+                      </DropdownMenuItem>
                     </>
                   )}
 
@@ -2295,6 +2511,17 @@ export function ConsoleHeader({
                   <ConsoleAccountSwitcherDialogLazy
                     open={switchAccountDialogOpen}
                     onOpenChange={setSwitchAccountDialogOpen}
+                  />
+                </Suspense>
+              ) : null}
+              {feedbackDialogOpen ? (
+                <Suspense fallback={null}>
+                  <FeedbackDialogLazy
+                    open={feedbackDialogOpen}
+                    onOpenChange={setFeedbackDialogOpen}
+                    source="navbar"
+                    orgId={orgId}
+                    projectId={projectId ?? ''}
                   />
                 </Suspense>
               ) : null}

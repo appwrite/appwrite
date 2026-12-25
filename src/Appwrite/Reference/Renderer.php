@@ -25,9 +25,8 @@ class Renderer
 
         $fallback = self::asArray($this->context->getAttribute('response', []));
 
-        preg_match_all('/{([^}]+)}/', $template, $matches);
-        foreach ($matches[1] as $pos => $match) {
-            $find = $matches[0][$pos];
+        foreach (self::placeholders($template) as $match) {
+            $find = '{' . $match . '}';
             $parts = explode('.', $match, 2);
             if (count($parts) !== 2) {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, "Invalid resource reference template: {$template}");
@@ -61,6 +60,32 @@ class Renderer
     /**
      * @return array<string, mixed>
      */
+    /**
+     * @return array<string> the text of every non-empty `{...}` in the template
+     */
+    private static function placeholders(string $template): array
+    {
+        $placeholders = [];
+        $open = strpos($template, '{');
+
+        while ($open !== false) {
+            $close = strpos($template, '}', $open + 1);
+            if ($close === false) {
+                break;
+            }
+
+            if ($close === $open + 1) {
+                $open = strpos($template, '{', $open + 1);
+                continue;
+            }
+
+            $placeholders[] = substr($template, $open + 1, $close - $open - 1);
+            $open = strpos($template, '{', $close + 1);
+        }
+
+        return $placeholders;
+    }
+
     private static function asArray(mixed $value): array
     {
         if (is_array($value)) {

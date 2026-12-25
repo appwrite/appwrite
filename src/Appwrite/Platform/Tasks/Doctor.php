@@ -63,6 +63,12 @@ class Doctor extends Action
             Console::log('🟢 Hostname is valid (' . $domain->get() . ')');
         }
 
+        foreach (['_APP_DOMAIN_SITES', '_APP_DOMAIN_FUNCTIONS', '_APP_DOMAIN_FUNCTIONS_FALLBACK'] as $variable) {
+            if (\in_array($domain->get(), \array_filter(\explode(',', System::getEnv($variable, ''))), true)) {
+                Console::log('🔴 ' . $variable . ' must be different from _APP_DOMAIN, or the console and API are blocked (' . $domain->get() . ')');
+            }
+        }
+
         $domain = new Domain(System::getEnv('_APP_DOMAIN_TARGET_CNAME'));
         if (!$domain->isKnown() || $domain->isTest()) {
             Console::log('🔴 CNAME record target is not valid (' . $domain->get() . ')');

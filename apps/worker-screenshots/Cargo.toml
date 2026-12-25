@@ -29,8 +29,9 @@ utopia-auth = { path = "../../crates/utopia/auth", default-features = false, fea
 utopia-cache = { path = "../../crates/utopia/cache" }
 utopia-client = { path = "../../crates/utopia/client" }
 utopia-config = { path = "../../crates/utopia/config" }
-utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["memory", "mysql", "pool", "postgres"] }
+utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["memory", "mongo", "mysql", "pool", "postgres"] }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-mongo = { path = "../../crates/utopia/mongo" }
 utopia-pools = { path = "../../crates/utopia/pools" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-span = { path = "../../crates/utopia/span" }

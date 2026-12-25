@@ -113,43 +113,43 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         (name, Arc::new(Searchable { kind, signature: signature(path, encode, decode) }))
     };
     vec![
-        ("casting", Arc::new(Casting(signature(path, 14, 17)))),
-        ("enum", Arc::new(Passthrough(signature(path, 28, 35)))),
-        ("range", Arc::new(Passthrough(signature(path, 50, 60)))),
-        sub("subQueryAttributes", SubQuery::Attributes, 77, 80),
-        sub("subQueryIndexes", SubQuery::Indexes, 115, 118),
-        sub("subQueryPlatforms", SubQuery::Platforms, 130, 133),
-        sub("subQueryKeys", SubQuery::Keys("projects"), 150, 153),
-        sub("subQueryRuleRecords", SubQuery::RuleRecords, 165, 168),
-        sub("subQueryDevKeys", SubQuery::Empty, 182, 185),
-        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 192, 195),
-        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 206, 209),
-        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 219, 222),
-        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 232, 235),
-        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 246, 249),
-        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 260, 263),
-        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 275, 278),
-        sub("subQueryVariables", SubQuery::Variables, 289, 292),
-        ("encrypt", Arc::new(Encrypt(signature(path, 312, 329)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 342, 345),
-        search("userSearch", Search::User, 356, 372),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 379, 382),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 393, 396),
-        search("providerSearch", Search::Provider, 421, 433),
-        search("topicSearch", Search::Topic, 440, 451),
-        search("messageSearch", Search::Message, 458, 487),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 495, 498),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 510, 513),
-        sub("subQueryRenditions", SubQuery::Renditions, 525, 528),
-        sub("subQueryCaptions", SubQuery::Captions, 550, 553),
+        ("casting", Arc::new(Casting(signature(path, 19, 22)))),
+        ("enum", Arc::new(Passthrough(signature(path, 33, 40)))),
+        ("range", Arc::new(Passthrough(signature(path, 55, 65)))),
+        sub("subQueryAttributes", SubQuery::Attributes, 82, 85),
+        sub("subQueryIndexes", SubQuery::Indexes, 120, 123),
+        sub("subQueryPlatforms", SubQuery::Platforms, 135, 138),
+        sub("subQueryKeys", SubQuery::Keys("projects"), 155, 158),
+        sub("subQueryRuleRecords", SubQuery::RuleRecords, 170, 173),
+        sub("subQueryDevKeys", SubQuery::Empty, 187, 190),
+        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 197, 200),
+        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 211, 214),
+        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 224, 227),
+        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 237, 240),
+        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 251, 254),
+        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 265, 268),
+        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
+        sub("subQueryVariables", SubQuery::Variables, 294, 297),
+        ("encrypt", Arc::new(Encrypt(signature(path, 317, 334)))),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 362, 365),
+        search("userSearch", Search::User, 376, 392),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 399, 402),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 413, 416),
+        search("providerSearch", Search::Provider, 441, 453),
+        search("topicSearch", Search::Topic, 460, 471),
+        search("messageSearch", Search::Message, 478, 507),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 515, 518),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 530, 533),
+        sub("subQueryRenditions", SubQuery::Renditions, 545, 548),
+        sub("subQueryCaptions", SubQuery::Captions, 570, 573),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            568,
-            571,
+            588,
+            591,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 582, 585),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 596, 599),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 602, 605),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 616, 619),
     ]
 }
 
@@ -214,30 +214,33 @@ impl Filter for Passthrough {
 }
 
 /// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
-/// ([`crypto`]); its signature.
+/// ([`crypto`]), and reading values encrypted with a project key
+/// ([`super::project_keys`]); its signature.
 struct Encrypt(String);
 
 #[async_trait]
 impl Filter for Encrypt {
     async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
-        crypto::encrypt_env(&to_text(&value))
-            .map(|stored| Value::from(stored.as_str()))
-            .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
+        let refuse = |message: String| utopia_database::Error::new(utopia_database::Kind::Runtime, message);
+        let plain = value.to_php_string().map_err(|error| refuse(error.to_string()))?;
+        crypto::encrypt_env(plain.as_bytes()).map(|stored| Value::from(stored.as_str())).map_err(refuse)
     }
 
-    async fn decode(
-        &self,
-        value: Value,
-        _document: &Document,
-        _database: &Database,
-        _attribute: &str,
-    ) -> Result<Value> {
+    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
+        let fields = crypto::fields(&to_text(&value));
+        // A value naming a project key decrypts with that key alone, or fails.
+        if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
+            return super::project_keys::decrypt(fields, database, document, attribute)
+                .await
+                .map(|plain| Value::Str(plain.into()))
+                .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
+        }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.
-        Ok(match crypto::decrypt_env(&to_text(&value)) {
-            Some(plain) => Value::from(plain.as_str()),
+        Ok(match fields.and_then(|fields| crypto::decrypt_fields(fields, crypto::env_key)) {
+            Some(plain) => Value::Str(plain.into()),
             None => Value::Bool(false),
         })
     }
@@ -330,7 +333,7 @@ fn format_options(attribute: &Document) -> Vec<(&'static str, Value)> {
 }
 
 /// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]).
-fn decode_format_options(attribute: &mut Document) {
+pub fn decode_format_options(attribute: &mut Document) {
     for (name, value) in format_options(attribute) {
         attribute.put(name, value);
     }
@@ -742,8 +745,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:000aaf84bc062bb89c0a1953473e1042";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:5772b2a8fac121b413fb8de841768f72";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:1708ab6a57a57f4e06baca769a62c206";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:dcac772f1773dffc4d06e8179f71a696";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);

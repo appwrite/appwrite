@@ -121,7 +121,7 @@ import { DeleteOrganization } from './_components/DeleteOrganization'
 import { ProjectContextMenu } from './_components/ProjectContextMenu'
 import { ProjectsEmptyState } from './_components/ProjectsEmptyState'
 import { UsageLimits } from './_components/UsageLimits'
-import { UPGRADE_ENTRY_TEST, useAbTestVariant } from '@/lib/ab-tests'
+import { UPGRADE_COLUMN_TEST, useAbTestVariant } from '@/lib/ab-tests'
 import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
 import {
   NewProjectCard,
@@ -321,12 +321,14 @@ const ROLE_OPTIONS = [
     value: 'owner',
     label: 'Owner',
     icon: Shield,
-    description: 'Full control over all aspects including team and billing.'},
+    description: 'Full control over all aspects including team and billing.',
+    descriptionWithoutBilling: 'Full control over all aspects including team management.'},
   {
     value: 'developer',
     label: 'Developer',
     icon: Code,
-    description: 'All resources except team management and billing writes.'},
+    description: 'All resources except team management and billing writes.',
+    descriptionWithoutBilling: 'All resources except team management.'},
   {
     value: 'editor',
     label: 'Editor',
@@ -481,6 +483,10 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
   const roleOptions = ROLE_OPTIONS.filter(
     (role) =>
       features.orgRoles || role.value === 'owner' || role.value === 'developer',
+  ).map((role) =>
+    !features.billing && 'descriptionWithoutBilling' in role
+      ? { ...role, description: role.descriptionWithoutBilling }
+      : role,
   )
   const supportsMultiTenancy = features.multiTenancy
   const { access, isLoading: orgScopesLoading } = useOrganizationScopes(orgId)
@@ -2011,9 +2017,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     displayedProjectsByTeam.length === 0
   // Free organizations get a condensed view of their plan limits beside the
   // list. Paid plans bill per project and have no org-wide caps to show.
-  // The upgrade experiment shows it to two of its three variants.
+  // The upgrade experiment shows it to its column variant.
   const upgradeVariant = useAbTestVariant(
-    UPGRADE_ENTRY_TEST,
+    UPGRADE_COLUMN_TEST,
     (account as { $id?: string } | null | undefined)?.$id,
   )
   const showUsageLimits =

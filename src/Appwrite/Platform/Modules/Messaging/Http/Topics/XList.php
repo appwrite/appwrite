@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Messaging\Http\Topics;
 
+use Appwrite\Database\Searches;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -57,10 +58,11 @@ class XList extends Action
             ->inject('dbForProject')
             ->inject('authorization')
             ->inject('response')
+            ->inject('searches')
             ->callback($this->action(...));
     }
 
-    public function action(array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response)
+    public function action(array $queries, string $search, bool $includeTotal, Database $dbForProject, Authorization $authorization, Response $response, Searches $searches)
     {
         try {
             $queries = Query::parseQueries($queries);
@@ -92,11 +94,15 @@ class XList extends Action
         }
         try {
             // Safe to skip subquery, Does not return in Response
-            $topics = $dbForProject->skipFilters(
-                fn () => $dbForProject->find('topics', $queries),
-                APP_TOPICS_SUBQUERIES
+            [$topics, $total] = $searches->run(
+                $dbForProject,
+                $queries,
+                fn (): array => $dbForProject->skipFilters(
+                    fn () => $dbForProject->find('topics', $queries),
+                    APP_TOPICS_SUBQUERIES
+                ),
+                $includeTotal ? fn (): int => $dbForProject->count('topics', $queries, APP_LIMIT_COUNT) : null,
             );
-            $total = $includeTotal ? $dbForProject->count('topics', $queries, APP_LIMIT_COUNT) : 0;
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         }
