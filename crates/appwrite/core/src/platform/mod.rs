@@ -1067,6 +1067,21 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// The databases of `product` (a database's `type`) as an edition's `database` model renders
+    /// them, one for each of `documents` in their order, for the routes that read databases. `db`
+    /// is the handle that read them. `None`, the default, renders CE's model, which an edition with
+    /// a model of its own never answers with: the route then stays with PHP. An edition that cannot
+    /// read what its model needs fails the request.
+    fn database_models<'a>(
+        &'a self,
+        _context: &'a Context,
+        _db: &'a Database,
+        _product: &'a str,
+        _documents: &'a [utopia_database::Document],
+    ) -> BoxFuture<'a, Result<Option<Vec<crate::response::rules::Content>>>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Runs after a file upload completes (`createFile`), before the response is sent:
     /// Cloud queues a threat scan (`v1-threats`) with the completed file document (including
     /// `$sequence`, which the response model omits). Nothing by default.
