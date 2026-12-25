@@ -233,7 +233,7 @@
     "continents.na": "Sjeverna Amerika",
     "continents.oc": "Oceanija",
     "continents.sa": "Južna Amerika",
-    "emails.magicSession.optionButton": "Kliknite gumb ispod kako biste sigurno prijavili u svoj {{project}} račun. Istek će za 1 sat.",
+    "emails.magicSession.optionButton": "Kliknite gumb ispod kako biste se sigurno prijavili u svoj {{b}}{{project}}{{/b}} račun. Istječe za 1 sat.",
     "emails.magicSession.buttonText": "Prijavite se u {{project}}",
     "emails.magicSession.clientInfo": "Ova se prijava zatražila koristeći {{agentClient}} na uređaju {{agentDevice}} {{agentOs}}. Ako niste zatražili prijavu, možete slobodno zanemariti ovaj e-mail.",
     "emails.magicSession.clientInfoUnknown": "Ako niste zatražili prijavu, možete slobodno zanemariti ovaj e-mail.",
