@@ -28,6 +28,7 @@ hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
 hyper-rustls.workspace = true
 indexmap.workspace = true
 lru.workspace = true
+libc.workspace = true
 md-5.workspace = true
 mimalloc.workspace = true
 rustls.workspace = true
@@ -75,7 +76,6 @@ backtrace = { workspace = true }
 
 [dev-dependencies]
 flate2.workspace = true
-libc.workspace = true
 socket2.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 

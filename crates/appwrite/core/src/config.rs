@@ -403,6 +403,9 @@ pub struct Config {
     /// executions run on.
     pub executor_host: String,
     pub executor_secret: utopia_config::Secret<String>,
+    /// `_APP_JOBS_HOST` and `_APP_JOBS_SECRET`: the OpenRuntimes jobs service builds run on.
+    pub jobs_host: String,
+    pub jobs_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
     pub functions_runtimes: Vec<String>,
@@ -729,6 +732,8 @@ impl Config {
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             executor_host: env_or("_APP_EXECUTOR_HOST", "").into_owned(),
             executor_secret: env_or("_APP_EXECUTOR_SECRET", "").into_owned().into(),
+            jobs_host: env_or("_APP_JOBS_HOST", "").into_owned(),
+            jobs_secret: env_or("_APP_JOBS_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().

@@ -3,6 +3,8 @@
 //! Adapted from apps/worker-functions/src/executor.rs. Keep the wire format in sync
 //! until the worker adopts this crate.
 
+pub mod jobs;
+
 use std::collections::HashMap;
 use std::time::Duration;
 

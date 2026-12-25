@@ -3,10 +3,9 @@
 use utopia_http::{Method, Response};
 
 use appwrite_compute::model::{self, DEPLOYMENT};
-use appwrite_core::database::documents::is_text;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Labels, Route};
-use appwrite_core::{Error, ErrorType, Result, ok, params};
+use appwrite_core::{Result, ok, params};
 
 use crate::{GROUPS, LABELS, READ};
 
@@ -42,14 +41,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
     let db = context.db()?;
     let site = crate::http::site(&db, &site_id).await?;
-
-    let deployment = db.get_document("deployments", &deployment_id, Vec::new(), false).await?;
-    if deployment.is_empty() {
-        return Err(Error::new(ErrorType::DeploymentNotFound));
-    }
-    if !is_text(&deployment, "resourceId", site.id()) || !is_text(&deployment, "resourceType", "sites") {
-        return Err(Error::new(ErrorType::DeploymentNotFound));
-    }
+    let deployment = crate::http::deployment(&db, &site, &deployment_id).await?;
 
     model::render_one(context.render(), &DEPLOYMENT, &deployment, &[])
 }

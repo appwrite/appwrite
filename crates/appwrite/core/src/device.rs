@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use utopia_storage::s3::{Client, HttpClient, Retry, RetryStrategy};
-use utopia_storage::{Device, DeviceType, Local, S3};
+use utopia_storage::{Device, DeviceType, Fallback, Local, S3};
 use utopia_system::env;
 
 /// `APP_STORAGE_UPLOADS`.
@@ -55,6 +55,12 @@ pub struct Settings {
     pub backblaze: Credentials,
     pub linode: Credentials,
     pub wasabi: Credentials,
+    /// `_APP_CONNECTIONS_STORAGE_CODE`: the connection of function and site code, sources and
+    /// builds alike, when it has one of its own.
+    pub code: String,
+    /// `_APP_CONNECTIONS_STORAGE_CODE_FALLBACK`: where code is also looked up while it moves to
+    /// another bucket.
+    pub code_fallback: String,
 }
 
 /// `DeviceType::tryFrom($value) ?? DeviceType::Local`.
@@ -85,7 +91,51 @@ impl Settings {
             backblaze: Credentials::from_env("BACKBLAZE_"),
             linode: Credentials::from_env("LINODE_"),
             wasabi: Credentials::from_env("WASABI_"),
+            code: env("_APP_CONNECTIONS_STORAGE_CODE").unwrap_or_default(),
+            code_fallback: env("_APP_CONNECTIONS_STORAGE_CODE_FALLBACK").unwrap_or_default(),
         }
+    }
+
+    /// These settings with `connection` alone, whatever `_APP_STORAGE_DEVICE` says.
+    pub fn connected(&self, connection: &str) -> Self {
+        Settings { device: String::new(), connection: connection.to_owned(), ..self.clone() }
+    }
+
+    /// The settings `getDevice()` uses for the functions, sites and builds folders.
+    ///
+    /// The devices they make only write: the fallback is where PHP also looks code up, so it is
+    /// checked as `getDevice()` checks it, but not opened. [`Self::code_device`] opens it.
+    pub fn code(&self) -> Result<Self, String> {
+        let code = if self.code.is_empty() { self.clone() } else { self.connected(&self.code) };
+        let is_local = |settings: &Self| settings.resolve().0 == DeviceType::Local;
+        if !self.code_fallback.is_empty() && (is_local(&code) || is_local(&self.connected(&self.code_fallback))) {
+            return Err("_APP_CONNECTIONS_STORAGE_CODE_FALLBACK cannot be used with local storage".to_owned());
+        }
+        Ok(code)
+    }
+
+    /// `getDevice($root)` for a root under one of the code folders, which also looks files up on
+    /// the fallback.
+    pub fn code_device(&self, root: &str, client: Arc<dyn Client>) -> utopia_storage::Result<Arc<dyn Device>> {
+        let device = self.code().map_err(utopia_storage::Error::Storage)?.device(root, client.clone())?;
+        if self.code_fallback.is_empty() {
+            return Ok(device);
+        }
+        let fallback = self.connected(&self.code_fallback).device(root, client)?;
+        Ok(Arc::new(Fallback::new(device, fallback)?))
+    }
+
+    /// The `s3://bucket/key` URL of a path of [`device`](Self::device)
+    /// (`Deployments::objectUrl()`). A path on an endpoint already starts with the bucket.
+    pub fn object_url(&self, path: &str) -> String {
+        let (kind, credentials) = self.resolve();
+        let bucket = match kind {
+            DeviceType::Local => "",
+            DeviceType::S3 | DeviceType::AwsS3 if !self.s3_endpoint.is_empty() => "",
+            _ => credentials.bucket.trim_matches('/'),
+        };
+        let path = path.trim_start_matches('/');
+        if bucket.is_empty() { format!("s3://{path}") } else { format!("s3://{bucket}/{path}") }
     }
 
     /// The device type and credentials `getDevice()` picks: an explicit
@@ -177,6 +227,28 @@ pub fn files(project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
     settings.device(&format!("{base}/app-{project_id}"), client.clone())
 }
 
+/// A folder of function and site code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    /// `APP_STORAGE_SITES`: the sources of sites' deployments.
+    Sites,
+    /// `APP_STORAGE_BUILDS`: the output of every build, and the build caches.
+    Builds,
+}
+
+/// `deviceForSites` or `deviceForBuilds` of project `project_id`. `_APP_RUST_STORAGE_CODE` moves the
+/// folders out of `/storage`.
+pub fn code(folder: Code, project_id: &str) -> utopia_storage::Result<Arc<dyn Device>> {
+    let (settings, client) = shared();
+    let base = env("_APP_RUST_STORAGE_CODE").filter(|root| !root.is_empty());
+    let base = base.as_deref().unwrap_or("/storage");
+    let folder = match folder {
+        Code::Sites => "sites",
+        Code::Builds => "builds",
+    };
+    settings.code_device(&format!("{base}/{folder}/app-{project_id}"), client.clone())
+}
+
 /// `APP_STORAGE_CACHE`: the response cache's root, on its device as on the filesystem.
 pub const CACHE: &str = "/storage/cache";
 
@@ -200,8 +272,7 @@ pub fn cache(project_id: &str) -> Option<utopia_storage::Result<Arc<dyn Device>>
         return None;
     }
     let (settings, _) = shared();
-    let settings = Settings { device: String::new(), connection: connection.clone(), ..settings.clone() };
-    Some(settings.device(&format!("{CACHE}/app-{project_id}"), cache_client().clone()))
+    Some(settings.connected(connection).device(&format!("{CACHE}/app-{project_id}"), cache_client().clone()))
 }
 
 #[cfg(test)]
@@ -282,5 +353,39 @@ mod tests {
         let settings = Settings { device: "s3".into(), s3: credentials("s3"), ..Settings::default() };
         let device = settings.device("/storage/uploads/app-p1", client()).unwrap();
         assert_eq!((device.kind(), device.root()), (DeviceType::AwsS3, "/storage/uploads/app-p1"));
+    }
+
+    const FILES: &str = "dospaces://key:secret@host/files?region=fra1";
+    const CODE: &str = "s3://key:secret@host/code?region=eu-central-1";
+
+    fn code_url(settings: &Settings) -> Result<String, String> {
+        let code = settings.code()?;
+        let device = code.device("/storage/builds/app-p", client()).map_err(|error| error.to_string())?;
+        Ok(code.object_url(&device.path("d/code.erofs")))
+    }
+
+    #[test]
+    fn code_is_kept_in_the_bucket_of_its_own_connection() {
+        let url = |bucket: &str| Ok(format!("s3://{bucket}/storage/builds/app-p/d/code.erofs"));
+        let files = Settings { connection: FILES.into(), ..Settings::default() };
+        assert_eq!(code_url(&files), url("files"));
+        let own = Settings { code: CODE.into(), ..files.clone() };
+        assert_eq!(code_url(&own), url("code"));
+
+        let s3 = Settings { device: "s3".into(), s3: credentials("s3"), ..files };
+        assert_eq!(code_url(&s3), url("s3-bucket"));
+        // The connection of code wins over a complete S3 configuration, and keeps its endpoint
+        let own = Settings { code: CODE.into(), s3_endpoint: "http://minio:9000".into(), ..s3 };
+        assert_eq!(code_url(&own), url("code"));
+    }
+
+    #[test]
+    fn a_fallback_for_code_needs_two_remote_devices() {
+        let moving = Settings { code: CODE.into(), code_fallback: FILES.into(), ..Settings::default() };
+        assert_eq!(code_url(&moving).unwrap(), "s3://code/storage/builds/app-p/d/code.erofs");
+        let device = moving.code_device("/storage/builds/app-p", client()).unwrap();
+        assert!(device.as_any().is::<Fallback>());
+        assert!(Settings { code_fallback: "local://localhost".into(), ..moving.clone() }.code().is_err());
+        assert!(Settings { code: String::new(), ..moving }.code().is_err());
     }
 }

@@ -29,8 +29,14 @@ const READS: [&str; 12] = [
     "/v1/sites/specifications",
 ];
 
-const WRITES: [(&str, &str); 4] =
-    [("POST", "/v1/sites"), ("PUT", "/v1/sites/st1"), ("DELETE", "/v1/sites/st1"), ("DELETE", "/v1/sites/st1/logs/l1")];
+const WRITES: [(&str, &str); 6] = [
+    ("POST", "/v1/sites"),
+    ("PUT", "/v1/sites/st1"),
+    ("DELETE", "/v1/sites/st1"),
+    ("DELETE", "/v1/sites/st1/logs/l1"),
+    ("DELETE", "/v1/sites/st1/deployments/d1"),
+    ("PATCH", "/v1/sites/st1/deployments/d1/status"),
+];
 
 #[utopia_async::test]
 async fn shadow_sites_reads_write_nothing() {

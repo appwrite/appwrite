@@ -10,6 +10,8 @@
 #[cfg(feature = "api")]
 pub mod activation;
 #[cfg(feature = "api")]
+pub mod artifacts;
+#[cfg(feature = "api")]
 pub mod configuration;
 #[cfg(feature = "api")]
 pub mod deployments;

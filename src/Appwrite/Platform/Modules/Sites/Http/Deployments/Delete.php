@@ -173,7 +173,7 @@ class Delete extends Action
                 'deploymentInternalId' => '',
                 'deploymentScreenshotDark' => '',
                 'deploymentScreenshotLight' => '',
-                'deploymentCreatedAt' => '',
+                'deploymentCreatedAt' => null,
             ])));
         }
 
