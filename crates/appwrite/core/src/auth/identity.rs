@@ -9,11 +9,13 @@
 
 use serde_json::Value;
 use utopia_database::Database;
+use utopia_database::datetime::Timestamp;
 use utopia_http::Request;
 
 use crate::Result;
 use crate::auth::{self, jwt};
 use crate::database::documents::{self, Session, User};
+use crate::database::project::{self, Key};
 use crate::error::{Error, ErrorType};
 
 /// The `id` and `secret` of a session store (`Utopia\Auth\Store::decode()`),
@@ -109,4 +111,21 @@ pub async fn token_user(keys: &[String], token: &str, project: &str, users: &Dat
         return Ok(None);
     };
     Ok(Some(Token { user, session, expire: claims.get("exp").and_then(Value::as_i64) }))
+}
+
+/// The console user `user_id` and its keys, when `key` is one of them (PHP: "Account based on
+/// account API key"). An expired key fails.
+pub async fn key_user(platform: &Database, user_id: &str, key: &str) -> Result<Option<(User, Vec<Key>)>> {
+    let authorization = platform.authorization();
+    let Some(user) = authorization.skip(documents::load_user(platform, user_id)).await? else {
+        return Ok(None);
+    };
+    let keys = project::owned_keys(platform, "users", &user.sequence.to_string()).await?;
+    let Some(stored) = keys.iter().find(|k| auth::hash_equals(&k.secret, key)) else {
+        return Ok(None);
+    };
+    if stored.expire.is_some_and(|e| e < Timestamp::now()) {
+        return Err(Error::new(ErrorType::AccountKeyExpired));
+    }
+    Ok(Some((user, keys)))
 }

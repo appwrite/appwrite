@@ -4,14 +4,12 @@
 //! account API key's user.
 
 use serde_json::Value;
-use utopia_database::datetime::Timestamp;
 
 use crate::Result;
 use crate::auth;
 use crate::auth::identity;
 pub(in crate::platform) use crate::auth::identity::{session_in, session_store};
-use crate::database::project;
-use crate::database::{Project, documents};
+use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::Credential;
 use crate::platform::context::{Context, Mode, Store};
@@ -121,17 +119,9 @@ async fn account_key_user(context: &mut Context) -> Result<()> {
         return Err(Error::new(ErrorType::UserApiKeyAndSessionSet));
     }
     let platform = context.platform_db()?;
-    let authorization = platform.authorization();
-    let Some(user) = authorization.skip(documents::load_user(&platform, &user_id)).await? else {
+    let Some((user, keys)) = identity::key_user(&platform, &user_id, &key).await? else {
         return Ok(());
     };
-    let keys = project::owned_keys(&platform, "users", &user.sequence.to_string()).await?;
-    let Some(stored) = keys.iter().find(|k| auth::hash_equals(&k.secret, &key)) else {
-        return Ok(());
-    };
-    if stored.expire.is_some_and(|e| e < Timestamp::now()) {
-        return Err(Error::new(ErrorType::AccountKeyExpired));
-    }
     context.user = Some(user);
     context.account_keys = keys;
     Ok(())
