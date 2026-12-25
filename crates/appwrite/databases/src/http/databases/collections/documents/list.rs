@@ -343,7 +343,7 @@ pub(crate) async fn list(
     } else if ttl > 0 && transaction_id.is_none() {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
-        let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
+        let field = |kind: &str| list_cache::field(api, &parents.collection, &roles, &queries, kind);
         // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
         let saves = !context.is_shadow();
 

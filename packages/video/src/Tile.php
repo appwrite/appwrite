@@ -19,6 +19,9 @@ use Utopia\Video\Exception\Input;
  */
 final class Tile
 {
+    /** The most thumbnails one timeline holds, however long the source is. */
+    public const int LIMIT = 5000;
+
     private ?float $interval = null;
 
     private int $width = 160;
@@ -112,20 +115,21 @@ final class Tile
 
     /**
      * Interval to use for a source of the given length.
+     *
+     * Widened, to the millisecond, for a source that would otherwise need more
+     * than LIMIT thumbnails.
      */
     public function every(float $duration): float
     {
-        if ($this->interval !== null) {
-            return $this->interval;
-        }
-
-        return match (true) {
+        $interval = $this->interval ?? match (true) {
             $duration < 120 => 2.0,
             $duration < 600 => 5.0,
             $duration < 1800 => 10.0,
             $duration < 3600 => 20.0,
             default => 30.0,
         };
+
+        return \max($interval, \ceil($duration / self::LIMIT * 1000) / 1000);
     }
 
     public function size(): int

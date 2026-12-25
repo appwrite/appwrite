@@ -26,6 +26,7 @@ use async_nats::jetstream::context::{
     ConsumerInfoErrorKind, GetStreamError, GetStreamErrorKind, PublishError, PublishErrorKind, RequestError,
     RequestErrorKind,
 };
+use async_nats::jetstream::stream::RawMessageErrorKind;
 use async_nats::jetstream::{Context, ErrorCode};
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
 use serde_json::Value;
@@ -190,6 +191,24 @@ impl Publisher {
         enqueued
     }
 
+    /// `getQueueAge()`: how long the oldest message no worker has taken yet has waited, in seconds.
+    ///
+    /// 0 for a queue with none waiting or not created yet, and for a message whose envelope cannot be
+    /// read.
+    pub async fn age(&self, queue: &str) -> Result<u64> {
+        let oldest = match &self.broker {
+            Broker::Nats(broker) => broker.oldest(queue).await?,
+            Broker::Redis(redis) => {
+                redis::cmd("LINDEX")
+                    .arg(format!("{NAMESPACE}.queue.{queue}"))
+                    .arg(-1)
+                    .query_async::<Option<Vec<u8>>>(&mut redis.clone())
+                    .await?
+            }
+        };
+        Ok(oldest.map_or(0, |data| waited(&data, now())))
+    }
+
     /// Publishes the stream stored as duplicates of an id it already held (`duplicates()`): a
     /// retry that collapsed rather than delivering twice.
     pub fn duplicates(&self) -> u64 {
@@ -308,6 +327,38 @@ impl Nats {
         }
     }
 
+    /// The message after the last one the workers' consumer delivered. `None` when none is waiting, and
+    /// for what JetStream answers "not found" for: a stream or a consumer nothing has created, or a
+    /// message that has been delivered and removed since.
+    async fn oldest(&self, queue: &str) -> Result<Option<Vec<u8>>> {
+        let missing = |error: &async_nats::jetstream::Error| error.code() == 404;
+        let stream = match self.js.get_stream(work_stream(queue)).await {
+            Ok(stream) => stream,
+            Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if missing(&e)) => return Ok(None),
+            Err(error) => return Err(nats(error)),
+        };
+        let consumer = match stream.consumer_info(CONSUMER).await {
+            Ok(consumer) => consumer,
+            Err(error) if matches!(error.kind(), ConsumerInfoErrorKind::JetStream(e) if missing(&e)) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(nats(error)),
+        };
+        if consumer.num_pending == 0 {
+            return Ok(None);
+        }
+        match stream.get_raw_message(consumer.delivered.stream_sequence + 1).await {
+            Ok(message) => Ok(Some(message.payload.to_vec())),
+            Err(error)
+                if matches!(error.kind(), RawMessageErrorKind::NoMessageFound)
+                    || matches!(error.kind(), RawMessageErrorKind::JetStream(e) if missing(&e)) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(nats(error)),
+        }
+    }
+
     /// `guardOnce()`: refuses to publish into a stream another queue owns, at the cost of one
     /// read per queue per process. Only a stream confirmed to be this queue's own is remembered,
     /// under the queue's identity, so a second queue whose name maps to the same stream is still
@@ -404,6 +455,12 @@ struct Envelope<'a> {
     payload: &'a Value,
 }
 
+/// Seconds from an envelope's `timestamp` to `now`, 0 when it has none that can be read.
+fn waited(envelope: &[u8], now: i64) -> u64 {
+    let envelope: Value = serde_json::from_slice(envelope).unwrap_or_default();
+    envelope["timestamp"].as_i64().map_or(0, |timestamp| u64::try_from(now.saturating_sub(timestamp)).unwrap_or(0))
+}
+
 /// `time()`.
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
@@ -438,6 +495,16 @@ mod tests {
             panic!("a scalar payload was accepted")
         };
         assert_eq!(message, "A payload must be an array, 1 given");
+    }
+
+    #[test]
+    fn a_message_has_waited_since_its_envelope_was_written() {
+        let envelope = encode("q", &serde_json::json!({}), 1_700_000_000, "x").unwrap();
+        assert_eq!(waited(&envelope, 1_700_000_061), 61);
+        // A clock behind the publisher's, and bytes that name no moment.
+        assert_eq!(waited(&envelope, 1_699_999_999), 0);
+        assert_eq!(waited(b"\x82\xa3pid", 1_700_000_061), 0);
+        assert_eq!(waited(b"{}", 1_700_000_061), 0);
     }
 
     const STORED: &str = r#"{"stream":"Q_Q","seq":1}"#;
