@@ -62,7 +62,7 @@ impl Action {
 /// name and accept the other spelling, as TransactionState::attributeOf does.
 fn change(api: Api, data: &Array, increase: bool) -> Option<Action> {
     let (primary, fallback) = match api {
-        Api::Collections => ("attribute", "column"),
+        Api::Collections | Api::Documents | Api::Vectors => ("attribute", "column"),
         Api::Tables => ("column", "attribute"),
     };
     let get = |key: &str| data.get_str(key).filter(|v| !matches!(v, Value::Null));
@@ -700,7 +700,7 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
         };
         let Some(document) = document else { continue };
         let (collection, resource) = match api {
-            Api::Collections => ("collections", "documents"),
+            Api::Collections | Api::Documents | Api::Vectors => ("collections", "documents"),
             Api::Tables => ("tables", "rows"),
         };
         let (group, id) = (api.group_param(), api.resource_param());

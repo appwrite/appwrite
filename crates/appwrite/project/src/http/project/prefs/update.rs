@@ -28,9 +28,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         Value::Array(fields) | Value::Object(fields) => fields,
         _ => return Err(Error::new(ErrorType::DocumentInvalidStructure)),
     };
-    let prefs = Document::new(fields)
-        .map_err(|error| Error::with_message(ErrorType::DocumentInvalidStructure, error.message().to_owned()))?;
-    let prefs = Value::Array(prefs.array_copy());
+    let prefs = Value::Array(Document::new(fields)?.array_copy());
     let answer = Some(prefs.to_json());
 
     let mut updates = Document::default();

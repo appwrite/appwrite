@@ -259,6 +259,8 @@ error_types! {
     ResourceAlreadyExists => ("resource_already_exists", 409, "Resource with the requested ID already exists. Please choose a different ID and try again."),
     WebhookNotFound => ("webhook_not_found", 404, "Webhook with the requested ID could not be found."),
     PlatformNotFound => ("platform_not_found", 404, "Platform with the requested ID could not be found."),
+    PlatformAlreadyExists => ("platform_already_exists", 409, "This platform ID is already in use. Platform IDs must be unique across projects on the same Appwrite instance. Try a different ID."),
+    PlatformMethodUnsupported => ("platform_method_unsupported", 400, "The requested platform has invalid type. Please use corresponding update method for the platform type."),
     VideoProfileNotFound => ("video_profile_not_found", 404, "Video profile with the requested ID could not be found."),
     VideoProfileAlreadyExists => ("video_profile_already_exists", 409, "A video profile with the same ID, or the same width, height, bitrates, and codec, already exists."),
     VideoCodecDisabled => ("video_codec_disabled", 400, "The requested video codec is not enabled on this instance."),

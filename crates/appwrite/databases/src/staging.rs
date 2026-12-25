@@ -65,12 +65,13 @@ fn limit_exceeded(existing: i64, adding: usize, max: i64) -> Error {
 /// most operations it may hold. `settled` answers one that is not pending.
 pub(crate) fn check(
     context: &impl api::Caller,
+    api: Api,
     transaction: &Document,
     id: &str,
     adding: usize,
     settled: impl FnOnce() -> Error,
 ) -> Result<i64> {
-    if transaction.is_empty() || transaction::mismatch(transaction) {
+    if transaction.is_empty() || transaction::mismatch(api, transaction) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     if !pending(transaction) {
@@ -83,8 +84,8 @@ pub(crate) fn check(
 }
 
 /// [`check`] for one bulk operation, whose actions answer a transaction they can't use as a bad request.
-pub(crate) fn check_bulk(context: &impl api::Caller, transaction: &Document, id: &str) -> Result<i64> {
-    if !transaction.is_empty() && transaction::mismatch(transaction) {
+pub(crate) fn check_bulk(context: &impl api::Caller, api: Api, transaction: &Document, id: &str) -> Result<i64> {
+    if !transaction.is_empty() && transaction::mismatch(api, transaction) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     if transaction.is_empty() || !pending(transaction) {

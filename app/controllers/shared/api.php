@@ -337,23 +337,9 @@ Http::init()
             // Base scopes for admin users to allow listing teams and projects.
             // Useful for those who have project-specific roles but don't have team-wide role.
             $scopes = ['teams.read', 'projects.read'];
-            foreach ($adminRoles as $adminRole) {
-                $isTeamWideRole = ! str_starts_with($adminRole, 'project-');
-                // Role names carry no '-', so everything before the last '-' must be exactly
-                // 'project-{projectId}': a prefix match would leak a grant on project 'app2' to project 'app'.
-                $isProjectSpecificRole = $projectId !== 'console'
-                    && ! $isTeamWideRole
-                    && \substr($adminRole, 0, (int) \strrpos($adminRole, '-')) === 'project-' . $projectId;
-
-                if ($isTeamWideRole || $isProjectSpecificRole) {
-                    $role = match (str_starts_with($adminRole, 'project-')) {
-                        true => substr($adminRole, strrpos($adminRole, '-') + 1),
-                        false => $adminRole,
-                    };
-                    $roleScopes = $roles[$role]['scopes'] ?? [];
-                    $scopes = \array_merge($scopes, $roleScopes);
-                    $authorization->addRole($role);
-                }
+            foreach (User::getOrganizationRoles($adminRoles, $projectId, $roles) as $role) {
+                $scopes = \array_merge($scopes, $roles[$role]['scopes']);
+                $authorization->addRole($role);
             }
 
             /**

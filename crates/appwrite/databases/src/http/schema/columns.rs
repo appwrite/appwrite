@@ -85,7 +85,7 @@ pub(in crate::http) async fn add(
 ) -> Result<Response> {
     let Column { key, kind, size, required, default, array, format, filters, description } = new;
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let is_spatial = ["point", "linestring", "polygon"].contains(&kind);
     if is_spatial && !data.adapter().has_feature(Feature::Spatial) {
@@ -277,7 +277,7 @@ pub(in crate::http) async fn change(
 ) -> Result<Response> {
     let Change { kind, format, elements, mut size, required, default, min, max, new_key, description } = change;
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
     let column = find(&db, api, owner, key).await?;
@@ -407,7 +407,7 @@ pub(in crate::http) async fn delete(
     key: &str,
 ) -> Result<Response> {
     let db = context.db()?;
-    let parent = database(&db, database_id, true).await?;
+    let parent = database(&db, api, database_id, true).await?;
     let data = context.databases_db(&parent).await?.ok_or_else(|| context.refuse(Unported::DedicatedDatabase))?;
     let doc = collection(&db, api, &parent, group).await?;
     let owner = Owner { database: &parent, collection: &doc };
@@ -444,7 +444,7 @@ pub(in crate::http) async fn delete(
         database: owner.database,
         // The other API's fields, as PHP sends them; the worker takes either.
         fields: match api {
-            Api::Collections => Fields::Table,
+            Api::Collections | Api::Documents | Api::Vectors => Fields::Table,
             Api::Tables => Fields::Collection,
         },
         collection: Some(owner.collection),

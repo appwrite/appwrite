@@ -4323,6 +4323,110 @@ trait ProjectBase
         $this->deletePlatform($platformId);
     }
 
+    public function testWebPlatformBlankHostname(): void
+    {
+        $response = $this->createWebPlatform(Id::unique(), 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+
+        $platform = $this->createWebPlatform(Id::unique(), 'Blank hostname', 'blank.example.com');
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $platformId = $platform['body']['$id'];
+
+        $response = $this->updateWebPlatform($platformId, 'Blank hostname', ' ');
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_bad_request', $response['body']['type']);
+        $this->assertSame('blank.example.com', $this->getPlatform($platformId)['body']['hostname']);
+
+        $this->deletePlatform($platformId);
+    }
+
+    public function testPlatformRoutes(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            'web' => ['hostname' => 'routes.example.com'],
+            'apple' => ['bundleIdentifier' => 'com.example.routes'],
+            'android' => ['applicationId' => 'com.example.routes'],
+            'windows' => ['packageIdentifierName' => 'com.example.routes'],
+            'linux' => ['packageName' => 'com.example.routes'],
+        ] as $type => $identifier) {
+            $created = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, [
+                'platformId' => Id::unique(),
+                'name' => 'Routes',
+            ] + $identifier);
+            $this->assertSame(201, $created['headers']['status-code'], $type);
+            $platformId = $created['body']['$id'];
+
+            $updated = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, [
+                'name' => 'Routes updated',
+            ] + $identifier);
+            $this->assertSame(200, $updated['headers']['status-code'], $type);
+            $this->assertSame('Routes updated', $updated['body']['name'], $type);
+
+            $deleted = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(204, $deleted['headers']['status-code'], $type);
+
+            $unnamed = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, ['platformId' => Id::unique()] + $identifier);
+            $this->assertSame(400, $unnamed['headers']['status-code'], $type);
+            $this->assertSame('general_argument_invalid', $unnamed['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, ['name' => 'Routes'] + $identifier);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+        }
+
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'] . '/platforms';
+
+        $created = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $platformId = $created['body']['$id'];
+
+        $updated = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path updated',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('Old path updated', $this->getPlatform($platformId)['body']['name']);
+
+        $deleted = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $this->assertSame(404, $this->getPlatform($platformId)['headers']['status-code']);
+
+        $unnamed = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(400, $unnamed['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $unnamed['body']['type']);
+
+        $missing = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+
+        $missing = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
@@ -6636,6 +6740,25 @@ trait ProjectBase
         $response = $this->updatePrefs('bad-string');
 
         $this->assertSame(400, $response['headers']['status-code']);
+    }
+
+    public function testUpdatePrefsInvalidKeepsPrevious(): void
+    {
+        $response = $this->updatePrefs(['theme' => 'dark']);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        foreach (['$id' => 5, '$permissions' => 'invalid'] as $key => $value) {
+            $response = $this->updatePrefs(['theme' => 'light', $key => $value]);
+
+            $this->assertSame(400, $response['headers']['status-code']);
+            $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+            $response = $this->getPrefs();
+
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(['theme' => 'dark'], $response['body']);
+        }
     }
 
     public function testUpdatePrefsMissing(): void

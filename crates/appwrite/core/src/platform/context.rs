@@ -313,10 +313,14 @@ impl Context {
             Some(db) => db,
             None => {
                 let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
-                let Some(db) = self.state.databases.tenant(&dsn, &self.project, self.authorization.clone())? else {
-                    return Ok(None);
-                };
-                db
+                let databases = &self.state.databases;
+                match databases.tenant(&dsn, &self.project, self.authorization.clone())? {
+                    Some(db) => db,
+                    None => match databases.product(&dsn, &self.project, self.authorization.clone()).await? {
+                        Some(db) => db,
+                        None => return Ok(None),
+                    },
+                }
             }
         };
         Databases::scope(&db, &self.scope());
