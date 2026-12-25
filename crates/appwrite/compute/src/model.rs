@@ -438,6 +438,16 @@ pub fn select(selected: &[String], items: &mut [Plain]) {
     }
 }
 
+/// `$response->output($document, $model)` for an event: the model before any format filter.
+pub fn payload(
+    render: Render,
+    model: &Model,
+    document: &Document,
+    attributes: &[ModelAttribute],
+) -> Result<serde_json::Value> {
+    Ok(Plain::Array(output(model, document, render.sensitive, attributes)?).to_json())
+}
+
 /// `$response->dynamic($document, $model)`: the model, through the client's format filters.
 pub fn one(context: &Context, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Response> {
     render_one(context.render(), model, document, attributes)
