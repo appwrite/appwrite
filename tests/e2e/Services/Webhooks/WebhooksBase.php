@@ -6,6 +6,7 @@ use Appwrite\Event\Event;
 use Appwrite\Tests\Async;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
@@ -14,6 +15,7 @@ use Utopia\Database\Validator\Datetime as DatetimeValidator;
 trait WebhooksBase
 {
     use Async;
+    use WithoutHandover;
 
     /**
      * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256

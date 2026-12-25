@@ -7,6 +7,7 @@ use CURLFile;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Document;
@@ -17,6 +18,7 @@ use Utopia\Database\Validator\Datetime as DatetimeValidator;
 trait ProjectBase
 {
     use Async;
+    use WithoutHandover;
 
     /**
      * methodId => response field name exposed by the Project model.
