@@ -403,6 +403,7 @@ services:
       - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
+      - _APP_MAINTENANCE_RETENTION_EXECUTION
       - _APP_VCS_GITHUB_WEBHOOK_SECRET
       - _APP_LIMIT_DATABASE_BATCH
       # PHP serves unmatched paths and requests declined before commit. Without this endpoint

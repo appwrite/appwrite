@@ -770,6 +770,8 @@ services:
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
         || PathPrefix(`/v1/s3`)
+        || PathPrefix(`/v1/webhooks`)
+        || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
         || (Method(`GET`) && (
         PathPrefix(`/v1/reports`)
         || PathPrefix(`/v1/alerts`)

@@ -43,6 +43,7 @@ pub mod protocols;
 pub mod services;
 pub mod sessions;
 pub mod smtp;
+mod switch;
 pub mod templates;
 pub mod variables;
 pub mod videos;

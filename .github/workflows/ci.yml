@@ -59,6 +59,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           sparse-checkout: .github
@@ -102,6 +103,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
@@ -119,6 +121,7 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -199,6 +202,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -287,6 +291,7 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -304,6 +309,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -340,6 +346,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -413,6 +420,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -510,6 +518,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -572,6 +581,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -656,6 +666,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -801,6 +812,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -834,6 +846,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           submodules: recursive
@@ -1057,6 +1070,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1080,6 +1094,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1139,6 +1154,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1202,6 +1218,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1246,6 +1263,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1350,6 +1368,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -1593,6 +1612,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -1676,6 +1696,7 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
+            /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \
             /v1/alerts /v1/alerts/unknown /v1/monitors /v1/monitors/unknown \
@@ -1951,6 +1972,16 @@ jobs:
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
             --filter 'testListReview|testGetReview' --fail-on-skipped --fail-on-empty-test-suite
 
+      - name: Run webhook reads and deletes on Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Webhooks \
+            --filter 'testGetWebhook|testListWebhooks|testDeleteWebhook|testWebhookOldPaths|testWebhookSignIns|testWebhookSecretNotExposed|testWebhookAuthPasswordNotExposed|testReadOnlyKey' --fail-on-skipped --fail-on-empty-test-suite
+
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 10
@@ -2004,6 +2035,19 @@ jobs:
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Sites/SitesCustomClientTest.php \
             --filter '/::test(GetRuntimes|ListRuntimesWithQueries|ListRuntimes|ListRuntimesAndSpecificationsTotal|ListFunctionFrameworks|ListFunctionFrameworksWithQueries|GetFrameworks|ListFrameworksWithQueries|ListFrameworksAndSpecificationsTotal|ListTemplates|ListTemplatesWithOldParams|GetTemplate)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+
+      - name: Run Functions writes through Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          timeout 180 bash -c 'until docker logs exc1 2>&1 | grep -q "Executor is ready."; do sleep 1; done'
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
+            /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
+            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2188,9 +2232,11 @@ jobs:
           # Bulk document and row creates share the single-create paths and still go to PHP.
           # The initials fallback test requests a glyph absent from the bundled Latin font.
           # PHP records a project's first ping. The ping test checks that Rust declines it.
+          # Scheduled executions are created by PHP. The scheduled cancel tests create one each.
           EXPECTED: |-
             /v1/avatars/initials avatar-unsupported-glyph
             /v1/ping first-ping
+            /v1/functions/:functionId/executions executionForm
             /v1/databases/:databaseId/collections/:collectionId/documents bulk
             /v1/tablesdb/:databaseId/tables/:tableId/rows bulk
             /v1/databases/transactions/:transactionId/operations bulk
@@ -2209,6 +2255,9 @@ jobs:
             /v1/vectorsdb/transactions/:transactionId transaction
             /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/project projectFormat
+            /v1/project/protocols/:protocolId projectFormat
+            /v1/project/services/:serviceId projectFormat
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
@@ -2255,6 +2304,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2403,6 +2453,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2478,6 +2529,7 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2560,6 +2612,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
 
@@ -2765,6 +2818,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -2959,6 +3013,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 1

@@ -898,6 +898,44 @@ test.describe('admin explorer (mocked API)', () => {
       .toBe(true)
   })
 
+  test('charts the threats that came in, whatever their status', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reported = [hoursAgo(0), hoursAgo(5), hoursAgo(24 * 3), hoursAgo(24 * 3), hoursAgo(24 * 20)]
+    const isCount = (query: string) => query.includes('{"method":"greaterThanEqual","attribute":"$createdAt"')
+    await page.route(
+      (url) => url.pathname.endsWith('/admin/threats') && isCount(decodeURIComponent(url.search)),
+      async (route) => {
+        if (route.request().method() === 'OPTIONS') return route.fallback()
+        const url = new URL(route.request().url())
+        calls.push({ method: 'GET', path: '/admin/threats', query: decodeURIComponent(url.search), body: {}, project: '', impersonate: '' })
+        await route.fulfill({
+          status: 200,
+          headers: { ...corsHeaders(route), 'content-type': 'application/json' },
+          body: JSON.stringify({
+            total: 0,
+            threats: reported.map(($createdAt, index) => ({ ...threat(`counted${index}`, 'site'), $createdAt })),
+          }),
+        })
+      },
+    )
+
+    await page.goto('/admin/threats?detection=scan', { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('heading', { name: 'Threats per day' })).toBeVisible()
+    await expect(page.getByText('5 in 30 days')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Threats per hour' })).toBeVisible()
+    await expect(page.getByText('2 in 24 hours')).toBeVisible()
+
+    // The list shows open threats; the charts count them all, and follow the
+    // other filters.
+    const list = calls.find((c) => c.path === '/admin/threats' && !isCount(c.query))
+    expect(list?.query).toContain('{"method":"equal","attribute":"status","values":["open"]}')
+    const counts = calls.find((c) => c.path === '/admin/threats' && isCount(c.query))
+    expect(counts?.query).toContain('{"method":"equal","attribute":"type","values":["scan"]}')
+    expect(counts?.query).not.toContain('"status"')
+  })
+
   test('picks threats with the Console bulk bar', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
