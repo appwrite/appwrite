@@ -51,6 +51,8 @@ interface RewindCardActionsProps {
   isPhone: boolean
   isSideways: boolean
   isCalm: boolean
+  /** Part of the card is still loading, so it cannot be kept yet. */
+  isLoading: boolean
   card: StageRect
 }
 
@@ -93,6 +95,7 @@ export function RewindCardActions({
   isPhone,
   isSideways,
   isCalm,
+  isLoading,
   card,
 }: RewindCardActionsProps) {
   const t = useT()
@@ -382,13 +385,14 @@ export function RewindCardActions({
           renderCard={renderSharedCard}
           onShareImage={canShare ? () => void share() : null}
           onTrack={onTrack}
+          isLoading={isLoading}
           className="col-span-6 h-11 gap-2 bg-[#fd366e] text-white hover:bg-[#fd366e]/90 md:h-9"
         />
         <Button
           type="button"
           variant="outline"
           className="col-span-2 h-11 gap-2 md:h-9"
-          disabled={isBusy}
+          disabled={isBusy || isLoading}
           onClick={() => void download()}
         >
           <Download className="size-4" aria-hidden />
@@ -398,7 +402,7 @@ export function RewindCardActions({
           type="button"
           variant="outline"
           className="col-span-2 h-11 gap-2 md:h-9"
-          disabled={isBusy}
+          disabled={isBusy || isLoading}
           onClick={() => void copy()}
         >
           <Copy className="size-4" aria-hidden />

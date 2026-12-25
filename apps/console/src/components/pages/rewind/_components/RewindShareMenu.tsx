@@ -25,6 +25,8 @@ interface RewindShareMenuProps {
   /** Hands the image itself to other apps, on devices that can. */
   onShareImage: (() => void) | null
   onTrack: RewindTrack
+  /** Part of the card is still loading. */
+  isLoading: boolean
   className?: string
 }
 
@@ -35,6 +37,7 @@ export function RewindShareMenu({
   renderCard,
   onShareImage,
   onTrack,
+  isLoading,
   className,
 }: RewindShareMenuProps) {
   const t = useT()
@@ -130,8 +133,12 @@ export function RewindShareMenu({
   return (
     <Popover open={isOpen} onOpenChange={toggle}>
       <PopoverTrigger asChild>
-        <Button type="button" className={className}>
-          <Share2 className="size-4" aria-hidden />
+        <Button type="button" className={className} disabled={isLoading}>
+          {isLoading ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            <Share2 className="size-4" aria-hidden />
+          )}
           {t('Share')}
         </Button>
       </PopoverTrigger>

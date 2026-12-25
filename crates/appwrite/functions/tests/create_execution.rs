@@ -573,6 +573,16 @@ async fn subscribers_get_only_the_rendered_execution() {
         );
         assert!(!event.to_string().contains("private"));
     }
+    // The event names the session's user, also when the request sends a key too.
+    let key = key(&["executions.write"]);
+    for callers in [&[ADA][..], &[ADA, ("x-appwrite-key", &key)]] {
+        let reply = dry(&api, "fn1", callers, json!({"async":true})).await;
+        let queues = reply["effects"]["queues"].as_array().unwrap();
+        for queue in ["v1-functions", "v1-webhooks"] {
+            let event = queues.iter().skip(2).find(|q| q["queue"] == queue).expect(queue);
+            assert_eq!(event["payload"]["user"]["$id"], "u1", "{queue}");
+        }
+    }
     remove_databases("subscribers");
 }
 
