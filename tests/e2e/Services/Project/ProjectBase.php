@@ -4370,6 +4370,18 @@ trait ProjectBase
 
             $deleted = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
             $this->assertSame(204, $deleted['headers']['status-code'], $type);
+
+            $unnamed = $client->call(Client::METHOD_POST, '/project/platforms/' . $type, $headers, ['platformId' => Id::unique()] + $identifier);
+            $this->assertSame(400, $unnamed['headers']['status-code'], $type);
+            $this->assertSame('general_argument_invalid', $unnamed['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_PUT, '/project/platforms/' . $type . '/' . $platformId, $headers, ['name' => 'Routes'] + $identifier);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
+
+            $missing = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
+            $this->assertSame(404, $missing['headers']['status-code'], $type);
+            $this->assertSame('platform_not_found', $missing['body']['type'], $type);
         }
 
         // The path names the project, the console names itself.
@@ -4394,6 +4406,24 @@ trait ProjectBase
         $deleted = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
         $this->assertSame(204, $deleted['headers']['status-code']);
         $this->assertSame(404, $this->getPlatform($platformId)['headers']['status-code']);
+
+        $unnamed = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(400, $unnamed['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $unnamed['body']['type']);
+
+        $missing = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
+
+        $missing = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(404, $missing['headers']['status-code']);
+        $this->assertSame('platform_not_found', $missing['body']['type']);
     }
 
     public function testSettingsRoutes(): void
