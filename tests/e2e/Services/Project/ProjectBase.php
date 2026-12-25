@@ -3606,9 +3606,26 @@ trait ProjectBase
         $get = $this->getPlatform($platformId);
         $this->assertSame([$release, $debug], $get['body']['fingerprints']);
 
+        // A map replaces the list too, null keeps it
+        $updated = $this->updateAndroidPlatform($platformId, 'Android', 'com.example.android', fingerprints: ['key' => $debug]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame([$debug], $updated['body']['fingerprints']);
+        $updated = $this->client->call(Client::METHOD_PUT, '/project/platforms/android/' . $platformId, $this->buildHeaders(), [
+            'name' => 'Android',
+            'applicationId' => 'com.example.android',
+            'fingerprints' => null,
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame([$debug], $updated['body']['fingerprints']);
+
         $updated = $this->updateAndroidPlatform($platformId, 'Android', 'com.example.android', fingerprints: []);
         $this->assertSame(200, $updated['headers']['status-code']);
         $this->assertSame([], $updated['body']['fingerprints']);
+
+        $platform = $this->createAndroidPlatform(Id::unique(), 'Mapped', 'com.example.mapped', fingerprints: ['key' => $release]);
+        $this->assertSame(201, $platform['headers']['status-code']);
+        $this->assertSame([$release], $platform['body']['fingerprints']);
+        $this->deletePlatform($platform['body']['$id']);
 
         $platform = $this->createAndroidPlatform(Id::unique(), 'No fingerprints', 'com.example.plain');
         $this->assertSame(201, $platform['headers']['status-code']);
@@ -5427,6 +5444,11 @@ trait ProjectBase
                 $this->assertSame($params['enabled'], $current['enabled']);
                 $this->assertSame($denyList, $current['denyList']);
             }
+
+            // A map replaces the list too
+            $response = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['enabled' => true, 'denyList' => ['key' => 'mapped']]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $this->assertSame(['mapped'], \array_values($this->getPolicy($policy)['body']['denyList']));
 
             $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $this->getProject()['$id'] . '/auth/' . $alias, $headers, [
                 'enabled' => true,

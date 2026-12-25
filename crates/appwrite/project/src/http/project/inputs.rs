@@ -307,11 +307,13 @@ impl Input for UpdatedFingerprints {
     }
 }
 
-/// Uppercase and without repeats, `None` without a list.
+/// Uppercase and without repeats, `None` for null.
 fn normalized(value: &Value) -> Option<Vec<String>> {
-    let items = value.as_array()?;
-    let mut fingerprints = Vec::with_capacity(items.len());
-    for fingerprint in items.iter().filter_map(Value::as_str).map(str::to_ascii_uppercase) {
+    if value.is_null() {
+        return None;
+    }
+    let mut fingerprints = Vec::new();
+    for fingerprint in php::array_values(value).filter_map(Value::as_str).map(str::to_ascii_uppercase) {
         if !fingerprints.contains(&fingerprint) {
             fingerprints.push(fingerprint);
         }
@@ -507,8 +509,7 @@ impl Input for DenyList {
     fn read(&self, context: &mut Context, name: &str) -> Result<Self::Output> {
         let list = ArrayList::new(Text::new(256), 100);
         let value = context.optional(name, Value::Null, &Nullable(list))?;
-        let entries = value.as_array();
-        Ok(entries.map(|entries| entries.iter().filter_map(php::to_string).collect()))
+        Ok((!value.is_null()).then(|| php::array_values(&value).filter_map(php::to_string).collect()))
     }
 }
 
