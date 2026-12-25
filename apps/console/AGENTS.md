@@ -1423,6 +1423,10 @@ Console uses **team** (organization) and **user** (account) preferences to store
 - **Team**: `const team = await sdk.forConsole.teams.get({ teamId })` → `team.prefs` is `Record<string, unknown>`. Merge your key into `prefs` and call `sdk.forConsole.teams.updatePrefs({ teamId, prefs })`.
 - **User**: Same idea with `sdk.forConsole.account.get()` / `account.prefs` and `sdk.forConsole.account.updatePrefs({ prefs })`.
 
+### Size limit
+
+Appwrite rejects account prefs over 65,535 bytes as a whole, so a full account can save no setting at all. `updateAccountPrefs` makes room by dropping the oldest command and query history (`fitAccountPrefsForWrite`). Give any new list a length budget, and add a new history key to that function.
+
 ### Adding a new setting
 
 1. Define the key (and max length/format) in code (e.g. `src/lib/user-prefs-keys.ts` or `src/lib/team-prefs-keys.ts`).
