@@ -705,6 +705,7 @@ dependencies = [
  "appwrite-executor",
  "appwrite-runtimes",
  "bytes",
+ "futures-util",
  "http-body-util",
  "serde_json",
  "tower",
