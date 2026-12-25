@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use appwrite_core::bus::events::ExecutionCompleted;
 use appwrite_core::config::Config;
 use appwrite_core::platform::{BootError, BoxFuture, Context, Hooks};
 use appwrite_core::queue::Broker;
@@ -72,7 +73,12 @@ impl Broker for Recorder {
 }
 
 impl Hooks for Recorder {
-    fn execution_usage<'a>(&'a self, context: &'a Context, message: &'a mut Value) -> BoxFuture<'a, ()> {
+    fn execution_usage<'a>(
+        &'a self,
+        context: &'a Context,
+        _: &'a ExecutionCompleted,
+        message: &'a mut Value,
+    ) -> BoxFuture<'a, ()> {
         Box::pin(async move { message["edition"] = json!(context.project.id) })
     }
 
