@@ -14,6 +14,6 @@ Rust worker for the `v1-webhooks` queue. Supports MySQL/MariaDB, PostgreSQL, and
 ## Development
 
 ```sh
-cargo test --manifest-path apps/worker-webhooks/Cargo.toml
+cargo test -p worker-webhooks
 docker build -f apps/worker-webhooks/Dockerfile -t appwrite/appwrite:dev-worker-webhooks .
 ```

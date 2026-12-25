@@ -5,3 +5,7 @@ reason = "paste is unmaintained, not vulnerable. It is a proc-macro, so it runs 
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0449"
 reason = "unsafe-libyaml is unmaintained, not vulnerable: the advisory has no fixed version and reports no flaw. Only php-std's yaml module (PHP's yaml_parse()) uses it, and nothing the utopia extension builds calls that yet."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "A bug in curve25519-dalek's AVX-512 backend, which only the unstable_avx512 and avx512ifma flags enable and nothing here sets. async-nats brings it in through nkeys and ed25519-dalek 2, which stays on curve25519-dalek 4."

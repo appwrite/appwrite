@@ -7,5 +7,7 @@
 !rust-toolchain.toml
 !crates
 !app/config/locale/templates
+!apps/task-*/Cargo.toml
+!apps/worker-*/Cargo.toml
 !apps/worker-mails
 **/target

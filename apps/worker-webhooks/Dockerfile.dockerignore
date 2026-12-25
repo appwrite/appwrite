@@ -7,5 +7,7 @@
 !rust-toolchain.toml
 !crates
 !app/config/locale/templates/email-webhook-failed.tpl
+!apps/task-*/Cargo.toml
+!apps/worker-*/Cargo.toml
 !apps/worker-webhooks
 **/target

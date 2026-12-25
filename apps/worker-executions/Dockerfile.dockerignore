@@ -5,5 +5,7 @@
 !Cargo.lock
 !rust-toolchain.toml
 !crates
+!apps/task-*/Cargo.toml
+!apps/worker-*/Cargo.toml
 !apps/worker-executions
 **/target

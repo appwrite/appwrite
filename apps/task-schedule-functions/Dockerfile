@@ -17,17 +17,18 @@ RUN rustup toolchain install
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY apps/task-schedule-functions ./apps/task-schedule-functions
+# This app, and the other apps' manifests: Cargo loads every workspace member.
+COPY apps ./apps
 
-# Unset, apps/task-schedule-functions/Cargo.toml's release profile applies. CI sets these on pull requests.
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+# In place of the root release profile's fat LTO, which suits the API. CI turns LTO off on pull requests.
+ARG CARGO_PROFILE_RELEASE_LTO=thin
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=private \
-    --mount=type=cache,target=/usr/src/appwrite/apps/task-schedule-functions/target \
-    cargo build --release --locked --manifest-path apps/task-schedule-functions/Cargo.toml \
-    && cp apps/task-schedule-functions/target/release/task-schedule-functions /usr/local/bin/task-schedule-functions
+    --mount=type=cache,target=/usr/src/appwrite/target \
+    cargo build --release --locked -p task-schedule-functions \
+    && cp target/release/task-schedule-functions /usr/local/bin/task-schedule-functions
 
 FROM gcr.io/distroless/static-debian12:nonroot AS production
 

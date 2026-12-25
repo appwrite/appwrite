@@ -36,7 +36,7 @@ The queue tests need JetStream (CI runs them):
 
 ```bash
 docker run -d --name nats -p 4222:4222 nats:2.12-alpine --jetstream
-NATS_URL=nats://localhost:4222 cargo test --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored
+NATS_URL=nats://localhost:4222 cargo test -p worker-executions -- --include-ignored
 ```
 
-`cargo build --release --manifest-path apps/worker-executions/Cargo.toml` builds the binary.
+`cargo build --release -p worker-executions` builds the binary.

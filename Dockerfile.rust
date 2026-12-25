@@ -52,15 +52,8 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
-COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
-COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
-COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
-COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
-COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
-COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
-COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
-COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+# The Rust apps' manifests alone (Dockerfile.rust.dockerignore): Cargo loads every workspace member.
+COPY apps ./apps
 
 ARG CARGO_PROFILE_RELEASE_LTO
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS

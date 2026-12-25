@@ -1,17 +1,21 @@
 [package]
 name = "task-schedule-executions"
 description = "Schedules one-shot delayed function executions onto v1-functions."
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.100"
-license = "BSD-3-Clause"
-repository = "https://github.com/appwrite/appwrite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 # An app, not a library: nothing publishes it to crates.io.
 publish = false
 
-# A workspace of its own, with its own Cargo.lock: the server's image builds the root workspace
-# from crates/ alone (apps/ is outside its build context), so this cannot be a member of it.
-[workspace]
+# Explicit, so Cargo loads the workspace in images that copy the apps' manifests alone.
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "task-schedule-executions"
+path = "src/main.rs"
 
 [features]
 default = ["mysql", "postgres", "mongodb"]
@@ -20,26 +24,25 @@ postgres = ["utopia-database/postgres", "utopia-database/postgres-tls"]
 mongodb = ["utopia-database/mongo"]
 
 [dependencies]
-appwrite-worker = { path = "../../crates/appwrite/worker" }
-php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
-serde_json = { version = "1", features = ["preserve_order"] }
-time = { version = "0.3", features = ["formatting"] }
-tokio = { version = "1", features = ["rt", "sync", "time"] }
-utopia-cache = { path = "../../crates/utopia/cache" }
-utopia-config = { path = "../../crates/utopia/config" }
+appwrite-worker.workspace = true
+php-std.workspace = true
+serde_json.workspace = true
+time = { workspace = true, features = ["formatting"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
+utopia-cache.workspace = true
+utopia-config.workspace = true
 utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["pool"] }
-utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-dsn.workspace = true
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-schedule = { path = "../../crates/utopia/schedule" }
-utopia-span = { path = "../../crates/utopia/span" }
-utopia-telemetry = { path = "../../crates/utopia/telemetry", features = ["otlp"] }
-utopia-validators = { path = "../../crates/utopia/validators" }
+utopia-span = { workspace = true, default-features = true }
+utopia-telemetry = { workspace = true, default-features = true, features = ["otlp"] }
+utopia-validators.workspace = true
 
 [dev-dependencies]
-time = { version = "0.3", features = ["macros"] }
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
 utopia-database = { path = "../../crates/utopia/database", default-features = false, features = ["memory"] }
 
-[profile.release]
-lto = "thin"
-strip = "symbols"
+[lints]
+workspace = true

@@ -17,17 +17,18 @@ RUN rustup toolchain install
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY apps/worker-executions ./apps/worker-executions
+# This app, and the other apps' manifests: Cargo loads every workspace member.
+COPY apps ./apps
 
-# Unset, apps/worker-executions/Cargo.toml's release profile applies. CI sets these on pull requests.
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+# In place of the root release profile's fat LTO, which suits the API. CI turns LTO off on pull requests.
+ARG CARGO_PROFILE_RELEASE_LTO=thin
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=private \
-    --mount=type=cache,target=/usr/src/appwrite/apps/worker-executions/target \
-    cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml \
-    && cp apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
+    --mount=type=cache,target=/usr/src/appwrite/target \
+    cargo build --release --locked -p worker-executions \
+    && cp target/release/worker-executions /usr/local/bin/worker-executions
 
 FROM gcr.io/distroless/static-debian12:nonroot AS production
 

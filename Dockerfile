@@ -61,15 +61,8 @@ FROM extension-toolchain AS spec-exporter
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
-COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
-COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
-COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
-COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
-COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
-COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
-COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
-COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+# The Rust apps' manifests alone (.dockerignore): Cargo loads every workspace member.
+COPY apps ./apps
 # Use a dedicated cache so Cargo can build alongside the PHP extension.
 # The SDK tests run spec-routes and specs. Skip debug data and server optimizations.
 RUN --mount=type=cache,id=appwrite-spec-exporter,target=/usr/local/src/target \
@@ -88,15 +81,8 @@ FROM extension-toolchain AS extension-build
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# Cargo resolves the optional tasks in the appwrite manifest even for package builds.
-COPY apps/task-schedule-alerts/Cargo.toml ./apps/task-schedule-alerts/
-COPY apps/task-schedule-alerts/src/lib.rs ./apps/task-schedule-alerts/src/
-COPY apps/task-schedule-executions/Cargo.toml ./apps/task-schedule-executions/
-COPY apps/task-schedule-executions/src/lib.rs ./apps/task-schedule-executions/src/
-COPY apps/task-schedule-functions/Cargo.toml ./apps/task-schedule-functions/
-COPY apps/task-schedule-functions/src/lib.rs ./apps/task-schedule-functions/src/
-COPY apps/task-stats-resources/Cargo.toml ./apps/task-stats-resources/
-COPY apps/task-stats-resources/src/lib.rs ./apps/task-stats-resources/src/
+# The Rust apps' manifests alone (.dockerignore): Cargo loads every workspace member.
+COPY apps ./apps
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
