@@ -35961,18 +35961,23 @@ trait DatabasesBase
         $this->assertEquals(204, $delete2['headers']['status-code']);
     }
 
-    public function testImpersonatedWritesGiveTheirDefaultPermissionsToTheImpersonatedUser(): void
+    public function testImpersonatedUpsertsGiveDefaultPermissionsToTheImpersonatedUser(): void
     {
         if ($this->getSide() !== 'client') {
             $this->expectNotToPerformAssertions();
             return;
         }
 
-        $databaseId = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $this->getServerHeader(), [
+        $server = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $databaseId = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $server, [
             'databaseId' => Id::unique(),
             'name' => 'Impersonated writes',
         ])['body']['$id'];
-        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->getServerHeader(), [
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $server, [
             $this->getContainerIdParam() => Id::unique(),
             'name' => 'Notes',
             'permissions' => [Permission::create(Role::users())],
@@ -36000,7 +36005,7 @@ trait DatabasesBase
         $this->assertEquals($default, $upserted['body']['$permissions']);
 
         $kept = [Permission::read(Role::any()), Permission::update($own)];
-        $existing = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getServerHeader(), [
+        $existing = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $server, [
             $this->getRecordIdParam() => 'existing',
             'data' => ['title' => 'Existing'],
             'permissions' => $kept,
