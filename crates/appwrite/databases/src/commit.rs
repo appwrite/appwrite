@@ -566,8 +566,20 @@ pub(crate) async fn replay<'a>(
                         document
                     }
                     Action::Upsert => {
-                        let upsert = db.upsert_document(table, operation.document(prior)?);
-                        insert(slot, db.with_request_timestamp(stamp, upsert), None).await?
+                        let document = operation.document(prior)?;
+                        let merged = dependent.then(|| document.clone());
+                        let upsert = db.upsert_document(table, document);
+                        let written = insert(slot, db.with_request_timestamp(stamp, upsert), None).await?;
+                        if written.is_empty() {
+                            // An empty result does not replace the merged document.
+                            if let Some(merged) = merged {
+                                state.insert(key, merged);
+                            }
+                            writes += 1;
+                            events.push((index, None));
+                            continue;
+                        }
+                        written
                     }
                     Action::Change { increase, attribute, value, bound } => {
                         let change = async {
