@@ -30,6 +30,7 @@ use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Network\Platform;
+use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Network\Validator\Redirect;
 use Appwrite\Usage\Connection as UsageConnection;
@@ -338,6 +339,12 @@ return function (Container $context): void {
 
         return array_unique($allowed);
     }, ['platform', 'project', 'mode']);
+
+    /**
+     * Hosts of this deployment a caller may name as a source. The internal migration host is left
+     * out, so only the worker, which fills it in itself, reaches the API over the internal network.
+     */
+    $context->set('deploymentHostname', fn () => new DeploymentHostname(System::getEnv('_APP_DOMAIN', ''), ''), []);
 
     /**
      * Whether the request origin is verified against the request hostname.
