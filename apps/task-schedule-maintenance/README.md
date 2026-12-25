@@ -11,8 +11,8 @@ A run that fails (Redis or the queue unreachable, or a connection that went sile
 ## Build and test
 
 ```sh
-cargo build --manifest-path apps/task-schedule-maintenance/Cargo.toml
-cargo test --manifest-path apps/task-schedule-maintenance/Cargo.toml
+cargo build -p task-schedule-maintenance
+cargo test -p task-schedule-maintenance
 ```
 
 The compose service passes only `_APP_REDIS_*`, as the maintenance worker's does, so both use the same queue; the connection variables below are for deployments whose maintenance worker reads them too, as Appwrite Cloud's does.

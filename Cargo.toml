@@ -8,15 +8,11 @@
 #                           php-std, the PHP engine semantics they share.
 #   crates/extension        The `utopia` PHP extension: Utopia crates as the PHP classes of
 #                           packages/<name>, so PHP runs the Rust implementation.
+#   apps/task-<name>, apps/worker-<name>
+#                           The CLI tasks and queue workers, each with an image of its own (apps/README.md).
 [workspace]
 resolver = "3"
-members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
-exclude = [
-    "apps/task-schedule-alerts",
-    "apps/task-schedule-executions",
-    "apps/task-schedule-functions",
-    "apps/task-stats-resources",
-]
+members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension", "apps/task-*", "apps/worker-*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -107,6 +103,7 @@ appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
 appwrite-vcs = { path = "crates/appwrite/vcs" }
 appwrite-webhooks = { path = "crates/appwrite/webhooks" }
+appwrite-worker = { path = "crates/appwrite/worker" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.2", default-features = false }
 utopia-abuse = { default-features = false, path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.1" }

@@ -5,8 +5,8 @@ The `v1-functions` queue's worker in Rust: executes Appwrite Functions (`http`, 
 ## Build and test
 
 ```sh
-cargo build --manifest-path apps/worker-functions/Cargo.toml
-cargo test --manifest-path apps/worker-functions/Cargo.toml
+cargo build -p worker-functions
+cargo test -p worker-functions
 ```
 
 ## Configuration

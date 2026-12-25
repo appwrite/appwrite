@@ -711,10 +711,11 @@ jobs:
         uses: $/.github/actions/nextest
 
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
-      # does not survive Swoole's fork. rustls must not build on ring, in the workspace or any app:
+      # does not survive Swoole's fork. rustls must not build on ring:
       # only aws-lc-rs offers the post-quantum key exchange (X25519MLKEM768). utopia-queue's and
       # worker-executions' ignored tests need a real JetStream server, and utopia-queue's,
-      # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server.
+      # utopia-lock's, utopia-abuse's, utopia-feed's and utopia-schedule's a real Redis server,
+      # and worker-functions' a real Postgres server.
       # nextest runs the tests with the ignored ones, with the workspace's features so nothing
       # builds twice; it runs no doctests, so cargo test runs those.
       - name: Check the crates
@@ -728,10 +729,12 @@ jobs:
           docker network create crates
           docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
           docker run -d --name crates-redis --network crates redis:7-alpine
+          docker run -d --name crates-postgres --network crates --env POSTGRES_PASSWORD=password postgres:18-alpine
           mkdir -p ~/.kache-work
           docker run --rm --volume "$PWD:/usr/local/src" --env CARGO_TARGET_DIR=/work/target \
             --network crates --env NATS_URL=nats://crates-nats:4222 \
             --env REDIS_URL=redis://crates-redis:6379 --env TASK \
+            --env POSTGRES_URL=postgres://postgres:password@crates-postgres:5432/postgres \
             --env RUSTDOCFLAGS="-C target-feature=-crt-static" \
             --volume "$KACHE_BIN:/opt/kache:ro" --volume "$KACHE_CONFIG_DIR:/opt/kache-config:ro" \
             --volume "$HOME/.kache-work:/work" --env KACHE_CACHE_DIR=/work/kache --env-file "$KACHE_ENV_FILE" \
@@ -747,45 +750,8 @@ jobs:
               cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
               if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
                 awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
-              ring= &&
-              for manifest in Cargo.toml apps/*/Cargo.toml; do
-                if ! tree=$(cargo tree --locked --manifest-path "$manifest" -e normal,build,dev --target all --prefix none --format "{p}"); then
-                  echo "cargo tree failed for $manifest" >&2; ring=1
-                elif printf "%s\n" "$tree" | awk "{print \$1}" | grep -qx ring; then
-                  echo "$manifest depends on ring" >&2; ring=1
-                fi
-              done &&
-              [ -z "$ring" ] &&
-              cargo fmt --all --check --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
-              cargo clippy --manifest-path apps/task-schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/task-schedule-maintenance/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/task-schedule-alerts/Cargo.toml &&
-              cargo clippy --manifest-path apps/task-schedule-alerts/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/task-schedule-alerts/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/task-schedule-executions/Cargo.toml &&
-              cargo clippy --manifest-path apps/task-schedule-executions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/task-schedule-executions/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/task-schedule-functions/Cargo.toml &&
-              cargo clippy --manifest-path apps/task-schedule-functions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/task-schedule-functions/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/task-stats-resources/Cargo.toml &&
-              cargo clippy --manifest-path apps/task-stats-resources/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/task-stats-resources/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
-              cargo fmt --all --check --manifest-path apps/worker-functions/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-functions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-functions/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
+              if cargo tree --locked --workspace -e normal,build,dev --target all --prefix none --format "{p}" |
+                awk "{print \$1}" | grep -qx ring; then echo "the workspace depends on ring" >&2; false; fi
               ;;
             tests)
               cargo nextest run --locked --workspace --exclude utopia-extension --all-features \

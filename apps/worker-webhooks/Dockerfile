@@ -18,17 +18,18 @@ RUN rustup toolchain install
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY app/config/locale/templates/email-webhook-failed.tpl ./app/config/locale/templates/email-webhook-failed.tpl
-COPY apps/worker-webhooks ./apps/worker-webhooks
+# This app, and the other apps' manifests: Cargo loads every workspace member.
+COPY apps ./apps
 
-# Unset, apps/worker-webhooks/Cargo.toml's release profile applies. CI sets these on pull requests.
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+# In place of the root release profile's fat LTO, which suits the API. CI turns LTO off on pull requests.
+ARG CARGO_PROFILE_RELEASE_LTO=thin
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=private \
-    --mount=type=cache,target=/usr/src/appwrite/apps/worker-webhooks/target \
-    cargo build --release --locked --manifest-path apps/worker-webhooks/Cargo.toml \
-    && cp apps/worker-webhooks/target/release/worker-webhooks /usr/local/bin/worker-webhooks
+    --mount=type=cache,target=/usr/src/appwrite/target \
+    cargo build --release --locked -p worker-webhooks \
+    && cp target/release/worker-webhooks /usr/local/bin/worker-webhooks
 
 FROM gcr.io/distroless/static-debian12:nonroot AS production
 
