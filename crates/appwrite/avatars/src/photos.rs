@@ -2,7 +2,8 @@
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json, json};
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Kind, Query, Value};
 use utopia_image::{Canvas, Limits, OutputFormat, Transform};
 use utopia_storage::validator::{FileExt, FileSize};
@@ -11,8 +12,9 @@ use utopia_validators::object::Validator;
 
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::ActionContext;
+use appwrite_core::response_cache::{self, Entry, Store};
 use appwrite_core::upload::File;
-use appwrite_core::{Error, ErrorType, Result, database, device};
+use appwrite_core::{Error, ErrorType, Result, database, device, event};
 
 use crate::remote::Remote;
 use crate::render;
@@ -41,6 +43,14 @@ impl Owner {
         }
     }
 
+    /// The `resource` of the cached photos of `id`, all of [`CACHED`] type.
+    fn resource(self, id: &str) -> String {
+        match self {
+            Self::User => format!("user/{id}"),
+            Self::Team => format!("team/{id}"),
+        }
+    }
+
     fn missing(self) -> Error {
         Error::new(match self {
             Self::User => ErrorType::UserNotFound,
@@ -52,6 +62,9 @@ impl Owner {
         device.path(&format!("{}/{id}/{photo_id}", self.folder()))
     }
 }
+
+/// The `resourceType` of a cached photo.
+const CACHED: &str = "photos";
 
 /// How a photo is sent.
 #[derive(Clone, Copy)]
@@ -65,11 +78,24 @@ pub(crate) struct Rendition {
 impl Rendition {
     /// The photo as asked for, or as it is when it cannot be decoded.
     pub(crate) async fn render(self, photo: Bytes, limits: Limits) -> Bytes {
-        let source = photo.clone();
-        match utopia_async::spawn_blocking(move || self.encode(Canvas::decode(&source, limits)?)).await {
-            Ok(Ok(rendered)) => rendered.into(),
-            _ => photo,
-        }
+        self.convert(photo.clone(), limits).await.unwrap_or(photo)
+    }
+
+    async fn convert(self, photo: Bytes, limits: Limits) -> Option<Bytes> {
+        let rendered = utopia_async::spawn_blocking(move || self.encode(Canvas::decode(&photo, limits)?)).await;
+        rendered.ok()?.ok().map(Bytes::from)
+    }
+
+    /// The response cache's key of the photo as asked for. An upload has a new `photo_id`, so an
+    /// entry is never another photo's.
+    fn key(self, project_id: &str, owner: Owner, id: &str, photo_id: &str) -> String {
+        let params = Map::from_iter([
+            ("width".to_owned(), json!(self.width)),
+            ("height".to_owned(), json!(self.height)),
+            ("quality".to_owned(), json!(self.quality)),
+            ("output".to_owned(), json!(self.output.mime_type())),
+        ]);
+        response_cache::identifier(&format!("{}/{id}/{photo_id}", owner.folder()), &params, None, project_id)
     }
 
     /// `Initials`, then `Fallback`, which always has a photo.
@@ -103,18 +129,69 @@ fn side(side: u32) -> u32 {
     if side == 0 { 256 } else { side }
 }
 
-/// `Custom`: the photo the user or team uploaded.
-pub(crate) async fn uploaded(project_id: &str, owner: Owner, id: &str, photo_id: &str) -> Result<Option<Bytes>> {
+/// `Custom`: the photo the user or team uploaded, as asked for. An upload can take a hundred times
+/// longer to decode than to send, so what is rendered from it is cached.
+pub(crate) async fn uploaded(
+    ctx: &mut ActionContext<'_>,
+    owner: Owner,
+    id: &str,
+    photo_id: &str,
+    rendition: Rendition,
+) -> Result<Option<Bytes>> {
     if photo_id.is_empty() {
         return Ok(None);
     }
-    let device = device::files(project_id)?;
+    let project_id = ctx.project().id.clone();
+    let key = rendition.key(&project_id, owner, id, photo_id);
+    let store = Store::of(&ctx.config().storage_cache, &project_id, &key)?;
+    let db = ctx.db()?;
+    let shadow = ctx.is_shadow();
+    if !shadow && let Some(photo) = db.authorization().skip(cached(&db, &store, &key)).await? {
+        return Ok(Some(photo));
+    }
+
+    let device = device::files(&project_id)?;
     let path = owner.path(device.as_ref(), id, photo_id);
     if !device.exists(&path).await? {
         return Ok(None);
     }
     let body = device.read(&path, 0, None, None, None).await?;
     let photo = body.bytes().await.map_err(|e| Error::internal(e.to_string()))?;
+    let Some(rendered) = rendition.convert(photo.clone(), render::limits(ctx)).await else {
+        return Ok(Some(photo));
+    };
+    if !shadow {
+        let entry = Entry {
+            key,
+            resource: Some(owner.resource(id)),
+            resource_type: Some(CACHED.to_owned()),
+            mime_type: rendition.output.mime_type().to_owned(),
+            payload: rendered.clone(),
+            missed: true,
+        };
+        utopia_async::spawn(async move {
+            db.authorization().skip(entry.write(&db, &store)).await;
+        });
+    }
+    Ok(Some(rendered))
+}
+
+/// The cached photo, when it has both its record and its bytes. A read never records an entry
+/// again: the deletes worker may have removed it since. `db` skips authorization.
+async fn cached(db: &Database, store: &Store, key: &str) -> Result<Option<Bytes>> {
+    let log = db.get_document("cache", key, Vec::new(), false).await?;
+    if log.is_empty() {
+        return Ok(None);
+    }
+    let Some(photo) = store.load(key).await else { return Ok(None) };
+    let now = Timestamp::now();
+    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-response_cache::UPDATE)) {
+        let mut updates = Document::default();
+        updates.put("accessedAt", now.into());
+        db.update_document("cache", key, updates).await?;
+        // Refreshes the entry's time, which the TTL reads.
+        store.save(key, &photo).await;
+    }
     Ok(Some(photo))
 }
 
@@ -254,6 +331,9 @@ pub(crate) async fn replace(
         if !matches!(removed, Ok(true)) {
             tracing::warn!(photo = current.photo_id, "Failed to remove previous photo");
         }
+        let project = ctx.project().message_payload();
+        let message = event::delete_resource_message(&project, "cacheByResource", &owner.resource(id), CACHED);
+        ctx.events().deletes.push(message);
     }
     Ok(updated)
 }

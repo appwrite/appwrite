@@ -49,6 +49,7 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
         id => Some(load_user(&ctx.db()?, id).await?.ok_or_else(|| Error::new(ErrorType::UserNotFound))?),
     };
 
+    let rendition = Rendition { width, height, quality, output };
     // Each parameter overrides only its own source, and the user's others stay.
     let mut photo = None;
     if let Some(user) = user {
@@ -60,15 +61,14 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
             email_hash = hex::encode(Sha256::digest(email));
         }
         let photo_id = user.photo_id.unwrap_or_default();
-        photo = photos::uploaded(&ctx.project().id, Owner::User, &user.id, &photo_id).await?;
-        if photo.is_none() {
-            photo = photos::identity(&ctx.db()?, remote()?, &user.id).await?;
+        if let Some(photo) = photos::uploaded(ctx, Owner::User, &user.id, &photo_id, rendition).await? {
+            return Ok(ctx.image(output.mime_type(), photo, PHOTO_CACHE_CONTROL));
         }
+        photo = photos::identity(&ctx.db()?, remote()?, &user.id).await?;
     }
     if photo.is_none() {
         photo = photos::registered(remote()?, &email_hash, width, height, &rating).await;
     }
-    let rendition = Rendition { width, height, quality, output };
     let photo = match photo {
         Some(photo) => rendition.render(photo, render::limits(ctx)).await,
         None => rendition.draw(ctx, Owner::User, &name).await?,

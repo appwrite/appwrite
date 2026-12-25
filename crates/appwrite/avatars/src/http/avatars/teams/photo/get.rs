@@ -10,7 +10,6 @@ use crate::http::avatars::inputs::PhotoFormat;
 use crate::http::avatars::teams::photo::team;
 use crate::http::avatars::{AUTH, GROUPS, LOCATION_AUTH, PHOTO_CACHE_CONTROL, TEAM_PHOTO};
 use crate::photos::{self, Owner, Rendition};
-use crate::render;
 
 params! { Params {
     team_id: param!("teamId", Uid, "Team ID."),
@@ -37,8 +36,8 @@ async fn action(ctx: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
     let team = team(ctx, &team_id).await?;
     let photo_id = team.document.string_or_empty("photoId");
     let rendition = Rendition { width, height, quality, output };
-    let photo = match photos::uploaded(&ctx.project().id, Owner::Team, &team.id, &photo_id).await? {
-        Some(photo) => rendition.render(photo, render::limits(ctx)).await,
+    let photo = match photos::uploaded(ctx, Owner::Team, &team.id, &photo_id, rendition).await? {
+        Some(photo) => photo,
         None => rendition.draw(ctx, Owner::Team, team.name.as_deref().unwrap_or_default()).await?,
     };
     Ok(ctx.image(output.mime_type(), photo, PHOTO_CACHE_CONTROL))

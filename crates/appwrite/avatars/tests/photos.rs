@@ -279,3 +279,59 @@ async fn a_drawn_photo_is_sent_as_asked_for() {
     }
     clean("drawn");
 }
+
+/// An uploaded photo is rendered once per size, until it changes.
+#[utopia_async::test]
+async fn an_uploaded_photo_is_rendered_once() {
+    let served = serving("cached").await;
+    let png = blue(OutputFormat::Png);
+    let write = key(&["avatars.write", "users.write", "avatars.read", "users.read"]);
+    let write = ("x-appwrite-key", write.as_str());
+    let answer = served.put("/photo", &[write], &[("userId", "dan")], Some(("a.png", &png))).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let small = "/photo?userId=dan&width=40&height=40";
+    let first = served.get(small, &[write]).await;
+    assert_eq!(first.image(), (200, "image/png", (40, 40), BLUE));
+    settle().await;
+
+    // The upload is gone, so only the cache has the photo, and only as it was asked for.
+    std::fs::remove_file(&photos("_photos/dan/")[0]).unwrap();
+    let again = served.get(small, &[write]).await;
+    assert_eq!((again.status, &again.bytes), (200, &first.bytes));
+    assert_eq!(again.header("content-type"), "image/png");
+    assert_eq!(again.header("cache-control"), "private, no-store");
+    let other = served.get("/photo?userId=dan&width=41&height=40", &[write]).await;
+    assert_ne!(other.image().3, BLUE);
+
+    // What the deletes worker removes the entries by, when the photo or the user goes.
+    let entries = served.db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap();
+    let text = |name: &str| utopia_database::value::to_text(entries[0].get(name).unwrap());
+    assert_eq!((entries.len(), text("resource"), text("resourceType")), (1, "user/dan".into(), "photos".into()));
+
+    let red = picture(300, 200, "#FF0000", OutputFormat::Png);
+    let answer = served.put("/photo", &[write], &[("userId", "dan")], Some(("a.png", &red))).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(served.get(small, &[write]).await.image().3, RED);
+    settle().await;
+    let deletes = queued(&served.commands, "deletes");
+    let purges: Vec<_> = deletes.iter().filter(|message| message["type"] == "cacheByResource").collect();
+    assert_eq!(purges.len(), 1, "the first upload replaced nothing");
+    assert_eq!((&purges[0]["resource"], &purges[0]["resourceType"]), (&json!("user/dan"), &json!("photos")));
+    clean("cached");
+}
+
+/// A photo that cannot be decoded is sent as it is, and never cached as another type.
+#[utopia_async::test]
+async fn a_photo_that_cannot_be_decoded_is_not_cached() {
+    let served = serving("undecodable").await;
+    let mut png = blue(OutputFormat::Png);
+    png.truncate(40);
+    let answer = served.put("/photo", &[EVE], &[], Some(("a.png", &png))).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let answer = served.get("/photo", &[EVE]).await;
+    assert_eq!((answer.status, answer.bytes.as_ref()), (200, png.as_slice()));
+    settle().await;
+    let entries = served.db.find("cache", Vec::new(), utopia_database::PermissionType::Read).await.unwrap();
+    assert!(entries.is_empty());
+    clean("undecodable");
+}

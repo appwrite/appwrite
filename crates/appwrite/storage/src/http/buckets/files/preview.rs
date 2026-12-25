@@ -23,12 +23,12 @@ use utopia_validators::object::{HexColor, Range, Text, Type, WhiteList};
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Limit, Part, Route};
+use appwrite_core::response_cache::{self, Entry, Store};
 use appwrite_core::unported::refuse;
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::contents;
-use crate::response_cache::{self, Store};
 use crate::schema::{self, bucket as bucket_attr, cache as cache_attr, file as file_attr};
 use crate::{FILES_READ, GROUPS, LABELS, encryption};
 
@@ -152,7 +152,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     labels: appwrite_core::platform::Labels {
         usage_resource: "bucket/{request.bucketId}/file/{request.fileId}",
         abuse: ABUSE,
-        // The action keeps its cache itself (see `response_cache`); `cache.negotiate` still
+        // The action keeps its cache itself (see [`hit`]); `cache.negotiate` still
         // resolves `output=auto` (`Context::negotiated_params`).
         contract: Some(&SDK),
         cache_negotiate: &[("output", response_cache::NEGOTIATED)],
@@ -359,12 +359,17 @@ async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result
 
     // The shutdown's write, once the response is on its way.
     if !shadow {
-        let resource = format!("file/{}", req.file_id);
-        let resource_type = format!("bucket/{}", req.bucket_id);
+        let entry = Entry {
+            key,
+            resource: Some(format!("file/{}", req.file_id)),
+            resource_type: Some(format!("bucket/{}", req.bucket_id)),
+            mime_type: output.mime.to_owned(),
+            payload: data,
+            missed: true,
+        };
         let db = db.clone();
         utopia_async::spawn(async move {
-            let write = response_cache::write(&db, &store, &key, &resource, &resource_type, output.mime, &data);
-            db.authorization().skip(write).await;
+            db.authorization().skip(entry.write(&db, &store)).await;
         });
     }
     Ok(response)

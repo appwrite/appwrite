@@ -17,7 +17,11 @@ use php_std::sort::{SortFlags, ksort};
 use php_std::{Array, ArrayKey, Str};
 use serde_json::{Map, Value};
 use utopia_cache::{Cache, Filesystem};
+use utopia_database::datetime::Timestamp;
+use utopia_database::{Database, Document, Kind};
 use utopia_storage::Device;
+
+use crate::database::documents::Attributes;
 
 /// How long an entry is served: 180 days (`$timestamp` of the init hook).
 pub const TTL: i64 = 60 * 60 * 24 * 180;
@@ -154,6 +158,67 @@ impl Store {
             tracing::warn!(error = %error, "cache fallback purge failed");
         }
         Ok(())
+    }
+}
+
+/// What a response writes to the cache.
+#[derive(Clone)]
+pub struct Entry {
+    /// [`identifier`].
+    pub key: String,
+    /// What the deletes worker finds the entry by (`cacheByResource`).
+    pub resource: Option<String>,
+    pub resource_type: Option<String>,
+    pub mime_type: String,
+    pub payload: Bytes,
+    /// The request found no bytes for the key, though it may have a record: the payload is saved
+    /// again, so an emptied store refills.
+    pub missed: bool,
+}
+
+impl Entry {
+    /// The shutdown (`app/controllers/shared/api.php`): the first request records the entry and
+    /// saves the payload; later ones refresh the access time once per [`UPDATE`] and save the
+    /// payload again when it is stale, missed or changed. `db` skips authorization.
+    pub async fn write(&self, db: &Database, store: &Store) {
+        let text = |value: Option<&str>| value.map_or(utopia_database::Value::Null, utopia_database::Value::from);
+        let signature = hex::encode(Md5::digest(&self.payload));
+        let now = Timestamp::now();
+        let mut log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
+        if log.is_empty() {
+            let mut document = Document::default();
+            document.put("$id", text(Some(&self.key)));
+            document.put("resource", text(self.resource.as_deref()));
+            document.put("resourceType", text(self.resource_type.as_deref()));
+            document.put("mimeType", text(Some(&self.mime_type)));
+            document.put("accessedAt", now.into());
+            document.put("signature", text(Some(&signature)));
+            match db.create_document("cache", document).await {
+                Ok(_) => {
+                    store.save(&self.key, &self.payload).await;
+                    return;
+                }
+                // Another request created it first.
+                Err(e) if e.is_a(Kind::Duplicate) => {
+                    log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "cache entry write failed");
+                    return;
+                }
+            }
+        }
+        let stale = log.datetime("accessedAt").is_none_or(|at| now.add_seconds(-UPDATE) > at);
+        if stale {
+            let mut update = Document::default();
+            update.put("accessedAt", now.into());
+            if let Err(e) = db.update_document("cache", log.id(), update).await {
+                tracing::warn!(error = %e, "cache entry update failed");
+            }
+        }
+        if stale || self.missed || log.string_or_empty("signature") != signature {
+            store.save(&self.key, &self.payload).await;
+        }
     }
 }
 

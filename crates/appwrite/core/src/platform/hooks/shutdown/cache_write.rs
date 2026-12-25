@@ -5,19 +5,14 @@
 //! reading the `cache` label; hooks.json `cache-write`). The `context` init
 //! hook reads entries by the same key.
 
-use std::path::Path;
-
 use bytes::Bytes;
-use md5::{Digest, Md5};
 use php_std::json::Flags;
 use serde_json::{Map, Value};
-use utopia_database::datetime::Timestamp;
-use utopia_database::{Database, Document, Kind};
 
 use super::Job;
 use crate::database::Databases;
 use crate::platform::Labels;
-use crate::response_cache::{Store, UPDATE};
+use crate::response_cache::{Entry, Store};
 
 /// `$request->getNegotiatedParams()`: each param of the route's
 /// `cache.negotiate` label set to `auto`, resolved to the first value whose
@@ -68,24 +63,6 @@ fn accepted_type<'a>(accept: &str, types: &[&'a str]) -> Option<&'a str> {
 /// The characters PHP's `trim()` strips.
 const TRIM: &[char] = &[' ', '\t', '\n', '\r', '\0', '\x0B'];
 
-/// What the cache shutdown writes for a request.
-#[derive(Clone)]
-pub(in crate::platform) struct Entry {
-    /// [`identifier`].
-    pub(in crate::platform) key: String,
-    /// `cache.resource` and `cache.resourceType`, rendered (`None` when the
-    /// route sets none).
-    pub(in crate::platform) resource: Option<String>,
-    pub(in crate::platform) resource_type: Option<String>,
-    /// The response's content type.
-    pub(in crate::platform) mime_type: String,
-    /// The response body (`$response->getPayload()['payload']`).
-    pub(in crate::platform) payload: Bytes,
-    /// The init hook missed the entry (`X-Appwrite-Cache: miss`): the payload
-    /// is saved again, so an emptied store refills.
-    pub(in crate::platform) missed: bool,
-}
-
 impl Entry {
     /// The entry of a response the route caches: `None` unless it is a
     /// success (2xx) with a payload PHP does not consider `empty()`.
@@ -111,59 +88,6 @@ impl Entry {
             missed: false,
         })
     }
-
-    /// The shutdown: the first request records the entry and saves the
-    /// payload; later ones refresh the access time once per
-    /// `APP_CACHE_UPDATE` and save the payload again when it is stale or
-    /// changed. `db` skips authorization (`$authorization->skip()`).
-    pub(super) async fn write(&self, db: &Database, root: &Path, project: &str) {
-        let store = match Store::of(root, project, &self.key) {
-            Ok(store) => store,
-            Err(e) => {
-                tracing::warn!(error = %e.message, "cache device unavailable");
-                return;
-            }
-        };
-        let signature = hex::encode(Md5::digest(&self.payload));
-        let now = Timestamp::now();
-        let mut log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
-        if log.is_empty() {
-            let mut document = Document::default();
-            document.put("$id", utopia_database::Value::from(self.key.as_str()));
-            document.put("resource", text(self.resource.as_deref()));
-            document.put("resourceType", text(self.resource_type.as_deref()));
-            document.put("mimeType", utopia_database::Value::from(self.mime_type.as_str()));
-            document.put("accessedAt", now.into());
-            document.put("signature", utopia_database::Value::from(signature.as_str()));
-            match db.create_document("cache", document).await {
-                Ok(_) => {
-                    store.save(&self.key, &self.payload).await;
-                    return;
-                }
-                // Another request created it first.
-                Err(e) if e.is_a(Kind::Duplicate) => {
-                    log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "cache entry write failed");
-                    return;
-                }
-            }
-        }
-        let accessed = Timestamp::of(log.get("accessedAt"));
-        let stale = accessed.is_none_or(|at| now.add_seconds(-UPDATE) > at);
-        if stale {
-            let mut update = Document::default();
-            update.put("accessedAt", now.into());
-            if let Err(e) = db.update_document("cache", log.id(), update).await {
-                tracing::warn!(error = %e, "cache entry update failed");
-            }
-        }
-        let stored = log.get("signature").map(utopia_database::value::to_text);
-        if stale || self.missed || stored.as_deref() != Some(signature.as_str()) {
-            store.save(&self.key, &self.payload).await;
-        }
-    }
 }
 
 impl Job {
@@ -173,12 +97,11 @@ impl Job {
         let Some(entry) = &self.cache else { return };
         let Ok(db) = self.state.databases.project(&self.project, Databases::unchecked()) else { return };
         Databases::scope(&db, &self.scope);
-        entry.write(&db, &self.state.config.storage_cache, &self.project.id).await;
+        match Store::of(&self.state.config.storage_cache, &self.project.id, &entry.key) {
+            Ok(store) => entry.write(&db, &store).await,
+            Err(e) => tracing::warn!(error = %e.message, "cache device unavailable"),
+        }
     }
-}
-
-fn text(value: Option<&str>) -> utopia_database::Value {
-    value.map(utopia_database::Value::from).unwrap_or(utopia_database::Value::Null)
 }
 
 /// `Appwrite\Reference\Renderer::render()` over a hook's context: each
@@ -216,9 +139,13 @@ pub(super) fn render(template: &str, request: &Map<String, Value>, response: &Ma
 
 #[cfg(test)]
 mod tests {
+    use md5::{Digest, Md5};
     use serde_json::json;
+    use utopia_database::datetime::Timestamp;
+    use utopia_database::{Database, Document};
 
     use super::*;
+    use crate::response_cache::UPDATE;
 
     fn params(value: Value) -> Map<String, Value> {
         value.as_object().cloned().unwrap_or_default()
@@ -264,11 +191,12 @@ mod tests {
         let request = params(json!({"bucketId": "b1", "fileId": "f1"}));
         let key = "a53008527c1737a1f3ddb41e785ca852".to_owned();
         let file = root.join("app-p1").join(&key);
+        let store = Store::of(&root, "p1", &key).unwrap();
         let entry = |payload: &'static [u8]| {
             Entry::of(key.clone(), &labels, &request, 200, "image/png", &Bytes::from_static(payload)).unwrap()
         };
 
-        entry(b"first").write(&db, &root, "p1").await;
+        entry(b"first").write(&db, &store).await;
         assert_eq!(std::fs::read(&file).unwrap(), b"first");
         let log = db.get_document("cache", &key, Vec::new(), false).await.unwrap();
         let text = |name: &str| log.get(name).map(utopia_database::value::to_text).unwrap_or_default();
@@ -279,7 +207,7 @@ mod tests {
         let accessed = text("accessedAt");
         assert!(Timestamp::parse(&accessed).is_some());
 
-        entry(b"second").write(&db, &root, "p1").await;
+        entry(b"second").write(&db, &store).await;
         assert_eq!(std::fs::read(&file).unwrap(), b"second");
         let log = db.get_document("cache", &key, Vec::new(), false).await.unwrap();
         assert_eq!(log.get("accessedAt").map(utopia_database::value::to_text).unwrap_or_default(), accessed);
@@ -291,7 +219,7 @@ mod tests {
         let mut old = Document::default();
         old.put("accessedAt", Timestamp::now().add_seconds(-UPDATE - 60).into());
         db.update_document("cache", &key, old).await.unwrap();
-        entry(b"first").write(&db, &root, "p1").await;
+        entry(b"first").write(&db, &store).await;
         let log = db.get_document("cache", &key, Vec::new(), false).await.unwrap();
         let refreshed = Timestamp::of(log.get("accessedAt")).unwrap();
         assert!(refreshed > Timestamp::now().add_seconds(-60));

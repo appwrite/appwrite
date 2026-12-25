@@ -110,7 +110,7 @@ pub(in crate::platform) struct Job {
     /// The abuse limits' multiplier: 100 on a project with increased limits.
     abuse_multiplier: i64,
     /// The response cache entry to write (`cache` routes).
-    cache: Option<cache_write::Entry>,
+    cache: Option<response_cache::Entry>,
     /// A function changed: its events cache is purged.
     functions_changed: bool,
     deletes: Vec<Value>,
@@ -197,8 +197,8 @@ pub(in crate::platform) fn prepare(
         }
         let missed =
             context.response_headers.iter().any(|(name, value)| *name == "x-appwrite-cache" && value == "miss");
-        cache_write::Entry::of(key, context.route.labels(), &params, status.as_u16(), &content_type, &body)
-            .map(|entry| cache_write::Entry { missed, ..entry })
+        response_cache::Entry::of(key, context.route.labels(), &params, status.as_u16(), &content_type, &body)
+            .map(|entry| response_cache::Entry { missed, ..entry })
     } else {
         None
     };

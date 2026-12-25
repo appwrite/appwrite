@@ -78,7 +78,6 @@ mod http;
 pub mod mimes;
 pub mod model;
 mod read_ahead;
-mod response_cache;
 pub mod schema;
 
 pub use appwrite_core::device::{self, Credentials, Settings, UPLOADS};
