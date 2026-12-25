@@ -368,6 +368,12 @@ impl Context {
         format!("api.{}.{}", self.request.method(), self.request.uri())
     }
 
+    /// The request's response format, if it is older than the server's. A `before_auth` check runs
+    /// before [`Self::render`] knows it.
+    pub fn older_format(&self) -> Option<Version> {
+        super::hooks::init::request::older_format(self)
+    }
+
     /// Whether sensitive fields are visible (API keys and privileged users).
     pub fn render(&self) -> Render {
         Render {

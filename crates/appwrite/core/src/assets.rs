@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+pub const AUTH_METHODS: &str = "app/config/auth-methods.json";
 pub const AVATARS: &str = "app/config/avatars";
 pub const CONTINENTS: &str = "app/config/locale/continents.json";
 pub const COUNTRIES: &str = "app/config/locale/countries.json";
@@ -16,7 +17,9 @@ pub const ORGANIZATION_SCOPES: &str = "app/config/scopes/organization.json";
 pub const PASSWORDS: &str = "app/assets/security/10k-common-passwords";
 pub const PHONES: &str = "app/config/locale/phones.json";
 pub const PROJECT_SCOPES: &str = "app/config/scopes/project.json";
+pub const PROTOCOLS: &str = "app/config/protocols.json";
 pub const RUNTIME_STAGES: &str = "app/config/runtime-stages.json";
+pub const SERVICES: &str = "app/config/services.json";
 pub const TRANSLATIONS: &str = "app/config/locale/translations";
 pub const VIDEO_CODECS: &str = "app/config/videos-codecs.json";
 
@@ -29,6 +32,7 @@ const ALL: &[&str] = &[
     "app/config/avatars/flags.json",
     "app/config/locale/templates",
     "app/config/storage/logos",
+    AUTH_METHODS,
     CONTINENTS,
     COUNTRIES,
     CURRENCIES,
@@ -42,7 +46,9 @@ const ALL: &[&str] = &[
     PASSWORDS,
     PHONES,
     PROJECT_SCOPES,
+    PROTOCOLS,
     RUNTIME_STAGES,
+    SERVICES,
     TRANSLATIONS,
     VIDEO_CODECS,
 ];
