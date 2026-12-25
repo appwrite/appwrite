@@ -230,12 +230,13 @@ mod tests {
         let modules = ["account", "users", "teams", "databases", "tablesdb", "messaging", "functions", "sites"];
         let guard = "!HeaderRegexp(`x-appwrite-hostname`, `.+`)";
 
-        // Development also routes Locale, Proxy, Reviews, Console reads, Storage and S3 and accepts `localhost`.
+        // Development also routes Locale, Project, Proxy, Reviews, Console reads, Storage and S3, and the Advisor,
+        // Alerts and Migrations reads, and accepts `localhost`.
         let development = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let hosts =
             "(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`))";
         let expected = format!(
-            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`)) && {guard}",
+            "{hosts} && ({} || Path(`/v1/avatars/qr`) || Path(`/v1/avatars/initials`) || PathPrefix(`/v1/avatars/flags/`) || PathPrefix(`/v1/avatars/browsers/`) || PathPrefix(`/v1/avatars/credit-cards/`) || PathPrefix(`/v1/locale`) || PathPrefix(`/v1/project/`) || PathPrefix(`/v1/proxy`) || PathPrefix(`/v1/reviews`) || PathPrefix(`/v1/console/scopes/`) || Path(`/v1/console/variables`) || Path(`/v1/console/oauth2-providers`) || PathPrefix(`/v1/console/templates/email/`) || Path(`/v1/console/resources`) || PathPrefix(`/v1/storage`) || PathPrefix(`/v1/s3`) || (Method(`GET`) && (PathPrefix(`/v1/reports`) || PathPrefix(`/v1/alerts`) || PathPrefix(`/v1/monitors`) || PathPrefix(`/v1/organization/escalations`) || Path(`/v1/migrations`) || PathRegexp(`^/v1/migrations/[^/]+$`)))) && {guard}",
             prefixes(&modules)
         );
         for router in ["appwrite_rust_http", "appwrite_rust_https"] {
@@ -266,9 +267,15 @@ mod tests {
             "/v1/functions",
             "/v1/sites",
             "/v1/health",
+            "/v1/project",
             "/v1/projects",
             "/v1/avatars",
             "/v1/notifications",
+            "/v1/reports",
+            "/v1/alerts",
+            "/v1/monitors",
+            "/v1/organization/escalations",
+            "/v1/migrations",
             "/v1/ping",
             "/v1/presences",
             "/v1/presences/:presenceId",

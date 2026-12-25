@@ -84,7 +84,8 @@ COPY --from=builder /opt/heif-libs/ /
 COPY docs/references /usr/src/code/docs/references
 COPY app/config/alerts.json app/config/auth-methods.json app/config/function-frameworks.json /usr/src/code/app/config/
 COPY app/config/variables.json /usr/src/code/app/config/
-COPY app/config/runtime-stages.json app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json /usr/src/code/app/config/
+COPY app/config/templates/function.json /usr/src/code/app/config/templates/
+COPY app/config/runtime-stages.json app/config/services.json app/config/sdk-security.json app/config/frameworks.json app/config/regions.json app/config/protocols.json app/config/oAuthProviders.json app/config/videos-codecs.json /usr/src/code/app/config/
 COPY app/config/locale/codes.json app/config/locale/languages.json app/config/locale/templates.json /usr/src/code/app/config/locale/
 COPY app/config/scopes/project.json app/config/scopes/organization.json /usr/src/code/app/config/scopes/
 COPY app/config/storage/outputs.json /usr/src/code/app/config/storage/
