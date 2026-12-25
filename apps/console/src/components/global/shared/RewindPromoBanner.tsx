@@ -10,6 +10,7 @@ import {
 } from '@/lib/console-banners'
 import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
 import { useIsRewindPromoVisible } from '@/lib/console-banners/use-rewind-promo-visibility'
+import { arePopupBannersEnabled } from '@/lib/console-banners/visibility'
 import { useT } from '@/lib/i18n/translate'
 import { REWIND_EVENTS } from '@/lib/rewind/analytics'
 
@@ -106,7 +107,9 @@ export function RewindPromoBanner() {
           <X className="size-4" aria-hidden />
         </button>
       </div>
-      {isCardDue ? <RewindPromoCard onDismiss={dismiss} /> : null}
+      {isCardDue && arePopupBannersEnabled() ? (
+        <RewindPromoCard onDismiss={dismiss} />
+      ) : null}
     </>
   )
 }
