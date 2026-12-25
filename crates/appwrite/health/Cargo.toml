@@ -17,10 +17,9 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "time"] }
 tokio-rustls.workspace = true
-utopia-client.workspace = true
+utopia-dns.workspace = true
 utopia-domains = { workspace = true, features = ["validators"] }
 utopia-http.workspace = true
-utopia-smtp.workspace = true
 utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 webpki-roots.workspace = true
