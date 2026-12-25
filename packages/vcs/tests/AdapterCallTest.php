@@ -109,7 +109,7 @@ final class AdapterCallTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{class-string<Git>, string, string}>
+     * @return iterable<string, array{class-string<Git>, string, non-empty-string}>
      */
     public static function provideRepositoryIds(): iterable
     {
@@ -124,6 +124,7 @@ final class AdapterCallTest extends TestCase
 
     /**
      * @param class-string<Git> $class
+     * @param non-empty-string $path
      */
     #[DataProvider('provideRepositoryIds')]
     public function testRepositoryIdIsEncodedInPath(string $class, string $id, string $path): void
@@ -177,6 +178,7 @@ final class AdapterCallTest extends TestCase
 
         $file = $this->adapter($class)->getRepositoryContent('team', 'app', 'src/a b#1.php');
 
+        $this->assertIsString($file['content']);
         $this->assertStringEndsWith('/repos/team/app/contents/src/a%20b%231.php', $file['content']);
     }
 
