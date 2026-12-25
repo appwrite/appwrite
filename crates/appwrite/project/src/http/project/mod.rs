@@ -1,12 +1,12 @@
-//! PHP-served Project SDK operations in service order.
-use appwrite_core::platform::params::Bool;
+//! Project SDK operations in service order.
+use appwrite_core::platform::params::{Bool, StaticQueries};
 use appwrite_core::platform::{Group, Labels, Route};
 use appwrite_core::{ok, param, params, route};
 use utopia_http::Method;
 
 mod fields;
+mod inputs;
 
-use crate::http::StaticQueries;
 use fields::Field;
 
 const GROUPS: &[Group] = &[Group::Api, Group::Project];
@@ -29,9 +29,6 @@ params! { spec GetPlatformParams {
 } }
 params! { spec GetMockPhoneParams {
     param!("number", Field::NormalizedPhone, "Phone number associated with the mock phone. Must be a valid E.164 formatted phone number."),
-} }
-params! { spec GetVideoProfileParams {
-    param!("profileId", Field::Uid, "Video profile unique ID."),
 } }
 
 pub mod auth_methods;

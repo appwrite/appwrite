@@ -7,7 +7,6 @@ pub(super) enum Field {
     Protocol,
     Enabled,
     Service,
-    Prefs,
     SmtpHost,
     SmtpPort,
     NullableText,
@@ -26,9 +25,6 @@ pub(super) enum Field {
     Total,
     Template,
     Locale,
-    Subject,
-    Message,
-    EmailName,
     NewVariableId,
     VariableKey,
     VariableValue,
@@ -46,7 +42,6 @@ pub(super) enum Field {
     Duration,
     Keys,
     PlatformId,
-    Platforms,
     PlatformName,
     Hostname,
     LegacyPlatformKey,
@@ -56,7 +51,6 @@ pub(super) enum Field {
     Phone,
     Otp,
     NormalizedPhone,
-    PolicyId,
     OptionalFlag,
     RelyingParty,
     DenyList,
@@ -67,18 +61,7 @@ pub(super) enum Field {
     SessionLimit,
     UserLimit,
     Disabled,
-    ProfileId,
-    ProfileName,
-    VideoBitRate,
-    AudioBitRate,
-    Dimension,
     Codec,
-    Profiles,
-    Uid,
-    UpdatedName,
-    UpdatedVideoBitRate,
-    UpdatedAudioBitRate,
-    UpdatedDimension,
     MethodId,
     ProviderId,
     ClientSecret,
@@ -114,7 +97,6 @@ impl Parameter for Field {
             Self::Service => {
                 json!({"validator":"OptionalServices","default":"","strict":true,"enum":{"name":"ProjectServiceId"}})
             }
-            Self::Prefs => json!({"validator":"Assoc","default":""}),
             Self::SmtpHost => json!({"validator":"Hostname","default":null,"optional":true,"nullable":true}),
             Self::SmtpPort => {
                 json!({"validator":"Integer","default":null,"optional":true,"example":"587","nullable":true,"loose":false})
@@ -157,11 +139,6 @@ impl Parameter for Field {
             Self::Locale => {
                 json!({"validator":"LocaleCodes","default":"","optional":true,"injections":["localeCodes"],"enum":{"name":"ProjectEmailTemplateLocale"}})
             }
-            Self::Subject => json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":255}),
-            Self::Message => json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":10485760}),
-            Self::EmailName => {
-                json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":255,"min":0})
-            }
             Self::NewVariableId => json!({"validator":"CustomId","default":"","injections":["dbForProject"]}),
             Self::VariableKey => json!({"validator":"VariableKey","default":null,"max":255}),
             Self::VariableValue => json!({"validator":"Text","default":null,"max":8192,"min":0}),
@@ -187,7 +164,6 @@ impl Parameter for Field {
             Self::Duration => json!({"validator":"Range","default":null,"example":"600","min":1,"max":3600}),
             Self::Keys => json!({"validator":"Keys","default":[],"optional":true}),
             Self::PlatformId => json!({"validator":"UID","default":"","injections":["dbForPlatform"]}),
-            Self::Platforms => json!({"validator":"Platforms","default":[],"optional":true}),
             Self::PlatformName => json!({"validator":"Text","default":null,"max":128,"requireNonBlank":true}),
             Self::Hostname => json!({"validator":"Hostname","default":"","optional":true,"example":"app.example.com"}),
             Self::LegacyPlatformKey => {
@@ -201,9 +177,6 @@ impl Parameter for Field {
             Self::Phone => json!({"validator":"Phone","default":null}),
             Self::Otp => json!({"validator":"Text","default":"","max":6,"min":6,"alphabet":"digits"}),
             Self::NormalizedPhone => json!({"validator":"Phone","default":null,"normalize":true}),
-            Self::PolicyId => {
-                json!({"validator":"WhiteList","default":"","values":["password-dictionary","password-history","password-strength","password-personal-data","password-pwned","password-rotation","session-alert","session-duration","session-invalidation","session-limit","user-limit","membership-privacy","mfa-factors","deny-aliased-email","deny-disposable-email","deny-free-email","deny-corporate-email","deny-realtime-guests","passkey","account-devices"],"strict":true,"enum":{"name":"ProjectPolicyId"}})
-            }
             Self::OptionalFlag => json!({"validator":"Boolean","default":null,"optional":true,"loose":false}),
             Self::RelyingParty => json!({"validator":"Text","default":"","max":253,"min":0}),
             Self::DenyList => {
@@ -216,25 +189,8 @@ impl Parameter for Field {
             Self::SessionLimit => json!({"validator":"Range","default":null,"min":1,"max":100}),
             Self::UserLimit => json!({"validator":"Range","default":null,"nullable":true,"min":0,"max":10000}),
             Self::Disabled => json!({"validator":"Boolean","default":false,"loose":false}),
-            Self::ProfileId => json!({"validator":"CustomId","default":""}),
-            Self::ProfileName => json!({"validator":"Text","default":"","max":128}),
-            Self::VideoBitRate => json!({"validator":"Range","default":null,"min":32000,"max":20000000}),
-            Self::AudioBitRate => json!({"validator":"Range","default":null,"min":32000,"max":512000}),
-            Self::Dimension => json!({"validator":"Range","default":null,"min":16,"max":4320}),
             Self::Codec => {
                 json!({"validator":"WhiteList","default":"h264","optional":true,"values":["h264","hevc","vp9"],"strict":true,"enum":{"name":"VideoCodecId"}})
-            }
-            Self::Profiles => json!({"validator":"VideoProfiles","default":[],"optional":true}),
-            Self::Uid => json!({"validator":"UID","default":""}),
-            Self::UpdatedName => json!({"validator":"Text","default":null,"optional":true,"nullable":true,"max":128}),
-            Self::UpdatedVideoBitRate => {
-                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":32000,"max":20000000})
-            }
-            Self::UpdatedAudioBitRate => {
-                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":32000,"max":512000})
-            }
-            Self::UpdatedDimension => {
-                json!({"validator":"Range","default":null,"optional":true,"nullable":true,"min":16,"max":4320})
             }
             Self::MethodId => {
                 json!({"validator":"AuthMethods","default":"","strict":true,"enum":{"name":"ProjectAuthMethodId"}})

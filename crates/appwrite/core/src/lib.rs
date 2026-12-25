@@ -69,6 +69,7 @@ pub mod telemetry;
 pub mod template;
 pub mod unported;
 pub mod validators;
+mod videos;
 
 pub use error::{CustomType, Error, ErrorType};
 
