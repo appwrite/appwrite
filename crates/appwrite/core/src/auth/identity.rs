@@ -8,8 +8,8 @@
 //! be combined, the order of the checks and the roles a caller ends up with are the caller's.
 
 use serde_json::Value;
-use utopia_database::Database;
 use utopia_database::datetime::Timestamp;
+use utopia_database::{Database, Document, Query};
 use utopia_http::Request;
 
 use crate::Result;
@@ -128,4 +128,21 @@ pub async fn key_user(platform: &Database, user_id: &str, key: &str) -> Result<O
         return Err(Error::new(ErrorType::AccountKeyExpired));
     }
     Ok(Some((user, keys)))
+}
+
+/// The user an impersonator names (the `targetUser` resource): by id,
+/// else by email (lower-cased), else by phone; with authorization skipped.
+pub async fn impersonated(db: &Database, id: &str, email: &str, phone: &str) -> Result<Option<User>> {
+    let authorization = db.authorization();
+    let document = if !id.is_empty() {
+        authorization.skip(db.get_document("users", id, Vec::new(), false)).await?
+    } else if !email.is_empty() {
+        let email = email.to_lowercase();
+        authorization.skip(db.find_one("users", vec![Query::equal("email", [email.as_str()])])).await?
+    } else if !phone.is_empty() {
+        authorization.skip(db.find_one("users", vec![Query::equal("phone", [phone])])).await?
+    } else {
+        Document::default()
+    };
+    Ok(if document.is_empty() { None } else { Some(User::from(&document)) })
 }
