@@ -28,6 +28,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_STATS_USAGE_QUEUE_NAME` | `queue.usage` | `v1-stats-usage` | Queue usage is published to |
 | `_APP_CONNECTIONS_QUEUE` | `connections.queue` | `_APP_REDIS_*` | Shared queue connections, `name=dsn[,name=dsn]` |
 | `_APP_CONNECTIONS_QUEUE_VIDEOS` / `_APP_CONNECTIONS_QUEUE_STATS_USAGE` | `queue.videos_dsn` / `queue.usage_dsn` | the shared one | `nats://` or `redis://` DSN, or a shared connection's name |
+| `_APP_QUEUE_ADAPTER_VIDEOS` | `queue.adapter` | unset | `kubernetes` exits once the queue is empty, for a pod started per message; otherwise the worker waits for more |
 | `_APP_WORKER_MAX_COROUTINES` | `worker.concurrency` | `1` | Jobs run at once (`1..=512`) |
 | `_APP_VIDEOS_ENCODE_TIMEOUT` | `videos.encode_timeout` | `21600` | Seconds one ffmpeg run may take at most; `0` disables the limit |
 | `_APP_VIDEOS_THREADS` | `videos.threads` | `4` | ffmpeg threads per job |

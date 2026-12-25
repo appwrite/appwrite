@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use opentelemetry::KeyValue;
 use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
-use utopia_queue::{self as queue, Consume, Delivery, Publisher, Worker};
+use utopia_queue::{self as queue, Delivery, Publisher, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
 use utopia_video::{FFmpeg, FFprobe};
 
@@ -173,10 +173,9 @@ fn main() -> ExitCode {
         match connect(config).await {
             Ok((config, consumer, worker)) => {
                 start.finish();
-                let consume = Consume::fixed(usize::try_from(config.concurrency).unwrap_or(1).max(1), 0);
                 worker
                     .run(
-                        consume,
+                        config.consume(),
                         stop,
                         |error| span(&config, ACTION).finish_with(None, Some(SpanFailure::from_error(&error))),
                         async |delivery: &Delivery| consumer.handle(delivery, span(&config, ACTION)).await,

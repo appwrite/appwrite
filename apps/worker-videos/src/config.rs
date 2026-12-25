@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use utopia_config::Secret;
+use utopia_queue::Consume;
 use utopia_validators::{Range, Text};
 
 /// Everything the worker is configured with.
@@ -43,6 +44,10 @@ pub struct Queue {
     pub videos_dsn: Option<Secret<String>>,
     #[key(env = "_APP_CONNECTIONS_QUEUE_STATS_USAGE", path = "queue.usage_dsn")]
     pub usage_dsn: Option<Secret<String>>,
+    /// `kubernetes` works the queue until it is empty and exits, for a pod started per message.
+    /// Anything else keeps waiting for more, as the PHP workers read it.
+    #[key(env = "_APP_QUEUE_ADAPTER_VIDEOS", path = "queue.adapter", default = "")]
+    pub adapter: String,
 }
 
 /// Platform (console) and project SQL database settings.
@@ -345,6 +350,12 @@ impl Config {
         format!("{scheme}://{auth}{}:{}/{schema}", self.database.host.trim(), self.database.port)
     }
 
+    /// How much of the queue to take on, and whether to exit once it is empty.
+    pub fn consume(&self) -> Consume {
+        let consume = Consume::fixed(usize::try_from(self.concurrency).unwrap_or(1).max(1), 0);
+        if self.queue.adapter == "kubernetes" { consume.until_empty() } else { consume }
+    }
+
     /// Whether `_APP_EDITION` is `cloud`.
     pub fn is_cloud(&self) -> bool {
         self.worker.edition.eq_ignore_ascii_case("cloud")
@@ -541,6 +552,14 @@ mod tests {
         .unwrap();
         assert_eq!(overridden.platform_namespace(), "_custom");
         assert_eq!(overridden.cache_namespace(), "v3:");
+    }
+
+    #[test]
+    fn a_kubernetes_worker_exits_once_the_queue_is_empty() {
+        for (adapter, until_empty) in [("kubernetes", true), ("swoole", false), ("", false)] {
+            let config = Config::load(&[&Environment::from_iter([("_APP_QUEUE_ADAPTER_VIDEOS", adapter)])]).unwrap();
+            assert_eq!(config.consume().until_empty, until_empty, "{adapter}");
+        }
     }
 
     #[test]
