@@ -34944,6 +34944,80 @@ trait DatabasesBase
         }
     }
 
+    public function testCommitRefusesDeletingARestrictedRecord(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $databaseId = $this->getPermissionsDatabase();
+        $ownerId = $this->createStagingContainer([]);
+        $petId = $this->createStagingContainer([]);
+
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $ownerId, 'relationship'), $this->getStagingKeyHeaders(), [
+            $this->getRelatedIdParam() => $petId,
+            'type' => 'oneToMany',
+            'key' => 'pets',
+            'onDelete' => 'restrict',
+        ]);
+        $this->assertSame(202, $relationship['headers']['status-code']);
+        $this->waitForAttribute($databaseId, $ownerId, 'pets');
+
+        $recordIds = [];
+        foreach (['pet' => [$petId, []], 'owner' => [$ownerId, ['pets']]] as $name => [$containerId, $links]) {
+            $recordIds[$name] = Id::unique();
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $this->getStagingKeyHeaders(), [
+                $this->getRecordIdParam() => $recordIds[$name],
+                'data' => ['title' => $name, ...\array_fill_keys($links, [$recordIds['pet']])],
+            ]);
+            $this->assertSame(201, $record['headers']['status-code']);
+        }
+
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $this->getStagingKeyHeaders());
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $transactionUrl = $this->getTransactionUrl($transaction['body']['$id']);
+
+        $staged = $this->client->call(Client::METHOD_POST, $transactionUrl . '/operations', $this->getStagingKeyHeaders(), [
+            'operations' => [
+                [
+                    'action' => 'update',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $petId,
+                    $this->getRecordIdParam() => $recordIds['pet'],
+                    'data' => ['title' => 'Renamed'],
+                ],
+                [
+                    'action' => 'delete',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $ownerId,
+                    $this->getRecordIdParam() => $recordIds['owner'],
+                ],
+            ],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $deleted = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $ownerId, $recordIds['owner']), $this->getStagingKeyHeaders());
+        $this->assertSame(403, $deleted['headers']['status-code']);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $transactionUrl, $this->getStagingKeyHeaders(), ['commit' => true]);
+        $this->assertSame(403, $commit['headers']['status-code']);
+        $this->assertSame($deleted['body']['type'], $commit['body']['type']);
+        $this->assertSame($deleted['body']['message'], $commit['body']['message']);
+
+        $transaction = $this->client->call(Client::METHOD_GET, $transactionUrl, $this->getStagingKeyHeaders());
+        $this->assertSame('failed', $transaction['body']['status']);
+
+        $owner = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $ownerId, $recordIds['owner']), $this->getStagingKeyHeaders());
+        $this->assertSame(200, $owner['headers']['status-code']);
+
+        $pet = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $petId, $recordIds['pet']), $this->getStagingKeyHeaders());
+        $this->assertSame('pet', $pet['body']['title']);
+    }
+
     /**
      * @param array<string> $permissions
      */
