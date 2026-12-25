@@ -603,4 +603,73 @@ test.describe('add domain wizard Change button', () => {
     expect(state.createdDomains).toEqual(['first.com', 'second.com'])
     expect(state.domains.map((d) => d.domain)).toEqual(['second.com'])
   })
+
+  test('keeps an apex tracked while another rule uses it, freeing it on a later change', async ({
+    page,
+  }) => {
+    const state = await mockStatefulDomainApi(page, {
+      domainLimit: 2,
+      rules: [
+        {
+          $id: 'rule-sameapex',
+          $createdAt: NOW,
+          $updatedAt: NOW,
+          projectId: PROJECT.$id,
+          domain: 'api.first.com',
+          type: 'api',
+          trigger: 'manual',
+          status: 'verified',
+          logs: '',
+          records: [],
+        },
+      ],
+    })
+
+    await page.goto(`/projects/${PROJECT.$id}/settings/domains/add`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await page
+      .getByPlaceholder(/example\.com/)
+      .fill('api.first.com', { timeout: 30_000 })
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+    expect(state.createdDomains).toEqual(['first.com'])
+
+    // The seeded rule still uses first.com, so Change deletes only the
+    // wizard's rule and keeps the apex (and its tracking) for later.
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeVisible()
+    expect(state.deletedRuleIds).toEqual(['rule-1'])
+    expect(state.deletedDomainIds).toEqual([])
+    expect(state.domains.map((d) => d.domain)).toEqual(['first.com'])
+
+    // Remove the seeded rule directly, then add and change the same domain
+    // again in this wizard: the retained tracking now frees the apex.
+    await page.evaluate(async () => {
+      const res = await fetch('/v1/proxy/rules/rule-sameapex', {
+        method: 'DELETE',
+      })
+      if (!res.ok) throw new Error(`seeded rule delete failed: ${res.status}`)
+    })
+
+    await page.getByPlaceholder(/example\.com/).fill('api.first.com')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Change', exact: true }),
+    ).toBeVisible()
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeVisible()
+
+    expect(state.deletedRuleIds).toEqual(['rule-1', 'rule-2'])
+    expect(state.deletedDomainIds).toEqual(['dom-1'])
+    expect(state.domains).toEqual([])
+  })
 })

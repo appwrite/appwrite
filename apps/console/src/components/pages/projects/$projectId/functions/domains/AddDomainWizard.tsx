@@ -254,20 +254,21 @@ export function AddDomainWizard() {
       // Includes apexes of earlier attempts whose rule create failed; stay
       // on this step until cleanup succeeds so a failure can be retried.
       for (const apex of createdApexes) {
-        if (
-          !(await isApexDomainInUse(projectId!, project?.region, apex.domain))
-        ) {
-          try {
-            await deleteApexMutation.mutateAsync(apex.$id)
-          } catch (error) {
-            // Already gone (lost response): treat as cleaned up.
-            if (!(
-              error instanceof Error &&
-              'code' in error &&
-              error.code === 404
-            )) {
-              throw error
-            }
+        // Still in use: keep it tracked so a later Change (once the last
+        // rule on it is gone) can still free the slot.
+        if (await isApexDomainInUse(projectId!, project?.region, apex.domain)) {
+          continue
+        }
+        try {
+          await deleteApexMutation.mutateAsync(apex.$id)
+        } catch (error) {
+          // Already gone (lost response): treat as cleaned up.
+          if (!(
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 404
+          )) {
+            throw error
           }
         }
         setCreatedApexes((prev) => prev.filter((d) => d.$id !== apex.$id))
