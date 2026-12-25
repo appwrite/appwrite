@@ -489,18 +489,26 @@ export async function ensureApexDomainInOrganization(
 }
 
 /**
- * Whether a proxy rule of the project sits under the apex. Rules of the
- * organization's other projects are not visible here. A suffix match also
- * counts a name like notexample.com under example.com, which errs toward
- * keeping the apex.
+ * Whether a proxy rule of the project matches the apex or sits on a subdomain
+ * of it (requiring a label boundary so notexample.com does not match
+ * example.com). Rules of the organization's other projects are not visible
+ * here.
  */
 export async function isApexDomainInUse(
   projectId: string,
   region: string | undefined,
   apex: string,
 ): Promise<boolean> {
+  const normalized = apex.trim().toLowerCase()
+  if (!normalized) return false
   const { total } = await sdk.forProject(projectId, region).proxy.listRules({
-    queries: [Query.endsWith('domain', apex), Query.limit(1)],
+    queries: [
+      Query.or([
+        Query.equal('domain', normalized),
+        Query.endsWith('domain', `.${normalized}`),
+      ]),
+      Query.limit(1),
+    ],
   })
   return total > 0
 }
