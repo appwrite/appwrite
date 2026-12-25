@@ -1,6 +1,7 @@
 //! An increment or decrement counts once when the database connection is lost: a proxy between
 //! the project's database and the server ends the connection around COMMIT, on all four routes.
-//! What the client gets is Rust's own answer, and PHP is never sent the request.
+//! What the client gets is Rust's own answer, and PHP is never sent the request, also when it is
+//! declined after the change.
 //!
 //! Needs `tests/compat/database/services.sh up`; without its MariaDB the test is skipped, except
 //! in CI's `database-crate` job.
@@ -13,7 +14,8 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use appwrite_core::database::Connections;
-use appwrite_core::platform::DefaultHooks;
+use appwrite_core::platform::{Context, DefaultHooks, Group, Labels, Module, Platform, Route, Serve};
+use appwrite_core::unported;
 use serde_json::json;
 use utopia_cache::Memory;
 use utopia_database::adapter::pool::{Pool, Pooled};
@@ -99,6 +101,38 @@ fn relay(client: TcpStream, server: TcpStream, next: Arc<AtomicU8>, commits: Arc
     });
 }
 
+const INCREMENT: &str = "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId/:column/increment";
+
+/// The row increment, declined once it has changed the row.
+struct Declined;
+
+impl Module for Declined {
+    fn name(&self) -> &'static str {
+        "declined"
+    }
+
+    fn routes(&self) -> Vec<Route> {
+        vec![appwrite_core::route! {
+            utopia_http::Method::PATCH, INCREMENT,
+            namespace: "declined",
+            name: "declinedIncrement",
+            sdk: "increment",
+            scopes: &["rows.write"],
+            groups: &[Group::Api],
+            labels: Labels::NONE,
+            serve: Rust(declined),
+        }]
+    }
+}
+
+async fn declined(context: &mut Context) -> appwrite_core::Result<utopia_http::Response> {
+    let routes = appwrite_databases::Databases.routes();
+    let route = routes.iter().find(|route| route.path() == INCREMENT).unwrap();
+    let Serve::Rust(increment) = route.action() else { panic!("{INCREMENT} is not served") };
+    increment(context).await?;
+    Err(unported::refuse(context, unported::Disabled))
+}
+
 /// A pool of one connection to MariaDB on `port`.
 fn mariadb(port: u16) -> Connections {
     let connect = move || async move {
@@ -143,6 +177,7 @@ async fn a_counter_changes_once_when_its_connection_is_lost() {
         })
         .await
         .module(&appwrite_databases::Databases);
+    let declining = Platform::new(platform.state().clone()).module(&Declined);
     let key = support::key(&["documents.write", "rows.write"]);
     let headers = [("x-appwrite-key", key.as_str())];
     let stored = async |column: &str| {
@@ -187,6 +222,13 @@ async fn a_counter_changes_once_when_its_connection_is_lost() {
             }
         }
     }
+
+    let before = stored("pages").await;
+    let target = format!("{row}/pages/increment");
+    let answer = support::send_json(&declining, "PATCH", &target, &headers, Some(&json!({"value": 2}))).await;
+    assert_eq!(answer.status, 500, "declined after the change: {}", answer.raw);
+    assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "declined after the change");
+    assert_eq!(stored("pages").await, before + 2.0, "declined after the change");
     assert!(forwarded.lock().unwrap().is_empty(), "PHP was sent a request");
     server.delete(Some(SCHEMA)).await.unwrap();
     support::remove_databases(test);

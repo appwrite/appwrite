@@ -1,8 +1,7 @@
-//! Request services for execution reads and creation. Preserve the distinction between an
-//! account key and a project key when selecting the user forwarded to a function.
+//! Request services for execution reads and creation.
 
 use super::ActionContext;
-use crate::auth::{KeyType, execution_session};
+use crate::auth::execution_session;
 use crate::database::documents::User;
 use serde_json::Value;
 
@@ -32,8 +31,9 @@ impl ActionContext<'_> {
         }));
     }
 
+    /// The user a function runs for: the one the request signed in as, whatever key it sends too.
     pub fn execution_user(&self) -> Option<&User> {
-        self.roles_user().filter(|_| self.0.key.as_ref().is_none_or(|key| key.kind == KeyType::Account))
+        self.user()
     }
 
     pub fn execution_jwt(&self, user: &User, lifetime: i64) -> String {
