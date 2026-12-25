@@ -164,6 +164,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-webhooks",
  "appwrite-worker",
  "task-schedule-alerts",
  "task-schedule-executions",
@@ -645,6 +646,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-webhooks",
  "async-trait",
  "mimalloc",
  "serde_json",
@@ -774,6 +776,17 @@ dependencies = [
  "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
+]
+
+[[package]]
+name = "appwrite-webhooks"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
 ]
 
 [[package]]

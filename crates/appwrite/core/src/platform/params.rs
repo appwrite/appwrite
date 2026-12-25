@@ -883,6 +883,25 @@ impl Parameter for ExtendedQueries {
     }
 }
 
+/// A [`QueryList`] whose fields the API names differently than the collection stores them, as
+/// `(name, stored)`. Both names are accepted.
+pub struct AliasedQueries(pub QueryList, pub &'static [(&'static str, &'static str)]);
+
+impl Input for AliasedQueries {
+    type Output = Queries;
+
+    fn read(&self, context: &mut Context, name: &str) -> Result<Queries> {
+        let Self(QueryList(schema, _), aliases) = self;
+        context.aliased_queries(name, &schema.validator(), aliases).map(Queries)
+    }
+}
+
+impl Parameter for AliasedQueries {
+    fn metadata(&self) -> Value {
+        self.0.metadata()
+    }
+}
+
 /// Accept select queries only for fields exposed by this route.
 pub struct SelectableQueries(pub QueryList, pub &'static [&'static str]);
 

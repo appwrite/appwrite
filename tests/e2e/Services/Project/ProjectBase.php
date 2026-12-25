@@ -7,17 +7,18 @@ use CURLFile;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
-use Utopia\System\System;
 
 trait ProjectBase
 {
     use Async;
+    use WithoutHandover;
 
     /**
      * methodId => response field name exposed by the Project model.
@@ -6491,21 +6492,6 @@ trait ProjectBase
         }
 
         return $headers;
-    }
-
-    /**
-     * A client whose requests Rust answers itself or fails, instead of handing them to PHP.
-     */
-    protected function clientWithoutHandover(): Client
-    {
-        $client = clone $this->client;
-        $rust = System::getEnv('_APP_E2E_RUST_ENDPOINT', '');
-        if ($rust !== '') {
-            $client->setEndpoint($rust);
-            $client->addHeader('x-appwrite-fallback', '1');
-        }
-
-        return $client;
     }
 
     protected function getProjectDocument(): array
