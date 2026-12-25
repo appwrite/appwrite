@@ -1,7 +1,6 @@
 //! The catalogs of Sites: the frameworks a site builds with (`app/config/frameworks.php`) and the
 //! templates it starts from (`app/config/templates/site.php`).
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use appwrite_runtimes::Runtime;
@@ -10,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
 
+use crate::assets;
 use crate::config::Config;
 use crate::platform::params::StaticList;
 use crate::runtimes::{self, Stages};
@@ -135,15 +135,6 @@ pub struct TemplateList {
     templates: Vec<Template>,
 }
 
-/// The ID of a row a query selects: the rest of the entry isn't queryable.
-struct Id(String);
-
-impl From<&Document> for Id {
-    fn from(row: &Document) -> Self {
-        Self(row.id().to_owned())
-    }
-}
-
 /// `None` when the image does not have the file, or it is not the catalog this reads.
 async fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let bytes = utopia_async::fs::read(path).await.ok()?;
@@ -153,7 +144,7 @@ async fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
 /// The frameworks, with a runtime's name (`NODE`) replaced by its versions
 /// (`app/config/template-runtimes.php`).
 pub(crate) async fn load_frameworks(config: &Config) -> Option<Vec<Framework>> {
-    let entries: serde_json::Map<String, serde_json::Value> = load(&config.asset("app/config/frameworks.json")).await?;
+    let entries: serde_json::Map<String, serde_json::Value> = load(&config.asset(assets::SITE_FRAMEWORKS)).await?;
     let catalog: Vec<Runtime> = runtimes::catalog().collect();
     entries
         .into_iter()
@@ -181,7 +172,7 @@ pub(crate) async fn load_frameworks(config: &Config) -> Option<Vec<Framework>> {
 
 /// The templates, their screenshots on the console's host.
 pub(crate) async fn load_templates(config: &Config) -> Option<Vec<Template>> {
-    let mut templates: Vec<Template> = load(&config.asset("app/config/templates/site.json")).await?;
+    let mut templates: Vec<Template> = load(&config.asset(assets::SITE_TEMPLATES)).await?;
     let host = config.platform.get("consoleHostname").and_then(serde_json::Value::as_str).unwrap_or_default();
     for template in &mut templates {
         for screenshot in [&mut template.screenshot_dark, &mut template.screenshot_light] {
@@ -274,28 +265,6 @@ impl Template {
     }
 }
 
-/// The entries `queries` selects, in their order.
-async fn page<T>(
-    items: Vec<T>,
-    key: fn(&T) -> &str,
-    document: fn(&T) -> utopia_database::Result<Document>,
-    queries: StaticList,
-    total: bool,
-) -> Result<(Vec<T>, i64)> {
-    if queries.is_unfiltered() {
-        let count = if total { items.len() as i64 } else { 0 };
-        return Ok((items, count));
-    }
-    let rows = items.iter().map(document).collect::<utopia_database::Result<_>>()?;
-    let (ids, total) = queries.find_page::<Id>(rows, total).await?;
-    let mut items: HashMap<String, T> = items.into_iter().map(|item| (key(&item).to_owned(), item)).collect();
-    let items = ids
-        .into_iter()
-        .map(|id| items.remove(&id.0).ok_or_else(|| Error::new(ErrorType::GeneralServerError)))
-        .collect::<Result<_>>()?;
-    Ok((items, total))
-}
-
 /// The frameworks a new site may pick on this server.
 pub async fn list_frameworks(
     catalog: &[Framework],
@@ -306,8 +275,7 @@ pub async fn list_frameworks(
 ) -> Result<FrameworkList> {
     let (enabled, at) = (allow_list(enabled), Timestamp::now());
     let items = catalog.iter().filter_map(|framework| framework.selectable(&enabled, stages, at)).collect();
-    let (frameworks, total) =
-        page(items, |framework: &Framework| &framework.key, Framework::document, queries, total).await?;
+    let (frameworks, total) = queries.page(items, total, Framework::document).await?;
     Ok(FrameworkList { total, frameworks })
 }
 
@@ -322,8 +290,7 @@ pub async fn list_templates(
     let (enabled, at) = (allow_list(enabled), Timestamp::now());
     let mut items: Vec<Template> = catalog.iter().map(|template| template.selectable(&enabled, stages, at)).collect();
     items.sort_by_key(|template| std::cmp::Reverse(template.score));
-    let (templates, total) =
-        page(items, |template: &Template| &template.key, Template::document, queries, total).await?;
+    let (templates, total) = queries.page(items, total, Template::document).await?;
     Ok(TemplateList { total, templates })
 }
 

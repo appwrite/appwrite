@@ -20,6 +20,7 @@ use appwrite_core::event::BucketContext;
 use appwrite_core::platform::params;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::unported::refuse;
+use appwrite_core::upload::File;
 use appwrite_core::validators::{CustomId, uid};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -140,7 +141,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         .cloned()
         .ok_or_else(|| Error::new(ErrorType::StorageFileEmpty))?;
 
-    let (file_name, file_tmp_name, mut file_size) = upload::extract_upload(&uploaded)?;
+    let File { name: file_name, path: file_tmp_name, size: mut file_size } = File::try_from(&uploaded)?;
     let (file_id, has_content_range, chunk, chunks) = parse_content_range(context, raw_file_id, &mut file_size)?;
 
     if !UnrestrictedFilename.is_valid(&Json::String(file_name.clone())) {
@@ -165,7 +166,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(Error::with_message(ErrorType::StorageInvalidFileSize, "File size not allowed"));
     }
 
-    let storage = device::files(&context.project.id).map_err(contents::storage_error)?;
+    let storage = device::files(&context.project.id)?;
     let ext = upload::path_extension(&file_name);
     let raw_path = storage.path(&format!("{file_id}.{ext}"));
     let path = upload::insert_bucket_after_root(&raw_path, storage.root(), bucket.id());
@@ -284,7 +285,7 @@ impl UploadSession<'_> {
 
         let mut device_meta = metadata::to_device_metadata(&self.meta);
         let ct = self.meta.get("content_type").and_then(Json::as_str).unwrap_or_default().to_owned();
-        self.storage.prepare(&self.path, &ct, self.chunks, &mut device_meta).await.map_err(contents::storage_error)?;
+        self.storage.prepare(&self.path, &ct, self.chunks, &mut device_meta).await?;
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
 
         if self.has_content_range {
@@ -342,8 +343,7 @@ impl UploadSession<'_> {
         let chunks_uploaded = self
             .storage
             .upload(Body::from(upload_bytes), &self.path, &ct, self.chunk, self.chunks, &mut device_meta)
-            .await
-            .map_err(contents::storage_error)?;
+            .await?;
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
         Ok(chunks_uploaded)
     }
@@ -418,10 +418,10 @@ impl UploadSession<'_> {
 
     async fn complete(&mut self, context: &Context, existing: &Document, chunks_uploaded: i64) -> Result<Document> {
         let mut device_meta = metadata::to_device_metadata(&self.meta);
-        self.storage.finalize(&self.path, self.chunks, &mut device_meta).await.map_err(contents::storage_error)?;
+        self.storage.finalize(&self.path, self.chunks, &mut device_meta).await?;
         metadata::apply_device_metadata(&mut self.meta, &device_meta);
 
-        let info = self.storage.file_info(&self.path).await.map_err(contents::storage_error)?;
+        let info = self.storage.file_info(&self.path).await?;
         let mut cipher = match self.meta.get("encryption").filter(|v| !v.is_null()) {
             Some(envelope) => Some(encryption::unwrap_envelope(context, envelope)?),
             None => None,
@@ -443,7 +443,7 @@ impl UploadSession<'_> {
         let mut file_hash = match &cipher {
             None => match info.etag {
                 Some(etag) => etag,
-                None => self.storage.file_hash(&self.path).await.map_err(contents::storage_error)?,
+                None => self.storage.file_hash(&self.path).await?,
             },
             Some(c) if self.chunks > 1 && self.storage.kind() == DeviceType::Local => {
                 upload::stream_decrypted_md5(c, self.storage.as_ref(), &self.path, self.file_size).await?
@@ -473,8 +473,7 @@ impl UploadSession<'_> {
             let stored = self
                 .storage
                 .read(&self.path, 0, None, None, None)
-                .await
-                .map_err(contents::storage_error)?
+                .await?
                 .bytes()
                 .await
                 .map_err(|e| Error::internal(e.to_string()))?;
@@ -493,10 +492,7 @@ impl UploadSession<'_> {
                 file_hash = stripped_hash;
             }
             let len = finalized.data.len() as i64;
-            self.storage
-                .write(&self.path, Body::from(finalized.data), &mime_type)
-                .await
-                .map_err(contents::storage_error)?;
+            self.storage.write(&self.path, Body::from(finalized.data), &mime_type).await?;
             written_size = Some(len);
         }
 
@@ -577,12 +573,11 @@ impl UploadSession<'_> {
                 let stored = self
                     .storage
                     .read(&self.path, 0, None, None, None)
-                    .await
-                    .map_err(contents::storage_error)?
+                    .await?
                     .bytes()
                     .await
                     .map_err(|e| Error::internal(e.to_string()))?;
-                cipher.decrypt(&stored, 0, true).map_err(contents::storage_error)?
+                cipher.decrypt(&stored, 0, true)?
             }
         };
         let host = utopia_system::env_or("_APP_STORAGE_ANTIVIRUS_HOST", "clamav");
@@ -617,7 +612,7 @@ impl UploadSession<'_> {
             } else if let Some(info_mime) = info.mime_type.as_deref().filter(|m| !m.is_empty()) {
                 info_mime.to_owned()
             } else {
-                self.storage.file_mime_type(&self.path).await.map_err(contents::storage_error)?
+                self.storage.file_mime_type(&self.path).await?
             }
         } else {
             meta_ct.to_owned()
@@ -755,7 +750,7 @@ fn encrypt_chunk(
         map.insert(chunk.to_string(), Json::String(metadata::md5_hex(data)));
     }
     let segment_index = (chunk - 1) * (UPLOAD_CHUNK_SIZE / Cipher::SEGMENT);
-    cipher.encrypt(data, segment_index, chunk == chunks).map_err(contents::storage_error)
+    Ok(cipher.encrypt(data, segment_index, chunk == chunks)?)
 }
 
 fn assert_resume_allowed(bucket: &Document, file: &Document, context: &Context, user_id: &str) -> Result<()> {

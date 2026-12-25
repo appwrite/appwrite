@@ -4,11 +4,12 @@
 //! deployments. Every route keeps the PHP contract: path,
 //! parameters and validators (in declaration order), groups, scopes, labels, status codes, errors
 //! and response models, through the client's response format. Logs are executions, read from the
-//! executions store ([`appwrite_core::executions`]) as PHP reads them. The models are the ones
+//! executions store ([`appwrite_compute::executions`]) as PHP reads them. The models are the ones
 //! Functions renders ([`appwrite_compute::model`]).
 //!
-//! Deployments are created, built, downloaded and deleted by PHP, and so is what
-//! [`unported::Unported`] names.
+//! PHP still answers the writes and the catalogs outside development
+//! ([`appwrite_core::platform::Serve::Ready`]). Everywhere, it creates, builds, downloads and deletes
+//! the deployments, and does what [`unported::Unported`] names.
 #![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
@@ -122,7 +123,7 @@ mod tests {
                     | "createVcsDeployment"
                     | "updateDeploymentStatus"
             ) {
-                assert_eq!(route.is_rust(), route.name() == "updateSiteDeployment", "{}", route.name());
+                assert_eq!(route.is_ready(), route.name() == "updateSiteDeployment", "{}", route.name());
                 let spec = route.spec().expect("deployment SDK contract");
                 let (code, model) = match route.name() {
                     "updateSiteDeployment" => (200, "site"),
@@ -158,7 +159,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createSite" | "updateSite") {
-                assert!(route.is_rust());
+                assert!(route.is_ready());
                 let spec = route.spec().expect("configuration SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
@@ -167,7 +168,7 @@ mod tests {
                 continue;
             }
             if matches!(route.name(), "createVariable" | "updateVariable") {
-                assert!(route.is_rust());
+                assert!(route.is_ready());
                 let spec = route.spec().expect("variable SDK contract");
                 let create = route.method() == Method::POST;
                 assert_eq!(spec["responses"][0]["code"], if create { 201 } else { 200 });
@@ -184,7 +185,7 @@ mod tests {
                 continue;
             }
             if route.method() == Method::DELETE {
-                assert_eq!(route.is_rust(), route.name() != "deleteDeployment", "{}", route.path());
+                assert_eq!(route.is_ready(), route.name() != "deleteDeployment", "{}", route.path());
                 let spec = route.spec().expect("deletes have SDK contracts");
                 assert_eq!(spec["responses"][0]["code"], 204);
                 assert_eq!(spec["responses"][0]["model"], "none");

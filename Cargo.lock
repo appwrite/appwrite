@@ -130,6 +130,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "any_ascii"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90c6333e01ba7235575b6ab53e5af10f1c327927fd97c36462917e289557ea64"
+
+[[package]]
 name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -140,6 +146,8 @@ name = "appwrite"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -148,9 +156,11 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -160,6 +170,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-webhooks",
  "appwrite-worker",
  "task-schedule-alerts",
  "task-schedule-executions",
@@ -228,15 +239,61 @@ dependencies = [
 ]
 
 [[package]]
-name = "appwrite-avatars"
+name = "appwrite-advisor"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
- "qrcodegen",
+ "serde",
  "serde_json",
+ "utopia-database",
+ "utopia-http",
+]
+
+[[package]]
+name = "appwrite-alerts"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-avatars"
+version = "0.1.0"
+dependencies = [
+ "any_ascii",
+ "appwrite-core",
+ "bytes",
+ "futures-util",
+ "hex",
+ "html5ever",
+ "http-body-util",
+ "image",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.24",
+ "tower",
+ "tracing",
  "utopia-async",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-database",
+ "utopia-dns",
  "utopia-http",
  "utopia-image",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-storage",
+ "utopia-svg",
+ "utopia-system",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -245,6 +302,7 @@ version = "0.1.0"
 dependencies = [
  "appwrite-core",
  "appwrite-runtimes",
+ "futures-util",
  "serde",
  "serde_json",
  "utopia-clickhouse",
@@ -276,6 +334,7 @@ dependencies = [
  "backtrace",
  "base64 0.22.1",
  "bytes",
+ "crc32fast",
  "flate2",
  "futures-util",
  "getrandom 0.3.4",
@@ -298,6 +357,7 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.10.9",
  "socket2",
+ "time",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -321,6 +381,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-span",
+ "utopia-storage",
  "utopia-system",
  "utopia-telemetry",
  "utopia-user-agent",
@@ -350,6 +411,7 @@ dependencies = [
  "utopia-async",
  "utopia-cache",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
@@ -436,10 +498,27 @@ dependencies = [
  "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
+ "utopia-client",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-smtp",
+ "utopia-system",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-migrations"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -474,6 +553,23 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-project"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "base64 0.22.1",
+ "hex",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-emails",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-query",
  "utopia-validators",
 ]
 
@@ -562,6 +658,8 @@ name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
+ "appwrite-advisor",
+ "appwrite-alerts",
  "appwrite-avatars",
  "appwrite-console",
  "appwrite-core",
@@ -570,9 +668,11 @@ dependencies = [
  "appwrite-health",
  "appwrite-locale",
  "appwrite-messaging",
+ "appwrite-migrations",
  "appwrite-notifications",
  "appwrite-ping",
  "appwrite-presences",
+ "appwrite-project",
  "appwrite-projects",
  "appwrite-proxy",
  "appwrite-reviews",
@@ -582,6 +682,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "appwrite-vcs",
+ "appwrite-webhooks",
  "async-trait",
  "mimalloc",
  "serde_json",
@@ -598,7 +699,6 @@ dependencies = [
  "appwrite-executor",
  "appwrite-runtimes",
  "bytes",
- "futures-util",
  "http-body-util",
  "serde_json",
  "tower",
@@ -621,7 +721,6 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "crc32fast",
  "futures-util",
  "hex",
  "http",
@@ -639,7 +738,6 @@ dependencies = [
  "utopia-client",
  "utopia-compression",
  "utopia-database",
- "utopia-dsn",
  "utopia-http",
  "utopia-image",
  "utopia-lock",
@@ -714,6 +812,17 @@ dependencies = [
  "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
+]
+
+[[package]]
+name = "appwrite-webhooks"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
 ]
 
 [[package]]
@@ -1538,6 +1647,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
+name = "core_detect"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
+
+[[package]]
 name = "cpubits"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1957,6 +2072,20 @@ name = "embedded-io"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "encoding_rs"
+version = "0.8.44"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5"
+dependencies = [
+ "cfg-if",
+ "core_detect",
+ "multiversion_no_op",
+ "rustversion",
+ "scopeguard",
+ "simdutf8",
+]
 
 [[package]]
 name = "enumn"
@@ -2540,6 +2669,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
+]
+
+[[package]]
+name = "html5ever"
+version = "0.40.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130"
+dependencies = [
+ "log",
+ "markup5ever",
+ "memchr",
 ]
 
 [[package]]
@@ -3260,6 +3400,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "markup5ever"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ab3dc68ac4a0f5719e560136778c1ee716e296030d75dbd4484e37e39e3a842"
+dependencies = [
+ "log",
+ "tendril",
+ "web_atoms",
+]
+
+[[package]]
+name = "markup5ever_rcdom"
+version = "0.40.1+unofficial"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64206f12eb431c03d9b6f293846f8b0517578905b6c0cac266aa52f09c11ad7c"
+dependencies = [
+ "html5ever",
+ "markup5ever",
+ "tendril",
+ "xml5ever",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3468,6 +3631,12 @@ dependencies = [
  "num-traits",
  "pxfm",
 ]
+
+[[package]]
+name = "multiversion_no_op"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "munge"
@@ -3989,8 +4158,38 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c1562dc717473dbaa4c1f85a36410e03c047b2e7df7f45ee938fbef64ae7fadf"
 dependencies = [
- "phf_shared",
+ "phf_shared 0.13.1",
  "serde",
+]
+
+[[package]]
+name = "phf"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6"
+dependencies = [
+ "phf_shared 0.14.0",
+ "serde",
+]
+
+[[package]]
+name = "phf_codegen"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b585a510fb76fdebead6897982ef2a03a21d8e6cbcca904999742a4afc6ffe"
+dependencies = [
+ "phf_generator",
+ "phf_shared 0.14.0",
+]
+
+[[package]]
+name = "phf_generator"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb62e0959d5a1bebc965f4d15d9e2b7cea002b6b0f5ba8cde6cc26738467100"
+dependencies = [
+ "fastrand",
+ "phf_shared 0.14.0",
 ]
 
 [[package]]
@@ -3998,6 +4197,15 @@ name = "phf_shared"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
+dependencies = [
+ "siphasher",
+]
+
+[[package]]
+name = "phf_shared"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
 ]
@@ -4186,6 +4394,12 @@ checksum = "85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9"
 dependencies = [
  "zerocopy",
 ]
+
+[[package]]
+name = "precomputed-hash"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "prefix-trie"
@@ -4699,6 +4913,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4ba8be72d372b2c9b35542551678538b562e7cf86c3315773cae48dfbfe7790c"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -5301,6 +5524,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "string_cache"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffa8a5dbe8b3f0bbe29d4c3225daafaeead63afdc1b65fc4c01a1384166038e6"
+dependencies = [
+ "new_debug_unreachable",
+ "parking_lot 0.12.5",
+ "phf_shared 0.14.0",
+ "precomputed-hash",
+ "serde",
+]
+
+[[package]]
+name = "string_cache_codegen"
+version = "0.11.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "928dcdf75e47626b3617a976ec205d9f057584c371c1f23b782129268d0e6edc"
+dependencies = [
+ "phf_generator",
+ "phf_shared 0.14.0",
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
 name = "stringprep"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5547,6 +5795,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tendril"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
+dependencies = [
+ "new_debug_unreachable",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5693,7 +5950,7 @@ dependencies = [
  "log",
  "parking_lot 0.12.5",
  "percent-encoding",
- "phf",
+ "phf 0.13.1",
  "pin-project-lite",
  "postgres-protocol",
  "postgres-types",
@@ -6313,6 +6570,7 @@ dependencies = [
  "serde_json",
  "tokio-rustls",
  "utopia-async",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
  "utopia-telemetry",
@@ -6685,6 +6943,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-svg"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "html5ever",
+ "markup5ever_rcdom",
+ "memchr",
+ "quick-xml",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "utopia-system"
 version = "0.1.0"
 dependencies = [
@@ -6919,6 +7191,18 @@ checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "web_atoms"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7572660c8890448ba236b7376f27e389c6a7e1c70195622faced601f855c0ada"
+dependencies = [
+ "phf 0.14.0",
+ "phf_codegen",
+ "string_cache",
+ "string_cache_codegen",
 ]
 
 [[package]]
@@ -7188,6 +7472,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
 dependencies = [
  "tap",
+]
+
+[[package]]
+name = "xml5ever"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73290529dc9bc6c6155bf77fdd70ce0061f98ad387586aa3104cddab29206961"
+dependencies = [
+ "log",
+ "markup5ever",
 ]
 
 [[package]]

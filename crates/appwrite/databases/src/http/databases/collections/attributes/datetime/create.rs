@@ -1,19 +1,21 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{DatetimeDefault, Description, Required, StrictFlag};
+use crate::http::schema::columns::Column;
+use crate::http::schema::{self, AttributeKey};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#createCollection)."),
-    param!("key", Field::ProjectKey, "Attribute Key."),
-    param!("required", Field::RequiredFlag, "Is attribute required?"),
-    param!("default", Field::DatetimeDefault { optional: true }, "Default value for the attribute in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. Cannot be set when attribute is required."),
-    param!("array", Field::OptionalStrictFlag, "Is attribute an array?"),
-    param!("description", Field::Description, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#createCollection)."),
+    key: param!("key", AttributeKey, "Attribute Key."),
+    required: param!("required", Required, "Is attribute required?"),
+    default: param!("default", DatetimeDefault(true), "Default value for the attribute in [ISO 8601](https://www.iso.org/iso-8601-date-and-time-format.html) format. Cannot be set when attribute is required."),
+    array: param!("array", StrictFlag, "Is attribute an array?"),
+    description: param!("description", Description, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -34,5 +36,21 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeDatetime")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createDatetimeColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key, required, default, array, description } = params;
+    let column = Column {
+        kind: "datetime",
+        size: 0,
+        format: None,
+        filters: vec!["datetime"],
+        key,
+        required,
+        default,
+        array,
+        description,
+    };
+    schema::columns::add(context, Api::Collections, &database_id, &collection_id, column).await
+}

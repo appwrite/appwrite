@@ -8,6 +8,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "api")]
+pub mod activation;
+#[cfg(feature = "api")]
 pub mod configuration;
 #[cfg(feature = "api")]
 pub mod deployments;
@@ -18,6 +20,8 @@ pub mod inputs;
 pub mod listing;
 #[cfg(feature = "api")]
 pub mod model;
+#[cfg(feature = "api")]
+pub mod removal;
 #[cfg(feature = "api")]
 pub mod specifications;
 #[cfg(feature = "api")]

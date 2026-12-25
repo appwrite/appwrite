@@ -1,12 +1,13 @@
-use appwrite_core::platform::Route;
+use appwrite_core::compute::Unavailable;
 use appwrite_core::platform::params::RequiredText;
-use appwrite_core::{ok, param, params};
+use appwrite_core::platform::{ActionContext, Reply, Route};
+use appwrite_core::{Error, ErrorType, Result, ok, params};
 use utopia_http::Method;
 
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("templateId", RequiredText(128), "Template ID."),
+params! { Params {
+    template_id: param!("templateId", RequiredText(128), "Template ID."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -23,5 +24,18 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Admin"],
     params: Params,
     responses: &[ok!("templateFunction")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { template_id } = params;
+
+    let Some(catalogs) = context.compute() else {
+        return Err(context.refuse(Unavailable));
+    };
+
+    let template =
+        catalogs.function_template(&template_id).ok_or_else(|| Error::new(ErrorType::FunctionTemplateNotFound))?;
+
+    Ok(context.ok(&template))
+}

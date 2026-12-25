@@ -1,20 +1,22 @@
 use appwrite_core::platform::params::{ProjectUid, SdkOptions};
-use appwrite_core::platform::{Audit, Group, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Group, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::database_fields::{Description, EnumDefault, EnumElements, Required, StrictFlag};
+use crate::http::schema::AttributeKey;
+use crate::http::schema::formats::{New, create_enum};
+use crate::{Api, LABELS};
 
-params! { spec Params {
-    param!("databaseId", ProjectUid, "Database ID."),
-    param!("collectionId", ProjectUid, "Collection ID."),
-    param!("key", Field::ProjectKey, "Attribute Key."),
-    param!("elements", Field::EnumElements { create: true }, "Array of enum values."),
-    param!("required", Field::RequiredFlag, "Is attribute required?"),
-    param!("default", Field::EnumDefault { optional: true }, "Default value for attribute when not provided. Cannot be set when attribute is required."),
-    param!("array", Field::OptionalStrictFlag, "Is attribute an array?"),
-    param!("description", Field::Description, "Optional description for the attribute."),
+params! { Params {
+    database_id: param!("databaseId", ProjectUid, "Database ID."),
+    collection_id: param!("collectionId", ProjectUid, "Collection ID."),
+    key: param!("key", AttributeKey, "Attribute Key."),
+    elements: param!("elements", EnumElements(true), "Array of enum values."),
+    required: param!("required", Required, "Is attribute required?"),
+    default: param!("default", EnumDefault(true), "Default value for attribute when not provided. Cannot be set when attribute is required."),
+    array: param!("array", StrictFlag, "Is attribute an array?"),
+    description: param!("description", Description, "Optional description for the attribute."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -35,5 +37,11 @@ pub const ROUTE: Route = appwrite_core::route!(
     params: Params,
     responses: &[(202, "attributeEnum")],
     sdk_options: SdkOptions::Deprecated { since: "1.8.0", replacement: "tablesDB.createEnumColumn" },
-    serve: Php,
+    serve: Ready(action),
 );
+
+pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key, elements, required, default, array, description } = params;
+    let new = New { key, required, default, array, description };
+    create_enum(context, Api::Collections, &database_id, &collection_id, elements, new).await
+}

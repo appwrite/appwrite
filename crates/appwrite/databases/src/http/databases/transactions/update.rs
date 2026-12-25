@@ -22,7 +22,7 @@ use super::GROUPS;
 use crate::http::database_fields::StrictFlag;
 use crate::unported::Unported;
 use crate::write::WRITE_LIMITS;
-use crate::{Api, commit as replay, staging, transaction, write};
+use crate::{Api, commit as replay, staging, transaction};
 
 params! { Params {
     transaction_id: param!("transactionId", ProjectUid, "Transaction ID."),
@@ -110,7 +110,7 @@ pub(crate) async fn update(
     let trusted = context.is_key() || context.is_privileged();
     let read = db.get_document("transactions", id, Vec::new(), false);
     let found = if trusted { db.authorization().skip(read).await? } else { read.await? };
-    if found.is_empty() || transaction::mismatch(&found) {
+    if found.is_empty() || transaction::mismatch(api, &found) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     if !staging::pending(&found) {
@@ -168,7 +168,7 @@ pub(crate) async fn update(
                     Ok(mut done) => {
                         // Started before anything else is awaited: the writes stand from here on.
                         let created = operation.and_then(|operation| plan.created(operation));
-                        let check = crate::readback::Commit::transaction(context, created, slot.is_ok());
+                        let check = crate::readback::Commit::transaction(context, created, logs.len(), slot.is_ok());
                         check.begin(context.jobs(), slot, done.snapshot.take());
                         replayed = Some((target, plan, done));
                     }
@@ -228,9 +228,9 @@ pub(crate) async fn update(
             let writes = done.writes;
             let events = context.events();
             events.batch = replay::emissions(&target, api, &plan, done).await;
-            events.batch_before_answer = true;
+            events.batch_transaction = Some(id.to_owned());
             let sequence = sequence_text(&plan.database);
-            context.resource_metric(write::METRIC_WRITES, writes, "database", plan.database.id(), &sequence);
+            context.resource_metric(api.writes_metric(), writes, "database", plan.database.id(), &sequence);
         }
         committed
     } else {

@@ -1,16 +1,17 @@
 //! `DELETE /v1/tablesdb/transactions/:transactionId`:
 //! `Modules/Databases/Http/TablesDB/Transactions/Delete.php`.
 
-use utopia_http::Method;
+use utopia_http::{Method, Response};
 
-use appwrite_core::platform::{Labels, Route};
+use appwrite_core::Result;
+use appwrite_core::platform::{ActionContext, Labels, Route};
 
 use super::WRITE;
-use crate::LABELS;
 use crate::http::databases::transactions::GROUPS;
-use crate::http::databases::transactions::delete::action;
+use crate::http::databases::transactions::delete::delete;
 use crate::http::databases::transactions::get::Params;
 use crate::write::DELETE_LIMITS;
+use crate::{Api, LABELS};
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::DELETE, "/v1/tablesdb/transactions/:transactionId",
@@ -29,3 +30,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[(204, "none")],
     serve: Rust(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    delete(context, Api::Tables, &params.transaction_id).await
+}

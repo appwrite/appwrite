@@ -22,8 +22,6 @@ use utopia_validators::object::{Text, Type, Validator};
 use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
-use super::contents;
-
 /// `APP_STORAGE_UPLOAD_RETENTION`: 7 days in seconds.
 const UPLOAD_RETENTION_SECONDS: i64 = 60 * 60 * 24 * 7;
 
@@ -92,23 +90,6 @@ impl Validator for UnrestrictedFilename {
     }
 }
 
-pub(crate) fn extract_upload(value: &Json) -> Result<(String, String, Option<i64>)> {
-    let field = |key: &str| -> Option<&Json> {
-        let v = value.get(key)?;
-        match v {
-            Json::Array(arr) => arr.first(),
-            other => Some(other),
-        }
-    };
-    let name = field("name").and_then(Json::as_str).unwrap_or_default().to_owned();
-    let tmp_name = field("tmp_name").and_then(Json::as_str).unwrap_or_default().to_owned();
-    let size = field("size").and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())));
-    if tmp_name.is_empty() {
-        return Err(Error::new(ErrorType::StorageInvalidFile));
-    }
-    Ok((name, tmp_name, size))
-}
-
 pub fn path_extension(filename: &str) -> &str {
     let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
     match base.rsplit_once('.') {
@@ -169,7 +150,7 @@ pub(crate) async fn cleanup_rejected_file(
     path: &str,
     has_existing: bool,
 ) -> Result<()> {
-    let removed = storage.delete(path, false).await.map_err(contents::storage_error)?;
+    let removed = storage.delete(path, false).await?;
     if removed && has_existing && !db.authorization().skip(db.delete_document(collection, file_id)).await? {
         return Err(Error::with_message(ErrorType::GeneralServerError, "Failed to remove file from DB"));
     }
@@ -193,7 +174,7 @@ pub(crate) async fn stream_decrypted_md5(
     size: i64,
 ) -> Result<String> {
     let mut sink = Md5Sink(Md5::new());
-    cipher.stream(device, path, size, &mut sink).await.map_err(contents::storage_error)?;
+    cipher.stream(device, path, size, &mut sink).await?;
     Ok(hex::encode(sink.0.finalize()))
 }
 

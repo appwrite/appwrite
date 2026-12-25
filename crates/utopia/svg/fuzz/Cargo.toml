@@ -1,0 +1,25 @@
+# cargo +nightly fuzz run sanitize fuzz/corpus ../tests/attacks
+[package]
+name = "utopia-svg-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+html5ever = "0.40"
+libfuzzer-sys = "0.4"
+markup5ever_rcdom = "0.40"
+roxmltree = "0.21"
+utopia-svg = { path = ".." }
+
+[[bin]]
+name = "sanitize"
+path = "fuzz_targets/sanitize.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

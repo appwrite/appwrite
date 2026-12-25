@@ -62,7 +62,7 @@ impl Action {
 /// name and accept the other spelling, as TransactionState::attributeOf does.
 fn change(api: Api, data: &Array, increase: bool) -> Option<Action> {
     let (primary, fallback) = match api {
-        Api::Collections => ("attribute", "column"),
+        Api::Collections | Api::Documents | Api::Vectors => ("attribute", "column"),
         Api::Tables => ("column", "attribute"),
     };
     let get = |key: &str| data.get_str(key).filter(|v| !matches!(v, Value::Null));
@@ -566,8 +566,20 @@ pub(crate) async fn replay<'a>(
                         document
                     }
                     Action::Upsert => {
-                        let upsert = db.upsert_document(table, operation.document(prior)?);
-                        insert(slot, db.with_request_timestamp(stamp, upsert), None).await?
+                        let document = operation.document(prior)?;
+                        let merged = dependent.then(|| document.clone());
+                        let upsert = db.upsert_document(table, document);
+                        let written = insert(slot, db.with_request_timestamp(stamp, upsert), None).await?;
+                        if written.is_empty() {
+                            // An empty result does not replace the merged document.
+                            if let Some(merged) = merged {
+                                state.insert(key, merged);
+                            }
+                            writes += 1;
+                            events.push((index, None));
+                            continue;
+                        }
+                        written
                     }
                     Action::Change { increase, attribute, value, bound } => {
                         let change = async {
@@ -698,53 +710,53 @@ pub(crate) async fn emissions(db: &Database, api: Api, plan: &Plan, replayed: Re
                 _ => None,
             },
         };
-        let Some(mut document) = document else { continue };
-        document.remove("$collection");
-        document.remove("$tenant");
-        let mut payload = document.plain_copy();
-        payload.set(ArrayKey::normalize(Str::from("$databaseId")), php_std::Value::from(parents.database.id()));
-        payload.set(
-            ArrayKey::normalize(Str::from(api.context_attribute())),
-            php_std::Value::from(parents.collection.id()),
-        );
-        let payload = Bytes::from(
-            php_std::json::encode(
-                &php_std::Value::Array(payload),
-                Flags::UNESCAPED_UNICODE,
-                php_std::json::DEFAULT_DEPTH,
-            )
-            .unwrap_or_else(|_| "[]".to_owned()),
-        );
+        let Some(document) = document else { continue };
         let (collection, resource) = match api {
-            Api::Collections => ("collections", "documents"),
+            Api::Collections | Api::Documents | Api::Vectors => ("collections", "documents"),
             Api::Tables => ("tables", "rows"),
         };
-        let (group, id) = match api {
-            Api::Collections => ("collectionId", "documentId"),
-            Api::Tables => ("tableId", "rowId"),
-        };
-        let collection_id = parents.collection.id().to_owned();
+        let (group, id) = (api.group_param(), api.resource_param());
+        let event =
+            format!("databases.[databaseId].{collection}.[{group}].{resource}.[{id}].{}", operation.action.event());
         let document_id =
             if operation.action.bulk() { document.id().to_owned() } else { operation.document_id.clone() };
-        emissions.push(Emission {
-            event: format!(
-                "databases.[databaseId].{collection}.[{group}].{resource}.[{id}].{}",
-                operation.action.event()
-            ),
-            params: vec![
-                ("databaseId".to_owned(), parents.database.id().to_owned()),
-                ("collectionId".to_owned(), collection_id.clone()),
-                ("tableId".to_owned(), collection_id),
-                ("documentId".to_owned(), document_id.clone()),
-                ("rowId".to_owned(), document_id),
-            ],
-            payload,
-            sensitive: Vec::new(),
-            database: Some(Box::new(database_context_of(parents, &parents.collection))),
-            bucket: None,
-        });
+        emissions.push(emission(api, parents, document, event, document_id));
     }
     emissions
+}
+
+/// The event of one document a write of several left.
+pub(crate) fn emission(
+    api: Api,
+    parents: &Parents,
+    mut document: Document,
+    event: String,
+    document_id: String,
+) -> Emission {
+    document.remove("$collection");
+    document.remove("$tenant");
+    let mut payload = document.plain_copy();
+    payload.set(ArrayKey::normalize(Str::from("$databaseId")), php_std::Value::from(parents.database.id()));
+    payload.set(ArrayKey::normalize(Str::from(api.context_attribute())), php_std::Value::from(parents.collection.id()));
+    let payload = Bytes::from(
+        php_std::json::encode(&php_std::Value::Array(payload), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+            .unwrap_or_else(|_| "[]".to_owned()),
+    );
+    let collection_id = parents.collection.id().to_owned();
+    Emission {
+        event,
+        params: vec![
+            ("databaseId".to_owned(), parents.database.id().to_owned()),
+            ("collectionId".to_owned(), collection_id.clone()),
+            ("tableId".to_owned(), collection_id),
+            ("documentId".to_owned(), document_id.clone()),
+            ("rowId".to_owned(), document_id),
+        ],
+        payload,
+        sensitive: Vec::new(),
+        database: Some(Box::new(database_context_of(parents, &parents.collection))),
+        bucket: None,
+    }
 }
 
 #[cfg(test)]

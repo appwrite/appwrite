@@ -104,7 +104,7 @@ pub(crate) async fn delete(
             return Err(api.not_found(&document_id));
         }
         let not_ready = || Error::new(ErrorType::TransactionNotReady);
-        let max = staging::check(context, &transaction, transaction_id, 1, not_ready)?;
+        let max = staging::check(context, api, &transaction, transaction_id, 1, not_ready)?;
         // Whether the caller may delete the document is checked when the transaction commits.
         let log = staging::log(&parents, &transaction, Some(&document_id), "delete", Array::new());
         staging::stage(context, &db, transaction_id, vec![log], max).await?;
@@ -138,7 +138,7 @@ pub(crate) async fn delete(
     databases_db.remove_hook(&hook);
     let related = recorder.take();
     if let Err(error) = deleted {
-        let pick = |document: ErrorType, row: ErrorType| if api == Api::Collections { document } else { row };
+        let pick = |document: ErrorType, row: ErrorType| if api != Api::Tables { document } else { row };
         if error.is_a(Kind::Conflict) {
             return Err(Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict)));
         }
@@ -152,7 +152,7 @@ pub(crate) async fn delete(
     }
 
     let database_sequence = parents.database_sequence();
-    context.resource_metric(write::METRIC_WRITES, 1, "database", parents.database.id(), &database_sequence);
+    context.resource_metric(api.writes_metric(), 1, "database", parents.database.id(), &database_sequence);
     context.debug_operations(1);
 
     context.events().payload = Some(model::payload(api, document.clone()));

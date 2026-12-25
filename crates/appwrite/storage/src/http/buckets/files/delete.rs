@@ -72,7 +72,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
 
     let path = file.string_or_empty("path");
-    let storage = device::files(&context.project.id).map_err(contents::storage_error)?;
+    let storage = device::files(&context.project.id)?;
 
     // Past this point the storage device is mutated: never fall back to PHP.
     context.commit();
@@ -87,7 +87,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         // be removed from the database.
         storage.abort(&path, &upload_id).await.unwrap_or(true)
     } else {
-        storage.delete(&path, false).await.map_err(contents::storage_error)?
+        storage.delete(&path, false).await?
     };
 
     if !device_deleted {

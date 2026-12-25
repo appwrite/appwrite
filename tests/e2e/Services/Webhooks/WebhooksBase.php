@@ -6,6 +6,7 @@ use Appwrite\Event\Event;
 use Appwrite\Tests\Async;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
+use Tests\E2E\Traits\WithoutHandover;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
@@ -14,6 +15,7 @@ use Utopia\Database\Validator\Datetime as DatetimeValidator;
 trait WebhooksBase
 {
     use Async;
+    use WithoutHandover;
 
     /**
      * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
@@ -2330,6 +2332,35 @@ trait WebhooksBase
 
     // Delete webhook tests
 
+    public function testWebhookOldPaths(): void
+    {
+        $webhook = $this->createWebhook(Id::unique(), 'Old path', ['users.*.create'], null, 'https://appwrite.io', true, null, null);
+        $this->assertSame(201, $webhook['headers']['status-code']);
+        $webhookId = $webhook['body']['$id'];
+
+        $projectId = $this->getProject()['$id'];
+        // The path names the project, the console names itself.
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders(), $this->getSide() === 'console' ? ['x-appwrite-project' => 'console'] : []);
+        $path = '/projects/' . $projectId . '/webhooks';
+
+        $client = $this->clientWithoutHandover();
+
+        $list = $client->call(Client::METHOD_GET, $path, $headers);
+        $this->assertSame(200, $list['headers']['status-code']);
+        $this->assertContains($webhookId, \array_column($list['body']['webhooks'], '$id'));
+
+        $get = $client->call(Client::METHOD_GET, $path . '/' . $webhookId, $headers);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame($webhookId, $get['body']['$id']);
+
+        $delete = $client->call(Client::METHOD_DELETE, $path . '/' . $webhookId, $headers);
+        $this->assertSame(204, $delete['headers']['status-code']);
+        $this->assertSame(404, $this->getWebhook($webhookId)['headers']['status-code']);
+    }
+
     public function testDeleteWebhook(): void
     {
         $webhook = $this->createWebhook(
@@ -2749,7 +2780,7 @@ trait WebhooksBase
      */
     protected function listWebhooks(?array $queries, ?bool $total): mixed
     {
-        $webhooks = $this->client->call(Client::METHOD_GET, '/webhooks', array_merge([
+        $webhooks = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/webhooks', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -2762,7 +2793,7 @@ trait WebhooksBase
 
     protected function getWebhook(string $webhookId): mixed
     {
-        $webhook = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
@@ -2855,7 +2886,7 @@ trait WebhooksBase
 
     protected function deleteWebhook(string $webhookId): mixed
     {
-        $webhook = $this->client->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, array_merge([
+        $webhook = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));

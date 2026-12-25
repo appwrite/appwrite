@@ -1,16 +1,21 @@
-use appwrite_core::platform::Route;
-use appwrite_core::platform::params::{RequiredText, Text};
-use appwrite_core::{param, params};
+//! `POST /v1/messaging/providers/telnyx`: `Modules/Messaging/Http/Providers/Telnyx/Create.php`.
+
+use utopia_http::Response;
+
+use appwrite_core::platform::params::{ProjectCustomId, RequiredText, Text};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, params};
 
 use crate::PROVIDERS_WRITE;
-use crate::http::fields::Field;
+use crate::http::providers::fields::{Choice, Phone};
+use crate::http::providers::write::{Kind, NewProvider, text};
 
-params! { spec Params {
-    param!("providerId", Field::ProjectCustomId, "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
-    param!("name", RequiredText(128), "Provider name."),
-    param!("from", Field::Phone { allow_empty: false }, "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
-    param!("apiKey", Text(0, ""), "Telnyx API key."),
-    param!("enabled", Field::NullableBool, "Set as enabled."),
+params! { Params {
+    provider_id: param!("providerId", ProjectCustomId, "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    name: param!("name", RequiredText(128), "Provider name."),
+    from: param!("from", Phone(false), "Sender Phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
+    api_key: param!("apiKey", Text(0, ""), "Telnyx API key."),
+    enabled: param!("enabled", Choice, "Set as enabled."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -25,5 +30,15 @@ pub const ROUTE: Route = route!(
     group: "providers",
     params: Params,
     responses: &[(201, "provider")],
-    serve: Php
+    serve: Ready(action)
 );
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { provider_id, name, from, api_key, enabled } = params;
+
+    NewProvider::new(Kind::TELNYX, provider_id, name)
+        .credentials([("apiKey", text(api_key))])
+        .options([("from", text(from))])
+        .create(context, enabled == Some(true))
+        .await
+}

@@ -82,6 +82,12 @@ readonly class Deployments
     ) {
     }
 
+    /** The same service bound to another project. */
+    public function for(Database $dbForProject, Document $project): static
+    {
+        return clone($this, ['dbForProject' => $dbForProject, 'project' => $project]);
+    }
+
     /**
      * Saves chunked-upload progress onto the deployment — source path/size,
      * chunk counters, metadata. Never triggers a build; call createFromUpload()

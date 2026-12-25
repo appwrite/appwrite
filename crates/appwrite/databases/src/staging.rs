@@ -65,12 +65,13 @@ fn limit_exceeded(existing: i64, adding: usize, max: i64) -> Error {
 /// most operations it may hold. `settled` answers one that is not pending.
 pub(crate) fn check(
     context: &impl api::Caller,
+    api: Api,
     transaction: &Document,
     id: &str,
     adding: usize,
     settled: impl FnOnce() -> Error,
 ) -> Result<i64> {
-    if transaction.is_empty() || transaction::mismatch(transaction) {
+    if transaction.is_empty() || transaction::mismatch(api, transaction) {
         return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
     }
     if !pending(transaction) {
@@ -79,6 +80,22 @@ pub(crate) fn check(
     if expired(transaction)? {
         return Err(Error::new(ErrorType::TransactionExpired));
     }
+    room(context, transaction, adding)
+}
+
+/// [`check`] for one bulk operation, whose actions answer a transaction they can't use as a bad request.
+pub(crate) fn check_bulk(context: &impl api::Caller, api: Api, transaction: &Document, id: &str) -> Result<i64> {
+    if !transaction.is_empty() && transaction::mismatch(api, transaction) {
+        return Err(Error::with_params(ErrorType::TransactionNotFound, &[id]));
+    }
+    if transaction.is_empty() || !pending(transaction) {
+        return Err(Error::with_message(ErrorType::GeneralBadRequest, "Invalid or non\u{2011}pending transaction"));
+    }
+    room(context, transaction, 1)
+}
+
+/// The most operations `transaction` may hold, refused when `adding` would pass it.
+fn room(context: &impl api::Caller, transaction: &Document, adding: usize) -> Result<i64> {
     let max = context.transaction_limit().unwrap_or(MAX_OPERATIONS);
     if operations(transaction) + adding as i64 > max {
         return Err(limit_exceeded(operations(transaction), adding, max));
@@ -107,6 +124,35 @@ pub(crate) async fn staged_document(
     match transaction::overlay(stored, staged) {
         Read::Found(document) => Ok(document),
         Read::Missing => Ok(Document::empty()),
+        Read::Unported => Err(context.refuse(Unported::Transaction)),
+    }
+}
+
+/// `TransactionState::stagedView()`: the document `id` as `known`, the operations staged so far,
+/// leave it, read without the caller's permissions; `None` when they leave it as stored. Only for
+/// the caller's right to update it, never for an answer.
+pub(crate) async fn staged_view(
+    context: &mut ActionContext<'_>,
+    databases_db: &Database,
+    known: &[Document],
+    parents: &Parents,
+    (api, collection_id): (Api, &str),
+    id: &str,
+) -> Result<Option<Document>> {
+    let table = &parents.table;
+    let staged = transaction::replay(known, table, id);
+    let stored = match staged {
+        Staged::None => return Ok(None),
+        Staged::Unported => return Err(context.refuse(Unported::Transaction)),
+        Staged::Created(_) | Staged::Deleted => Document::empty(),
+        Staged::Changed { .. } => {
+            let read = databases_db.get_document(table, id, Vec::new(), false);
+            databases_db.authorization().skip(read).await.map_err(|error| refused(error, api, collection_id))?
+        }
+    };
+    match transaction::overlay(stored, staged) {
+        Read::Found(document) => Ok(Some(document)),
+        Read::Missing => Ok(Some(Document::empty())),
         Read::Unported => Err(context.refuse(Unported::Transaction)),
     }
 }
