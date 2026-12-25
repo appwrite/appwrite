@@ -77,6 +77,7 @@ jobs:
             echo "TAGS_WORKER_MAILS=appwrite/appwrite:${version}-worker-mails,appwrite/appwrite:${line}-nightly-worker-mails,appwrite/appwrite:nightly-worker-mails"
             echo "TAGS_WORKER_MAINTENANCE=appwrite/appwrite:${version}-worker-maintenance,appwrite/appwrite:${line}-nightly-worker-maintenance,appwrite/appwrite:nightly-worker-maintenance"
             echo "TAGS_WORKER_SCREENSHOTS=appwrite/appwrite:${version}-worker-screenshots,appwrite/appwrite:${line}-nightly-worker-screenshots,appwrite/appwrite:nightly-worker-screenshots"
+            echo "TAGS_WORKER_VIDEOS=appwrite/appwrite:${version}-worker-videos,appwrite/appwrite:${line}-nightly-worker-videos,appwrite/appwrite:nightly-worker-videos"
             echo "TAGS_WORKER_WEBHOOKS=appwrite/appwrite:${version}-worker-webhooks,appwrite/appwrite:${line}-nightly-worker-webhooks,appwrite/appwrite:nightly-worker-webhooks"
             echo "TAGS_TASK_SCHEDULE_MAINTENANCE=appwrite/appwrite:${version}-task-schedule-maintenance,appwrite/appwrite:${line}-nightly-task-schedule-maintenance,appwrite/appwrite:nightly-task-schedule-maintenance"
           } >> "$GITHUB_ENV"
@@ -229,6 +230,19 @@ jobs:
           build-args: VERSION=${{ env.VERSION }}
           push: true
           tags: ${{ env.TAGS_WORKER_SCREENSHOTS }}
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
+
+      - name: Build and push worker-videos
+        if: hashFiles('apps/worker-videos/Dockerfile') != ''
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-videos/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          target: production
+          build-args: VERSION=${{ env.VERSION }}
+          push: true
+          tags: ${{ env.TAGS_WORKER_VIDEOS }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}
 
       - name: Build and push worker-webhooks
