@@ -730,6 +730,7 @@ jobs:
           docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
           docker run -d --name crates-redis --network crates redis:7-alpine
           docker run -d --name crates-postgres --network crates --env POSTGRES_PASSWORD=password postgres:18-alpine
+          timeout 60 sh -c 'until docker exec crates-postgres pg_isready --host localhost; do sleep 1; done'
           mkdir -p ~/.kache-work
           docker run --rm --volume "$PWD:/usr/local/src" --env CARGO_TARGET_DIR=/work/target \
             --network crates --env NATS_URL=nats://crates-nats:4222 \
