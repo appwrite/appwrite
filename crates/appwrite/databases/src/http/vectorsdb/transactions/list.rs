@@ -1,14 +1,14 @@
 //! `GET /v1/vectorsdb/transactions`:
 //! `Modules/Databases/Http/VectorsDB/Transactions/XList.php`.
 
-use utopia_http::Method;
+use utopia_http::{Method, Response};
 
-use appwrite_core::ok;
-use appwrite_core::platform::Route;
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, ok};
 
-use crate::LABELS;
 use crate::http::databases::transactions::GROUPS;
-use crate::http::databases::transactions::list::Params;
+use crate::http::databases::transactions::list::{Params, list};
+use crate::{Api, PRODUCT_LABELS};
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::GET, "/v1/vectorsdb/transactions",
@@ -17,12 +17,16 @@ pub const ROUTE: Route = appwrite_core::route!(
     sdk: "listTransactions",
     scopes: &["vectorsdb.documents.read"],
     groups: GROUPS,
-    labels: LABELS,
+    labels: PRODUCT_LABELS,
     summary: "List transactions",
     description: "/docs/references/vectorsdb/list-transactions.md",
     group: "transactions",
     auth: &["Admin", "Key", "Session", "JWT"],
     params: Params,
     responses: &[ok!("transactionList")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    list(context, Api::Vectors, params).await
+}

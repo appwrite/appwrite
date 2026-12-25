@@ -6,7 +6,7 @@ use appwrite_core::{Result, ok, params};
 use utopia_http::{Method, Response};
 
 use crate::http::schema;
-use crate::{GROUPS, LABELS};
+use crate::{Api, GROUPS, LABELS};
 
 params! { Params {
     database_id: param!("databaseId", ProjectUid, "Database ID."),
@@ -32,10 +32,15 @@ pub const ROUTE: Route = appwrite_core::route!(
     serve: Rust(action),
 );
 
-pub(crate) async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    get(context, Api::Collections, params).await
+}
+
+/// `Databases\Get::action()`.
+pub(crate) async fn get(context: &mut ActionContext<'_>, api: Api, params: Params) -> Result<Response> {
     let Params { database_id } = params;
 
     let db = context.db()?;
 
-    schema::get_database(&db, &database_id).await
+    schema::get_database(&db, api, &database_id).await
 }

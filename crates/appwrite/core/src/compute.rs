@@ -10,6 +10,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::assets;
 use crate::config::Config;
 use crate::platform::Hooks;
 use crate::unported::Reason;
@@ -44,11 +45,10 @@ impl Catalogs {
         let enabled = allow_list(&config.functions_runtimes);
 
         let Entries(mut function_frameworks) =
-            read::<Entries<FunctionFramework>>(config.asset("app/config/function-frameworks.json")).await?;
+            read::<Entries<FunctionFramework>>(config.asset(assets::FUNCTION_FRAMEWORKS)).await?;
         frameworks::expand(&mut function_frameworks, &versions, &enabled);
 
-        let mut function_templates: Vec<FunctionTemplate> =
-            read(config.asset("app/config/templates/function.json")).await?;
+        let mut function_templates: Vec<FunctionTemplate> = read(config.asset(assets::FUNCTION_TEMPLATES)).await?;
         function_templates.extend(hooks.function_templates());
         templates::expand(&mut function_templates, &versions, &enabled);
 

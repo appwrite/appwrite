@@ -749,6 +749,8 @@ services:
         || PathPrefix(`/v1/teams`)
         || PathPrefix(`/v1/databases`)
         || PathPrefix(`/v1/tablesdb`)
+        || PathPrefix(`/v1/documentsdb`)
+        || PathPrefix(`/v1/vectorsdb`)
         || PathPrefix(`/v1/messaging`)
         || PathPrefix(`/v1/functions`)
         || PathPrefix(`/v1/sites`)
@@ -768,6 +770,8 @@ services:
         || Path(`/v1/console/resources`)
         || PathPrefix(`/v1/storage`)
         || PathPrefix(`/v1/s3`)
+        || PathPrefix(`/v1/webhooks`)
+        || PathRegexp(`^/v1/projects/[^/]+/webhooks`)
         || (Method(`GET`) && (
         PathPrefix(`/v1/reports`)
         || PathPrefix(`/v1/alerts`)

@@ -25,7 +25,7 @@ impl Versions {
         let all = Runtime::all(System::new().arch_enum().ok()).map(|runtime| (runtime.id(), runtime.key)).collect();
         let mut ends = HashMap::new();
         if config.runtime_stages == "enabled" {
-            let mut schedule: Map<String, Value> = super::read(config.asset("app/config/runtime-stages.json")).await?;
+            let mut schedule: Map<String, Value> = super::read(config.asset(crate::assets::RUNTIME_STAGES)).await?;
             if let Ok(Value::Object(overrides)) = serde_json::from_str(&config.runtime_stages_overrides) {
                 schedule.extend(overrides);
             }

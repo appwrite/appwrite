@@ -85,6 +85,17 @@ impl Platform {
             _ => Details::Web { hostname: row.string_or_empty("hostname"), key },
         };
 
+        Self::with(row, kind, details, render)
+    }
+
+    /// The web routes answer with the web fields, whatever the stored type.
+    pub fn web(row: &Document, render: Render) -> Self {
+        let details = Details::Web { hostname: row.string_or_empty("hostname"), key: row.string_or_empty("key") };
+
+        Self::with(row, map_platform_type(&row.string_or_empty("type")), details, render)
+    }
+
+    fn with(row: &Document, kind: String, details: Details, render: Render) -> Self {
         Self {
             id: row.id().to_owned(),
             created_at: dt(&row.datetime("$createdAt")),

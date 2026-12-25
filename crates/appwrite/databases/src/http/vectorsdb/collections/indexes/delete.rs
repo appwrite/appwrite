@@ -1,16 +1,15 @@
 use appwrite_core::platform::params::Uid;
-use appwrite_core::platform::{Audit, Labels, Route};
-use appwrite_core::{param, params};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
+use appwrite_core::{Result, params};
+use utopia_http::{Method, Response};
 
-use crate::GROUPS;
-use crate::LABELS;
-use crate::http::database_fields::Field;
+use crate::http::schema::{self, NamedKey};
+use crate::{Api, GROUPS, PRODUCT_LABELS};
 
-params! { spec Params {
-    param!("databaseId", Uid, "Database ID."),
-    param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
-    param!("key", Field::KeyWithEmptyDefault, "Index Key."),
+params! { Params {
+    database_id: param!("databaseId", Uid, "Database ID."),
+    collection_id: param!("collectionId", Uid, "Collection ID. You can create a new collection using the Database service [server integration](https://appwrite.io/docs/server/databases#databasesCreateCollection)."),
+    key: param!("key", NamedKey, "Index Key."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -22,7 +21,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     event: Some("databases.[databaseId].collections.[collectionId].indexes.[indexId].update"),
     audit: Some(Audit { event: "index.delete", resource: "database/{request.databaseId}/collection/{request.collectionId}" }),
     groups: GROUPS,
-    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..LABELS },
+    labels: Labels { usage_resource: "database/{request.databaseId}/collection/{request.collectionId}", ..PRODUCT_LABELS },
     summary: "Delete index",
     description: "/docs/references/vectorsdb/delete-index.md",
     group: "indexes",
@@ -30,5 +29,10 @@ pub const ROUTE: Route = appwrite_core::route!(
     content_type: "",
     params: Params,
     responses: &[(204, "none")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { database_id, collection_id, key } = params;
+    schema::indexes::delete(context, Api::Vectors, &database_id, &collection_id, &key).await
+}
