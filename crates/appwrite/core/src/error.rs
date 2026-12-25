@@ -39,7 +39,9 @@ macro_rules! error_types {
             /// `'publish' => false`.
             pub const fn publish(self) -> bool {
                 match self {
-                    ErrorType::UserAuthMethodUnsupported | ErrorType::GeneralServiceUnavailable => false,
+                    ErrorType::UserAuthMethodUnsupported
+                    | ErrorType::GeneralServiceUnavailable
+                    | ErrorType::HealthQueueSizeExceeded => false,
                     ErrorType::Custom(t) => t.publish,
                     _ => true,
                 }
@@ -256,6 +258,11 @@ error_types! {
     PresenceNotFound => ("presence_not_found", 404, "Presence with the requested ID could not be found."),
     PresenceAlreadyExists => ("presence_already_exists", 409, "Presence with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     ReviewNotFound => ("review_not_found", 404, "Review with the requested ID could not be found."),
+    ReviewLearningNotFound => ("review_learning_not_found", 404, "Learning with the requested ID could not be found."),
+    ReviewChatNotFound => ("review_chat_not_found", 404, "No answer was queued for the requested comment on this repository and pull request."),
+    ReviewStatusInvalid => ("review_status_invalid", 409, "The review has already ended and its status can no longer change."),
+    InstallationNotFound => ("installation_not_found", 404, "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation."),
+    RepositoryNotFound => ("repository_not_found", 404, "Repository with the requested ID could not be found. Check to see if the ID is correct, or create the repository."),
     InsightNotFound => ("insight_not_found", 404, "Insight with the requested ID could not be found."),
     ReportNotFound => ("report_not_found", 404, "Report with the requested ID could not be found."),
     MonitorNotFound => ("monitor_not_found", 404, "Monitor with the requested ID could not be found."),
@@ -299,6 +306,9 @@ error_types! {
     MessageTargetNotSms => ("message_target_not_sms", 400, "Message with the target ID is not an SMS target."),
     MessageTargetNotPush => ("message_target_not_push", 400, "Message with the target ID is not a push target."),
     MessageMissingSchedule => ("message_missing_schedule", 400, "Message can not have status scheduled without a schedule."),
+    HealthQueueSizeExceeded => ("health_queue_size_exceeded", 503, "Queue size threshold hit."),
+    HealthCertificateExpired => ("health_certificate_expired", 404, "The SSL certificate for the specified domain has expired and is no longer valid."),
+    HealthInvalidHost => ("health_invalid_host", 404, "Failed to establish a connection to the specified domain. Please verify the domain name and ensure that the server is running and accessible."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
 
