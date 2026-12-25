@@ -450,7 +450,7 @@ class GitHub extends Git
      */
     public function getRepositoryName(string $repositoryId): string
     {
-        $url = "/repositories/$repositoryId";
+        $url = '/repositories/' . $this->encodeRepositoryId($repositoryId);
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
         $responseBody = $response['body'] ?? [];
@@ -474,7 +474,7 @@ class GitHub extends Git
     public function getRepositoryTree(string $owner, string $repositoryName, string $branch, bool $recursive = false): array
     {
         // if recursive is true, add optional query param to url
-        $url = "/repos/$owner/$repositoryName/git/trees/$branch" . ($recursive ? '?recursive=1' : '');
+        $url = "/repos/$owner/$repositoryName/git/trees/" . $this->encodeReference($branch) . ($recursive ? '?recursive=1' : '');
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
         $responseHeaders = $response['headers'] ?? [];
@@ -521,9 +521,9 @@ class GitHub extends Git
      */
     public function getRepositoryContent(string $owner, string $repositoryName, string $path, string $ref = ''): array
     {
-        $url = "/repos/$owner/$repositoryName/contents/" . $this->normalizeRepositoryPath($path);
+        $url = "/repos/$owner/$repositoryName/contents/" . $this->encodeRepositoryPath($path);
         if ($ref !== '' && $ref !== '0') {
-            $url .= "?ref=$ref";
+            $url .= '?ref=' . rawurlencode($ref);
         }
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
@@ -563,13 +563,13 @@ class GitHub extends Git
      */
     public function listRepositoryContents(string $owner, string $repositoryName, string $path = '', string $ref = ''): array
     {
-        $path = $this->normalizeRepositoryPath($path);
+        $path = $this->encodeRepositoryPath($path);
         $url = "/repos/$owner/$repositoryName/contents";
         if ($path !== '' && $path !== '0') {
             $url .= "/$path";
         }
         if ($ref !== '' && $ref !== '0') {
-            $url .= "?ref=$ref";
+            $url .= '?ref=' . rawurlencode($ref);
         }
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
@@ -1007,7 +1007,7 @@ class GitHub extends Git
      */
     public function getCommit(string $owner, string $repositoryName, string $commitHash): array
     {
-        $url = "/repos/$owner/$repositoryName/commits/$commitHash";
+        $url = "/repos/$owner/$repositoryName/commits/" . $this->encodeReference($commitHash);
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
@@ -1045,7 +1045,7 @@ class GitHub extends Git
      */
     public function getLatestCommit(string $owner, string $repositoryName, string $branch): array
     {
-        $url = "/repos/$owner/$repositoryName/commits/$branch?per_page=1";
+        $url = "/repos/$owner/$repositoryName/commits/" . $this->encodeReference($branch) . '?per_page=1';
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "Bearer $this->accessToken"]);
 
@@ -1123,7 +1123,7 @@ class GitHub extends Git
      */
     public function updateCommitStatus(string $repositoryName, string $commitHash, string $owner, string $state, string $description = '', string $target_url = '', string $context = ''): void
     {
-        $url = "/repos/$owner/$repositoryName/statuses/$commitHash";
+        $url = "/repos/$owner/$repositoryName/statuses/" . $this->encodeReference($commitHash);
 
         $body = [
             // A commit status knows no queue or cancellation
@@ -1355,7 +1355,7 @@ class GitHub extends Git
             default => ['completed', 'failure'],
         };
 
-        $response = $this->call(self::METHOD_GET, "/repos/$owner/$repositoryName/commits/$SHA/check-runs", ['Authorization' => "Bearer $this->accessToken"], [
+        $response = $this->call(self::METHOD_GET, "/repos/$owner/$repositoryName/commits/" . $this->encodeReference($SHA) . '/check-runs', ['Authorization' => "Bearer $this->accessToken"], [
             'check_name' => $name,
             'filter' => 'latest',
         ]);

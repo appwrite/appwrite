@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Utopia\Cache\Cache;
 use Utopia\Console\Command;
 use Utopia\VCS\Adapter;
+use Utopia\VCS\Exception\RepositoryNotFound;
 
 abstract class Git extends Adapter
 {
@@ -507,6 +508,47 @@ SCRIPT;
         );
 
         return implode('/', $segments);
+    }
+
+    /**
+     * Whether a value can stand for something of its own in a request path.
+     */
+    protected function isPathSegment(string $value): bool
+    {
+        return !\in_array($value, ['', '.', '..'], true);
+    }
+
+    /**
+     * A repository id, or one part of it, as a single segment of a request path.
+     */
+    protected function encodeRepositoryId(string $id): string
+    {
+        if (!$this->isPathSegment($id)) {
+            throw new RepositoryNotFound('Repository not found');
+        }
+
+        return rawurlencode($id);
+    }
+
+    /**
+     * A branch, tag or commit for a request path. The slashes of a nested name stay.
+     */
+    protected function encodeReference(string $reference): string
+    {
+        $segments = explode('/', $reference);
+        if (array_intersect($segments, ['.', '..']) !== []) {
+            throw new RepositoryNotFound('Reference not found');
+        }
+
+        return implode('/', array_map(rawurlencode(...), $segments));
+    }
+
+    /**
+     * A file or directory for a request path, each segment encoded.
+     */
+    protected function encodeRepositoryPath(string $path): string
+    {
+        return implode('/', array_map(rawurlencode(...), explode('/', $this->normalizeRepositoryPath($path))));
     }
 
     /**

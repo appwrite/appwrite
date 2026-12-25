@@ -116,8 +116,12 @@ class Gogs extends Gitea
             return parent::searchRepositories($owner, $page, $per_page, $search);
         }
 
+        if (!$this->isPathSegment($owner)) {
+            return ['items' => [], 'total' => 0];
+        }
+
         // List all repos for the org directly
-        $url = "/orgs/{$owner}/repos";
+        $url = '/orgs/' . rawurlencode($owner) . '/repos';
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "token $this->accessToken"]);
 
         $responseBody = $response['body'] ?? [];
@@ -265,7 +269,7 @@ class Gogs extends Gitea
     #[\Override]
     public function getCommit(string $owner, string $repositoryName, string $commitHash): array
     {
-        $url = "/repos/{$owner}/{$repositoryName}/commits/{$commitHash}";
+        $url = "/repos/{$owner}/{$repositoryName}/commits/" . $this->encodeReference($commitHash);
 
         $response = $this->call(self::METHOD_GET, $url, ['Authorization' => "token $this->accessToken"]);
 
