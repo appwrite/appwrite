@@ -60,8 +60,10 @@ pub(crate) fn routes() -> Value {
         for route in module.routes() {
             assert!(*routing != Routing::Php || !(route.is_rust() || route.is_ready()), "unexpected handler in {name}");
             let Some(spec) = route.spec() else {
-                // Executable routes migrate incrementally. A PHP declaration always needs a contract.
-                assert!(route.is_rust() || route.is_ready(), "missing declaration for {name}.{}", route.name());
+                // Executable routes migrate incrementally. A PHP declaration always needs a contract, unless
+                // PHP does not document the route either.
+                let undocumented = route.is_ready() && route.sdk_method().is_empty();
+                assert!(route.is_rust() || undocumented, "missing declaration for {name}.{}", route.name());
                 continue;
             };
             assert!(actions.insert(route.name()), "duplicate action {name}.{}", route.name());
