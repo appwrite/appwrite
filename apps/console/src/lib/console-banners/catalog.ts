@@ -4,6 +4,7 @@ import type {
   ConsoleBannerCardSize,
 } from '@/lib/console-banners/floating-card-layout'
 import { START_PLAN_ELIGIBLE_COUNTRIES } from '@/lib/pricing/start-plan'
+import { REWIND_END_MS } from '@/lib/rewind/schedule'
 
 export type ConsoleBannerScope = 'project' | 'console'
 export type ConsoleBannerPlacement =
@@ -351,9 +352,9 @@ export const FOURTH_OF_JULY_BANNER_END_MS = Date.UTC(
   999,
 )
 
-/** Appwrite Rewind 2026: stays until someone dismisses it, or until the next Rewind is near. */
+/** Appwrite Rewind 2026: stays until someone dismisses it, or until Rewind closes. */
 export const REWIND_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 24, 0, 0, 0, 0)
-export const REWIND_PROMO_BANNER_END_MS = Date.UTC(2027, 10, 30, 23, 59, 59, 999)
+export const REWIND_PROMO_BANNER_END_MS = REWIND_END_MS
 
 /** Registered console promo banners (header strips, floating cards, takeovers). */
 export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [

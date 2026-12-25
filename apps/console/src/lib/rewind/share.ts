@@ -64,15 +64,15 @@ export async function createShareUrl(
 
 export type RewindNetwork = 'x' | 'linkedin'
 
-/** Lets us find the posts. */
-const HASHTAG = '#AppwriteRewind2026'
+/** Mentions us and lets us find the posts. */
+const TAGS = '@Appwrite #AppwriteRewind2026'
 
-/** Opens a post that says it in one line, then the hashtag, then the link. */
+/** Opens a post with the line, our tags and the link, a blank line between each. */
 export const getPostUrl = (
   network: RewindNetwork,
   { url, text }: { url: string; text: string },
 ) => {
-  const post = encodeURIComponent(`${text}\n${HASHTAG}\n${url}`)
+  const post = encodeURIComponent(`${text}\n\n${TAGS}\n\n${url}`)
   return network === 'x'
     ? `https://twitter.com/intent/tweet?text=${post}`
     : `https://www.linkedin.com/feed/?shareActive=true&text=${post}`

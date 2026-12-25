@@ -16,6 +16,7 @@ import {
 import { resolveSiteAssetUrl } from '@/lib/marketing/site-origin'
 import { rememberRewindVisit } from '@/lib/rewind/analytics'
 import { SHARED_CARD } from '@/lib/rewind/card-canvas'
+import { isRewindOver } from '@/lib/rewind/schedule'
 import { isRewindCardId } from '@/lib/rewind/share'
 import { getPageMetaTags } from '@/lib/seo/page-meta'
 import { asRouteHead } from '@/lib/seo/route-head'
@@ -35,6 +36,7 @@ export const Route = createFileRoute('/_marketing/rewind/$cardId')({
     if (!isRewindCardId(params.cardId)) {
       throw redirect({ to: '/rewind', replace: true })
     }
+    return { isOver: isRewindOver() }
   },
   head: ({ params }) => {
     const path = `/rewind/${encodeURIComponent(params.cardId)}`
@@ -57,6 +59,7 @@ function SharedCardPage() {
   const t = useT()
   const navigate = useNavigate()
   const { cardId } = Route.useParams()
+  const { isOver } = Route.useLoaderData()
   const image = useRef<HTMLImageElement>(null)
 
   const openRewind = useCallback(
@@ -81,19 +84,21 @@ function SharedCardPage() {
         className="h-auto max-h-[calc(100dvh-300px)] w-auto max-w-full rounded-xl md:rounded-2xl"
         onError={openRewind}
       />
-      <div className="flex flex-col items-center gap-4 text-center md:gap-5">
-        <h1 className="font-aeonik-pro text-balance text-[24px] font-medium leading-[1.1] tracking-[-0.02em] md:text-[32px]">
-          {t('See your 2026 on Appwrite.')}
-        </h1>
-        <Button
-          asChild
-          className="h-11 bg-[#fd366e] px-6 text-white hover:bg-[#fd366e]/90"
-        >
-          <Link to="/rewind" {...analyticsAttrs('rewind-shared-card-open')}>
-            {t('Open Rewind')}
-          </Link>
-        </Button>
-      </div>
+      {isOver ? null : (
+        <div className="flex flex-col items-center gap-4 text-center md:gap-5">
+          <h1 className="font-aeonik-pro text-balance text-[24px] font-medium leading-[1.1] tracking-[-0.02em] md:text-[32px]">
+            {t('See your 2026 on Appwrite.')}
+          </h1>
+          <Button
+            asChild
+            className="h-11 bg-[#fd366e] px-6 text-white hover:bg-[#fd366e]/90"
+          >
+            <Link to="/rewind" {...analyticsAttrs('rewind-shared-card-open')}>
+              {t('Open Rewind')}
+            </Link>
+          </Button>
+        </div>
+      )}
     </main>
   )
 }
