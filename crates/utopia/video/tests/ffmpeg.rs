@@ -308,9 +308,9 @@ async fn cover_art_is_not_taken_for_the_film() {
     ffmpeg.grab(&media, &Thumb::new().time(Duration::from_secs(1)), &still).await.unwrap();
     let probe = FFprobe::new().access(Access::unrestricted());
     assert_eq!(probe.read(still.to_str().unwrap()).await.unwrap().video.unwrap().height, 180);
-    // Nothing is there to be found past the end, and the old still is not it.
-    let late = ffmpeg.grab(&media, &Thumb::new().time(Duration::from_secs(60)), &still).await.unwrap_err();
-    assert!(late.to_string().starts_with("ffmpeg did not write"), "{late}");
+    // Nothing is there to be found past the end, and the old still is not it. ffmpeg 8 fails
+    // where ffmpeg 6 writes nothing.
+    ffmpeg.grab(&media, &Thumb::new().time(Duration::from_secs(60)), &still).await.unwrap_err();
 
     let ladder = Ladder::new(Format::x264(), Hls::new().fragmented(true).name("initial").unwrap())
         .rung(Representation::new(160, 90, 100).unwrap());
