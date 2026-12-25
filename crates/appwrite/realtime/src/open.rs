@@ -2,8 +2,7 @@
 //! with the resources of `app/init/realtime/connection.php`): the project it names is read,
 //! its channels and subscriptions are checked, and it gets its greeting or a refusal.
 //!
-//! Every client is a guest here: sign-in, the limits on connections and the origin check are
-//! not in it yet.
+//! Admin mode, impersonation, the limits on connections and the origin check are not in it yet.
 
 use std::sync::Arc;
 
@@ -15,6 +14,10 @@ use tokio_websockets::CloseCode;
 use utopia_database::Authorization;
 use utopia_http::Request;
 
+use appwrite_core::response::AccountModel;
+use appwrite_core::response::Render;
+
+use crate::caller::caller;
 use crate::channels::{self, Limits, Subscription};
 
 /// `realtime_policy_violation`'s code: a frame code and a close code at once.
@@ -104,9 +107,15 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
         });
     }
 
+    let caller = caller(state, request, &project).await.map_err(|error| refused(state, &error))?;
+    let user = caller.user.as_ref().map_or("", |user| user.id.as_str());
+
     let limits = limits();
     let requested = channels::requested(request.query(CHANNELS_PARAMETER), limits).map_err(Refusal::policy)?;
-    let names = channels::convert(requested, "");
+    let names = channels::convert(requested, user);
+    if !names.is_empty() && caller.user.is_none() && guests_refused(&project) {
+        return Err(Refusal::policy("This project does not allow guests to subscribe. Sign in first."));
+    }
     let subscriptions = channels::subscriptions(&names, |name| request.query(name), limits).map_err(Refusal::policy)?;
 
     let mut identified = Vec::with_capacity(subscriptions.len());
@@ -122,10 +131,31 @@ pub(crate) async fn open(state: &State, request: &Request) -> Result<Opened, Ref
         "data": {
             "channels": names.iter().map(|name| key(name)).collect::<Vec<_>>(),
             "subscriptions": mapping(&identified),
-            "user": null,
+            "user": caller.user.as_ref().map(|user| AccountModel {
+                user,
+                render: Render::default(),
+                impersonator_user_id: None,
+                extension: &[],
+            }),
         }
     });
     Ok(Opened { project: project.id.clone(), greeting: greeting.to_string(), subscriptions: identified })
+}
+
+/// Whether the project lets only signed-in users subscribe (`auths.realtimeGuests`).
+fn guests_refused(project: &Project) -> bool {
+    project.auth("realtimeGuests").is_some_and(|denied| denied.as_bool() == Some(true))
+}
+
+/// The refusal an error of the lookups becomes: its status and message, as PHP's handler
+/// writes them. A server's fault is not told outside development.
+fn refused(state: &State, error: &appwrite_core::Error) -> Refusal {
+    let status = error.status();
+    if (status == 0 || status >= SERVER_ERROR) && !state.config.development {
+        tracing::error!(%error, "realtime open failed");
+        return Refusal { code: status, message: "Error: Server Error".to_owned() };
+    }
+    Refusal { code: status, message: error.public_message().to_owned() }
 }
 
 /// A key of a PHP array as `json_encode()` writes it: a whole number where the text is one.

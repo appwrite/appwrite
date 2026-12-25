@@ -9,6 +9,7 @@
 //! `ping`, the limits on a frame and on silence, and the stop. Sign-in, subscriptions and events
 //! are not in it yet.
 
+mod caller;
 mod channels;
 mod connection;
 mod drain;
