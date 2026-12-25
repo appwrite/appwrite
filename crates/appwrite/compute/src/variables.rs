@@ -240,15 +240,9 @@ impl Owner<'_> {
 
     pub async fn update(&self, context: &mut ActionContext<'_>, id: &str, changes: Changes) -> Result<Response> {
         let db = context.db()?;
-        let variable = get(&db, self.resource, self.kind, id).await?;
         let Changes { key, value, secret, description } = changes;
-        if secret == Some(false) && variable.boolean("secret") == Some(true) {
-            return Err(Error::new(ErrorType::VariableCannotUnsetSecret));
-        }
         let changes_deployment = key.is_some() || value.is_some() || secret.is_some();
-        if !changes_deployment && description.is_none() {
-            return Err(Error::new(ErrorType::GeneralArgumentInvalid));
-        }
+        let unchanged = !changes_deployment && description.is_none();
 
         let mut fields = Document::empty();
         if let Some(key) = key {
@@ -266,7 +260,26 @@ impl Owner<'_> {
         }
 
         context.commit();
-        let variable = db.update_document("variables", variable.id(), fields).await.map_err(refusal)?;
+        let locked = Box::pin(db.with_transaction(|| {
+            let db = db.clone();
+            let fields = fields.clone();
+            async move {
+                let variable = db.get_document("variables", id, Vec::new(), true).await?;
+                if !belongs(&variable, self.resource, self.kind) {
+                    return Ok(Err(ErrorType::VariableNotFound));
+                }
+                if secret == Some(false) && variable.boolean("secret") == Some(true) {
+                    return Ok(Err(ErrorType::VariableCannotUnsetSecret));
+                }
+                if unchanged {
+                    return Ok(Err(ErrorType::GeneralArgumentInvalid));
+                }
+                db.update_document("variables", variable.id(), fields).await.map(Ok)
+            }
+        }))
+        .await
+        .map_err(refusal)?;
+        let variable = locked.map_err(Error::new)?;
         if changes_deployment {
             self.mark_outdated(&db).await?;
         }
@@ -314,13 +327,16 @@ fn refusal(error: utopia_database::Error) -> Error {
 /// Match the parent's internal sequence and type before rendering the variable.
 pub async fn get(db: &Database, owner: &Document, resource_type: &str, id: &str) -> Result<Document> {
     let variable = db.get_document("variables", id, Vec::new(), false).await?;
-    if variable.is_empty()
-        || !is_text(&variable, "resourceInternalId", &sequence_text(owner))
-        || !is_text(&variable, "resourceType", resource_type)
-    {
+    if !belongs(&variable, owner, resource_type) {
         return Err(Error::new(ErrorType::VariableNotFound));
     }
     Ok(variable)
+}
+
+fn belongs(variable: &Document, owner: &Document, resource_type: &str) -> bool {
+    !variable.is_empty()
+        && is_text(variable, "resourceInternalId", &sequence_text(owner))
+        && is_text(variable, "resourceType", resource_type)
 }
 
 /// A variable cursor must belong to this parent, just like the page itself.

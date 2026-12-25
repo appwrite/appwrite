@@ -264,6 +264,9 @@ class Update extends Action
 
                 $commit = function () use ($authorization, $dbForDatabases, $transactionState, &$operations, &$totalOperations, &$databaseOperations, &$bulkDocuments, &$currentDocumentId, &$currentAttribute, &$currentChange, $collections) {
                     $state = [];
+                    // Another attempt counts from zero
+                    $totalOperations = 0;
+                    $databaseOperations = [];
 
                     foreach ($operations as $operation) {
                         $databaseInternalId = $operation['databaseInternalId'];

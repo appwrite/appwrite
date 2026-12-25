@@ -37,7 +37,7 @@ impl Module for PhpService {
 pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_ping::Ping, Routing::Shadow(17)),
     (&appwrite_account::Account, Routing::Live(1)),
-    (&appwrite_avatars::Avatars, Routing::Shadow(14)),
+    (&appwrite_avatars::Avatars, Routing::Live(14)),
     (&appwrite_databases::Databases, Routing::Shadow(3)),
     (&appwrite_projects::Projects, Routing::Shadow(15)),
     (&appwrite_presences::Presences, Routing::Shadow(18)),

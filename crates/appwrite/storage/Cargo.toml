@@ -12,7 +12,6 @@ publish = false
 appwrite-core.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
-crc32fast.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 http.workspace = true
@@ -30,7 +29,6 @@ utopia-cache.workspace = true
 utopia-client.workspace = true
 utopia-compression = { workspace = true, default-features = false, features = ["zlib", "zstd"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
-utopia-dsn.workspace = true
 utopia-http.workspace = true
 # Previews: pure-Rust codecs, libwebp (lossy WebP), ravif (pure-Rust AVIF encoding fallback),
 # and libheif (AVIF/HEIC decoding, AVIF encoding, and HEIC encoding when an HEVC plugin is present).
