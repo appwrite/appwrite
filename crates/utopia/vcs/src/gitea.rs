@@ -9,7 +9,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state, unsupported};
 use crate::error::{Error, Result};
-use crate::git::{self, encode_path, normalize_repository_path};
+use crate::git::{self, encode_path, encode_reference, encode_repository_id, encode_repository_path};
 use crate::github::{concat_if_both, contents_listing, joined};
 use crate::gitlab::return_array;
 use crate::php::{self, at, each, empty, object, or, path, s};
@@ -531,7 +531,10 @@ impl Adapter for Gitea {
     async fn search_repositories(&self, owner: &str, page: i64, per_page: i64, search: &str) -> Result<Value> {
         if self.is_gogs() && !php::filled(search) {
             // Gogs' search API finds nothing without a query: list the organization instead.
-            let response = self.get(format!("/orgs/{owner}/repos")).await?;
+            if !git::is_path_segment(owner) {
+                return Ok(object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]));
+            }
+            let response = self.get(format!("/orgs/{}/repos", php::rawurlencode(owner))).await?;
             let listed = match response.body {
                 Value::Array(a) => a.values().cloned().collect::<Vec<_>>(),
                 _ => Vec::new(),
@@ -936,7 +939,7 @@ impl Adapter for Gitea {
             let repository = self.find_repository_by_id(php::int(&s(repository_id))).await?;
             return php::return_string(at(&repository, "name"), "Utopia\\VCS\\Adapter\\Git\\Gogs::getRepositoryName");
         }
-        let response = self.get(format!("/repositories/{repository_id}")).await?;
+        let response = self.get(format!("/repositories/{}", encode_repository_id(repository_id)?)).await?;
         let body = or(response.body, Value::Array(Array::new()));
         let fields = php::expect_array(&body, "array_key_exists", "#2 ($array)")?;
         if !fields.contains_key(&ArrayKey::from("name")) {
@@ -984,8 +987,12 @@ impl Adapter for Gitea {
         if php::filled(context) {
             php::set(&mut body, "context", s(context));
         }
-        let response =
-            self.call(Call::post(format!("/repos/{owner}/{repository_name}/statuses/{sha}")).params(body)).await?;
+        let response = self
+            .call(
+                Call::post(format!("/repos/{owner}/{repository_name}/statuses/{}", encode_reference(sha)?))
+                    .params(body),
+            )
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to update commit status: HTTP {}", response.status),
@@ -1061,10 +1068,11 @@ impl Adapter for Gitea {
         path: &str,
         reference: &str,
     ) -> Result<Vec<Value>> {
-        let path = normalize_repository_path(path);
+        // A path outside the repository lists nothing.
+        let Ok(path) = encode_repository_path(path) else { return Ok(Vec::new()) };
         let mut url = format!("/repos/{owner}/{repository_name}/contents");
         if php::filled(&path) {
-            url.push_str(&format!("/{}", encode_path(&path)));
+            url.push_str(&format!("/{path}"));
         }
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
@@ -1083,8 +1091,7 @@ impl Adapter for Gitea {
         path: &str,
         reference: &str,
     ) -> Result<Value> {
-        let mut url =
-            format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(&normalize_repository_path(path)));
+        let mut url = format!("/repos/{owner}/{repository_name}/contents/{}", encode_repository_path(path)?);
         if php::filled(reference) {
             url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
         }
@@ -1107,7 +1114,8 @@ impl Adapter for Gitea {
 
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
         let path = if self.is_gogs() { "commits" } else { "git/commits" };
-        let response = self.get(format!("/repos/{owner}/{repository_name}/{path}/{commit_hash}")).await?;
+        let response =
+            self.get(format!("/repos/{owner}/{repository_name}/{path}/{}", encode_reference(commit_hash)?)).await?;
         if response.status >= 400 {
             return Err(Error::exception("Commit not found or inaccessible", 0));
         }
@@ -1135,11 +1143,7 @@ impl Adapter for Gitea {
         }
         if response.status >= 500 {
             // Some versions answer a missing branch with a server error, so the branch itself is checked.
-            let path = branch
-                .split('/')
-                .map(|segment| php_std::encoding::rawurlencode(segment.as_bytes()))
-                .collect::<Vec<_>>()
-                .join("/");
+            let path = encode_reference(branch)?;
             let lookup = self.get(format!("/repos/{owner}/{repository_name}/branches/{path}")).await?;
             if lookup.status == 404 {
                 return Err(Error::RepositoryNotFound(format!("Branch not found: {branch}")));
@@ -1390,7 +1394,9 @@ impl Git for Gitea {
         if self.is_gogs() {
             return Err(Error::exception("Commit status API is not supported by Gogs", 0));
         }
-        let response = self.get(format!("/repos/{owner}/{repository_name}/commits/{commit_hash}/statuses")).await?;
+        let response = self
+            .get(format!("/repos/{owner}/{repository_name}/commits/{}/statuses", encode_reference(commit_hash)?))
+            .await?;
         if response.status >= 400 {
             return Err(Error::exception(
                 format!("Failed to get commit statuses: HTTP {}", response.status),

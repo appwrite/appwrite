@@ -9,7 +9,7 @@ use utopia_cache::Cache;
 
 use crate::adapter::{Adapter, CheckRun, Git, VcsType, WebhookId, WebhookScope, commit_status_state};
 use crate::error::{Error, Result};
-use crate::git::{self, encode_path, normalize_repository_path};
+use crate::git::{self, encode_path, encode_reference, encode_repository_id, encode_repository_path};
 use crate::php::{self, at, each, empty, object, or, path, s};
 use crate::smart_http::SmartHttpRemote;
 use crate::transport::{Call, Method, Transport};
@@ -921,7 +921,7 @@ impl Adapter for GitHub {
     }
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
-        let response = self.get(format!("/repositories/{repository_id}")).await?;
+        let response = self.get(format!("/repositories/{}", encode_repository_id(repository_id)?)).await?;
         let body = or(response.body, Value::Array(Array::new()));
         let fields = php::expect_array(&body, "array_key_exists", "#2 ($array)")?;
         if !fields.contains_key(&php_std::ArrayKey::from("name")) {
@@ -964,14 +964,16 @@ impl Adapter for GitHub {
     ) -> Result<()> {
         let response = self
             .transport
-            .call(Call::post(format!("/repos/{owner}/{repository_name}/statuses/{sha}")).auth(self.bearer()).params(
-                object([
-                    ("state", s(commit_status_state(state))),
-                    ("target_url", s(target_url)),
-                    ("description", s(description)),
-                    ("context", s(context)),
-                ]),
-            ))
+            .call(
+                Call::post(format!("/repos/{owner}/{repository_name}/statuses/{}", encode_reference(sha)?))
+                    .auth(self.bearer())
+                    .params(object([
+                        ("state", s(commit_status_state(state))),
+                        ("target_url", s(target_url)),
+                        ("description", s(description)),
+                        ("context", s(context)),
+                    ])),
+            )
             .await?;
         if response.status >= 400 {
             return Err(failed(format!("Failed to update commit status: HTTP {}", response.status), response.status));
@@ -1030,7 +1032,7 @@ impl Adapter for GitHub {
         let response = self
             .transport
             .call(
-                Call::get(format!("/repos/{owner}/{repository_name}/commits/{sha}/check-runs"))
+                Call::get(format!("/repos/{owner}/{repository_name}/commits/{}/check-runs", encode_reference(sha)?))
                     .auth(self.bearer())
                     .params(object([("check_name", s(&name)), ("filter", s("latest"))])),
             )
@@ -1169,8 +1171,9 @@ impl Adapter for GitHub {
         recursive: bool,
     ) -> Result<Vec<Value>> {
         let suffix = if recursive { "?recursive=1" } else { "" };
-        let response =
-            self.get(format!("/repos/{owner}/{repository_name}/git/trees/{}{suffix}", encode_path(branch))).await?;
+        let response = self
+            .get(format!("/repos/{owner}/{repository_name}/git/trees/{}{suffix}", encode_reference(branch)?))
+            .await?;
         if response.status == 404 {
             return Ok(Vec::new());
         }
@@ -1193,13 +1196,14 @@ impl Adapter for GitHub {
         path: &str,
         reference: &str,
     ) -> Result<Vec<Value>> {
-        let path = normalize_repository_path(path);
+        // A path outside the repository lists nothing.
+        let Ok(path) = encode_repository_path(path) else { return Ok(Vec::new()) };
         let mut url = format!("/repos/{owner}/{repository_name}/contents");
         if php::filled(&path) {
-            url.push_str(&format!("/{}", encode_path(&path)));
+            url.push_str(&format!("/{path}"));
         }
         if php::filled(reference) {
-            url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
+            url.push_str(&format!("?ref={}", php::rawurlencode(reference)));
         }
         let response = self.get(url).await?;
         if response.status == 404 {
@@ -1216,10 +1220,9 @@ impl Adapter for GitHub {
         path: &str,
         reference: &str,
     ) -> Result<Value> {
-        let mut url =
-            format!("/repos/{owner}/{repository_name}/contents/{}", encode_path(&normalize_repository_path(path)));
+        let mut url = format!("/repos/{owner}/{repository_name}/contents/{}", encode_repository_path(path)?);
         if php::filled(reference) {
-            url.push_str(&format!("?ref={}", php_std::encoding::urlencode(reference.as_bytes())));
+            url.push_str(&format!("?ref={}", php::rawurlencode(reference)));
         }
         let response = self.get(url).await?;
         if response.status != 200 {
@@ -1239,7 +1242,8 @@ impl Adapter for GitHub {
     }
 
     async fn commit(&self, owner: &str, repository_name: &str, commit_hash: &str) -> Result<Value> {
-        let response = self.get(format!("/repos/{owner}/{repository_name}/commits/{commit_hash}")).await?;
+        let response =
+            self.get(format!("/repos/{owner}/{repository_name}/commits/{}", encode_reference(commit_hash)?)).await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound("Commit not found.".into()));
         }
@@ -1261,8 +1265,9 @@ impl Adapter for GitHub {
     }
 
     async fn latest_commit(&self, owner: &str, repository_name: &str, branch: &str) -> Result<Value> {
-        let response =
-            self.get(format!("/repos/{owner}/{repository_name}/commits/{}?per_page=1", encode_path(branch))).await?;
+        let response = self
+            .get(format!("/repos/{owner}/{repository_name}/commits/{}?per_page=1", encode_reference(branch)?))
+            .await?;
         if response.status == 404 {
             return Err(Error::RepositoryNotFound(format!("Branch not found: {branch}")));
         }

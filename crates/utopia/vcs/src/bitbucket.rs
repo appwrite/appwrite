@@ -150,10 +150,7 @@ impl Bitbucket {
             return Ok(reference.to_owned());
         }
         let response = self
-            .get(format!(
-                "/repositories/{owner}/{repository_name}/refs/branches/{}",
-                crate::git::encode_path(reference)
-            ))
+            .get(format!("/repositories/{owner}/{repository_name}/refs/branches/{}", git::encode_reference(reference)?))
             .await?;
         let hash = match &response.body {
             Value::Array(_) => or(path(&response.body, &["target", "hash"]), ""),
@@ -252,11 +249,7 @@ impl Bitbucket {
             }
         }
         let reference = self.resolve_ref(owner, repository_name, &reference).await?;
-        let path = normalize_repository_path(path)
-            .split('/')
-            .map(|segment| php_std::encoding::rawurlencode(segment.as_bytes()))
-            .collect::<Vec<_>>()
-            .join("/");
+        let path = git::encode_repository_path(path)?;
         Ok(format!(
             "/repositories/{owner}/{repository_name}/src/{}/{path}",
             php_std::encoding::rawurlencode(reference.as_bytes())
@@ -757,7 +750,10 @@ impl Adapter for Bitbucket {
     }
 
     async fn search_repositories(&self, owner: &str, page: i64, per_page: i64, search: &str) -> Result<Value> {
-        let mut url = format!("/repositories/{owner}?page={page}&pagelen={per_page}");
+        if !git::is_path_segment(owner) {
+            return Ok(object([("items", Value::Array(Array::new())), ("total", Value::Int(0))]));
+        }
+        let mut url = format!("/repositories/{}?page={page}&pagelen={per_page}", php::rawurlencode(owner));
         if php::filled(search) {
             let filter = format!("name~\"{}\"", escape_filter(search));
             url.push_str(&format!("&q={}", php_std::encoding::urlencode(filter.as_bytes())));
@@ -1134,10 +1130,11 @@ impl Adapter for Bitbucket {
 
     async fn repository_name(&self, repository_id: &str) -> Result<String> {
         let id = php::text(&php_std::encoding::rawurldecode(repository_id.as_bytes()));
-        let Some((workspace, slug)) = id.split_once('/') else {
+        let Some((workspace, slug)) = id.split_once('/').filter(|(_, slug)| !slug.contains('/')) else {
             return Err(Error::RepositoryNotFound(format!("Repository {id} not found")));
         };
-        let repository = self.repository(workspace, slug).await?;
+        let repository =
+            self.repository(&git::encode_repository_id(workspace)?, &git::encode_repository_id(slug)?).await?;
         Ok(php::text(&php::string(&or(at(&repository, "slug"), slug))))
     }
 
