@@ -1182,6 +1182,13 @@ final class VectorsDBCustomServerTest extends Scope
 
         $unchanged = $this->client->call(Client::METHOD_GET, "$documents/first", $headers);
         $this->assertSame('original', $unchanged['body']['metadata']['name']);
+
+        // Its own transaction can be deleted.
+        $transaction = $this->client->call(Client::METHOD_POST, '/vectorsdb/transactions', $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $own = '/vectorsdb/transactions/' . $transaction['body']['$id'];
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, $own, $headers)['headers']['status-code']);
+        $this->assertSame(404, $this->client->call(Client::METHOD_GET, $own, $headers)['headers']['status-code']);
     }
 
     public function testCommitCountsItsWritesOnce(): void

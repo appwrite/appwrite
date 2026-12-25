@@ -121,6 +121,13 @@ final class DocumentsDBCustomServerTest extends Scope
 
         $unchanged = $this->client->call(Client::METHOD_GET, "$documents/first", $headers);
         $this->assertSame(['original', 1], [$unchanged['body']['name'], $unchanged['body']['counter']]);
+
+        // Its own transaction can be deleted.
+        $transaction = $this->client->call(Client::METHOD_POST, '/documentsdb/transactions', $headers);
+        $this->assertSame(201, $transaction['headers']['status-code']);
+        $own = '/documentsdb/transactions/' . $transaction['body']['$id'];
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, $own, $headers)['headers']['status-code']);
+        $this->assertSame(404, $this->client->call(Client::METHOD_GET, $own, $headers)['headers']['status-code']);
     }
 
     public function testCommitCountsItsWritesOnce(): void
@@ -493,6 +500,25 @@ final class DocumentsDBCustomServerTest extends Scope
 
             return true;
         }, 60000, 500);
+
+        // The index and then its collection can be deleted.
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $collection = "/documentsdb/{$databaseId}/collections/{$moviesId}";
+        $this->assertEventually(function () use ($collection, $headers): void {
+            $index = $this->client->call(Client::METHOD_GET, "$collection/indexes/birthDay", $headers);
+            $this->assertSame('available', $index['body']['status']);
+        }, 30_000, 250);
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, "$collection/indexes/birthDay", $headers)['headers']['status-code']);
+        $this->assertEventually(function () use ($collection, $headers): void {
+            $index = $this->client->call(Client::METHOD_GET, "$collection/indexes/birthDay", $headers);
+            $this->assertSame(404, $index['headers']['status-code']);
+        }, 30_000, 250);
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, $collection, $headers)['headers']['status-code']);
+        $this->assertSame(404, $this->client->call(Client::METHOD_GET, $collection, $headers)['headers']['status-code']);
     }
 
     public function testGetDocumentsDBIndexByKeyWithLengths(): void
