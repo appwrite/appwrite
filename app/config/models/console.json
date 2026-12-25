@@ -1,0 +1,408 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "consoleVariables": {
+            "title": "Console Variables",
+            "type": "object",
+            "properties": {
+                "_APP_DOMAIN_TARGET_CNAME": {
+                    "description": "CNAME target for your Appwrite custom domains.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["appwrite.io"]
+                },
+                "_APP_DOMAIN_TARGET_A": {
+                    "description": "A target for your Appwrite custom domains.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["127.0.0.1"]
+                },
+                "_APP_COMPUTE_BUILD_TIMEOUT": {
+                    "description": "Maximum build timeout in seconds.",
+                    "type": "integer",
+                    "default": "",
+                    "examples": [900]
+                },
+                "_APP_DOMAIN_TARGET_AAAA": {
+                    "description": "AAAA target for your Appwrite custom domains.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["::1"]
+                },
+                "_APP_DOMAIN_TARGET_CAA": {
+                    "description": "CAA target for your Appwrite custom domains.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["digicert.com"]
+                },
+                "_APP_STORAGE_LIMIT": {
+                    "description": "Maximum file size allowed for file upload in bytes.",
+                    "type": "integer",
+                    "default": "",
+                    "examples": ["30000000"]
+                },
+                "_APP_COMPUTE_SIZE_LIMIT": {
+                    "description": "Maximum file size allowed for deployment in bytes.",
+                    "type": "integer",
+                    "default": "",
+                    "examples": ["30000000"]
+                },
+                "_APP_USAGE_STATS": {
+                    "description": "Defines if usage stats are enabled. This value is set to 'enabled' by default, to disable the usage stats set the value to 'disabled'.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["enabled"]
+                },
+                "_APP_VCS_ENABLED": {
+                    "description": "Defines if VCS (Version Control System) is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "_APP_VCS_PROVIDERS": {
+                    "description": "List of configured VCS providers.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["github"]
+                    ]
+                },
+                "_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION": {
+                    "description": "List of configured VCS providers that support repository creation.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["github"]
+                    ]
+                },
+                "_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES": {
+                    "description": "List of configured VCS providers that can host public repositories.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["github"]
+                    ]
+                },
+                "_APP_DOMAIN_ENABLED": {
+                    "description": "Defines if main domain is configured. If so, custom domains can be created.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "_APP_REVIEWS_ENABLED": {
+                    "description": "Defines if code review is enabled.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                },
+                "_APP_DOMAIN_SITES": {
+                    "description": "A comma separated list of domains to use for site URLs.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["sites.localhost,sites.example.com"]
+                },
+                "_APP_DOMAIN_FUNCTIONS": {
+                    "description": "A domain to use for function URLs.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["functions.localhost"]
+                },
+                "_APP_OPTIONS_FORCE_HTTPS": {
+                    "description": "Defines if HTTPS is enforced for all requests.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["enabled"]
+                },
+                "_APP_DOMAINS_NAMESERVERS": {
+                    "description": "Comma-separated list of nameservers.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["ns1.example.com,ns2.example.com"]
+                },
+                "_APP_DB_ADAPTER": {
+                    "description": "Database adapter in use.",
+                    "type": "string",
+                    "default": "mariadb",
+                    "examples": ["mysql"]
+                },
+                "supportForAttributes": {
+                    "description": "Whether the database adapter enforces defined attributes.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForRelationships": {
+                    "description": "Whether the database adapter supports relationships.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForOperators": {
+                    "description": "Whether the database adapter supports operators.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForSpatials": {
+                    "description": "Whether the database adapter supports spatial attributes.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForAggregations": {
+                    "description": "Whether the database adapter supports aggregation queries.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForJoins": {
+                    "description": "Whether the database adapter supports join queries.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForSpatialIndexNull": {
+                    "description": "Whether the database adapter supports spatial indexes on nullable columns.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "supportForFulltextWildcard": {
+                    "description": "Whether the database adapter supports fulltext wildcard search.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForMultipleFulltextIndexes": {
+                    "description": "Whether the database adapter supports multiple fulltext indexes per collection.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForTrigramIndex": {
+                    "description": "Whether the database adapter supports trigram indexes.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [false]
+                },
+                "supportForAttributeResizing": {
+                    "description": "Whether the database adapter supports resizing attributes.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "supportForSchemas": {
+                    "description": "Whether the database adapter supports fixed schemas with row width limits.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                },
+                "maxIndexLength": {
+                    "description": "Maximum index length supported by the database adapter.",
+                    "type": "integer",
+                    "default": 768,
+                    "examples": [768]
+                },
+                "supportForIntegerIds": {
+                    "description": "Whether the database adapter uses integer sequence IDs.",
+                    "type": "boolean",
+                    "default": true,
+                    "examples": [true]
+                }
+            },
+            "required": [
+                "_APP_DOMAIN_TARGET_CNAME",
+                "_APP_DOMAIN_TARGET_A",
+                "_APP_COMPUTE_BUILD_TIMEOUT",
+                "_APP_DOMAIN_TARGET_AAAA",
+                "_APP_DOMAIN_TARGET_CAA",
+                "_APP_STORAGE_LIMIT",
+                "_APP_COMPUTE_SIZE_LIMIT",
+                "_APP_USAGE_STATS",
+                "_APP_VCS_ENABLED",
+                "_APP_VCS_PROVIDERS",
+                "_APP_VCS_PROVIDERS_WITH_REPOSITORY_CREATION",
+                "_APP_VCS_PROVIDERS_WITH_PUBLIC_REPOSITORIES",
+                "_APP_DOMAIN_ENABLED",
+                "_APP_REVIEWS_ENABLED",
+                "_APP_DOMAIN_SITES",
+                "_APP_DOMAIN_FUNCTIONS",
+                "_APP_OPTIONS_FORCE_HTTPS",
+                "_APP_DOMAINS_NAMESERVERS",
+                "_APP_DB_ADAPTER",
+                "supportForAttributes",
+                "supportForRelationships",
+                "supportForOperators",
+                "supportForSpatials",
+                "supportForAggregations",
+                "supportForJoins",
+                "supportForSpatialIndexNull",
+                "supportForFulltextWildcard",
+                "supportForMultipleFulltextIndexes",
+                "supportForTrigramIndex",
+                "supportForAttributeResizing",
+                "supportForSchemas",
+                "maxIndexLength",
+                "supportForIntegerIds"
+            ]
+        },
+        "consoleOAuth2ProviderParameter": {
+            "title": "Console OAuth2 Provider Parameter",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Parameter ID. Maps to the request body field used by the project OAuth2 update endpoint (e.g. `clientId`, `appKey`, `tenant`).",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["clientId"]
+                },
+                "name": {
+                    "description": "Verbose, user-facing parameter name as shown in the provider's own dashboard. Includes alternate names when the provider exposes more than one.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Client ID or App ID"]
+                },
+                "example": {
+                    "description": "Example value for this parameter.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["e4d87900000000540733"]
+                },
+                "hint": {
+                    "description": "Optional hint for this parameter, typically calling out a common wrong value. Empty string when no hint is set.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Example of wrong value: 370006"]
+                },
+                "type": {
+                    "description": "Value type the project OAuth2 update endpoint accepts for this parameter: `string`, `integer`, `boolean` or `array`.",
+                    "type": "string",
+                    "enum": ["string", "integer", "boolean", "array"],
+                    "default": "string",
+                    "examples": ["string"]
+                },
+                "values": {
+                    "description": "Allowed values for this parameter, or for each item when `type` is `array`. Empty when any value is accepted.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [],
+                    "examples": [
+                        ["select_account"]
+                    ]
+                },
+                "max": {
+                    "description": "Maximum number of items accepted when `type` is `array`. 0 when there is no limit.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1]
+                }
+            },
+            "required": ["$id", "name", "example", "hint", "type", "values", "max"]
+        },
+        "consoleOAuth2Provider": {
+            "title": "Console OAuth2 Provider",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "OAuth2 provider ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["github"]
+                },
+                "parameters": {
+                    "description": "List of parameters required to configure this OAuth2 provider.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/consoleOAuth2ProviderParameter"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["$id", "parameters"]
+        },
+        "consoleOAuth2ProviderList": {
+            "title": "Console OAuth2 Providers List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of OAuth2 providers exposed by the server.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "oAuth2Providers": {
+                    "description": "List of OAuth2 providers, each with the parameters required to configure it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/consoleOAuth2Provider"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "oAuth2Providers"]
+        },
+        "consoleKeyScope": {
+            "title": "Console Key Scope",
+            "type": "object",
+            "properties": {
+                "$id": {
+                    "description": "Scope ID.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["users.read"]
+                },
+                "description": {
+                    "description": "Scope description.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Access to read your project's users"]
+                },
+                "category": {
+                    "description": "Scope category.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["Auth"]
+                },
+                "deprecated": {
+                    "description": "Scope is deprecated.",
+                    "type": "boolean",
+                    "default": false,
+                    "examples": [true]
+                }
+            },
+            "required": ["$id", "description", "category", "deprecated"]
+        },
+        "consoleKeyScopeList": {
+            "title": "Console Key Scopes List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of key scopes exposed by the server.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "scopes": {
+                    "description": "List of key scopes, each with its ID and description.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/consoleKeyScope"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "scopes"]
+        }
+    }
+}

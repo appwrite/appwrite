@@ -1,0 +1,165 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "healthAntivirus": {
+            "title": "Health Antivirus",
+            "type": "object",
+            "properties": {
+                "version": {
+                    "description": "Antivirus version.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1.0.0"]
+                },
+                "status": {
+                    "description": "Antivirus status. Possible values are: `disabled`, `offline`, `online`",
+                    "type": "string",
+                    "enum": ["disabled", "offline", "online"],
+                    "default": "",
+                    "examples": ["online"]
+                }
+            },
+            "required": ["version", "status"]
+        },
+        "healthQueue": {
+            "title": "Health Queue",
+            "type": "object",
+            "properties": {
+                "size": {
+                    "description": "Amount of actions in the queue.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [8]
+                }
+            },
+            "required": ["size"]
+        },
+        "healthStatus": {
+            "title": "Health Status",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Name of the service.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["database"]
+                },
+                "ping": {
+                    "description": "Duration in milliseconds how long the health check took.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [128]
+                },
+                "status": {
+                    "description": "Service status. Possible values are: `pass`, `fail`",
+                    "type": "string",
+                    "enum": ["pass", "fail"],
+                    "title": "HealthCheckStatus",
+                    "default": "",
+                    "examples": ["pass"]
+                }
+            },
+            "required": ["name", "ping", "status"]
+        },
+        "healthStatusList": {
+            "title": "Status List",
+            "type": "object",
+            "properties": {
+                "total": {
+                    "description": "Total number of statuses that matched your query.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [5]
+                },
+                "statuses": {
+                    "description": "List of statuses.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/healthStatus"
+                    },
+                    "default": []
+                }
+            },
+            "required": ["total", "statuses"]
+        },
+        "healthCertificate": {
+            "title": "Health Certificate",
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Certificate name",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["/CN=www.google.com"]
+                },
+                "subjectSN": {
+                    "description": "Subject SN",
+                    "type": "string",
+                    "default": "www.google.com"
+                },
+                "issuerOrganisation": {
+                    "description": "Issuer organisation",
+                    "type": "string",
+                    "default": "Google Trust Services LLC"
+                },
+                "validFrom": {
+                    "description": "Valid from",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1704200998"]
+                },
+                "validTo": {
+                    "description": "Valid to",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["1711458597"]
+                },
+                "signatureTypeSN": {
+                    "description": "Signature type SN",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["RSA-SHA256"]
+                }
+            },
+            "required": ["name", "subjectSN", "issuerOrganisation", "validFrom", "validTo", "signatureTypeSN"]
+        },
+        "healthTime": {
+            "title": "Health Time",
+            "type": "object",
+            "properties": {
+                "remoteTime": {
+                    "description": "Current unix timestamp on trustful remote server.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1639490751]
+                },
+                "localTime": {
+                    "description": "Current unix timestamp of local server where Appwrite runs.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [1639490844]
+                },
+                "diff": {
+                    "description": "Difference of unix remote and local timestamps in milliseconds.",
+                    "type": "integer",
+                    "default": 0,
+                    "examples": [93]
+                }
+            },
+            "required": ["remoteTime", "localTime", "diff"]
+        },
+        "healthVersion": {
+            "title": "Health Version",
+            "type": "object",
+            "properties": {
+                "version": {
+                    "description": "Version of the Appwrite instance.",
+                    "type": "string",
+                    "default": "",
+                    "examples": ["0.11.0"]
+                }
+            },
+            "required": ["version"]
+        }
+    }
+}
