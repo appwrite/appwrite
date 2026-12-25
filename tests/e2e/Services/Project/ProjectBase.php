@@ -4462,6 +4462,77 @@ trait ProjectBase
         }
     }
 
+    public function testSwitchesAreStoredOneByOne(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'];
+        $client = $this->clientWithoutHandover();
+
+        foreach ([
+            ['protocols', 'protocolId', 'graphql', 'websocket', $oldPath . '/api'],
+            ['services', 'serviceId', 'avatars', 'teams', $oldPath . '/service'],
+        ] as [$map, $param, $id, $other, $oldAddress]) {
+            $path = '/project/' . $map . '/';
+
+            foreach ([
+                [$path . $id, $headers, $id, false, [$id => false, $other => true]],
+                [$path . $other . '/status', $headers, $other, false, [$id => false, $other => false]],
+                [$path . $id, $headers, $id, true, [$id => true, $other => false]],
+                [$oldAddress, $oldHeaders, $other, true, [$id => true, $other => true]],
+            ] as [$address, $sent, $changed, $enabled, $expected]) {
+                $params = $address === $oldAddress ? [$param => $changed, 'enabled' => $enabled] : ['enabled' => $enabled];
+                $response = $client->call(Client::METHOD_PATCH, $address, $sent, $params);
+                $this->assertSame(200, $response['headers']['status-code'], $address);
+
+                $stored = $client->call(Client::METHOD_GET, '/project', $headers);
+                $this->assertSame(200, $stored['headers']['status-code']);
+                foreach ([$response, $stored] as $answer) {
+                    $switches = $this->switches($answer, $map);
+                    $this->assertSame($expected, [$id => $switches[$id], $other => $switches[$other]], $address);
+                }
+            }
+        }
+
+        $old = $client->call(Client::METHOD_GET, $oldPath, $oldHeaders);
+        $this->assertSame(200, $old['headers']['status-code']);
+        $this->assertSame($this->getProject()['$id'], $old['body']['$id']);
+    }
+
+    public function testProjectIsTheSameFromBothApis(): void
+    {
+        $headers = \array_merge([
+            'host' => (string) \parse_url($this->endpoint, PHP_URL_HOST),
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+        $php = (new Client())->setEndpoint('http://appwrite/v1');
+        $client = $this->clientWithoutHandover();
+
+        // Values unlike the defaults.
+        $this->assertSame(200, $this->updateLabels(['one', 'two'])['headers']['status-code']);
+        $this->assertSame(200, $this->updateProtocolStatus('websocket', false)['headers']['status-code']);
+        $this->assertSame(200, $this->updateServiceStatus('avatars', false)['headers']['status-code']);
+
+        foreach (['current', '2.2.0'] as $format) {
+            $sent = $format === 'current' ? $headers : \array_merge($headers, ['x-appwrite-response-format' => $format]);
+            // Compared before decoding: the order of the fields and `{}` count too.
+            $expected = $php->call(Client::METHOD_GET, '/project', $sent, [], false);
+            $actual = $client->call(Client::METHOD_GET, '/project', $sent, [], false);
+            $this->assertSame(200, $expected['headers']['status-code'], $format);
+            $this->assertSame(200, $actual['headers']['status-code'], $format);
+            $this->assertSame($expected['body'], $actual['body'], $format);
+        }
+
+        $this->updateLabels([]);
+        $this->updateProtocolStatus('websocket', true);
+        $this->updateServiceStatus('avatars', true);
+    }
+
     // =========================================================================
     // Delete platform tests
     // =========================================================================
@@ -6918,7 +6989,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body']['protocolStatusFor' . ucfirst($protocol)]);
+            $this->assertSame(false, $this->switches($response, 'protocols')[$protocol]);
         }
 
         // Cleanup
@@ -6940,7 +7011,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body']['protocolStatusFor' . ucfirst($protocol)]);
+            $this->assertSame(true, $this->switches($response, 'protocols')[$protocol]);
         }
     }
 
@@ -6948,11 +7019,11 @@ trait ProjectBase
     {
         $first = $this->updateProtocolStatus('rest', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['protocolStatusForRest']);
+        $this->assertSame(false, $this->switches($first, 'protocols')['rest']);
 
         $second = $this->updateProtocolStatus('rest', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['protocolStatusForRest']);
+        $this->assertSame(false, $this->switches($second, 'protocols')['rest']);
 
         // Cleanup
         $this->updateProtocolStatus('rest', true);
@@ -6962,11 +7033,11 @@ trait ProjectBase
     {
         $first = $this->updateProtocolStatus('rest', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['protocolStatusForRest']);
+        $this->assertSame(true, $this->switches($first, 'protocols')['rest']);
 
         $second = $this->updateProtocolStatus('rest', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['protocolStatusForRest']);
+        $this->assertSame(true, $this->switches($second, 'protocols')['rest']);
     }
 
     public function testDisabledRestBlocksClientRequest(): void
@@ -7111,9 +7182,7 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForRest', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForGraphql', $response['body']);
-        $this->assertArrayHasKey('protocolStatusForWebsocket', $response['body']);
+        $this->assertEqualsCanonicalizing(self::$protocols, \array_keys($this->switches($response, 'protocols')));
 
         // Cleanup
         $this->updateProtocolStatus('rest', true);
@@ -7172,6 +7241,16 @@ trait ProjectBase
 
     // Helpers
 
+    /**
+     * Whether each protocol or service of a project's answer is enabled, by ID.
+     *
+     * @return array<string, bool>
+     */
+    protected function switches(array $response, string $map): array
+    {
+        return \array_column($response['body'][$map], 'enabled', '$id');
+    }
+
     protected function updateProtocolStatus(string $protocolId, bool $enabled, bool $authenticated = true): mixed
     {
         $headers = [
@@ -7180,9 +7259,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(Client::METHOD_PATCH, '/project/protocols/' . $protocolId, $headers, [
@@ -8613,7 +8690,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(false, $response['body']['serviceStatusFor' . ucfirst($service)]);
+            $this->assertSame(false, $this->switches($response, 'services')[$service]);
         }
 
         // Cleanup
@@ -8635,7 +8712,7 @@ trait ProjectBase
 
             $this->assertSame(200, $response['headers']['status-code']);
             $this->assertNotEmpty($response['body']['$id']);
-            $this->assertSame(true, $response['body']['serviceStatusFor' . ucfirst($service)]);
+            $this->assertSame(true, $this->switches($response, 'services')[$service]);
         }
     }
 
@@ -8643,11 +8720,11 @@ trait ProjectBase
     {
         $first = $this->updateServiceStatus('teams', false);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(false, $first['body']['serviceStatusForTeams']);
+        $this->assertSame(false, $this->switches($first, 'services')['teams']);
 
         $second = $this->updateServiceStatus('teams', false);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(false, $second['body']['serviceStatusForTeams']);
+        $this->assertSame(false, $this->switches($second, 'services')['teams']);
 
         // Cleanup
         $this->updateServiceStatus('teams', true);
@@ -8657,11 +8734,11 @@ trait ProjectBase
     {
         $first = $this->updateServiceStatus('teams', true);
         $this->assertSame(200, $first['headers']['status-code']);
-        $this->assertSame(true, $first['body']['serviceStatusForTeams']);
+        $this->assertSame(true, $this->switches($first, 'services')['teams']);
 
         $second = $this->updateServiceStatus('teams', true);
         $this->assertSame(200, $second['headers']['status-code']);
-        $this->assertSame(true, $second['body']['serviceStatusForTeams']);
+        $this->assertSame(true, $this->switches($second, 'services')['teams']);
     }
 
     public function testDisabledServiceBlocksClientRequest(): void
@@ -8803,7 +8880,7 @@ trait ProjectBase
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertArrayHasKey('$id', $response['body']);
         $this->assertArrayHasKey('name', $response['body']);
-        $this->assertArrayHasKey('serviceStatusForTeams', $response['body']);
+        $this->assertArrayHasKey('teams', $this->switches($response, 'services'));
 
         // Cleanup
         $this->updateServiceStatus('teams', true);
@@ -8870,9 +8947,7 @@ trait ProjectBase
         ];
 
         if ($authenticated) {
-            $headers = array_merge($headers, $this->getHeaders(), [
-                'x-appwrite-response-format' => '1.9.4',
-            ]);
+            $headers = array_merge($headers, $this->getHeaders());
         }
 
         return $this->client->call(Client::METHOD_PATCH, '/project/services/' . $serviceId, $headers, [
