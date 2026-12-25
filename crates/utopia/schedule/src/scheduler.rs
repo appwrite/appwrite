@@ -2,7 +2,7 @@
 //! over tiled windows, hand them over, and commit coverage to a [`Store`].
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use utopia_telemetry::{Counter, Gauge, Histogram, NoTelemetry, Telemetry, Value}
 use crate::clock::{Clock, SystemClock};
 use crate::moment::{earlier, later, truncated};
 use crate::occurrence::Occurrence;
-use crate::source::{Row, Source};
+use crate::source::{Made, Row, Source};
 use crate::store::{Claim, MemoryStore, Store};
 use crate::trigger::Trigger;
 use crate::{BoxError, Error};
@@ -22,6 +22,12 @@ use crate::{BoxError, Error};
 /// How far an incremental sync reaches back past the previous one. A writer
 /// stamps a change before committing it, so a read between the two misses it.
 const SYNC_OVERLAP: Duration = Duration::from_secs(10);
+
+/// The most rows passed to one [`Source::load`].
+const LOAD_ROWS: usize = 500;
+
+/// The most syncs a row that keeps failing sits out between tries.
+const MAX_REST: u32 = 29;
 
 /// The cadences and identity of a [`Scheduler`]. Every field has a default
 /// ([`Options::default`]), so name the ones that differ:
@@ -50,6 +56,10 @@ pub struct Options {
     /// feed; defaults to 30 sync cadences, and zero disables periodic
     /// relisting.
     pub snapshot: Option<Duration>,
+    /// How long one [`Source::load`] or [`Source::discard`] may take before
+    /// it is dropped and counts as failed; defaults to 30 seconds. Reading
+    /// and dispatch share one loop, so a read that hangs would stop both.
+    pub load: Duration,
     /// The ceiling on how far behind the watermark a window may start, which
     /// bounds the catch-up burst after downtime; defaults to 5 minutes.
     pub recover: Option<Duration>,
@@ -68,6 +78,7 @@ impl Default for Options {
             sync: Duration::from_secs(10),
             lead: Duration::ZERO,
             snapshot: None,
+            load: Duration::from_secs(30),
             recover: None,
             lease: None,
             token: None,
@@ -81,6 +92,18 @@ struct Registered<P> {
     payload: P,
     version: String,
     cover_from: Option<OffsetDateTime>,
+}
+
+/// A listed row that is not loaded: new or changed this sync, or failed in
+/// an earlier one. It does not run until it loads.
+struct Waiting<D> {
+    row: Row<D>,
+    /// Where its coverage starts once it loads; `None` rides the watermark.
+    cover_from: Option<OffsetDateTime>,
+    /// How many tries in a row have failed.
+    failures: u32,
+    /// How many syncs to sit out before the next try.
+    rest: u32,
 }
 
 /// The four golden signals.
@@ -143,6 +166,11 @@ type OnError<D> = Box<dyn Fn(&Error, Option<&Row<D>>) + Send + Sync>;
 ///   between syncs is covered once from the moment it took effect
 ///   ([`Row::active_from`]), so a one-shot due sooner than the sync lag runs
 ///   late instead of never.
+/// - A changed row that cannot be built does not run on its previous
+///   definition: it is paused and tried again, and what fell due meanwhile
+///   runs late, within [`Options::recover`], once it loads.
+/// - Only a row its source found [`Made::Gone`] is discarded; a failed read
+///   never leads to a delete.
 /// - The watermark never rewinds: a clock stepping backwards produces empty
 ///   windows.
 /// - Reconciliation is level-based: a full snapshot diff converges
@@ -161,25 +189,30 @@ type OnError<D> = Box<dyn Fn(&Error, Option<&Row<D>>) + Send + Sync>;
 /// use std::time::Duration;
 ///
 /// use time::macros::datetime;
-/// use utopia_schedule::{BoxError, Cron, Entry, MemoryStore, Options, Row, Scheduler, Source, TestClock};
+/// use utopia_schedule::{BoxError, Cron, Entry, Made, MemoryStore, Options, Row, Scheduler, Source, TestClock};
 ///
 /// /// Every row is a minutely cron.
 /// struct Minutely(Vec<&'static str>);
 ///
 /// impl Source for Minutely {
 ///     type Data = ();
+///     type Loaded = ();
 ///     type Payload = ();
 ///
 ///     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
 ///         Ok(self.0.iter().map(|id| Row::new(*id, "v1", ())).collect())
 ///     }
 ///
-///     async fn make(&self, _: &Row<()>) -> Result<Entry<()>, BoxError> {
-///         Ok(Entry::new(Cron::new("* * * * *")?, ()))
+///     async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+///         Ok(())
+///     }
+///
+///     fn make(&self, _: &Row<()>, _: &()) -> Result<Made<()>, BoxError> {
+///         Ok(Entry::new(Cron::new("* * * * *")?, ()).into())
 ///     }
 /// }
 ///
-/// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+/// # tokio::runtime::Builder::new_current_thread().enable_time().build()?.block_on(async {
 /// let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 /// let mut scheduler = Scheduler::new(Minutely(vec!["fn"]), MemoryStore::new(), clock.clone(), Options::default())?;
 ///
@@ -203,14 +236,18 @@ pub struct Scheduler<S: Source, St: Store = MemoryStore, C: Clock = SystemClock>
     sync: Duration,
     lead: Duration,
     snapshot: Duration,
+    load: Duration,
     recover: Duration,
     lease: Duration,
     token: String,
     entries: HashMap<String, Registered<S::Payload>>,
+    waiting: HashMap<String, Waiting<S::Data>>,
     /// Delivered one-shots, id => version, kept so the next snapshot does
     /// not re-add a row whose completion the source has not recorded yet.
     tombstones: HashMap<String, String>,
     pending_covered_until: Option<OffsetDateTime>,
+    /// Where the pending tick's window opened.
+    pending_covered_from: Option<OffsetDateTime>,
     /// The source read that fed the pending tick.
     pending_synced_until: Option<OffsetDateTime>,
     pending_one_shots: Vec<(String, String)>,
@@ -232,7 +269,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// Fails with [`Error::Options`] on a tick or sync cadence under
     /// a second, or a lease shorter than two ticks of delivery.
     pub fn new(source: S, store: St, clock: C, options: Options) -> Result<Self, Error> {
-        let Options { tick, sync, lead, snapshot, recover, lease, token } = options;
+        let Options { tick, sync, lead, snapshot, load, recover, lease, token } = options;
         let snapshot = snapshot.unwrap_or(sync.saturating_mul(30));
         let recover = recover.unwrap_or(Duration::from_secs(300));
         // A tick holds its claim through delivery, to the end of the lead time.
@@ -263,12 +300,15 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             sync,
             lead,
             snapshot,
+            load,
             recover,
             lease,
             token,
             entries: HashMap::new(),
+            waiting: HashMap::new(),
             tombstones: HashMap::new(),
             pending_covered_until: None,
+            pending_covered_from: None,
             pending_synced_until: None,
             pending_one_shots: Vec::new(),
             pending_covered: Vec::new(),
@@ -291,11 +331,11 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         self
     }
 
-    /// The scheduler, sending reconciliation failures (a sync that fails, a
-    /// row [`Source::make`] rejects) to `handler` so dispatch keeps running
-    /// on the last good view; without one those failures are returned. The
-    /// handler receives the row `make` rejected, or `None` for a failure no
-    /// single row owns.
+    /// The scheduler, sending reconciliation failures (a sync or a
+    /// [`Source::load`] that fails, a row [`Source::make`] rejects, a
+    /// [`Source::discard`] that fails) to `handler` so dispatch keeps running;
+    /// without one those failures are returned. The handler receives the row
+    /// `make` rejected, or `None` for a failure no single row owns.
     pub fn on_error(mut self, handler: impl Fn(&Error, Option<&Row<S::Data>>) + Send + Sync + 'static) -> Self {
         self.on_error = Some(Box::new(handler));
         self
@@ -326,9 +366,12 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// incremental pass over [`Source::since`].
     ///
     /// A source that fails to list discards the whole batch: a failed sync
-    /// never looks like a mass removal. A row [`Source::make`] rejects is
-    /// skipped (reported through [`Scheduler::on_error`]) and its previous
-    /// entry, if any, stays.
+    /// never looks like a mass removal. A row that cannot be loaded or made
+    /// is reported through [`Scheduler::on_error`] and does not run until it
+    /// can, not even on its previous definition; the others are unaffected.
+    /// It is tried again on the next sync, then after sitting out 1, 3, 7 and
+    /// so on up to 29 syncs, and whenever the source lists it. Without a
+    /// handler the sync still completes, then returns its first failure.
     pub async fn reconcile(&mut self, full: bool) -> Result<(), Error> {
         let started = Instant::now();
         let sync_start = self.now();
@@ -341,87 +384,180 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             _ => None,
         };
         let full = changes.is_none();
-        let feed = match changes {
+        let mut feed = match changes {
             Some(changes) => changes,
             None => self.source.snapshot().await.map_err(Error::Source)?,
         };
 
-        // A row listed twice counts once, as it was listed last.
-        let last: HashMap<&str, usize> = feed.iter().enumerate().map(|(at, row)| (row.id.as_str(), at)).collect();
-
-        for (at, row) in feed.iter().enumerate() {
-            let id = &row.id;
-            if last[id.as_str()] != at {
-                continue;
-            }
-
-            if !row.active {
-                self.entries.remove(id);
-                self.tombstones.remove(id);
-                continue;
-            }
-
-            if self.tombstones.get(id).is_some_and(|version| *version == row.version) {
-                continue; // a delivered one-shot whose row the source still lists
-            }
-            self.tombstones.remove(id);
-
-            let existing = self.entries.get(id).map(|entry| entry.version == row.version);
-            if existing == Some(true) {
-                continue;
-            }
-
-            let entry = match self.source.make(row).await {
-                Ok(entry) => entry,
-                Err(error) => {
-                    self.report(Error::Source(error), "make", Some(row))?;
-                    continue;
-                }
-            };
-
-            let cover_from = self.cover_from(row.active_from, since, existing.is_some()).await?;
-            self.entries.insert(
-                id.clone(),
-                Registered { trigger: entry.trigger, payload: entry.payload, version: row.version.clone(), cover_from },
-            );
-        }
-
-        if full {
-            let listed: HashSet<&str> = last.into_keys().collect();
-            self.entries.retain(|id, _| listed.contains(id.as_str()));
-            self.tombstones.retain(|id, _| listed.contains(id.as_str()));
-        }
-
-        self.last_sync_at = Some(sync_start);
-        self.metrics.reconcile_duration.record(started.elapsed().as_secs_f64(), &[("full", Value::Bool(full))]);
-        Ok(())
-    }
-
-    /// Where a freshly made entry's own coverage starts: from the moment it
-    /// took effect when nobody who committed the current coverage could have
-    /// known about it (it took effect after the source was last read), or
-    /// when it replaces a definition this process held; otherwise it rides
-    /// the watermark like everything else.
-    async fn cover_from(
-        &self,
-        active_from: Option<OffsetDateTime>,
-        since: Option<OffsetDateTime>,
-        replaced: bool,
-    ) -> Result<Option<OffsetDateTime>, Error> {
-        let Some(active_from) = active_from.map(truncated) else {
-            return Ok(None);
-        };
-        if replaced {
-            return Ok(Some(active_from));
-        }
+        // How far the source had been read before this sync: by this process,
+        // or by whoever committed the claim.
         let seen = match since {
             Some(since) => Some(since),
             None => self.store.load().await?.and_then(|claim| claim.synced_until),
         };
-        Ok(match seen {
-            Some(seen) if active_from <= seen => None,
-            _ => Some(active_from),
-        })
+
+        // A row listed twice counts once, as it was listed last.
+        let last: HashMap<&str, usize> = feed.iter().enumerate().map(|(at, row)| (row.id.as_str(), at)).collect();
+        let changed: Vec<bool> =
+            feed.iter().enumerate().map(|(at, row)| last[row.id.as_str()] == at && self.changed(row)).collect();
+        if full {
+            self.entries.retain(|id, _| last.contains_key(id.as_str()));
+            self.waiting.retain(|id, _| last.contains_key(id.as_str()));
+            self.tombstones.retain(|id, _| last.contains_key(id.as_str()));
+        }
+        drop(last);
+
+        let mut changed = changed.into_iter();
+        feed.retain(|_| changed.next().unwrap_or(false));
+        for row in feed {
+            self.enqueue(row, seen);
+        }
+
+        let mut due = Vec::new();
+        for (id, waiting) in &mut self.waiting {
+            match waiting.rest.checked_sub(1) {
+                Some(rest) => waiting.rest = rest,
+                None => due.push(id.clone()),
+            }
+        }
+        due.sort_unstable();
+
+        let mut failure = None;
+        for ids in due.chunks(LOAD_ROWS) {
+            if let Err(error) = self.build(ids).await {
+                failure.get_or_insert(error);
+            }
+        }
+
+        self.last_sync_at = Some(sync_start);
+        self.metrics.reconcile_duration.record(started.elapsed().as_secs_f64(), &[("full", Value::Bool(full))]);
+        failure.map_or(Ok(()), Err)
+    }
+
+    /// Whether a listed row has to be built, retiring what memory holds of
+    /// one that is inactive.
+    fn changed(&mut self, row: &Row<S::Data>) -> bool {
+        let id = &row.id;
+        if !row.active {
+            self.entries.remove(id);
+            self.waiting.remove(id);
+            self.tombstones.remove(id);
+            return false;
+        }
+
+        // A delivered one-shot whose row the source still lists.
+        if self.tombstones.get(id).is_some_and(|version| *version == row.version) {
+            return false;
+        }
+        self.tombstones.remove(id);
+
+        if self.entries.get(id).is_some_and(|entry| entry.version == row.version) {
+            self.waiting.remove(id);
+            return false;
+        }
+        true
+    }
+
+    /// Queues a row to be built in this sync, and settles where its own
+    /// coverage starts: from the moment it took effect when nobody who
+    /// committed the current coverage could have known about it (it took
+    /// effect after the source was last read, `seen`), or when it replaces a
+    /// definition this process held; otherwise it rides the watermark like
+    /// everything else.
+    fn enqueue(&mut self, row: Row<S::Data>, seen: Option<OffsetDateTime>) {
+        let held = match self.waiting.remove(&row.id) {
+            Some(held) if held.row.version == row.version => {
+                self.waiting.insert(row.id.clone(), Waiting { row, rest: 0, ..held });
+                return;
+            }
+            held => held,
+        };
+
+        let entry = self.entries.get(&row.id);
+        let replaced = entry.is_some() || held.is_some();
+        // What a previous definition still had to cover, unless this one says when it starts.
+        let owed = held.and_then(|held| held.cover_from).or_else(|| entry.and_then(|entry| entry.cover_from));
+        let cover_from = match row.active_from.map(truncated) {
+            Some(active_from) if replaced || seen.is_none_or(|seen| active_from > seen) => Some(active_from),
+            Some(_) => None,
+            None => owed,
+        };
+        self.waiting.insert(row.id.clone(), Waiting { row, cover_from, failures: 0, rest: 0 });
+    }
+
+    /// Loads and builds one batch of waiting rows, then discards those that
+    /// are gone. Returns the first failure no handler took.
+    async fn build(&mut self, ids: &[String]) -> Result<(), Error> {
+        let rows: Vec<&Row<S::Data>> = ids.iter().filter_map(|id| Some(&self.waiting.get(id)?.row)).collect();
+        let loaded = match limited(self.load, self.source.load(&rows)).await {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let reported = self.report(error, "load", None);
+                self.fail(ids);
+                return reported;
+            }
+        };
+
+        let mut result = Ok(());
+        let outcomes: Vec<Option<Made<S::Payload>>> = rows
+            .iter()
+            .map(|row| match self.source.make(row, &loaded) {
+                Ok(made) => Some(made),
+                Err(error) => {
+                    let reported = self.report(Error::Source(error), "make", Some(row));
+                    if result.is_ok() {
+                        result = reported;
+                    }
+                    None
+                }
+            })
+            .collect();
+        drop(loaded);
+
+        let mut gone = Vec::new();
+        for (id, outcome) in ids.iter().zip(outcomes) {
+            match outcome {
+                Some(Made::Entry(entry)) => {
+                    let Some(Waiting { row, cover_from, .. }) = self.waiting.remove(id) else { continue };
+                    let entry =
+                        Registered { trigger: entry.trigger, payload: entry.payload, version: row.version, cover_from };
+                    self.entries.insert(row.id, entry);
+                }
+                Some(Made::Gone) => {
+                    self.entries.remove(id);
+                    gone.push(id.clone());
+                }
+                None => self.fail(std::slice::from_ref(id)),
+            }
+        }
+        if gone.is_empty() {
+            return result;
+        }
+
+        let rows: Vec<&Row<S::Data>> = gone.iter().filter_map(|id| Some(&self.waiting.get(id)?.row)).collect();
+        if let Err(error) = limited(self.load, self.source.discard(&rows)).await {
+            let reported = self.report(error, "discard", None);
+            self.fail(&gone);
+            return result.and(reported);
+        }
+        for id in &gone {
+            self.waiting.remove(id);
+        }
+        result
+    }
+
+    /// Pauses rows that could not be built: what they ran on before is no
+    /// longer what the source says, so it is dropped rather than dispatched.
+    fn fail(&mut self, ids: &[String]) {
+        for id in ids {
+            self.entries.remove(id);
+            if let Some(waiting) = self.waiting.get_mut(id) {
+                // Losing its entry drops what the pending tick selected from it.
+                waiting.cover_from = waiting.cover_from.or(self.pending_covered_from);
+                waiting.rest = ((1 << waiting.failures.min(5)) - 1).min(MAX_REST);
+                waiting.failures = waiting.failures.saturating_add(1);
+            }
+        }
     }
 
     /// Whether the definition `occurrence` was selected against is still the
@@ -431,7 +567,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         self.entries.get(&occurrence.id).is_some_and(|entry| entry.version == occurrence.version)
     }
 
-    /// How many schedules are loaded (the `schedule.entries` gauge).
+    /// How many schedules are loaded, without those waiting to be (the `schedule.entries` gauge).
     pub fn count(&self) -> usize {
         self.entries.len()
     }
@@ -459,6 +595,12 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
         self.metrics.entries.record(self.entries.len() as i64, &[]);
         self.metrics.lag.record((now - start).as_seconds_f64().max(0.0), &[]);
+
+        // The first window a waiting row misses is where its coverage starts once it loads.
+        for waiting in self.waiting.values_mut() {
+            waiting.cover_from.get_or_insert(start);
+        }
+        self.pending_covered_from = Some(start);
 
         if start >= end {
             // Nothing to cover, but committing `start` still initializes the
@@ -862,6 +1004,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
     fn clear_pending(&mut self) {
         self.pending_covered_until = None;
+        self.pending_covered_from = None;
         self.pending_synced_until = None;
         self.pending_one_shots.clear();
         self.pending_covered.clear();
@@ -878,5 +1021,13 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
             None => Err(error),
         }
+    }
+}
+
+/// `work`, dropped and failed once it has run for `limit`.
+async fn limited<T>(limit: Duration, work: impl Future<Output = Result<T, BoxError>>) -> Result<T, Error> {
+    match tokio::time::timeout(limit, work).await {
+        Ok(result) => result.map_err(Error::Source),
+        Err(_) => Err(Error::Source(format!("the source took longer than {limit:?}").into())),
     }
 }

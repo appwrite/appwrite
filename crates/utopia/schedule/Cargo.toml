@@ -14,7 +14,7 @@ php-std.workspace = true
 redis.workspace = true
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "time"] }
 utopia-dsn.workspace = true
 utopia-telemetry.workspace = true
 
