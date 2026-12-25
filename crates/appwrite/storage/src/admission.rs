@@ -50,7 +50,11 @@ impl Admission {
 
     /// Runs `work`, which needs `need` bytes, on the blocking pool once there is room for it.
     /// Work that finds nothing running starts at once, so work larger than the room runs alone.
-    pub(crate) async fn run<T: Send + 'static>(&self, need: u64, work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    pub(crate) async fn run<T: Send + 'static>(
+        &self,
+        need: u64,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T> {
         let share = self.admit(need).await;
         // The work holds the share, not the caller: work that started runs to its end even when
         // the caller is gone.
