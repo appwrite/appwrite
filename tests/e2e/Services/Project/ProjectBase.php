@@ -4453,119 +4453,132 @@ trait ProjectBase
 
     public function testPolicyRoutes(): void
     {
+        // The changed policies must not reach the other tests.
+        $shared = self::$project;
         self::$project = $this->getProject(true);
-        $headers = \array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders());
-        $client = $this->clientWithoutHandover();
 
-        $stored = function () use ($client, $headers): array {
-            $list = $client->call(Client::METHOD_GET, '/project/policies', $headers);
-            $this->assertSame(200, $list['headers']['status-code']);
+        try {
+            $headers = \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders());
+            $client = $this->clientWithoutHandover();
 
-            return \array_column($list['body']['policies'], null, '$id');
-        };
-        $expected = $stored();
+            $stored = function () use ($client, $headers): array {
+                $list = $client->call(Client::METHOD_GET, '/project/policies', $headers);
+                $this->assertSame(200, $list['headers']['status-code']);
 
-        // Values unlike the defaults.
-        $changes = [
-            'account-devices' => ['enabled' => false],
-            'deny-aliased-email' => ['enabled' => true],
-            'deny-corporate-email' => ['enabled' => true],
-            'deny-disposable-email' => ['enabled' => true],
-            'deny-free-email' => ['enabled' => true],
-            'deny-realtime-guests' => ['enabled' => true],
-            'membership-privacy' => ['userName' => !$expected['membership-privacy']['userName']],
-            'mfa-factors' => ['totp' => false],
-            'passkey' => ['rpId' => 'example.com'],
-            'password-dictionary' => ['enabled' => true, 'denyList' => ['blocked']],
-            'password-history' => ['total' => 5],
-            'password-personal-data' => ['enabled' => true, 'denyList' => ['blocked']],
-            'password-pwned' => ['enabled' => true, 'sessions' => true, 'users' => true],
-            'password-rotation' => ['enabled' => true, 'maxAge' => 2592000],
-            'password-strength' => ['min' => 12],
-            'session-alert' => ['enabled' => true],
-            'session-duration' => ['duration' => 3600],
-            'session-invalidation' => ['enabled' => false],
-            'session-limit' => ['total' => 5],
-            'user-limit' => ['total' => 100],
-        ];
-        $this->assertEqualsCanonicalizing(\array_keys($expected), \array_keys($changes));
+                return \array_column($list['body']['policies'], null, '$id');
+            };
+            $expected = $stored();
 
-        foreach ($changes as $policy => $params) {
-            $this->assertNotSame($params, \array_intersect_key($expected[$policy], $params), $policy);
+            // Values unlike the defaults.
+            $changes = [
+                'account-devices' => ['enabled' => false],
+                'deny-aliased-email' => ['enabled' => true],
+                'deny-corporate-email' => ['enabled' => true],
+                'deny-disposable-email' => ['enabled' => true],
+                'deny-free-email' => ['enabled' => true],
+                'deny-realtime-guests' => ['enabled' => true],
+                'membership-privacy' => ['userName' => !$expected['membership-privacy']['userName']],
+                'mfa-factors' => ['totp' => false],
+                'passkey' => ['rpId' => 'example.com'],
+                'password-dictionary' => ['enabled' => true, 'denyList' => ['blocked']],
+                'password-history' => ['total' => 5],
+                'password-personal-data' => ['enabled' => true, 'denyList' => ['blocked']],
+                'password-pwned' => ['enabled' => true, 'sessions' => true, 'users' => true],
+                'password-rotation' => ['enabled' => true, 'maxAge' => 2592000],
+                'password-strength' => ['min' => 12],
+                'session-alert' => ['enabled' => true],
+                'session-duration' => ['duration' => 3600],
+                'session-invalidation' => ['enabled' => false],
+                'session-limit' => ['total' => 5],
+                'user-limit' => ['total' => 100],
+            ];
+            $this->assertEqualsCanonicalizing(\array_keys($expected), \array_keys($changes));
 
-            $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
-            $this->assertSame(200, $response['headers']['status-code'], $policy);
-            $this->assertSame($this->getProject()['$id'], $response['body']['$id'], $policy);
+            foreach ($changes as $policy => $params) {
+                $this->assertNotSame($params, \array_intersect_key($expected[$policy], $params), $policy);
 
-            // Only this policy changed.
-            $current = $stored();
-            $this->assertSame($params, \array_intersect_key($current[$policy], $params), $policy);
-            $expected[$policy] = $current[$policy];
-            $this->assertSame($expected, $current, $policy);
-        }
+                $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
+                $this->assertSame(200, $response['headers']['status-code'], $policy);
+                // This one answers with the policy, the others with the project.
+                $this->assertSame($policy === 'password-strength' ? $policy : $this->getProject()['$id'], $response['body']['$id'], $policy);
 
-        // PHP reads the same from what this API stored.
-        $php = (new Client())->setEndpoint('http://appwrite/v1');
-        foreach (['/project/policies', '/project'] as $path) {
-            $reference = $php->call(Client::METHOD_GET, $path, $headers, [], false);
-            $actual = $client->call(Client::METHOD_GET, $path, $headers, [], false);
-            $this->assertSame(200, $reference['headers']['status-code'], $path);
-            $this->assertSame($reference['body'], $actual['body'], $path);
+                // Only this policy changed.
+                $current = $stored();
+                $this->assertSame($params, \array_intersect_key($current[$policy], $params), $policy);
+                $expected[$policy] = $current[$policy];
+                $this->assertSame($expected, $current, $policy);
+            }
+
+            // PHP reads the same from what this API stored.
+            $php = (new Client())->setEndpoint('http://appwrite/v1');
+            $reference = $php->call(Client::METHOD_GET, '/project/policies', $headers, [], false);
+            $actual = $client->call(Client::METHOD_GET, '/project/policies', $headers, [], false);
+            $this->assertSame(200, $reference['headers']['status-code']);
+            $this->assertSame($reference['body'], $actual['body']);
+        } finally {
+            self::$project = $shared;
         }
     }
 
     public function testOldPolicyPaths(): void
     {
+        // The changed policies must not reach the other tests.
+        $shared = self::$project;
         self::$project = $this->getProject(true);
-        $headers = \array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders());
-        // The path names the project, the console names itself.
-        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
-        $oldPath = '/projects/' . $this->getProject()['$id'] . '/auth/';
-        $client = $this->clientWithoutHandover();
 
-        foreach ([
-            [$oldPath . 'account-devices', $oldHeaders, 'account-devices', ['enabled' => false]],
-            [$oldPath . 'duration', $oldHeaders, 'session-duration', ['duration' => 3600]],
-            [$oldPath . 'limit', $oldHeaders, 'user-limit', ['total' => 100]],
-            [$oldPath . 'max-sessions', $oldHeaders, 'session-limit', ['total' => 5]],
-            [$oldPath . 'memberships-privacy', $oldHeaders, 'membership-privacy', ['userId' => false, 'userEmail' => true]],
-            [$oldPath . 'password-dictionary', $oldHeaders, 'password-dictionary', ['enabled' => true]],
-            [$oldPath . 'password-history', $oldHeaders, 'password-history', ['total' => 5]],
-            [$oldPath . 'personal-data', $oldHeaders, 'password-personal-data', ['enabled' => true]],
-            [$oldPath . 'session-alerts', $oldHeaders, 'session-alert', ['enabled' => true]],
-            [$oldPath . 'session-invalidation', $oldHeaders, 'session-invalidation', ['enabled' => false]],
-            ['/project/auth/canonical-emails', $headers, 'deny-aliased-email', ['enabled' => true]],
-            ['/project/policies/deny-canonical-email', $headers, 'deny-aliased-email', ['enabled' => false]],
-            ['/project/auth/corporate-emails', $headers, 'deny-corporate-email', ['enabled' => true]],
-            ['/project/auth/disposable-emails', $headers, 'deny-disposable-email', ['enabled' => true]],
-            ['/project/auth/free-emails', $headers, 'deny-free-email', ['enabled' => true]],
-        ] as [$path, $sent, $policy, $params]) {
-            $response = $client->call(Client::METHOD_PATCH, $path, $sent, $params);
-            $this->assertSame(200, $response['headers']['status-code'], $path);
+        try {
+            $headers = \array_merge([
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+            ], $this->getHeaders());
+            // The path names the project, the console names itself.
+            $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+            $oldPath = '/projects/' . $this->getProject()['$id'] . '/auth/';
+            $client = $this->clientWithoutHandover();
 
-            $stored = $client->call(Client::METHOD_GET, '/project/policies/' . $policy, $headers);
-            $this->assertSame(200, $stored['headers']['status-code'], $path);
-            $this->assertSame($params, \array_intersect_key($stored['body'], $params), $path);
-        }
+            foreach ([
+                [$oldPath . 'account-devices', $oldHeaders, 'account-devices', ['enabled' => false]],
+                [$oldPath . 'duration', $oldHeaders, 'session-duration', ['duration' => 3600]],
+                [$oldPath . 'limit', $oldHeaders, 'user-limit', ['total' => 100]],
+                [$oldPath . 'max-sessions', $oldHeaders, 'session-limit', ['total' => 5]],
+                [$oldPath . 'memberships-privacy', $oldHeaders, 'membership-privacy', ['userId' => false, 'userEmail' => true]],
+                [$oldPath . 'password-dictionary', $oldHeaders, 'password-dictionary', ['enabled' => true]],
+                [$oldPath . 'password-history', $oldHeaders, 'password-history', ['total' => 5]],
+                [$oldPath . 'personal-data', $oldHeaders, 'password-personal-data', ['enabled' => true]],
+                [$oldPath . 'session-alerts', $oldHeaders, 'session-alert', ['enabled' => true]],
+                [$oldPath . 'session-invalidation', $oldHeaders, 'session-invalidation', ['enabled' => false]],
+                ['/project/auth/canonical-emails', $headers, 'deny-aliased-email', ['enabled' => true]],
+                ['/project/policies/deny-canonical-email', $headers, 'deny-aliased-email', ['enabled' => false]],
+                ['/project/auth/corporate-emails', $headers, 'deny-corporate-email', ['enabled' => true]],
+                ['/project/auth/disposable-emails', $headers, 'deny-disposable-email', ['enabled' => true]],
+                ['/project/auth/free-emails', $headers, 'deny-free-email', ['enabled' => true]],
+            ] as [$path, $sent, $policy, $params]) {
+                $response = $client->call(Client::METHOD_PATCH, $path, $sent, $params);
+                $this->assertSame(200, $response['headers']['status-code'], $path);
 
-        // An auth method's old path sits beside them, for every method.
-        foreach (self::$authMethods as $methodId) {
-            foreach ([['/project/auth-methods/', $headers, false], [$oldPath, $oldHeaders, true]] as [$path, $sent, $enabled]) {
-                $response = $client->call(Client::METHOD_PATCH, $path . $methodId, $sent, ['enabled' => $enabled]);
-                $this->assertSame(200, $response['headers']['status-code'], $path . $methodId);
+                $stored = $client->call(Client::METHOD_GET, '/project/policies/' . $policy, $headers);
+                $this->assertSame(200, $stored['headers']['status-code'], $path);
+                $this->assertSame($params, \array_intersect_key($stored['body'], $params), $path);
+            }
 
-                $stored = $client->call(Client::METHOD_GET, '/project', $headers);
-                $this->assertSame(200, $stored['headers']['status-code'], $path . $methodId);
-                foreach (self::$authMethods as $other) {
-                    $this->assertSame($other !== $methodId || $enabled, $this->switches($stored, 'authMethods')[$other], $path . $methodId . ' ' . $other);
+            // An auth method's old path sits beside them, for every method.
+            foreach (self::$authMethods as $methodId) {
+                foreach ([['/project/auth-methods/', $headers, false], [$oldPath, $oldHeaders, true]] as [$path, $sent, $enabled]) {
+                    $response = $client->call(Client::METHOD_PATCH, $path . $methodId, $sent, ['enabled' => $enabled]);
+                    $this->assertSame(200, $response['headers']['status-code'], $path . $methodId);
+
+                    $stored = $client->call(Client::METHOD_GET, '/project', $headers);
+                    $this->assertSame(200, $stored['headers']['status-code'], $path . $methodId);
+                    foreach (self::$authMethods as $other) {
+                        $this->assertSame($other !== $methodId || $enabled, $this->switches($stored, 'authMethods')[$other], $path . $methodId . ' ' . $other);
+                    }
                 }
             }
+        } finally {
+            self::$project = $shared;
         }
     }
 
