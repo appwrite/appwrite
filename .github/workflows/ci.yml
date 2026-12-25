@@ -1423,7 +1423,7 @@ jobs:
       matrix:
         engine: [postgresql, mariadb, mysql]
     env:
-      COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust,gitea
       # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
       _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
@@ -1544,6 +1544,17 @@ jobs:
             sleep 10
           done
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Provision Gitea
+        timeout-minutes: 5
+        run: |
+          docker compose up -d --wait gitea
+          docker compose exec -T gitea /setup.sh
+          CREDS=$(docker compose exec -T gitea cat /data/gitea/oauth.json)
+          CLIENT_SECRET=$(echo "$CREDS" | jq -r .client_secret)
+          echo "::add-mask::$CLIENT_SECRET"
+          echo "_APP_VCS_GITEA_CLIENT_ID=$(echo "$CREDS" | jq -r .client_id)" >> $GITHUB_ENV
+          echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
 
       - name: Start Appwrite
         id: start
@@ -1813,8 +1824,8 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
-            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Reviews \
-            --filter 'testListReview|testGetReview|testUpdateReviewResourcesMissing|testServiceNeedsTheSecret' --fail-on-skipped --fail-on-empty-test-suite
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Reviews \
+            --filter '/::(testListReview.*|testGetReview.*|testUpdateReviewResourcesMissing|testServiceNeedsTheSecret|testReviewLifecycle|testSeveralProjectsReviewOneRepository|testMentionReviewAndBodyFindings|testLearnings|testAuthors|testListCategories|testGetSummary)$/' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run static Avatar reads on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

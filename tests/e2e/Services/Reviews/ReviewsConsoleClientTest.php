@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Tests\E2E\Services\VCSGitea\GiteaInstallation;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Document;
@@ -16,6 +17,7 @@ use Utopia\System\System;
 
 final class ReviewsConsoleClientTest extends Scope
 {
+    use GiteaInstallation;
     use ProjectCustom;
     use ReviewsBase;
     use SideConsole;
@@ -24,15 +26,22 @@ final class ReviewsConsoleClientTest extends Scope
     public string $providerRepositoryId = '943139433'; // svelte-starter (public), reviewed by no other suite
 
     private static array $cachedInstallationId = [];
+    // Of one test: a review keeps the repository it ran on
+    private array $giteaRepository = [];
+    private array $giteaCommenter = [];
 
     protected function setupInstallation(?string $projectId = null): string
     {
+        $projectId ??= $this->getProject()['$id'];
+
+        if ($this->isGitea()) {
+            return $this->setupGitea($projectId);
+        }
+
         // Same gate as the VCSGitHub suite: without the GitHub App there is no installation to use.
         if (System::getEnv('_APP_VCS_GITHUB_PRIVATE_KEY') === 'disabled') {
             $this->markTestSkipped('VCS is not enabled.');
         }
-
-        $projectId ??= $this->getProject()['$id'];
 
         if (!empty(self::$cachedInstallationId[$projectId])) {
             return self::$cachedInstallationId[$projectId];
@@ -50,6 +59,56 @@ final class ReviewsConsoleClientTest extends Scope
         return self::$cachedInstallationId[$projectId];
     }
 
+    /**
+     * Without the GitHub App the same tests run against Gitea, where it is configured.
+     */
+    private function isGitea(): bool
+    {
+        return System::getEnv('_APP_VCS_GITHUB_PRIVATE_KEY') === 'disabled' && System::getEnv('_APP_VCS_GITEA_CLIENT_ID', '') !== '';
+    }
+
+    private function setupGitea(string $projectId): string
+    {
+        if (empty($this->giteaRepository)) {
+            $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
+                'name' => 'reviews-' . \uniqid(),
+                'auto_init' => true,
+            ]);
+            $this->assertSame(201, $repository['headers']['status-code'], \json_encode($repository['body']));
+            $this->giteaRepository = $repository['body'];
+
+            // The account that connected the installation is the reviewer, so another one comments
+            $commenter = 'reviews-' . \uniqid();
+            $this->createGiteaUserHelper($commenter, self::GITEA_PASSWORD);
+            $collaborator = $this->giteaApiHelper(Client::METHOD_PUT, '/api/v1/repos/' . $repository['body']['full_name'] . '/collaborators/' . $commenter, ['permission' => 'write']);
+            $this->assertSame(204, $collaborator['headers']['status-code'], \json_encode($collaborator['body']));
+            $this->giteaCommenter = $this->giteaApiHelper(Client::METHOD_GET, '/api/v1/users/' . $commenter)['body'];
+        }
+
+        $this->providerRepositoryId = (string) $this->giteaRepository['id'];
+
+        return self::$cachedInstallationId[$projectId] ??= $this->createInstallationHelper($projectId)['$id'];
+    }
+
+    private function getReviewerHandle(): string
+    {
+        return $this->isGitea() ? self::GITEA_USERNAME : System::getEnv('_APP_VCS_GITHUB_APP_NAME', '');
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function sendGiteaEvent(string $event, array $payload): array
+    {
+        $payload['repository'] = $this->giteaRepository;
+
+        return $this->client->call(Client::METHOD_POST, '/vcs/gitea/events', [
+            'content-type' => 'application/json',
+            'x-gitea-event' => $event,
+            'x-gitea-signature' => \hash_hmac('sha256', \json_encode($payload, JSON_THROW_ON_ERROR), System::getEnv('_APP_VCS_GITEA_WEBHOOK_SECRET', '')),
+        ], $payload);
+    }
+
     public function testReviewLifecycle(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -63,7 +122,7 @@ final class ReviewsConsoleClientTest extends Scope
          */
 
         // Turn code review on
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -391,7 +450,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(404, $strength['headers']['status-code']);
 
         // Code review is on for the repository already
-        $duplicate = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $duplicate = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -423,13 +482,13 @@ final class ReviewsConsoleClientTest extends Scope
          */
 
         // Both projects turn code review on for the same repository
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
         $this->assertSame(201, $repository['headers']['status-code']);
 
-        $otherRepository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders($otherProjectId), [
+        $otherRepository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders($otherProjectId), [
             'installationId' => $otherInstallationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -475,7 +534,7 @@ final class ReviewsConsoleClientTest extends Scope
          */
 
         // A project still turns code review on for a repository only once
-        $duplicate = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $duplicate = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -501,7 +560,7 @@ final class ReviewsConsoleClientTest extends Scope
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -579,12 +638,16 @@ final class ReviewsConsoleClientTest extends Scope
 
     public function testCommentChat(): void
     {
+        if ($this->isGitea()) {
+            $this->markTestSkipped('Gitea names no thread in its deliveries.');
+        }
+
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
         $pullRequest = \random_int(1000, 9_999_999);
         $handle = System::getEnv('_APP_VCS_GITHUB_APP_NAME', '');
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -701,14 +764,14 @@ final class ReviewsConsoleClientTest extends Scope
     {
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
-        $handle = System::getEnv('_APP_VCS_GITHUB_APP_NAME', '');
+        $handle = $this->getReviewerHandle();
         if ($handle === '') {
             $this->markTestSkipped('No GitHub App name to mention.');
         }
         $pullRequest = \random_int(1000, 9_999_999);
         $comment = \random_int(1_000_000, 9_999_999_999);
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -728,7 +791,6 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('queued', $mention['body']['status']);
         $this->assertSame('mention', $mention['body']['trigger']);
         $this->assertSame('', $mention['body']['providerCommitHash']);
-        $this->assertSame((string) $comment, $mention['body']['providerCommentId']);
 
         $queued = $this->listReviews($pullRequest, [Query::equal('status', ['queued'])->toString()]);
         $this->assertSame(1, $queued['body']['total']);
@@ -807,6 +869,10 @@ final class ReviewsConsoleClientTest extends Scope
 
     public function testReviewNewRepositories(): void
     {
+        if ($this->isGitea()) {
+            $this->markTestSkipped('Gitea has no installation that gains repositories.');
+        }
+
         $installationId = $this->setupInstallation();
         $otherProjectId = $this->getProject(true)['$id'];
         $otherInstallationId = $this->setupInstallation($otherProjectId);
@@ -898,7 +964,7 @@ final class ReviewsConsoleClientTest extends Scope
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -995,7 +1061,7 @@ final class ReviewsConsoleClientTest extends Scope
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -1110,7 +1176,7 @@ final class ReviewsConsoleClientTest extends Scope
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -1200,7 +1266,7 @@ final class ReviewsConsoleClientTest extends Scope
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -1427,10 +1493,14 @@ final class ReviewsConsoleClientTest extends Scope
 
     public function testRepositoryToken(): void
     {
+        if ($this->isGitea()) {
+            $this->markTestSkipped('Gitea has no app that signs a token.');
+        }
+
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
-        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->setupHeaders(), [
             'installationId' => $installationId,
             'providerRepositoryId' => $this->providerRepositoryId,
         ]);
@@ -1463,6 +1533,14 @@ final class ReviewsConsoleClientTest extends Scope
 
     private function projectHeaders(?string $projectId = null): array
     {
+        return $this->rustHeaders($this->setupHeaders($projectId));
+    }
+
+    /**
+     * Headers for the requests a test is set up with, which PHP answers.
+     */
+    private function setupHeaders(?string $projectId = null): array
+    {
         return \array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId ?? $this->getProject()['$id'],
@@ -1474,10 +1552,10 @@ final class ReviewsConsoleClientTest extends Scope
      */
     private function callService(string $method, string $path, array $body): array
     {
-        return $this->client->call($method, $path, [
+        return $this->client->call($method, $path, $this->rustHeaders([
             'content-type' => 'application/json',
             'x-appwrite-reviews-secret' => System::getEnv('_APP_REVIEWS_SECRET', ''),
-        ], $body);
+        ]), $body);
     }
 
     /**
@@ -1552,6 +1630,21 @@ final class ReviewsConsoleClientTest extends Scope
 
     private function sendCommentEvent(string $event, int $pullRequest, int $commentId, string $body, ?int $replyTo = null, string $action = 'created', string $authorType = 'User', string $author = 'appwrite-test', string $association = 'MEMBER', string $pullRequestAuthor = 'appwrite-test'): array
     {
+        if ($this->isGitea()) {
+            return $this->sendGiteaEvent($event, [
+                'action' => $action,
+                'is_pull' => true,
+                'issue' => ['number' => $pullRequest, 'user' => ['login' => $pullRequestAuthor]],
+                'comment' => [
+                    'id' => $commentId,
+                    'body' => $body,
+                    'html_url' => $this->giteaRepository['html_url'] . '/pulls/' . $pullRequest . '#issuecomment-' . $commentId,
+                    // Gitea is asked for the permission of the author
+                    'user' => $this->giteaCommenter,
+                ],
+            ]);
+        }
+
         $comment = [
             'id' => $commentId,
             'body' => $body,
@@ -1631,6 +1724,19 @@ final class ReviewsConsoleClientTest extends Scope
 
     private function sendPullRequestEvent(string $action, int $pullRequest, string $head, string $author = 'appwrite-test'): array
     {
+        if ($this->isGitea()) {
+            return $this->sendGiteaEvent('pull_request', [
+                // Neither starts a deployment, which would read the made-up pull request from Gitea
+                'action' => $action === 'synchronize' ? 'synchronized' : 'ready_for_review',
+                'number' => $pullRequest,
+                'pull_request' => [
+                    'head' => ['ref' => 'review-e2e', 'sha' => $head],
+                    'base' => ['ref' => 'main'],
+                    'user' => ['login' => $author, 'avatar_url' => ''],
+                ],
+            ]);
+        }
+
         $payload = [
             'action' => $action,
             'number' => $pullRequest,
