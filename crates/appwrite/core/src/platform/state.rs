@@ -13,6 +13,7 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
+use crate::assets;
 use crate::bus::Bus;
 use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
@@ -176,6 +177,7 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         // The API signs tokens, so it does not start without a signing key.
         crate::config::signing_keys(&utopia_system::env_raw)?;
+        assets::verify(&config.asset(""))?;
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
         let timed = match (&redis.cache, unless_none(&config.redis.cache)) {
@@ -331,15 +333,15 @@ impl State {
         // The email domain lists are embedded in utopia-emails: parse them
         // now rather than on the first request that needs them.
         let _ = utopia_emails::Lists::global();
-        let translations = Translations::load(&config.asset("app/config/locale/translations")).await;
-        let dictionary = crate::validators::load_dictionary(&config.asset("app/assets/security/10k-common-passwords"));
+        let translations = Translations::load(&config.asset(assets::TRANSLATIONS)).await;
+        let dictionary = crate::validators::load_dictionary(&config.asset(assets::PASSWORDS));
         let geo = match &config.geo_endpoint {
             Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
             None => Geo::embedded(),
         };
         let runtime_stages = crate::runtimes::Stages::load(
             &config.runtime_stages,
-            &config.asset("app/config/runtime-stages.json"),
+            &config.asset(assets::RUNTIME_STAGES),
             &config.runtime_stages_overrides,
         )
         .await?;
@@ -388,20 +390,20 @@ impl State {
             pubsub,
             lock,
             abuse,
-            phone_codes: crate::locale::phones::load(&config.asset("app/config/locale/phones.json")).await,
-            country_codes: crate::locale::places::load(&config.asset("app/config/locale/countries.json")).await,
-            eu_codes: crate::locale::places::load_eu(&config.asset("app/config/locale/eu.json")).await,
-            continent_codes: crate::locale::places::load(&config.asset("app/config/locale/continents.json")).await,
-            locale_currencies: crate::locale::catalog::load(&config.asset("app/config/locale/currencies.json")).await,
+            phone_codes: crate::locale::phones::load(&config.asset(assets::PHONES)).await,
+            country_codes: crate::locale::places::load(&config.asset(assets::COUNTRIES)).await,
+            eu_codes: crate::locale::places::load_eu(&config.asset(assets::EUROPEAN_UNION)).await,
+            continent_codes: crate::locale::places::load(&config.asset(assets::CONTINENTS)).await,
+            locale_currencies: crate::locale::catalog::load(&config.asset(assets::CURRENCIES)).await,
             runtime_stages,
             compute: crate::compute::Catalogs::load(&config, hooks.as_ref()).await,
-            locale_languages: crate::locale::catalog::load(&config.asset("app/config/locale/languages.json")).await,
-            organization_scopes: crate::console::load(&config.asset("app/config/scopes/organization.json")).await,
+            locale_languages: crate::locale::catalog::load(&config.asset(assets::LANGUAGES)).await,
+            organization_scopes: crate::console::load(&config.asset(assets::ORGANIZATION_SCOPES)).await,
             avatars: crate::avatars::Catalogs::load(&config).await,
             console_variables: crate::console::variables::Settings::load(&config),
-            project_scopes: crate::console::load(&config.asset("app/config/scopes/project.json")).await,
-            locale_codes: crate::locale::catalog::load(&config.asset("app/config/locale/codes.json")).await,
-            video_codecs: crate::videos::enabled_codecs(&config.asset("app/config/videos-codecs.json")).await,
+            project_scopes: crate::console::load(&config.asset(assets::PROJECT_SCOPES)).await,
+            locale_codes: crate::locale::catalog::load(&config.asset(assets::LOCALES)).await,
+            video_codecs: crate::videos::enabled_codecs(&config.asset(assets::VIDEO_CODECS)).await,
             translations,
             dictionary,
             geo,

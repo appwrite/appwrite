@@ -6,3 +6,5 @@ pub mod linux;
 pub mod list;
 pub mod web;
 pub mod windows;
+
+mod store;
