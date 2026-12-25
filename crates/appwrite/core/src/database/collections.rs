@@ -110,6 +110,20 @@ pub const RULES: Schema = Schema {
     ],
 };
 
+/// `Queries\Webhooks` on the platform database, under the stored names.
+pub const WEBHOOKS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("url", STRING, false),
+        ("httpUser", STRING, false),
+        ("security", BOOLEAN, false),
+        ("events", STRING, true),
+        ("enabled", BOOLEAN, false),
+        ("logs", STRING, false),
+        ("attempts", INTEGER, false),
+    ],
+};
+
 /// `Queries\ReviewLearnings` on the project database.
 pub const REVIEW_LEARNINGS: Schema =
     Schema { attributes: &[("repositoryId", STRING, false), ("author", STRING, false)] };
@@ -120,6 +134,29 @@ pub const REVIEW_REPOSITORIES: Schema =
 
 /// `Queries\ReviewEvents`.
 pub const REVIEW_EVENTS: Schema = Schema { attributes: &[("type", STRING, false), ("time", DATETIME, false)] };
+
+/// `Queries\Migrations`.
+pub const MIGRATIONS: Schema = Schema {
+    attributes: &[
+        ("status", STRING, false),
+        ("stage", STRING, false),
+        ("source", STRING, false),
+        ("destination", STRING, false),
+        ("resources", STRING, true),
+        ("statusCounters", STRING, false),
+        ("resourceData", STRING, false),
+        ("errors", STRING, true),
+        ("resourceId", STRING, false),
+        ("resourceInternalId", STRING, false),
+        ("resourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("parentResourceInternalId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("destinationResourceId", STRING, false),
+        ("destinationResourceInternalId", STRING, false),
+        ("destinationResourceType", STRING, false),
+    ],
+};
 
 /// `Queries\Reviews`.
 pub const REVIEWS: Schema = Schema {
@@ -134,6 +171,72 @@ pub const REVIEWS: Schema = Schema {
         ("tier", STRING, false),
     ],
 };
+
+/// `Queries\Reports`.
+pub const REPORTS: Schema = Schema {
+    attributes: &[
+        ("appId", STRING, false),
+        ("type", STRING, false),
+        ("targetType", STRING, false),
+        ("target", ColumnType::Text, false),
+        ("analyzedAt", DATETIME, false),
+    ],
+};
+
+/// `Queries\Insights`.
+pub const INSIGHTS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("severity", STRING, false),
+        ("status", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("parentResourceType", STRING, false),
+        ("parentResourceId", STRING, false),
+        ("analyzedAt", DATETIME, false),
+        ("dismissedAt", DATETIME, false),
+        ("dismissedBy", STRING, false),
+    ],
+};
+
+/// `Queries\Monitors` on the platform database.
+pub const MONITORS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("type", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("escalationId", STRING, false),
+        ("severity", STRING, false),
+        ("enabled", BOOLEAN, false),
+        ("status", STRING, false),
+        ("evaluatedAt", DATETIME, false),
+        ("triggeredAt", DATETIME, false),
+        ("search", STRING, false),
+    ],
+};
+
+/// `Queries\Alerts` (the `monitorAlerts` collection) on the platform database.
+pub const MONITOR_ALERTS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("monitorId", STRING, false),
+        ("status", STRING, false),
+        ("severity", STRING, false),
+        ("type", STRING, false),
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("metric", STRING, false),
+        ("resolvedAt", DATETIME, false),
+        ("acknowledgedAt", DATETIME, false),
+        ("escalationId", STRING, false),
+        ("search", STRING, false),
+    ],
+};
+
+/// `Queries\Escalations` on the platform database.
+pub const ESCALATIONS: Schema =
+    Schema { attributes: &[("name", STRING, false), ("repeat", INTEGER, false), ("search", STRING, false)] };
 
 /// `Queries\Buckets`.
 pub const BUCKETS: Schema = Schema {

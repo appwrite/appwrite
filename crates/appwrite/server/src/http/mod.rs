@@ -4,13 +4,9 @@ use appwrite_core::platform::params::{SdkOptions, StaticQueries};
 
 const LOCATION_AUTH: SdkOptions = SdkOptions::LocationAuth(&["Project", "Environment", "ImpersonateUserId"]);
 
-pub mod advisor;
-pub mod alerts;
 pub mod graphql;
-pub mod migrations;
 pub mod organization;
 pub mod tokens;
 pub mod usage;
 pub mod vcs;
 pub mod videos;
-pub mod webhooks;

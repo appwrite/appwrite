@@ -49,18 +49,18 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     let project = context.project().id.clone();
     let execution = context.execution_store().get(&project, &execution_id, roles.as_deref()).await?;
 
-    let execution = if execution.is_empty() {
+    let (execution, sensitive): (_, &[&'static str]) = if execution.is_empty() {
         // Its schedule exists before the worker has stored the execution.
-        cancel_unstored(context, &function, &execution_id, unrestricted).await?
+        (cancel_unstored(context, &function, &execution_id, unrestricted).await?, &[])
     } else {
         delete_stored(context, &function, &execution).await?;
-        execution
+        (execution, &["logs", "errors"])
     };
 
     context.event_param("functionId", function.id());
     context.event_param("executionId", execution.id());
     let payload = model::payload(context.render(), &EXECUTION, &execution, &[])?;
-    context.event_payload_sensitive(&payload, &["logs", "errors"]);
+    context.event_payload_sensitive(&payload, sensitive);
 
     Ok(context.no_content())
 }

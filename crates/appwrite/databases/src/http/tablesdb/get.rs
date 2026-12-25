@@ -1,12 +1,12 @@
 //! `GET /v1/tablesdb/:databaseId`.
 
-use appwrite_core::ok;
-use appwrite_core::platform::{Labels, Route};
-use utopia_http::Method;
+use appwrite_core::platform::{ActionContext, Labels, Route};
+use appwrite_core::{Result, ok};
+use utopia_http::{Method, Response};
 
-use crate::http::databases::get::{Params, action};
+use crate::http::databases::get::{Params, get};
 use crate::http::schema;
-use crate::{GROUPS, LABELS};
+use crate::{Api, GROUPS, LABELS};
 
 pub const ROUTE: Route = appwrite_core::route!(
     Method::GET, "/v1/tablesdb/:databaseId",
@@ -25,3 +25,7 @@ pub const ROUTE: Route = appwrite_core::route!(
     responses: &[ok!("database")],
     serve: Rust(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    get(context, Api::Tables, params).await
+}

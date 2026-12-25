@@ -59,14 +59,14 @@ pub const MODULES: &[(&dyn Module, Routing)] = &[
     (&appwrite_storage::Storage, Routing::Live(4)),
     (&PhpService("vcs", http::vcs::ROUTES), Routing::Php),
     (&appwrite_vcs::Vcs, Routing::Shadow(19)),
-    (&PhpService("webhooks", http::webhooks::ROUTES), Routing::Php),
-    (&PhpService("migrations", http::migrations::ROUTES), Routing::Php),
+    (&appwrite_webhooks::Webhooks, Routing::Shadow(25)),
+    (&appwrite_migrations::Migrations, Routing::Shadow(23)),
     (&PhpService("organization", http::organization::ROUTES), Routing::Php),
     (&appwrite_project::Project, Routing::Shadow(21)),
-    (&PhpService("advisor", http::advisor::ROUTES), Routing::Php),
+    (&appwrite_advisor::Advisor, Routing::Shadow(24)),
     (&appwrite_reviews::Reviews, Routing::Shadow(12)),
     (&PhpService("videos", http::videos::ROUTES), Routing::Php),
-    (&PhpService("alerts", http::alerts::ROUTES), Routing::Php),
+    (&appwrite_alerts::Alerts, Routing::Shadow(22)),
 ];
 
 /// Modules whose PHP actions are deleted: only Rust serves them, and nothing is left for its

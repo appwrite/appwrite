@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "scripts": {
     "dev": "astro dev",
-    "prebuild": "rolldown --version || npm ci",
+    "prebuild": "node -e \"import('rolldown')\" || npm ci",
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro"

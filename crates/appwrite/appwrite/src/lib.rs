@@ -5,6 +5,10 @@
 
 #[cfg(feature = "account")]
 pub use appwrite_account as account;
+#[cfg(feature = "advisor")]
+pub use appwrite_advisor as advisor;
+#[cfg(feature = "alerts")]
+pub use appwrite_alerts as alerts;
 #[cfg(feature = "avatars")]
 pub use appwrite_avatars as avatars;
 #[cfg(feature = "console")]
@@ -21,6 +25,8 @@ pub use appwrite_health as health;
 pub use appwrite_locale as locale;
 #[cfg(feature = "messaging")]
 pub use appwrite_messaging as messaging;
+#[cfg(feature = "migrations")]
+pub use appwrite_migrations as migrations;
 #[cfg(feature = "notifications")]
 pub use appwrite_notifications as notifications;
 #[cfg(feature = "ping")]
@@ -47,6 +53,8 @@ pub use appwrite_teams as teams;
 pub use appwrite_users as users;
 #[cfg(feature = "vcs")]
 pub use appwrite_vcs as vcs;
+#[cfg(feature = "webhooks")]
+pub use appwrite_webhooks as webhooks;
 #[cfg(feature = "worker")]
 pub use appwrite_worker as worker;
 #[cfg(feature = "php-std")]

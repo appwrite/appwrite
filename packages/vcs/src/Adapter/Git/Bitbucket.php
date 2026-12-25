@@ -213,7 +213,7 @@ class Bitbucket extends Git
 
         $response = $this->call(
             self::METHOD_GET,
-            "/repositories/{$owner}/{$repositoryName}/refs/branches/{$ref}",
+            "/repositories/{$owner}/{$repositoryName}/refs/branches/" . $this->encodeReference($ref),
             ['Authorization' => $this->authorizationHeader()],
         );
 
@@ -339,15 +339,15 @@ class Bitbucket extends Git
         // It travels as one path segment, so its slash arrives encoded.
         $repositoryId = rawurldecode($repositoryId);
 
-        if (!str_contains($repositoryId, '/')) {
+        if (substr_count($repositoryId, '/') !== 1) {
             throw new RepositoryNotFound("Repository {$repositoryId} not found");
         }
 
-        [$workspace, $slug] = explode('/', $repositoryId, 2);
+        [$workspace, $slug] = explode('/', $repositoryId);
 
         // `slug` is the segment the API routes on; `name` is a display name
         // that can differ from it, as GitLab's `path` does from its `name`
-        return (string) ($this->getRepository($workspace, $slug)['slug'] ?? $slug);
+        return (string) ($this->getRepository($this->encodeRepositoryId($workspace), $this->encodeRepositoryId($slug))['slug'] ?? $slug);
     }
 
     public function hasAccessToAllRepositories(): bool
@@ -362,7 +362,11 @@ class Bitbucket extends Git
 
     public function searchRepositories(string $owner, int $page, int $per_page, string $search = ''): array
     {
-        $url = "/repositories/{$owner}?page={$page}&pagelen={$per_page}";
+        if (!$this->isPathSegment($owner)) {
+            return ['items' => [], 'total' => 0];
+        }
+
+        $url = '/repositories/' . rawurlencode($owner) . "?page={$page}&pagelen={$per_page}";
 
         if ($search !== '' && $search !== '0') {
             // Bitbucket's filter grammar quotes string literals, so escape the
@@ -504,7 +508,7 @@ class Bitbucket extends Git
         $ref = $this->resolveRef($owner, $repositoryName, $ref);
 
         // Encode each path segment but keep the separators between them
-        $path = implode('/', array_map(rawurlencode(...), explode('/', $this->normalizeRepositoryPath($path))));
+        $path = $this->encodeRepositoryPath($path);
 
         return "/repositories/{$owner}/{$repositoryName}/src/" . rawurlencode($ref) . '/' . $path;
     }
