@@ -6,6 +6,7 @@ use appwrite_compute::inputs::{
 };
 use appwrite_compute::model::{self, SITE};
 use appwrite_compute::specifications::DEFAULT_SITE_BUILD;
+use appwrite_compute::{cache, vcs};
 use appwrite_core::database::documents::{Attributes, is_text, resource_internal_id, sequence_text, strings};
 use appwrite_core::platform::params::{ProjectUid, RequiredText};
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
@@ -99,12 +100,11 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     check_owner(context, &given)?;
 
     let connection = connection(&platform_db, &site, given, &params).await?;
-    if connection.needs_provider {
+    if connection.connects {
         return Err(context.refuse(Unported::RepositoryConnection));
     }
-    // The cache of the previous runtime's image has to go.
-    if image(&stored_runtime).is_some_and(|stored| image(&build_runtime).is_some_and(|image| image != stored)) {
-        return Err(context.refuse(Unported::BuildCache));
+    if connection.moves {
+        crate::http::check_credentials(context, &connection.installation)?;
     }
 
     let kept = |value: &Option<String>, key: &str, default: &str| {
@@ -146,6 +146,17 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
 
     if connection.disconnects {
         disconnect(context, &platform_db, &site).await?;
+    }
+    if connection.moves {
+        // Deployments of a push take their installation from the link, not from the site.
+        let installation = &connection.installation;
+        let adapter = vcs::adapter(context, installation).await?;
+        vcs::repository(adapter.as_ref(), installation, &connection.provider_repository_id).await?;
+        let update = Document::from_pairs([
+            ("installationId", installation.id().into()),
+            ("installationInternalId", internal_id(installation)),
+        ])?;
+        platform_db.update_document("repositories", &connection.repository_id, update).await?;
     }
 
     // A runtime starts with its size and logging mode, so a change of either starts a new one.
@@ -198,6 +209,11 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         ("scopes", list(&params.scopes, "scopes")),
     ])?;
     let site = db.update_document("sites", site.id(), update).await?;
+    if let (Some(stale), Some(image)) = (image(&stored_runtime), image(&build_runtime))
+        && stale != image
+    {
+        cache::delete(context, site.id(), &stale).await;
+    }
     context.event_param("siteId", site.id());
 
     model::render_one(context.render(), &SITE, &site, context.site_attributes())
@@ -214,9 +230,10 @@ struct Connection {
     silent_mode: bool,
     /// The site is linked now, and the update unlinks it.
     disconnects: bool,
-    /// The update links a repository, or moves the link to another installation, which the
-    /// provider has to confirm.
-    needs_provider: bool,
+    /// The update links a site that is not linked now.
+    connects: bool,
+    /// The update moves the link to another installation.
+    moves: bool,
 }
 
 async fn connection(db: &Database, site: &Document, given: Document, params: &Params) -> Result<Connection> {
@@ -238,7 +255,8 @@ async fn connection(db: &Database, site: &Document, given: Document, params: &Pa
         root_directory: params.provider_root_directory.clone(),
         silent_mode,
         disconnects: false,
-        needs_provider: connects,
+        connects,
+        moves: false,
     };
     if !is_linked {
         return Ok(connection);
@@ -273,7 +291,7 @@ async fn connection(db: &Database, site: &Document, given: Document, params: &Pa
 
     if !connection.repository_id.is_empty() && !connection.installation.is_empty() {
         let repository = db.get_document("repositories", &connection.repository_id, Vec::new(), false).await?;
-        connection.needs_provider = !repository.is_empty()
+        connection.moves = !repository.is_empty()
             && is_text(&repository, "providerRepositoryId", &connection.provider_repository_id)
             && !is_text(&repository, "installationInternalId", &sequence_text(&connection.installation));
     }

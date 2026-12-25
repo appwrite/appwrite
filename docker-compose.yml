@@ -411,6 +411,20 @@ services:
       - _APP_COMPUTE_MEMORY
       - _APP_MAINTENANCE_RETENTION_EXECUTION
       - _APP_VCS_GITHUB_WEBHOOK_SECRET
+      - _APP_VCS_GITHUB_PRIVATE_KEY
+      - _APP_VCS_GITHUB_APP_ID
+      - _APP_VCS_GITEA_ENDPOINT
+      - _APP_VCS_GITEA_WEBHOOK_SECRET
+      - _APP_VCS_GITLAB_ENDPOINT
+      - _APP_VCS_GITLAB_WEBHOOK_SECRET
+      - _APP_VCS_BITBUCKET_WEBHOOK_SECRET
+      - _APP_VCS_ORIGIN_CLIENT_ID
+      - _APP_VCS_ORIGIN_PRIVATE_KEY
+      - _APP_VCS_ENTIRE_PLUGIN
+      - _APP_VCS_ENTIRE_PRIVATE_KEY
+      - _APP_VCS_ENTIRE_ISSUER
+      - _APP_VCS_ENTIRE_ENDPOINT
+      - _APP_VCS_WEBHOOK_URL
       - _APP_LIMIT_DATABASE_BATCH
       # PHP serves unmatched paths and requests declined before commit. Without this endpoint
       # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).
@@ -484,6 +498,7 @@ services:
       - _APP_CONSOLE_TRUSTED_PROJECTS
       - _APP_MIGRATION_HOST
       - _APP_OPTIONS_FORCE_HTTPS
+      - _APP_OPTIONS_ROUTER_FORCE_HTTPS
       - _APP_OPTIONS_ABUSE
       - _APP_TRUSTED_HEADERS
       - _APP_TRUSTED_PROXIES

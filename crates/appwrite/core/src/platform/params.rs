@@ -85,6 +85,11 @@ impl<'a> ActionContext<'a> {
         self.0.db()
     }
 
+    /// `$cache`: the cache every process of this server shares.
+    pub fn cache(&self) -> Arc<utopia_cache::Cache> {
+        self.0.state.cache.clone()
+    }
+
     /// [`super::Hooks::user_created`]: the edition's check of a user `Users\Base::createUser` just
     /// inserted into `db`.
     pub async fn user_created(&mut self, db: &Database, user: &Document) -> Result<()> {

@@ -6,33 +6,27 @@ use appwrite_core::unported::Reason;
 /// Why a Sites request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unported {
-    /// A site connected to a repository, or moved to another installation of its provider.
+    /// An update that connects a site to a repository: the site is then built from it.
     RepositoryConnection,
-    /// A site switched to a runtime that builds in another image: the cache of the old one has to be
-    /// deleted from the builds' storage.
-    BuildCache,
-    /// The end of a deployment whose commit or pull request shows its state: the provider has to be
-    /// told of it.
-    RepositoryReport,
+    /// A Git provider this process has no credentials for, which PHP may have.
+    ProviderCredentials,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 3] = [Unported::RepositoryConnection, Unported::BuildCache, Unported::RepositoryReport];
+pub const ALL: [Unported; 2] = [Unported::RepositoryConnection, Unported::ProviderCredentials];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Unported::RepositoryConnection => "repositoryConnection",
-            Unported::BuildCache => "buildCache",
-            Unported::RepositoryReport => "repositoryReport",
+            Unported::ProviderCredentials => "providerCredentials",
         }
     }
 
     fn message(self) -> &'static str {
         match self {
             Unported::RepositoryConnection => "Connecting a site to a repository is not served here yet.",
-            Unported::BuildCache => "Switching a site's build runtime is not served here yet.",
-            Unported::RepositoryReport => "Reporting a deployment to its repository is not served here yet.",
+            Unported::ProviderCredentials => "The site's Git provider is not configured here.",
         }
     }
 }
@@ -44,6 +38,6 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["repositoryConnection", "buildCache", "repositoryReport"]);
+        assert_eq!(names, ["repositoryConnection", "providerCredentials"]);
     }
 }

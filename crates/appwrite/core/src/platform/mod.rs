@@ -890,9 +890,9 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
-    /// The permissions of a function, a site or a variable of either, for the project's `team`
-    /// (`Permission::getPermissions()`), CE's list by default. Only these ask the hook: other
-    /// resources with the same list in CE keep it in every edition.
+    /// The permissions of a function, a site, or a variable or repository link of either, for the
+    /// project's `team` (`Permission::getPermissions()`), CE's list by default. Only these ask the
+    /// hook: other resources with the same list in CE keep it in every edition.
     fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
         crate::compute::permissions(team, project)
     }

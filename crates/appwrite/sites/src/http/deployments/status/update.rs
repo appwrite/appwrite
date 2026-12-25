@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use appwrite_compute::deployments;
 use appwrite_compute::model::{self, DEPLOYMENT};
+use appwrite_compute::report::{self, Outcome};
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Route};
@@ -14,7 +15,6 @@ use utopia_database::{Database, Document};
 use utopia_http::{Method, Response};
 
 use crate::GROUPS;
-use crate::unported::Unported;
 
 params! { Params {
     site_id: param!("siteId", ProjectUid, "Site ID."),
@@ -49,9 +49,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
     let site = crate::http::site(&db, &site_id).await?;
     let deployment = crate::http::deployment(&db, &site, &deployment_id).await?;
     check_running(&deployment)?;
-    if crate::http::is_reported(&site, &deployment) {
-        return Err(context.refuse(Unported::RepositoryReport));
-    }
+    let installation = crate::http::reporter(context, &site, &deployment).await?;
 
     // The jobs worker reads and writes the build's log and status under this lock
     // (`Deployments::lock()`). Either would lose the other's change to a write it did not wait for.
@@ -63,6 +61,8 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Respo
         None => cancel(&db, &deployment_id).await?,
     };
     deployments::cancel(context, &deployment_id).await;
+    // The provider's check would otherwise wait on a build that never finishes.
+    report::send(context, &db, Outcome::Canceled, "sites", &site, &deployment, &installation).await;
 
     context.event_param("siteId", site.id());
     context.event_param("deploymentId", deployment.id());

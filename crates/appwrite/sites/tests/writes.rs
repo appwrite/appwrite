@@ -10,6 +10,7 @@ use appwrite_core::bus::{Event, EventType, Listener, event};
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::{BoxFuture, Context, Hooks, Platform};
 use serde_json::{Value as Json, json};
+use sha2::Digest;
 use support::{
     Arguments, ClickHouse, Commands, Seeded, all_rows, document, get, key, log, messages, platform_configured, pools,
     recording_redis, remove_databases, rows, seed, send, send_json, settle, storage,
@@ -48,6 +49,11 @@ impl Hooks for Rules {
     fn listeners(&self) -> Vec<Box<dyn Listener>> {
         vec![Box::new(self.clone())]
     }
+
+    /// An edition's list, unlike CE's.
+    fn compute_permissions(&self, team: &str, project: &str) -> Vec<String> {
+        vec![format!("read(\"team:{team}/{project}-auditor\")")]
+    }
 }
 
 struct Stack {
@@ -58,6 +64,8 @@ struct Stack {
     rules: Rules,
     /// Answers for ClickHouse and for the executor.
     server: ClickHouse,
+    /// Gitea and Entire ([`provider`]).
+    git: ClickHouse,
     key: String,
 }
 
@@ -66,13 +74,21 @@ impl Stack {
         storage();
         let pools = pools(test).await;
         let seeded = seed(&pools).await;
-        for (id, project) in [("i1", "p1"), ("i2", "p1"), ("foreign", "p2")] {
+        for (id, project, provider) in [
+            ("i1", "p1", "github"),
+            ("i2", "p1", "github"),
+            ("foreign", "p2", "github"),
+            ("gitea", "p1", "gitea"),
+            ("gitlab", "p1", "gitlab"),
+            ("entire", "p1", "entire"),
+        ] {
             let fields = [
                 ("projectId", project.into()),
                 ("projectInternalId", "1".into()),
                 ("providerInstallationId", "7".into()),
                 ("organization", "acme".into()),
-                ("provider", "github".into()),
+                ("provider", provider.into()),
+                ("personalAccessToken", "token".into()),
             ];
             seeded.platform.create_document("installations", document(id, &[], &fields)).await.unwrap();
         }
@@ -91,6 +107,8 @@ impl Stack {
         let redis = recording_redis(Commands::default(), sent.clone());
         let rules = Rules::default();
         let port = server.port;
+        let git = ClickHouse::start(provider);
+        let provider = format!("http://127.0.0.1:{}", git.port);
         let platform = platform_configured(
             &pools,
             Some(&server),
@@ -103,11 +121,16 @@ impl Stack {
                 config.jobs_host = format!("http://127.0.0.1:{port}");
                 config.jobs_secret = "jobs".to_owned().into();
                 config.usage_stats = true;
+                config.vcs.gitea_endpoint = provider.clone();
+                config.vcs.gitea_webhook_secret = "hook".to_owned().into();
+                config.vcs.entire_endpoint = provider;
+                config.vcs.entire_plugin = "appwrite".to_owned();
+                config.vcs.entire_private_key = php_std::encoding::base64_encode(&[1; 32]).into();
             },
         )
         .await;
         let key = key(&["sites.read", "sites.write", "log.write", "users.read"]);
-        Self { test, platform, seeded, sent, rules, server, key }
+        Self { test, platform, seeded, sent, rules, server, git, key }
     }
 
     async fn send(&self, method: &str, target: &str, body: Json) -> support::Answer {
@@ -155,15 +178,33 @@ impl Stack {
         received.filter(|request| request.starts_with("DELETE /v1/jobs/")).collect()
     }
 
-    /// Links site `id` to repository `77` through installation `i1`.
-    async fn link(&self, id: &str) {
+    /// The changes the Git providers were asked for, each with its JSON body.
+    fn asked(&self) -> Vec<(String, Json)> {
+        let received = self.git.received().into_iter();
+        received
+            .filter(|received| !received.request.starts_with("GET "))
+            .filter(|received| {
+                !["/access-tokens", "/branches-containing"].iter().any(|end| received.request.ends_with(end))
+            })
+            .map(|received| (received.request, serde_json::from_str(&received.sql).unwrap_or_default()))
+            .collect()
+    }
+
+    /// The links to repository `id`.
+    async fn links(&self, id: &str) -> Vec<Document> {
+        let queries = vec![Query::equal("providerRepositoryId", [id])];
+        self.seeded.platform.find("repositories", queries, PermissionType::Read).await.unwrap()
+    }
+
+    /// Links site `id` to repository `77` through installation `installation`.
+    async fn link(&self, id: &str, installation: &str) {
         let platform = &self.seeded.platform;
         let project = platform.get_document("projects", "p1", Vec::new(), false).await.unwrap();
-        let installation = platform.get_document("installations", "i1", Vec::new(), false).await.unwrap();
+        let linked = platform.get_document("installations", installation, Vec::new(), false).await.unwrap();
         let site = self.stored("sites", id).await;
-        let sequences = [&project, &installation, &site].map(sequence_text);
+        let sequences = [&project, &linked, &site].map(sequence_text);
         let fields = [
-            ("installationId", "i1".into()),
+            ("installationId", installation.into()),
             ("installationInternalId", sequences[1].as_str().into()),
             ("projectId", "p1".into()),
             ("projectInternalId", sequences[0].as_str().into()),
@@ -174,7 +215,7 @@ impl Stack {
         ];
         platform.create_document("repositories", document("r1", &[], &fields)).await.unwrap();
         let link = Document::from_pairs([
-            ("installationId", Value::from("i1")),
+            ("installationId", Value::from(installation)),
             ("installationInternalId", sequences[1].as_str().into()),
             ("providerRepositoryId", "77".into()),
             ("repositoryId", "r1".into()),
@@ -190,6 +231,38 @@ impl Stack {
 impl Drop for Stack {
     fn drop(&mut self) {
         remove_databases(self.test);
+    }
+}
+
+/// Gitea and Entire: repository `77` is `acme/web` of either, and repository `78` is Gitea's
+/// `acme/locked`, which takes no webhook.
+fn provider(received: &support::Received) -> Json {
+    let repository = |id: u64, name: &str| json!({"id": id, "name": name, "owner": {"login": "acme"}});
+    let (method, path) = received.request.split_once(' ').unwrap();
+    match (method, path) {
+        ("GET", "/api/v1/repositories/77") => repository(77, "web"),
+        ("GET", "/api/v1/repositories/78") => repository(78, "locked"),
+        ("POST", "/api/v1/repos/acme/locked/hooks") => json!({"$status": 403}),
+        ("GET", "/api/v1/repos/acme/web/issues/comments/5") => {
+            let state = json!({"builds": {"p0_f0": {
+                "projectName": "Other", "projectId": "p0", "region": "default", "resourceName": "Hello",
+                "resourceId": "f0", "resourceType": "function", "buildStatus": "ready", "deploymentId": "d0",
+                "action": {"type": "logs"}, "previewUrl": "",
+            }}});
+            json!({"id": 5, "body": format!("[appwrite]: #{}\n\nText", php_std::encoding::base64_encode(state.to_string().as_bytes()))})
+        }
+        ("PATCH" | "POST", path) if path.starts_with("/api/v1/repos/acme/") => json!({"id": 5}),
+        ("POST", path) if path.ends_with("/access-tokens") => {
+            json!({"token": "t", "permissions": {"deployments": "write"}})
+        }
+        ("GET", path) if path.contains("/plugins/") => json!({"repositories": [{
+            "id": "77", "full_name": "acme/web", "path": "/et/acme/web",
+            "placements": [{"role": "processing_primary", "api_base_url": format!("http://{}", received.host)}],
+        }]}),
+        ("GET", "/api/v1/repos/77") => json!({"id": "77", "default_branch": "main"}),
+        ("POST", path) if path.ends_with("/branches-containing") => json!({"abc1234567": ["refs/heads/main"]}),
+        (_, path) if path.contains("/repos/77/") => json!({"check_runs": []}),
+        _ => json!({"$status": 404}),
     }
 }
 
@@ -210,10 +283,7 @@ async fn a_variable_is_created_updated_and_deleted() {
     assert_eq!(stored.string_or_empty("value"), "abc");
     assert_eq!(stored.string_or_empty("resourceInternalId"), stack.seeded.st1);
     assert_eq!(stored.string_or_empty("search"), "new st1 API_KEY site");
-    assert_eq!(
-        stored.permissions().unwrap()[..2],
-        ["read(\"team:t1/owner\")".to_owned(), "read(\"team:t1/developer\")".to_owned()]
-    );
+    assert_eq!(stored.permissions().unwrap(), ["read(\"team:t1/p1-auditor\")"]);
     assert_eq!(stack.stored("sites", "st1").await.boolean("live"), Some(false));
     assert_eq!(stack.send("POST", "/v1/sites/st1/variables", body).await.refusal(), (409, "variable_already_exists"));
 
@@ -316,9 +386,12 @@ async fn a_site_is_created() {
         let answer = stack.send("POST", "/v1/sites", site(changes.clone())).await;
         assert_eq!(answer.refusal(), refusal, "{changes}: {}", answer.body);
     }
-    // Linking a repository needs its provider, which PHP asks.
-    let link = json!({"installationId": "i1", "providerRepositoryId": "77", "providerBranch": "main"});
-    assert_eq!(unported(&stack.send("POST", "/v1/sites", site(link)).await), Some("repositoryConnection"));
+    // PHP may have the credentials of a provider this process has none for.
+    for installation in ["i1", "gitlab"] {
+        let link = json!({"installationId": installation, "providerRepositoryId": "77", "providerBranch": "main"});
+        let answer = stack.send("POST", "/v1/sites", site(link)).await;
+        assert_eq!(unported(&answer), Some("providerCredentials"), "{installation}");
+    }
     assert_eq!(stack.rows().await, before, "a refused write changed the databases");
 
     let answer = stack.send("POST", "/v1/sites", site(json!({"scopes": ["users.read"], "description": "Mine"}))).await;
@@ -397,9 +470,19 @@ async fn a_site_is_updated() {
     }
     let news = json!({"name": "News", "framework": "astro"});
     assert_eq!(stack.send("PUT", "/v1/sites/nope", news.clone()).await.refusal(), (404, "site_not_found"));
-    let switched = json!({"name": "News", "framework": "astro", "buildRuntime": "bun-1.1"});
-    assert_eq!(unported(&stack.send("PUT", "/v1/sites/st1", switched).await), Some("buildCache"));
     assert_eq!(stack.rows().await, before, "a refused write changed the databases");
+
+    // The cache of the image it built in goes with the runtime.
+    let image = appwrite_core::runtimes::catalog().find(|runtime| runtime.id() == "node-22").unwrap().image();
+    let key = hex::encode(sha2::Sha256::digest(format!("p1:st1:{image}")));
+    let stale = stack.file(&format!("builds/app-p1/cache/{}.sqfs", &key[..48]), b"cache");
+    let other = stack.file("builds/app-p1/cache/other.sqfs", b"cache");
+    assert_eq!(stack.send("PUT", "/v1/sites/st1", news).await.status, 200);
+    assert!(std::path::Path::new(&stale).exists());
+    let switched = json!({"name": "News", "framework": "astro", "buildRuntime": "bun-1.1"});
+    let answer = stack.send("PUT", "/v1/sites/st1", switched).await;
+    assert_eq!((answer.status, &answer.body["buildRuntime"]), (200, &"bun-1.1".into()), "{}", answer.body);
+    assert_eq!([&stale, &other].map(|path| std::path::Path::new(path).exists()), [false, true]);
 }
 
 #[utopia_async::test]
@@ -411,7 +494,7 @@ async fn an_update_keeps_moves_or_removes_the_repository() {
         "providerBranch": "main",
     });
     assert_eq!(unported(&stack.send("PUT", "/v1/sites/st2", connect).await), Some("repositoryConnection"));
-    stack.link("st1").await;
+    stack.link("st1", "i1").await;
 
     let answer = stack.send("PUT", "/v1/sites/st1", body).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
@@ -432,7 +515,16 @@ async fn an_update_keeps_moves_or_removes_the_repository() {
     let answer = stack.send("PUT", "/v1/sites/st1", moved.clone()).await;
     assert_eq!((answer.status, &answer.body["providerBranch"]), (200, &"next".into()), "{}", answer.body);
     moved["installationId"] = "i2".into();
-    assert_eq!(unported(&stack.send("PUT", "/v1/sites/st1", moved).await), Some("repositoryConnection"));
+    assert_eq!(unported(&stack.send("PUT", "/v1/sites/st1", moved.clone()).await), Some("providerCredentials"));
+
+    // The link follows the site to another installation that has the repository.
+    moved["installationId"] = "entire".into();
+    let answer = stack.send("PUT", "/v1/sites/st1", moved.clone()).await;
+    assert_eq!((answer.status, &answer.body["installationId"]), (200, &"entire".into()), "{}", answer.body);
+    let installation = stack.seeded.platform.get_document("installations", "entire", Vec::new(), false).await.unwrap();
+    let [link] = &stack.links("77").await[..] else { panic!("one link") };
+    assert_eq!((link.id(), link.string_or_empty("installationId").as_str()), ("r1", "entire"));
+    assert_eq!(link.string_or_empty("installationInternalId"), sequence_text(&installation));
 
     let removed = json!({"name": "Blog", "framework": "astro", "providerRepositoryId": ""});
     let answer = stack.send("PUT", "/v1/sites/st1", removed).await;
@@ -625,7 +717,7 @@ async fn a_large_deployment_is_streamed() {
 #[utopia_async::test]
 async fn a_build_is_canceled() {
     let stack = Stack::new("cancel").await;
-    stack.link("st1").await;
+    stack.link("st1", "i1").await;
     let staged = stack.file("builds/app-p1/run/source.tar.gz", b"source");
     let started = utopia_database::datetime::Timestamp::now().add_seconds(-90).format_tz();
     stack.deploy("run", &[("buildStartedAt", started.as_str().into())]).await;
@@ -649,11 +741,11 @@ async fn a_build_is_canceled() {
     let locked = stack.sent.lock().unwrap().iter().any(|sent| sent[0] == "SET" && sent[1] == lock);
     assert!(locked, "{lock}");
 
-    // A build on a commit is reported to its provider, which PHP does.
+    // A build on a commit is reported to its provider, for which PHP may have the credentials.
     stack.deploy("commit", &[("providerCommitHash", "abc".into())]).await;
     let before = stack.rows().await;
     let answer = stack.send("PATCH", "/v1/sites/st1/deployments/commit/status", json!({})).await;
-    assert_eq!(unported(&answer), Some("repositoryReport"));
+    assert_eq!(unported(&answer), Some("providerCredentials"));
     for (target, refusal) in [
         ("/v1/sites/st1/deployments/d1/status", (400, "build_already_completed")),
         ("/v1/sites/st1/deployments/d2/status", (400, "build_already_completed")),
@@ -748,10 +840,10 @@ async fn a_deployment_is_deleted_and_taken_off_its_site() {
     }
     assert_eq!(stack.stopped().len(), 1);
 
-    stack.link("st1").await;
+    stack.link("st1", "i1").await;
     stack.deploy("commit", &[("providerCommitHash", "abc".into())]).await;
     let before = stack.rows().await;
-    assert_eq!(unported(&stack.delete("/v1/sites/st1/deployments/commit").await), Some("repositoryReport"));
+    assert_eq!(unported(&stack.delete("/v1/sites/st1/deployments/commit").await), Some("providerCredentials"));
     for (target, refusal) in [
         ("/v1/sites/st1/deployments/d1", (404, "deployment_not_found")),
         ("/v1/sites/st1/deployments/d3", (404, "deployment_not_found")),
@@ -760,4 +852,150 @@ async fn a_deployment_is_deleted_and_taken_off_its_site() {
         assert_eq!(stack.delete(target).await.refusal(), refusal, "{target}");
     }
     assert_eq!(stack.rows().await, before, "a refused write changed the databases");
+}
+
+#[utopia_async::test]
+async fn a_site_is_created_from_a_repository() {
+    let stack = Stack::new("site_connection").await;
+    let site = |id: &str, installation: &str, repository: &str| {
+        json!({
+            "siteId": id, "name": "Web", "framework": "astro", "buildRuntime": "node-22",
+            "installationId": installation, "providerRepositoryId": repository, "providerBranch": "main",
+        })
+    };
+    let answer = stack.send("POST", "/v1/sites", site("web", "gitea", "77")).await;
+    assert_eq!((answer.status, &answer.body["providerRepositoryId"]), (201, &"77".into()), "{}", answer.body);
+    let [link] = &stack.links("77").await[..] else { panic!("one link") };
+    let stored = stack.stored("sites", "web").await;
+    assert_eq!(stored.string_or_empty("repositoryId"), link.id());
+    assert_eq!(stored.string_or_empty("repositoryInternalId"), sequence_text(link));
+    for (field, value) in [
+        ("installationId", "gitea"),
+        ("projectId", "p1"),
+        ("resourceId", "web"),
+        ("resourceInternalId", &sequence_text(&stored)),
+        ("resourceType", "site"),
+    ] {
+        assert_eq!(link.string_or_empty(field), value, "{field}");
+    }
+    assert_eq!(link.permissions().unwrap(), ["read(\"team:t1/p1-auditor\")"]);
+    let [(request, hook)] = &stack.asked()[..] else { panic!("{:?}", stack.asked()) };
+    assert_eq!(request, "POST /api/v1/repos/acme/web/hooks");
+    assert!(hook["config"]["url"].as_str().unwrap().ends_with("://localhost/v1/vcs/gitea/events"), "{hook}");
+    assert_eq!(hook["config"]["secret"], "hook");
+
+    // The first link created the webhook of the repository, and Entire has one for the installation.
+    assert_eq!(stack.send("POST", "/v1/sites", site("again", "gitea", "77")).await.status, 201);
+    let answer = stack.send("POST", "/v1/sites", site("entire", "entire", "77")).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!((stack.links("77").await.len(), stack.asked().len()), (3, 1));
+
+    // Without its webhook there is no link, so the next try creates it.
+    let answer = stack.send("POST", "/v1/sites", site("locked", "gitea", "78")).await;
+    assert_eq!(answer.refusal(), (400, "general_provider_failure"), "{}", answer.body);
+    assert!(stack.links("78").await.is_empty());
+
+    for installation in ["gitea", "entire"] {
+        let answer = stack.send("POST", "/v1/sites", site("missing", installation, "404")).await;
+        assert_eq!(answer.refusal(), (404, "provider_repository_not_found"), "{installation}");
+    }
+    assert!(stack.stored("sites", "missing").await.is_empty());
+}
+
+const COMMIT: [(&str, &str); 5] = [
+    ("providerCommitHash", "abc1234567"),
+    ("providerRepositoryOwner", "acme"),
+    ("providerRepositoryName", "web"),
+    ("providerBranch", "main"),
+    ("providerCommitMessage", "Fix it \nDetails"),
+];
+
+fn commit() -> Vec<(&'static str, Value)> {
+    COMMIT.iter().map(|(key, value)| (*key, Value::from(*value))).collect()
+}
+
+#[utopia_async::test]
+async fn a_canceled_build_is_reported_on_its_commit_and_pull_request() {
+    let stack = Stack::new("cancel_report").await;
+    stack.link("st1", "gitea").await;
+    let internal_id = stack.deploy("pull", &[commit(), vec![("providerCommentId", "5".into())]].concat()).await;
+    let project = stack.seeded.platform.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    let rule = [
+        ("projectId", "p1".into()),
+        ("projectInternalId", sequence_text(&project).as_str().into()),
+        ("type", "deployment".into()),
+        ("domain", "pull.sites.test".into()),
+        ("region", "default".into()),
+        ("deploymentInternalId", internal_id.as_str().into()),
+    ];
+    stack.seeded.platform.create_document("rules", document("preview", &[], &rule)).await.unwrap();
+
+    let answer = stack.send("PATCH", "/v1/sites/st1/deployments/pull/status", json!({})).await;
+    assert_eq!((answer.status, &answer.body["status"]), (200, &"canceled".into()), "{}", answer.body);
+    let [(check, status), (comment, body)] = &stack.asked()[..] else { panic!("{:?}", stack.asked()) };
+    assert_eq!(check, "POST /api/v1/repos/acme/web/statuses/abc1234567");
+    assert_eq!((&status["state"], &status["description"]), (&"error".into(), &"Build canceled.".into()));
+    assert_eq!(status["context"], "Blog (Sites)");
+    assert!(status["target_url"].as_str().unwrap().ends_with("/projects/p1/sites/st1/deployments/pull"), "{status}");
+
+    // The other project's build stays in the comment, in front.
+    assert_eq!(comment, "PATCH /api/v1/repos/acme/web/issues/comments/5");
+    let body = body["body"].as_str().unwrap();
+    let state = body.lines().next().unwrap().strip_prefix("[appwrite]: #").unwrap();
+    let state = php_std::encoding::base64_decode(state.as_bytes(), true).unwrap();
+    let state: Json = serde_json::from_slice(&state).unwrap();
+    assert_eq!(state["builds"].as_object().unwrap().keys().collect::<Vec<_>>(), ["p0_f0", "p1_st1"]);
+    let build = &state["builds"]["p1_st1"];
+    assert_eq!((&build["buildStatus"], &build["commitHash"]), (&"canceled".into(), &"abc1234567".into()));
+    assert!(build["previewUrl"].as_str().unwrap().ends_with("://pull.sites.test"), "{build}");
+    assert!(body.contains("| **Hello** |  | "), "{body}");
+    assert!(body.contains("| **Blog** | `abc1234` | _Canceled_ | [Preview URL](http"), "{body}");
+    let locks = stack.seeded.platform.find("vcsCommentLocks", Vec::new(), PermissionType::Read).await.unwrap();
+    assert!(locks.is_empty());
+
+    // A provider that refuses the report does not fail the request.
+    let mut missing = commit();
+    missing[2].1 = "gone".into();
+    missing.push(("providerCommentId", "404".into()));
+    stack.deploy("gone", &missing).await;
+    assert_eq!(stack.send("PATCH", "/v1/sites/st1/deployments/gone/status", json!({})).await.status, 200);
+}
+
+#[utopia_async::test]
+async fn a_silent_site_reports_nothing() {
+    let stack = Stack::new("silent_report").await;
+    let silent = Document::from_pairs([("providerSilentMode", Value::Bool(true))]).unwrap();
+    stack.seeded.project.update_document("sites", "st1", silent).await.unwrap();
+    stack.link("st1", "gitea").await;
+    stack.deploy("quiet", &[commit(), vec![("providerCommentId", "5".into())]].concat()).await;
+    assert_eq!(stack.send("PATCH", "/v1/sites/st1/deployments/quiet/status", json!({})).await.status, 200);
+    assert_eq!(stack.asked(), []);
+}
+
+#[utopia_async::test]
+async fn a_deleted_deployment_is_gone_at_its_provider() {
+    let stack = Stack::new("delete_report").await;
+    stack.link("st1", "entire").await;
+    for id in ["one", "two"] {
+        stack.deploy(id, &[commit(), vec![("status", "ready".into()), ("activate", true.into())]].concat()).await;
+    }
+    // Another deployment of the commit is still there.
+    assert_eq!(stack.delete("/v1/sites/st1/deployments/one").await.status, 204);
+    assert_eq!(stack.asked(), []);
+
+    assert_eq!(stack.delete("/v1/sites/st1/deployments/two").await.status, 204);
+    let [(request, body)] = &stack.asked()[..] else { panic!("{:?}", stack.asked()) };
+    assert_eq!(request, "POST /api/v0/repos/77/commits/abc1234567/deployments");
+    let deployment = &body["deployments"][0];
+    for (field, value) in [
+        ("key", "p1/sites/st1"),
+        ("name", "Blog"),
+        ("status", "inactive"),
+        ("environment", "production"),
+        ("type", "site"),
+    ] {
+        assert_eq!(deployment[field], value, "{field}");
+    }
+    assert_eq!(deployment["group"], json!({"key": "p1", "name": "Sites"}));
+    assert!(deployment.get("environment_url").is_none());
 }

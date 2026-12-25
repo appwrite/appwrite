@@ -18,13 +18,16 @@ api = [
     "dep:async-trait",
     "dep:bytes",
     "dep:futures-util",
+    "dep:hex",
     "dep:serde",
+    "dep:sha2",
     "dep:tracing",
     "dep:utopia-async",
     "dep:utopia-clickhouse",
     "dep:utopia-http",
     "dep:utopia-storage",
     "dep:utopia-validators",
+    "dep:utopia-vcs",
     "utopia-database/engine",
 ]
 
@@ -35,9 +38,11 @@ appwrite-runtimes = { path = "../runtimes", optional = true }
 async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+hex = { workspace = true, optional = true }
 php-std.workspace = true
 serde = { workspace = true, optional = true }
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 utopia-async = { workspace = true, optional = true }
 utopia-clickhouse = { workspace = true, default-features = false, optional = true }
@@ -46,6 +51,7 @@ utopia-http = { workspace = true, optional = true }
 utopia-query.workspace = true
 utopia-storage = { workspace = true, optional = true }
 utopia-validators = { workspace = true, features = ["object"], optional = true }
+utopia-vcs = { workspace = true, optional = true }
 
 [lints]
 workspace = true

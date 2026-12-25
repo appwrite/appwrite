@@ -251,6 +251,8 @@ error_types! {
     BuildAlreadyCompleted => ("build_already_completed", 400, "Build with the requested ID is already completed and cannot be canceled."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
     InstallationNotFound => ("installation_not_found", 404, "Installation with the requested ID could not be found. Check to see if the ID is correct, or create the installation."),
+    ProviderRepositoryNotFound => ("provider_repository_not_found", 404, "VCS (Version Control System) repository with the requested ID could not be found. Check to see if the ID is correct, and if the installation you provided still has access to it."),
+    GeneralProviderFailure => ("general_provider_failure", 400, "VCS (Version Control System) provider failed to process the request. We believe this is an error with the VCS provider. Try again, or contact support for more information."),
     FunctionTemplateNotFound => ("function_template_not_found", 404, "Function Template with the requested ID could not be found."),
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     SiteAlreadyExists => ("site_already_exists", 409, "Site with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),

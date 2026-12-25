@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 
 use appwrite_compute::deployments;
+use appwrite_compute::report::{self, Outcome};
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::params::ProjectUid;
 use appwrite_core::platform::{ActionContext, Audit, Labels, Reply, Route};
@@ -10,7 +11,6 @@ use appwrite_core::{Error, ErrorType, Result, params};
 use utopia_database::{Database, Document, Query, Value};
 use utopia_http::Method;
 
-use crate::unported::Unported;
 use crate::{GROUPS, LABELS};
 
 params! { Params {
@@ -47,9 +47,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
     let db = context.db()?;
     let site = crate::http::site(&db, &site_id).await?;
     let deployment = crate::http::deployment(&db, &site, &deployment_id).await?;
-    if crate::http::is_reported(&site, &deployment) {
-        return Err(context.refuse(Unported::RepositoryReport));
-    }
+    let installation = crate::http::reporter(context, &site, &deployment).await?;
 
     context.commit();
     let mut deployment = delete(&db, &deployment).await?.unwrap_or(deployment);
@@ -59,6 +57,7 @@ async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply
         deployments::cancel(context, &deployment_id).await;
     }
     detach(&db, &site, &deployment_id).await?;
+    report::send(context, &db, Outcome::Deleted, "sites", &site, &deployment, &installation).await;
 
     context.event_param("siteId", site.id());
     context.event_param("deploymentId", deployment_id);

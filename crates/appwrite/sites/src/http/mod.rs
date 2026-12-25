@@ -11,9 +11,12 @@ pub mod variables;
 
 use utopia_database::{Database, Document, Kind};
 
+use appwrite_compute::{report, vcs};
 use appwrite_core::database::documents::{Attributes, is_text};
-use appwrite_core::platform::Route;
+use appwrite_core::platform::{ActionContext, Route};
 use appwrite_core::{Error, ErrorType, Result};
+
+use crate::unported::Unported;
 
 pub const ROUTES: &[Route] = &[
     // Sites
@@ -71,12 +74,28 @@ pub(crate) async fn deployment(db: &Database, site: &Document, id: &str) -> Resu
     Ok(deployment)
 }
 
-/// Whether `GitAction::report()` has a provider to tell of the deployment.
-pub(crate) fn is_reported(site: &Document, deployment: &Document) -> bool {
-    !site.string_or_empty("installationId").is_empty()
-        && ["providerCommitHash", "providerCommentId"]
-            .iter()
-            .any(|attribute| !deployment.string_or_empty(attribute).is_empty())
+/// The installation a change of `deployment` is reported through ([`appwrite_compute::report`]),
+/// empty when nothing shows the deployment.
+pub(crate) async fn reporter(
+    context: &mut ActionContext<'_>,
+    site: &Document,
+    deployment: &Document,
+) -> Result<Document> {
+    let id = site.string_or_empty("installationId");
+    if id.is_empty() || !report::is_shown(deployment) {
+        return Ok(Document::default());
+    }
+    let installation = context.platform_db()?.get_document("installations", &id, Vec::new(), false).await?;
+    check_credentials(context, &installation)?;
+    Ok(installation)
+}
+
+/// Leaves an installation to PHP when this process has no credentials for its provider.
+pub(crate) fn check_credentials(context: &mut ActionContext<'_>, installation: &Document) -> Result<()> {
+    if vcs::is_configured(context.config(), installation) {
+        return Ok(());
+    }
+    Err(context.refuse(Unported::ProviderCredentials))
 }
 
 /// Whether a write may or may not have been stored, so that it has to be read again.

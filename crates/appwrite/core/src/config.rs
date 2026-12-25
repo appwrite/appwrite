@@ -408,6 +408,7 @@ pub struct Config {
     pub jobs_secret: utopia_config::Secret<String>,
     /// `_APP_VCS_GITHUB_WEBHOOK_SECRET`: what GitHub signs its webhooks with; empty when unset.
     pub github_webhook_secret: utopia_config::Secret<String>,
+    pub vcs: Vcs,
     pub functions_runtimes: Vec<String>,
     /// `_APP_SITES_RUNTIMES`, read like `functions_runtimes`.
     pub sites_runtimes: Vec<String>,
@@ -442,6 +443,9 @@ pub struct Config {
     /// The scheme the OAuth2 and magic URL links use: `http` when
     /// `_APP_OPTIONS_FORCE_HTTPS` is `disabled`, else `https`.
     pub link_scheme: &'static str,
+    /// The scheme of the links to a deployment's own address, which the router serves: `https` when
+    /// either `_APP_OPTIONS_FORCE_HTTPS` or `_APP_OPTIONS_ROUTER_FORCE_HTTPS` forces it.
+    pub preview_scheme: &'static str,
     /// `_APP_CONSOLE_ROOT_SESSION=enabled`: console cookies go on the
     /// registrable domain.
     pub console_root_session: bool,
@@ -480,6 +484,50 @@ pub struct Config {
     pub executions_dsn: String,
     /// `_APP_MAINTENANCE_RETENTION_EXECUTION`: how long an execution is kept, in seconds; 0 keeps it forever.
     pub executions_retention: i64,
+}
+
+/// How the Git providers are reached (`app/config/vcs.php`). What a provider does not use, or this
+/// server does not set, is empty.
+#[derive(Debug, Clone)]
+pub struct Vcs {
+    pub github_app_id: String,
+    pub github_private_key: utopia_config::Secret<String>,
+    pub gitlab_endpoint: String,
+    pub gitlab_webhook_secret: utopia_config::Secret<String>,
+    pub gitea_endpoint: String,
+    pub gitea_webhook_secret: utopia_config::Secret<String>,
+    pub bitbucket_webhook_secret: utopia_config::Secret<String>,
+    pub origin_client_id: String,
+    pub origin_private_key: utopia_config::Secret<String>,
+    pub entire_plugin: String,
+    pub entire_private_key: utopia_config::Secret<String>,
+    pub entire_issuer: String,
+    pub entire_endpoint: String,
+    /// `_APP_VCS_WEBHOOK_URL`: where the providers send their webhooks, when it is not
+    /// `_APP_DOMAIN`.
+    pub webhook_url: String,
+}
+
+impl Vcs {
+    fn from_env() -> Self {
+        let text = |name: &str, default: &str| env_or(name, default).into_owned();
+        Self {
+            github_app_id: text("_APP_VCS_GITHUB_APP_ID", ""),
+            github_private_key: text("_APP_VCS_GITHUB_PRIVATE_KEY", "").into(),
+            gitlab_endpoint: text("_APP_VCS_GITLAB_ENDPOINT", "https://gitlab.com"),
+            gitlab_webhook_secret: text("_APP_VCS_GITLAB_WEBHOOK_SECRET", "").into(),
+            gitea_endpoint: text("_APP_VCS_GITEA_ENDPOINT", ""),
+            gitea_webhook_secret: text("_APP_VCS_GITEA_WEBHOOK_SECRET", "").into(),
+            bitbucket_webhook_secret: text("_APP_VCS_BITBUCKET_WEBHOOK_SECRET", "").into(),
+            origin_client_id: text("_APP_VCS_ORIGIN_CLIENT_ID", ""),
+            origin_private_key: text("_APP_VCS_ORIGIN_PRIVATE_KEY", "").into(),
+            entire_plugin: text("_APP_VCS_ENTIRE_PLUGIN", ""),
+            entire_private_key: text("_APP_VCS_ENTIRE_PRIVATE_KEY", "").into(),
+            entire_issuer: text("_APP_VCS_ENTIRE_ISSUER", ""),
+            entire_endpoint: text("_APP_VCS_ENTIRE_ENDPOINT", "https://us.auth.entire.io"),
+            webhook_url: text("_APP_VCS_WEBHOOK_URL", ""),
+        }
+    }
 }
 
 /// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
@@ -735,6 +783,7 @@ impl Config {
             jobs_host: env_or("_APP_JOBS_HOST", "").into_owned(),
             jobs_secret: env_or("_APP_JOBS_SECRET", "").into_owned().into(),
             github_webhook_secret: env_or("_APP_VCS_GITHUB_WEBHOOK_SECRET", "").into_owned().into(),
+            vcs: Vcs::from_env(),
             // Only an unset, empty or "0" setting means unrestricted. Preserve empty
             // entries and whitespace in a configured list, just like PHP explode().
             functions_runtimes: env("_APP_FUNCTIONS_RUNTIMES")
@@ -765,6 +814,13 @@ impl Config {
             system_email_name: env_or("_APP_SYSTEM_EMAIL_NAME", "Appwrite Server").into_owned(),
             console_url_explicit: env("_APP_CONSOLE_URL").is_some(),
             link_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled") { "http" } else { "https" },
+            preview_scheme: if env("_APP_OPTIONS_FORCE_HTTPS").as_deref() == Some("disabled")
+                && env_or("_APP_OPTIONS_ROUTER_FORCE_HTTPS", "disabled") != "enabled"
+            {
+                "http"
+            } else {
+                "https"
+            },
             console_root_session: env_or("_APP_CONSOLE_ROOT_SESSION", "disabled") == "enabled",
             console_trusted_projects: list(env("_APP_CONSOLE_TRUSTED_PROJECTS")),
             rules_md5: env_or("_APP_RULES_FORMAT", "") == "md5",
