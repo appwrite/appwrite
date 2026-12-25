@@ -7,13 +7,12 @@
 //! (`_APP_AUTOGRAVITY_HOST`), borders, radius, opacity, rotation, background, file-type logos,
 //! AVIF/HEIC decoding via `libheif`, and JPEG, PNG, GIF, WebP, AVIF and HEIC output.
 
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
 use serde_json::Value as Json;
 use sha2::{Digest, Sha256};
-use utopia_async::sync::Semaphore;
 use utopia_database::datetime::Timestamp;
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Document, PermissionType};
@@ -29,6 +28,7 @@ use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::contents;
+use crate::admission::Admission;
 use crate::response_cache::{self, Store};
 use crate::schema::{self, bucket as bucket_attr, cache as cache_attr, file as file_attr};
 use crate::{FILES_READ, GROUPS, LABELS, encryption};
@@ -80,8 +80,13 @@ const LOGOS: &[(&str, &str)] = &[
     ("video/x-ms-wmv", "storage/logos/video.png"),
 ];
 
-/// Previews rendered at once, the rest wait. Each holds its decoded image.
-static RENDERS: Semaphore = Semaphore::const_new(4);
+/// Admits the previews that render at once by the memory they need: the container's, or the
+/// machine's without a limit.
+static MEMORY: LazyLock<Admission> = LazyLock::new(|| {
+    let memory = utopia_system::memory_use();
+    tracing::info!(limit = ?memory.map(|memory| memory.limit), "preview rendering memory");
+    Admission::new(utopia_system::memory_use)
+});
 
 /// `Autogravity\Detector::CACHE_TTL`: 180 days.
 const AUTO_GRAVITY_CACHE_TTL: i64 = 15_552_000;
@@ -395,49 +400,28 @@ async fn load_source(
     contents::whole(context, device, file, file_path).await
 }
 
-/// Decodes, transforms, and encodes `source` off the async runtime.
+/// Reads the header of `source`, then decodes, transforms and encodes it off the async runtime.
 ///
-/// The common path (`gravity != "auto"`) runs decode + transform + encode in a single
-/// `spawn_blocking` hop. `gravity == "auto"` decodes on the blocking pool first so aspect-ratio
-/// and EXIF orientation are available before the async autogravity HTTP request.
-///
-/// The permit moves into the blocking task, which a caller that disconnects does not stop.
+/// The header gives the size, format and EXIF orientation without decoding a pixel, so the focus
+/// of `gravity == "auto"` is asked for before any memory is taken. The pixels are decoded in
+/// `encode`, which runs once [`MEMORY`] has room for what the preview needs.
 async fn render_preview(context: &Context, req: &PreviewRequest, source: Bytes, format: OutputFormat) -> Result<Bytes> {
-    let image_limits = limits();
     let quality = req.quality;
-    let permit = RENDERS.acquire().await.map_err(|error| Error::internal(error.to_string()))?;
-    let rendering = std::time::Instant::now();
+    let canvas = Canvas::decode(&source, limits()).map_err(|error| map_image_error(error, &source))?;
+    let focus = if req.gravity == "auto" { resolve_auto_focus(context, req, &canvas, &source).await? } else { None };
+    let canvas = canvas.apply(req.transform(focus)).map_err(|error| map_image_error(error, &source))?;
 
-    let rendered = if req.gravity != "auto" {
-        let transform = req.transform(None);
-        let bytes = source.clone();
-        utopia_async::spawn_blocking(move || -> utopia_image::Result<Vec<u8>> {
-            let _permit = permit;
-            Canvas::decode(&bytes, image_limits)?.apply(transform)?.encode(format, quality)
+    let rendered = MEMORY
+        .run(canvas.memory(format), move || {
+            let rendering = std::time::Instant::now();
+            canvas.encode(format, quality).map(|data| (data, rendering.elapsed()))
         })
-        .await
-        .map_err(|error| Error::internal(error.to_string()))?
-    } else {
-        let bytes = source.clone();
-        let (canvas, permit) = utopia_async::spawn_blocking(move || (Canvas::decode(&bytes, image_limits), permit))
-            .await
-            .map_err(|error| Error::internal(error.to_string()))?;
-        let canvas = canvas.map_err(|error| map_image_error(error, &source))?;
-
-        let focus = resolve_auto_focus(context, req, &canvas, &source).await?;
-        let transform = req.transform(focus);
-        utopia_async::spawn_blocking(move || {
-            let _permit = permit;
-            canvas.apply(transform)?.encode(format, quality)
-        })
-        .await
-        .map_err(|error| Error::internal(error.to_string()))?
-    };
+        .await?;
 
     match rendered {
-        Ok(data) => {
+        Ok((data, rendering)) => {
             let histogram = context.state.telemetry.histogram(RENDERING, Some("s"), None, Some(&RENDERING_BUCKETS));
-            histogram.record(rendering.elapsed().as_secs_f64(), &[]);
+            histogram.record(rendering.as_secs_f64(), &[]);
             Ok(Bytes::from(data))
         }
         Err(error) => Err(map_image_error(error, &source)),

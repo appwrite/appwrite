@@ -43,12 +43,7 @@ fn single(data: &[u8], format: Format) -> Result<Vec<Frame>> {
     let decoder = reader.into_decoder().map_err(|e| corrupt(format, e))?;
     let (w, h) = image::ImageDecoder::dimensions(&decoder);
     check_dimensions(w.into(), h.into())?;
-    // The decoded pixels in the file's own layout (up to 8 bytes a pixel for
-    // 16-bit PNG), and the RGBA copy when that layout is not RGBA8.
-    let color = image::ImageDecoder::color_type(&decoder);
-    let decoded_size = u64::from(w) * u64::from(h) * u64::from(color.bytes_per_pixel());
-    let copy = if color == image::ColorType::Rgba8 { 0 } else { canvas_bytes(w.into(), h.into()) };
-    check_pixels(decoded_size.saturating_add(copy))?;
+    check_pixels(single_size(&decoder))?;
     let decoded = image::DynamicImage::from_decoder(decoder).map_err(|e| corrupt(format, e))?;
     let alpha = decoded.color().has_alpha();
     let mut frame = Frame::new(decoded.into_rgba8(), alpha, 0, format);
@@ -60,6 +55,41 @@ fn single(data: &[u8], format: Format) -> Result<Vec<Frame>> {
         frame.jpeg_sampling = crate::jpeg_source::sampling(data);
     }
     Ok(vec![frame])
+}
+
+/// The decoded pixels in the file's own layout (up to 8 bytes a pixel for
+/// 16-bit PNG), and the RGBA copy when that layout is not RGBA8.
+fn single_size(decoder: &impl image::ImageDecoder) -> u64 {
+    let (w, h) = decoder.dimensions();
+    let color = decoder.color_type();
+    let decoded_size = u64::from(w) * u64::from(h) * u64::from(color.bytes_per_pixel());
+    let copy = if color == image::ColorType::Rgba8 { 0 } else { canvas_bytes(w.into(), h.into()) };
+    decoded_size.saturating_add(copy)
+}
+
+/// The bytes of pixels [`decode`] holds at its peak for `data`, from the header alone, and the
+/// frames it keeps. Where the header does not say (a GIF's frames, a header that cannot be
+/// read), the whole [`pixel_budget`], which decoding cannot pass.
+pub(crate) fn size(data: &[u8], format: Format, width: u32, height: u32) -> (u64, u64) {
+    let canvas = canvas_bytes(width.into(), height.into());
+    match format {
+        Format::Jpeg | Format::Png => {
+            let kind = if format == Format::Jpeg { image::ImageFormat::Jpeg } else { image::ImageFormat::Png };
+            let decoder = image::ImageReader::with_format(Cursor::new(data), kind).into_decoder();
+            (decoder.map_or_else(|_| pixel_budget(), |decoder| single_size(&decoder)), 1)
+        }
+        Format::Webp => match image_webp::WebPDecoder::new(Cursor::new(data)) {
+            Ok(decoder) => {
+                let read = canvas / 4 * if decoder.has_alpha() { 4 } else { 3 };
+                let frames = if decoder.is_animated() { u64::from(decoder.num_frames()).max(1) } else { 1 };
+                (canvas.saturating_mul(frames).saturating_add(read), frames)
+            }
+            Err(_) => (pixel_budget(), 1),
+        },
+        Format::Gif => (pixel_budget(), 1),
+        // libheif's decoded image and the RGBA copy made of it.
+        Format::Avif | Format::Heic => (canvas.saturating_mul(2), 1),
+    }
 }
 
 fn gif(data: &[u8]) -> Result<Vec<Frame>> {

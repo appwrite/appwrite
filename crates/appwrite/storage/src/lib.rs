@@ -71,6 +71,7 @@ macro_rules! route {
     };
 }
 
+mod admission;
 mod contract;
 mod encryption;
 pub mod formats;
