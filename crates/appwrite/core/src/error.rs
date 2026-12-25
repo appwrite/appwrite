@@ -39,7 +39,9 @@ macro_rules! error_types {
             /// `'publish' => false`.
             pub const fn publish(self) -> bool {
                 match self {
-                    ErrorType::UserAuthMethodUnsupported | ErrorType::GeneralServiceUnavailable => false,
+                    ErrorType::UserAuthMethodUnsupported
+                    | ErrorType::GeneralServiceUnavailable
+                    | ErrorType::HealthQueueSizeExceeded => false,
                     ErrorType::Custom(t) => t.publish,
                     _ => true,
                 }
@@ -299,6 +301,9 @@ error_types! {
     MessageTargetNotSms => ("message_target_not_sms", 400, "Message with the target ID is not an SMS target."),
     MessageTargetNotPush => ("message_target_not_push", 400, "Message with the target ID is not a push target."),
     MessageMissingSchedule => ("message_missing_schedule", 400, "Message can not have status scheduled without a schedule."),
+    HealthQueueSizeExceeded => ("health_queue_size_exceeded", 503, "Queue size threshold hit."),
+    HealthCertificateExpired => ("health_certificate_expired", 404, "The SSL certificate for the specified domain has expired and is no longer valid."),
+    HealthInvalidHost => ("health_invalid_host", 404, "Failed to establish a connection to the specified domain. Please verify the domain name and ensure that the server is running and accessible."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
 
