@@ -11,6 +11,9 @@ mod http {
     pub mod cache {
         pub mod get;
     }
+    pub mod certificate {
+        pub mod get;
+    }
     pub mod db {
         pub mod get;
     }
@@ -68,6 +71,7 @@ impl Module for Health {
             http::get::ROUTE,
             http::antivirus::get::ROUTE,
             http::cache::get::ROUTE,
+            http::certificate::get::ROUTE,
             http::db::get::ROUTE,
             http::geo::get::ROUTE,
             http::pubsub::get::ROUTE,

@@ -76,6 +76,11 @@ trait HealthBase
 
     public function testCertificateValidity(): void
     {
+        $headers = $this->healthHeaders();
+        $guest = $this->client->call(Client::METHOD_GET, '/health/certificate', $headers, ['domain' => 'appwrite.io']);
+        $this->assertSame(401, $guest['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $guest['body']['type']);
+
         $this->assertCertificate('www.google.com', '/CN=www.google.com', 'www.google.com');
         $this->assertCertificate('appwrite.io', '/CN=appwrite.io', 'appwrite.io');
 

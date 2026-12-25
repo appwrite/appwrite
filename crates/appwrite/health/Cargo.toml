@@ -10,12 +10,21 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+php-std.workspace = true
 rustix.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["io-util", "net"] }
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
+tokio-rustls.workspace = true
+utopia-client.workspace = true
+utopia-domains = { workspace = true, features = ["validators"] }
 utopia-http.workspace = true
+utopia-smtp.workspace = true
+utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+webpki-roots.workspace = true
+x509-parser.workspace = true
 
 [lints]
 workspace = true
