@@ -1,9 +1,13 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use appwrite_core::database::documents::{Attributes, is_text};
+use appwrite_core::database::unique_id;
 use appwrite_core::platform::{Context, Group, Reply, Route};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result, route};
 use sha2::{Digest, Sha256};
-use utopia_database::{Document, Query};
+use utopia_database::error::Kind;
+use utopia_database::{Database, Document, Query};
 use utopia_http::Method;
 use utopia_validators::object::{AnyOf, Range, Text};
 
@@ -53,25 +57,9 @@ async fn action(context: &mut Context) -> Result<Reply> {
     // resolved or dismissed a finding is not counted either: settling a finding is part of the
     // review it came from, and each settles only once. The first report decides, so a retry that
     // settles nothing does not count it later. The chat row is locked so concurrent reports for it
-    // cannot both count it.
+    // cannot both count it, and its first usage has a fixed id, so a second first usage is refused.
     context.commit();
-    let answered = db
-        .authorization()
-        .skip(Box::pin(db.with_transaction(|| {
-            let db = db.clone();
-            let rows = rows.clone();
-            let id = chat.id().to_owned();
-            let sequence = chat.sequence_text();
-            async move {
-                db.get_document("reviewChats", &id, Vec::new(), true).await?;
-                let earlier =
-                    vec![Query::equal("resourceType", ["reviewChats"]), Query::equal("resourceInternalId", [sequence])];
-                let answered = !db.find_one("reviewUsage", earlier).await?.is_empty();
-                db.create_documents("reviewUsage", rows, service::BATCH_SIZE, None).await?;
-                Ok(answered)
-            }
-        })))
-        .await?;
+    let answered = db.authorization().skip(Box::pin(create_usage(&db, &chat, rows))).await?;
 
     usage::publish_tokens(context, &project, &chat, &calls).await;
     if !answered && !settled {
@@ -79,6 +67,47 @@ async fn action(context: &mut Context) -> Result<Reply> {
     }
 
     Ok(context.no_content())
+}
+
+/// Stores the usage of a chat, and returns whether the chat had usage before.
+async fn create_usage(db: &Database, chat: &Document, mut rows: Vec<Document>) -> utopia_database::Result<bool> {
+    let hash = hex::encode(Sha256::digest(chat.sequence_text().as_bytes()));
+    let first = format!("first-{}", &hash[..MAX_ID - "first-".len()]);
+    let fixed = AtomicBool::new(false);
+
+    let stored = db
+        .with_transaction(|| {
+            let mut rows = rows.clone();
+            let (first, fixed) = (&first, &fixed);
+            async move {
+                db.get_document("reviewChats", chat.id(), Vec::new(), true).await?;
+                let earlier = vec![
+                    Query::equal("resourceType", ["reviewChats"]),
+                    Query::equal("resourceInternalId", [chat.sequence_text()]),
+                ];
+                let answered = !db.find_one("reviewUsage", earlier).await?.is_empty();
+                fixed.store(!answered, Ordering::Relaxed);
+                if !answered {
+                    rows[0].put("$id", first.as_str().into());
+                }
+                db.create_documents("reviewUsage", rows, service::BATCH_SIZE, None).await?;
+                Ok(answered)
+            }
+        })
+        .await;
+
+    match stored {
+        // The check can read a view from before the lock, and miss the report that held it.
+        Err(error) if error.is_a(Kind::Duplicate) && fixed.load(Ordering::Relaxed) => {
+            if db.get_document("reviewUsage", &first, Vec::new(), false).await?.is_empty() {
+                return Err(error);
+            }
+            rows[0].put("$id", unique_id().as_str().into());
+            db.create_documents("reviewUsage", rows, service::BATCH_SIZE, None).await?;
+            Ok(true)
+        }
+        stored => stored,
+    }
 }
 
 /// The id of the chat row the webhook handler claimed the comment with: `chat-<comment id>`, hashed
