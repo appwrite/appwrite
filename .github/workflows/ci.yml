@@ -1800,7 +1800,7 @@ jobs:
           writes+='|DatabasesCustomServerTest::testUpdateItemsAcrossBothApis$|(?:Databases|TablesDB)CustomServerTest::test(?:UpdateDocument|ManyToOneRelationship)$'
           writes+='|DatabasesCustomServerTest::testMixedBatchFallsBackBeforeStagingAcrossBothApis$'
           schema='CreateQuery|UpdateDatabaseDescription|UpdateCollectionDescription|AttributeResponseModels|ListIndexes|GetIndexByKeyWithLengths'
-          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?'
+          schema+='|CreateDocument(?:InvalidData)?|ListDocuments(?:WithCache)?|GetDocument(?:WithQueries|CacheEmpty)?|GetRowInnerJoinMatched'
           schema+='|Spatial(?:Point|Line|Polygon)Attributes'
           schema+='|CreateCollectionInline\w+|UpdateCollectionKeepsOmittedFlags|DisableCollection'
           schema+='|Create(?:Trigram)?Index(?:es|Description|OnAttributeAsSoonAsAvailable|WhileDeletingColumn)?'
@@ -2271,7 +2271,9 @@ jobs:
             /v1/tablesdb/transactions/:transactionId transaction
             /v1/tablesdb/transactions/:transactionId transactionPermissions
             /v1/databases/:databaseId/collections/:collectionId/documents/:documentId transaction
+            /v1/databases/:databaseId/collections/:collectionId/documents/:documentId join
             /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId transaction
+            /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId join
             /v1/documentsdb/:databaseId/collections/:collectionId/documents bulk
             /v1/vectorsdb/:databaseId/collections/:collectionId/documents bulk
             /v1/documentsdb/transactions/:transactionId transaction
