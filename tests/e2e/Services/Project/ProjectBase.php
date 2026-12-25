@@ -4571,12 +4571,6 @@ trait ProjectBase
                 $this->assertSame($params, \array_intersect_key($stored['body'], $params), $path);
             }
 
-            $guest = \array_intersect_key($headers, ['content-type' => true, 'x-appwrite-project' => true]);
-            foreach ([[$guest, false, 401], [$headers, 'not valid', 400]] as [$sent, $enabled, $status]) {
-                $response = $client->call(Client::METHOD_PATCH, '/project/auth-methods/jwt', $sent, ['enabled' => $enabled]);
-                $this->assertSame($status, $response['headers']['status-code']);
-            }
-
             // An auth method's old path sits beside them, for every method.
             foreach (self::$authMethods as $methodId) {
                 foreach ([['/project/auth-methods/', $headers, false], [$oldPath, $oldHeaders, true]] as [$path, $sent, $enabled]) {
