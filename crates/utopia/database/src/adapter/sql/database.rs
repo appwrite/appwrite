@@ -36,6 +36,12 @@ impl SqlSchema {
     }
 }
 
+/// Whether a statement ended while it may still have been waiting for another transaction: a statement or lock
+/// timeout, or SQLSTATE class 40, such as a deadlock.
+fn interrupted_wait(error: &Error) -> bool {
+    error.state().is_some_and(|state| matches!(state, "57014" | "55P03") || state.starts_with("40"))
+}
+
 impl Sql {
     /// Runs a statement and whether it returned rows (`returnsRows()`):
     /// the base maps a missing schema to `false`, Postgres maps every
@@ -94,26 +100,32 @@ impl Sql {
     async fn create_schema_with_prerequisites(&self, name: &str) -> Result<bool> {
         let created = self.create_schema(name).await?;
         if let SqlSchema::PostgreSql(schema) = &self.schema() {
-            let mut prerequisites = Vec::new();
             for extension in ["postgis", "vector", "pg_trgm"] {
-                prerequisites.push(schema.create_extension(extension).map_err(query_error)?.query);
-            }
-            prerequisites.push(
-                schema
-                    .create_collation("utf8_ci_ai", &[("provider", "icu"), ("locale", "und-u-ks-level1")], false)
-                    .map_err(query_error)?
-                    .query,
-            );
-            for sql in &prerequisites {
-                // It may already exist through a concurrent worker.
-                if let Err(error) = with_transaction(self, || self.execute_statement(sql, Event::DatabaseCreate)).await
+                let sql = schema.create_extension(extension).map_err(query_error)?.query;
+                // The extension may already exist through a concurrent worker.
+                if let Err(error) = self.create_prerequisite(&sql).await
                     && error.kind() != Kind::Driver
                 {
                     return Err(error);
                 }
             }
+            let collation = schema
+                .create_collation("utf8_ci_ai", &[("provider", "icu"), ("locale", "und-u-ks-level1")], false)
+                .map_err(query_error)?
+                .query;
+            // So may the collation, unless the wait for that worker was cut short.
+            if let Err(error) = self.create_prerequisite(&collation).await
+                && (error.kind() != Kind::Driver || interrupted_wait(&error))
+            {
+                return Err(error);
+            }
         }
         Ok(created)
+    }
+
+    /// A statement behind its own savepoint, so its failure leaves the transaction usable.
+    async fn create_prerequisite(&self, sql: &str) -> Result<bool> {
+        with_transaction(self, || self.execute_statement(sql, Event::DatabaseCreate)).await
     }
 
     /// `update()`: renames a database. Postgres renames the schema;
