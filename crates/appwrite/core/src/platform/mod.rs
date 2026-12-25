@@ -760,6 +760,13 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// Changes the `project` model's answer for `row` to the edition's. Cloud adds its LDAP, OAuth2 server
+    /// and billing fields, and names an environment by the project it belongs to.
+    fn project_model(&self, _context: &Context, _row: &utopia_database::Document, _answer: &mut Map<String, Value>) {}
+
+    /// Adds what a project of the edition can switch on and off besides CE's.
+    fn switches(&self, _switches: &mut crate::switches::Switches) {}
+
     /// The attributes an edition's `account` model renders after CE's for `user`, in order.
     /// Cloud's console account (`consoleAccount`) adds the user's payment methods, which it
     /// reads. None by default.

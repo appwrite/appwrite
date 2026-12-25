@@ -2255,6 +2255,9 @@ jobs:
             /v1/vectorsdb/transactions/:transactionId transaction
             /v1/account/sessions/oauth2/:provider oauth2Provider
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/project projectFormat
+            /v1/project/protocols/:protocolId projectFormat
+            /v1/project/services/:serviceId projectFormat
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \

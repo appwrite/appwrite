@@ -88,6 +88,7 @@ pub struct State {
     pub(crate) locale_codes: Option<Vec<crate::locale::codes::Code>>,
     /// The video codecs this instance encodes.
     pub(crate) video_codecs: Vec<String>,
+    pub switches: crate::switches::Switches,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
     pub pwned: Pwned,
@@ -424,6 +425,7 @@ impl State {
             project_scopes: crate::console::load(&config.asset(assets::PROJECT_SCOPES)).await,
             locale_codes: crate::locale::catalog::load(&config.asset(assets::LOCALES)).await,
             video_codecs: crate::videos::enabled_codecs(&config.asset(assets::VIDEO_CODECS)).await,
+            switches: crate::switches::Switches::load(&config, &*hooks).await,
             translations,
             dictionary,
             geo,
