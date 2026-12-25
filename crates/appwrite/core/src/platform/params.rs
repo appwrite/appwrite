@@ -544,10 +544,21 @@ impl<'a> ActionContext<'a> {
     ) -> Result<(Document, T)> {
         let db = self.platform_db()?;
         let id = self.project().id.clone();
+        db.authorization().skip(self.change_project_by_id(&db, &id, change)).await
+    }
+
+    /// [`Self::change_project`] for a console route, which names the project in its path: with the
+    /// permissions `db` has, so that a caller reaches only the projects they may change.
+    pub async fn change_project_by_id<T: Send>(
+        &mut self,
+        db: &Database,
+        id: &str,
+        change: impl Fn(&Document) -> Result<(Document, T)> + Send + Sync,
+    ) -> Result<(Document, T)> {
         self.commit();
         let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
         let transaction = db.with_transaction(|| async {
-            let row = db.get_document("projects", &id, Vec::new(), true).await?;
+            let row = db.get_document("projects", id, Vec::new(), true).await?;
             if row.is_empty() {
                 return Ok(Err(crate::Error::new(crate::ErrorType::ProjectNotFound)));
             }
@@ -555,18 +566,21 @@ impl<'a> ActionContext<'a> {
                 Ok(changed) => changed,
                 Err(error) => return Ok(Err(error)),
             };
-            let project = db.update_document("projects", &id, updates).await?;
+            let project = db.update_document("projects", id, updates).await?;
             Ok(Ok((project, result)))
         });
-        let changed = db.authorization().skip(db.skip_filters(Some(skipped.as_slice()), transaction)).await??;
+        let changed = db.skip_filters(Some(skipped.as_slice()), transaction).await??;
         // A concurrent read can cache the old row before the transaction commits.
-        self.forget_project(&db).await?;
+        self.forget_project_by_id(db, id).await?;
         Ok(changed)
     }
 
     /// The project's document carries its platforms, keys and webhooks. Call this after changing one.
     pub async fn forget_project(&self, db: &Database) -> Result<()> {
-        let id = &self.project().id;
+        self.forget_project_by_id(db, &self.project().id).await
+    }
+
+    async fn forget_project_by_id(&self, db: &Database, id: &str) -> Result<()> {
         db.purge_cached_document("projects", id).await?;
         self.0.state.projects.forget(id);
         Ok(())

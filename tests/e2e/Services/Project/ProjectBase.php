@@ -4811,6 +4811,52 @@ trait ProjectBase
             $this->assertSame(200, $php->call(Client::METHOD_GET, '/project/variables', $holder)['headers']['status-code'], $path);
             $this->assertSame(401, $php->call(Client::METHOD_GET, '/project/keys', $holder)['headers']['status-code'], $path);
         }
+
+        // The old address that stores the whole list is for the console only
+        $path = '/projects/' . $projectId . '/auth/mock-numbers';
+        $caller = \array_diff_key(['x-appwrite-project' => 'console'] + $console, ['x-appwrite-mode' => true]);
+        $phone = ['phone' => $this->uniquePhoneNumber(), 'otp' => '123456'];
+        $other = ['phone' => $this->uniquePhoneNumber(), 'otp' => '654321'];
+        $stored = $php->call(Client::METHOD_GET, '/project/mock-phones', $headers)['body']['mockNumbers'];
+
+        $guest = \array_intersect_key($caller, ['content-type' => true, 'x-appwrite-project' => true]);
+        foreach ([
+            [401, $path, $guest, ['numbers' => [$phone]]],
+            [401, $path, $headers, ['numbers' => [$phone]]],
+            [400, $path, $caller, []],
+            [400, $path, $caller, ['numbers' => $phone]],
+            [400, $path, $caller, ['numbers' => [['otp' => '12345'] + $phone]]],
+            [400, $path, $caller, ['numbers' => [['otp' => 123456] + $phone]]],
+            [400, $path, $caller, ['numbers' => [['phone' => '1655234'] + $phone]]],
+            [400, $path, $caller, ['numbers' => \array_fill(0, 11, $phone)]],
+            [400, $path, $caller, ['numbers' => [$phone, ['otp' => '654321'] + $phone]]],
+            [401, '/projects/' . Id::unique() . '/auth/mock-numbers', $caller, ['numbers' => [$phone]]],
+        ] as $case => [$status, $address, $sent, $params]) {
+            $reference = $php->call(Client::METHOD_PATCH, $address, $sent, $params);
+            $refused = $client->call(Client::METHOD_PATCH, $address, $sent, $params);
+            $this->assertSame($status, $reference['headers']['status-code'], $path . ' case ' . $case);
+            $this->assertSame($status, $refused['headers']['status-code'], $path . ' case ' . $case);
+            $this->assertSame($reference['body']['type'], $refused['body']['type'], $path . ' case ' . $case);
+            if ($status === 400) {
+                $this->assertSame($reference['body']['message'], $refused['body']['message'], $path . ' case ' . $case);
+            }
+        }
+        $this->assertSame($stored, $php->call(Client::METHOD_GET, '/project/mock-phones', $headers)['body']['mockNumbers']);
+
+        foreach ([[$phone, $other], [$other], []] as $numbers) {
+            $reference = $php->call(Client::METHOD_PATCH, $path, $caller, ['numbers' => $numbers]);
+            $fromPhp = $php->call(Client::METHOD_GET, '/project/mock-phones', $headers);
+            $php->call(Client::METHOD_PATCH, $path, $caller, ['numbers' => [['otp' => '111111'] + $phone]]);
+
+            $updated = $client->call(Client::METHOD_PATCH, $path, $caller, ['numbers' => $numbers]);
+            $this->assertSame(200, $reference['headers']['status-code'], $path);
+            $this->assertSame(200, $updated['headers']['status-code'], $path);
+            unset($reference['body']['$updatedAt'], $updated['body']['$updatedAt']);
+            $this->assertSame($reference['body'], $updated['body'], $path);
+            $listed = $client->call(Client::METHOD_GET, '/project/mock-phones', $headers);
+            $this->assertSame(\array_column($numbers, 'phone'), \array_column($listed['body']['mockNumbers'], 'number'), $path);
+            $this->assertSame($fromPhp['body'], $listed['body'], $path);
+        }
     }
 
     // =========================================================================

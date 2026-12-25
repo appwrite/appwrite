@@ -2003,7 +2003,7 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Projects \
-            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation' --fail-on-skipped --fail-on-empty-test-suite
+            --filter 'testListStages|testGetSchedule|testListSchedules|testScheduleProjectIsolation|testUpdateMockNumbers' --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Project suite through Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -2264,6 +2264,7 @@ jobs:
             /v1/project projectFormat
             /v1/project/protocols/:protocolId projectFormat
             /v1/project/services/:serviceId projectFormat
+            /v1/projects/:projectId/auth/mock-numbers projectFormat
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
