@@ -346,7 +346,7 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 }
 
 impl Job {
-    /// Runs onboarding, the cache write and a batch the answer waits for, then the rest in a background
+    /// Runs onboarding, the cache write, the success limits' hits and a batch the answer waits for, then the rest in a background
     /// task a stopping process waits for ([`crate::jobs`]); `response_size`
     /// is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
@@ -361,6 +361,14 @@ impl Job {
             // shutdown writes it in the request: a purge that follows the response
             // (an overwrite's) must not be undone by a write still pending.
             self.cache_write().await;
+            abuse_reset::abuse_count(
+                &self.state,
+                *self.route.labels(),
+                self.abuse_trusted,
+                self.abuse_multiplier,
+                &self.abuse_params,
+            )
+            .await;
         }
         if let Some(transaction) = self.batch_transaction.take() {
             self.batch_first(transaction).await;
@@ -427,14 +435,7 @@ impl Job {
             return;
         }
 
-        abuse_reset::abuse_reset(
-            &self.state,
-            *self.route.labels(),
-            self.abuse_trusted,
-            self.abuse_multiplier,
-            &self.abuse_params,
-        )
-        .await;
+        abuse_reset::abuse_reset(&self.state, *self.route.labels(), self.abuse_trusted, &self.abuse_params).await;
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
         utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed, batch));

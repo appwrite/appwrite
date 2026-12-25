@@ -10,14 +10,7 @@ use crate::platform::{Labels, State};
 /// only when the request did not fail, so the hits its failure limits
 /// reserved on arrival are given back. Only the limits the init hook counted
 /// for this caller reserved anything.
-/// Its success limits take their hit now.
-pub(super) async fn abuse_reset(
-    state: &State,
-    labels: Labels,
-    trusted: bool,
-    multiplier: i64,
-    values: &[(String, String)],
-) {
+pub(super) async fn abuse_reset(state: &State, labels: Labels, trusted: bool, values: &[(String, String)]) {
     if !state.config.abuse {
         return;
     }
@@ -25,10 +18,22 @@ pub(super) async fn abuse_reset(
     for limit in labels.abuse.iter().filter(|limit| limit.failures && limit.counts(trusted)) {
         release_limit(state.abuse.as_ref(), limit, values, now).await;
     }
+}
+
+/// The success limits' hit, once the request succeeded. It is taken before the response
+/// goes out ([`super::Job::schedule`]), so a request sent after the answer sees it.
+pub(super) async fn abuse_count(
+    state: &State,
+    labels: Labels,
+    trusted: bool,
+    multiplier: i64,
+    values: &[(String, String)],
+) {
     // In shadow mode limits are only read, so nothing counts.
-    if state.is_shadow() {
+    if !state.config.abuse || state.is_shadow() {
         return;
     }
+    let now = Timestamp::now().unix();
     for limit in labels.abuse.iter().filter(|limit| limit.successes && limit.counts(trusted)) {
         hit_limit(state.abuse.as_ref(), limit, limit.limit * multiplier, values, now).await;
     }
