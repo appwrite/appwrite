@@ -4468,6 +4468,17 @@ trait ProjectBase
         }
     }
 
+    /**
+     * An edition's plan may not offer every email policy.
+     *
+     * @param array<string, mixed> $response
+     */
+    private function isRefusedByPlan(array $response): bool
+    {
+        return $response['headers']['status-code'] === 401
+            && \preg_match('/^Your plan does not support \w+ email validation\.$/', $response['body']['message'] ?? '') === 1;
+    }
+
     public function testPolicyRoutes(): void
     {
         // The changed policies must not reach the other tests.
@@ -4527,6 +4538,10 @@ trait ProjectBase
                 $this->assertSame($expected, $stored(), $policy . ' after refused requests');
 
                 $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
+                if ($this->isRefusedByPlan($response)) {
+                    $this->assertSame($expected, $stored(), $policy . ' refused by the plan');
+                    continue;
+                }
                 $this->assertSame(200, $response['headers']['status-code'], $policy);
                 // This one answers with the policy, the others with the project.
                 $this->assertSame($policy === 'password-strength' ? $policy : $this->getProject()['$id'], $response['body']['$id'], $policy);
@@ -4583,6 +4598,9 @@ trait ProjectBase
                 ['/project/auth/free-emails', $headers, 'deny-free-email', ['enabled' => true]],
             ] as [$path, $sent, $policy, $params]) {
                 $response = $client->call(Client::METHOD_PATCH, $path, $sent, $params);
+                if ($this->isRefusedByPlan($response)) {
+                    continue;
+                }
                 $this->assertSame(200, $response['headers']['status-code'], $path);
 
                 $stored = $client->call(Client::METHOD_GET, '/project/policies/' . $policy, $headers);
