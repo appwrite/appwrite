@@ -66,7 +66,11 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
                             break;
                         }
                     }
-                    Ok(Some(Ok(received))) if received.is_close() => break,
+                    // The socket has queued its answer to the client's close frame.
+                    Ok(Some(Ok(received))) if received.is_close() => {
+                        let _ = tokio::time::timeout(WRITE, socket.flush()).await;
+                        break;
+                    }
                     // A ping or a pong: the socket answers a ping by itself.
                     Ok(Some(Ok(_))) => {}
                     // The socket has queued its own close frame: 1009 for a message over the
