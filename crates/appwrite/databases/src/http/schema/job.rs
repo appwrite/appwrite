@@ -45,7 +45,7 @@ pub(super) enum Fields {
 impl Fields {
     pub(super) fn of(api: Api) -> Self {
         match api {
-            Api::Collections => Self::Collection,
+            Api::Collections | Api::Documents | Api::Vectors => Self::Collection,
             Api::Tables => Self::Table,
         }
     }

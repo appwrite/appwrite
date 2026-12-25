@@ -8,7 +8,7 @@ use appwrite_core::platform::ActionContext;
 use appwrite_core::response::rules::{
     Content, Default::*, Model, Plain, Rule, array, key, optional, output, rule, unfiltered,
 };
-use utopia_database::value::to_plain;
+use utopia_database::value::{to_long, to_plain};
 use utopia_database::{Collection, Database, Document, Value};
 
 use crate::Api;
@@ -88,7 +88,7 @@ const fn index_rules(field: &'static str) -> [Rule; 11] {
 
 fn fields(api: Api) -> &'static str {
     match api {
-        Api::Collections => "attributes",
+        Api::Collections | Api::Documents | Api::Vectors => "attributes",
         Api::Tables => "columns",
     }
 }
@@ -135,6 +135,9 @@ pub(super) fn unmeasured_collection(context: &mut ActionContext<'_>, api: Api, d
     out.set(key("indexes"), Plain::Array(Content::from_list(indexes)));
     out.set(key("bytesMax"), Plain::Int(0));
     out.set(key("bytesUsed"), Plain::Int(0));
+    if api == Api::Vectors {
+        out.set(key("dimension"), Plain::Int(doc.get("dimension").map(to_long).unwrap_or_default()));
+    }
     Ok(out)
 }
 
@@ -194,6 +197,11 @@ pub(super) fn attribute(context: &mut ActionContext<'_>, api: Api, mut doc: Docu
             out.set(key("format"), doc.get("format").map(to_plain).unwrap_or_else(|| Plain::from("datetime")));
         }
         "boolean" | "point" | "linestring" | "polygon" => {}
+        "object" if api == Api::Vectors => return Ok(out),
+        "vector" if api == Api::Vectors => {
+            out.set(key("size"), doc.get("size").map(to_plain).unwrap_or(Plain::Int(0)));
+            return Ok(out);
+        }
         _ => return Err(context.refuse(Unported::SchemaModel)),
     }
     out.set(key("default"), field("default"));
