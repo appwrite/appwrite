@@ -33,6 +33,7 @@ use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Concurrency;
 use Appwrite\Usage\Connection;
 use Appwrite\Usage\Context as UsageContext;
+use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Coroutine;
@@ -2383,16 +2384,8 @@ final class AlertsCustomServerTest extends Scope
         }
 
         // The videos worker settles one rendition and fails another, three seconds of encoding each.
-        foreach ([METRIC_RENDITIONS_SUCCESS, METRIC_RENDITIONS_FAILED] as $outcome) {
-            $publish((new UsageContext())
-                ->setService('videos')
-                ->setResource('video')
-                ->setResourceInternalId('1')
-                ->addMetric($outcome, 1)
-                ->addMetric(METRIC_RENDITIONS, 1)
-                ->addMetric(METRIC_VIDEOS_STORAGE, 2048)
-                ->addMetric(METRIC_RENDITIONS_COMPUTE, 3000)
-                ->addMetric(METRIC_EXECUTIONS_MB_SECONDS, 3072));
+        foreach (['ready', 'failed'] as $status) {
+            VideoUsage::publish(new UsageContext(), new Document(['$sequence' => '1']), new Document(['status' => $status]), $project, $publisher, 2048, 3000, ['memory' => 1024, 'cpus' => 1]);
         }
 
         // Document and row routes meter operations on their database, under its engine's name.

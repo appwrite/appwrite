@@ -176,8 +176,16 @@ services:
   appwrite-worker-videos:
     build:
       context: .
-      dockerfile: apps/worker-videos/Dockerfile
-    image: appwrite-worker-videos-dev
+      target: development
+      args:
+        DEBUG: false
+        TESTING: true
+        VERSION: dev
+    image: appwrite-dev
+    volumes:
+      - ./app:/usr/src/code/app
+      - ./src:/usr/src/code/src
+      - ./packages:/usr/src/code/packages
   appwrite-worker-certificates:
     build:
       context: .

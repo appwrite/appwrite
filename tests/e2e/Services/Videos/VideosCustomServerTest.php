@@ -1440,7 +1440,7 @@ final class VideosCustomServerTest extends Scope
             (new Command('docker'))
                 ->argument('exec')
                 ->flag('-i')
-                ->argument('appwrite-worker-videos')
+                ->argument('appwrite')
                 ->argument('ffprobe')
                 ->argument('-v')->argument('error')
                 ->argument('-select_streams')->argument('a:0')
@@ -1820,7 +1820,7 @@ final class VideosCustomServerTest extends Scope
             );
             $outbound = \array_sum(\array_column($usage['body']['metrics'][1]['points'], 'value'));
             $this->assertGreaterThan(0, $outbound);
-            $this->assertLessThan(1024 * 1024, $outbound, 'a range the worker read was counted as bandwidth');
+            $this->assertLessThan(Base::SOURCE_OPTIONS['request_size'], $outbound, 'a range the worker read was counted as bandwidth');
             $this->assertLessThan($size, $outbound);
         }, 60_000, 500);
     }

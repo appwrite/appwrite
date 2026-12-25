@@ -245,6 +245,7 @@ Teams:
 Videos:
   - 'src/Appwrite/Platform/Modules/Videos/**'
   - 'src/Appwrite/Video/**'
+  - 'packages/video/src/**'
   - 'apps/worker-videos/**'
   - 'crates/utopia/video/**'
   - 'src/Appwrite/Storage/**'
@@ -255,6 +256,7 @@ Videos:
   - 'src/Appwrite/Platform/Workers/Deletes.php'
   - 'src/Appwrite/Utopia/Response/Model/Video*'
   - 'src/Appwrite/Utopia/Database/Validator/Queries/Videos.php'
+  - 'src/Appwrite/Usage/Video.php'
   - 'src/Appwrite/Messaging/Adapter/Realtime.php'
   - 'app/views/videos/**'
   - 'app/config/videos-*'
