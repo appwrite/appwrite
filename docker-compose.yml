@@ -362,6 +362,8 @@ services:
     environment:
       - _APP_ENV
       - _APP_MEMORY_LIMIT
+      - _APP_DNS
+      - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_CONSOLE_WHITELIST_ROOT
       - _APP_CONSOLE_WHITELIST_EMAILS
@@ -399,7 +401,10 @@ services:
       - _APP_SITES_RUNTIMES
       - _APP_COMPUTE_RUNTIME_STAGES
       - _APP_COMPUTE_RUNTIME_STAGES_OVERRIDES
+      - _APP_COMPUTE_CPUS
+      - _APP_COMPUTE_MEMORY
       - _APP_VCS_GITHUB_WEBHOOK_SECRET
+      - _APP_LIMIT_DATABASE_BATCH
       # PHP serves unmatched paths and requests declined before commit. Without this endpoint
       # the client receives the original Rust refusal (crates/appwrite/core/src/fallback.rs).
       - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite

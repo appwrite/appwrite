@@ -4371,6 +4371,29 @@ trait ProjectBase
             $deleted = $client->call(Client::METHOD_DELETE, '/project/platforms/' . $platformId, $headers);
             $this->assertSame(204, $deleted['headers']['status-code'], $type);
         }
+
+        // The path names the project, the console names itself.
+        $oldHeaders = $this->getSide() === 'console' ? \array_merge($headers, ['x-appwrite-project' => 'console']) : $headers;
+        $oldPath = '/projects/' . $this->getProject()['$id'] . '/platforms';
+
+        $created = $client->call(Client::METHOD_POST, $oldPath, $oldHeaders, [
+            'platformId' => Id::unique(),
+            'name' => 'Old path',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $platformId = $created['body']['$id'];
+
+        $updated = $client->call(Client::METHOD_PUT, $oldPath . '/' . $platformId, $oldHeaders, [
+            'name' => 'Old path updated',
+            'hostname' => 'old-routes.example.com',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('Old path updated', $this->getPlatform($platformId)['body']['name']);
+
+        $deleted = $client->call(Client::METHOD_DELETE, $oldPath . '/' . $platformId, $oldHeaders);
+        $this->assertSame(204, $deleted['headers']['status-code']);
+        $this->assertSame(404, $this->getPlatform($platformId)['headers']['status-code']);
     }
 
     public function testSettingsRoutes(): void
