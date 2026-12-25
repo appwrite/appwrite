@@ -21,6 +21,28 @@ pub(in crate::platform) fn console_forbidden(context: &Context) -> Result<()> {
     refuse_console(context.route.groups(), &context.project.id, context.request.header_or_empty("x-appwrite-project"))
 }
 
+/// The `videos` group's init hook (`Modules/Videos/Http/Init.php`): a request that names no
+/// project resolves to the console, whose database has no videos collections. The codecs are
+/// the instance's configuration, not a project's.
+pub(in crate::platform) fn videos_forbidden(context: &Context) -> Result<()> {
+    if !context.route.has_group(Group::Videos) || context.project.id != Project::CONSOLE {
+        return Ok(());
+    }
+    refuse_videos(context.route.path())
+}
+
+/// [`videos_forbidden`] for a route's path, on the console.
+fn refuse_videos(path: &str) -> Result<()> {
+    if path == "/v1/videos/codecs" {
+        return Ok(());
+    }
+    Err(Error::new(if path.contains(":videoId") {
+        ErrorType::VideoNotFound
+    } else {
+        ErrorType::GeneralAccessForbidden
+    }))
+}
+
 /// [`console_forbidden`] for a route's groups, the project and the
 /// `X-Appwrite-Project` header.
 fn refuse_console(groups: &[Group], project_id: &str, header: &str) -> Result<()> {
@@ -72,6 +94,13 @@ mod tests {
         for group in CONSOLE_FORBIDDEN {
             assert!(refuse_console(&[group], Project::CONSOLE, "").is_err());
         }
+    }
+
+    #[test]
+    fn the_console_has_codecs_but_no_videos() {
+        assert!(refuse_videos("/v1/videos/codecs").is_ok());
+        assert_eq!(refuse_videos("/v1/videos").unwrap_err().kind, ErrorType::GeneralAccessForbidden);
+        assert_eq!(refuse_videos("/v1/videos/:videoId/captions").unwrap_err().kind, ErrorType::VideoNotFound);
     }
 
     #[test]

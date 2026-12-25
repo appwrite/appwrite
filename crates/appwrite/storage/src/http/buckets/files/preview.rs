@@ -51,7 +51,7 @@ const CACHE_PARAMS: &[&str] = &[
 ];
 
 /// `storage-outputs`.
-const OUTPUTS: &[(&str, OutputFormat)] = &[
+pub const OUTPUTS: &[(&str, OutputFormat)] = &[
     ("jpg", OutputFormat::Jpeg),
     ("jpeg", OutputFormat::Jpeg),
     ("png", OutputFormat::Png),
@@ -590,7 +590,7 @@ fn resolution_exceeded(source: &[u8]) -> Error {
     )
 }
 
-fn limits() -> Limits {
+pub fn limits() -> Limits {
     let limit = |name: &str, default: u64| {
         utopia_system::env(name)
             .map(|value| php_std::format::str_to_float(value.trim().as_bytes()) as i64)

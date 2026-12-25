@@ -411,6 +411,7 @@ pub struct Config {
     /// `_APP_COMPUTE_RUNTIME_STAGES` and `_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES` ([`crate::runtimes::Stages`]).
     pub runtime_stages: String,
     pub runtime_stages_overrides: String,
+    pub queue_videos: String,
     /// `_APP_COMPUTE_CPUS` and `_APP_COMPUTE_MEMORY`: the largest specification offered; 0 is no limit.
     pub compute_cpus: f64,
     pub compute_memory: f64,
@@ -738,6 +739,7 @@ impl Config {
                 .unwrap_or_default(),
             runtime_stages: env_or("_APP_COMPUTE_RUNTIME_STAGES", "disabled").into_owned(),
             runtime_stages_overrides: env_or("_APP_COMPUTE_RUNTIME_STAGES_OVERRIDES", "").into_owned(),
+            queue_videos: env_or("_APP_VIDEOS_QUEUE_NAME", "v1-videos").into_owned(),
             compute_cpus: env("_APP_COMPUTE_CPUS").and_then(|cpus| cpus.trim().parse().ok()).unwrap_or_default(),
             compute_memory: env("_APP_COMPUTE_MEMORY")
                 .and_then(|memory| memory.trim().parse().ok())

@@ -172,6 +172,25 @@ pub const REVIEWS: Schema = Schema {
     ],
 };
 
+/// `Queries\Videos`.
+pub const VIDEOS: Schema = Schema {
+    attributes: &[
+        ("bucketId", STRING, false),
+        ("fileId", STRING, false),
+        ("name", STRING, false),
+        ("size", INTEGER, false),
+        ("format", STRING, false),
+        ("duration", INTEGER, false),
+        ("width", INTEGER, false),
+        ("height", INTEGER, false),
+        ("videoCodec", STRING, false),
+        ("videoBitRate", INTEGER, false),
+        ("audioCodec", STRING, false),
+        ("audioBitRate", INTEGER, false),
+        ("search", STRING, false),
+    ],
+};
+
 /// `Queries\Reports`.
 pub const REPORTS: Schema = Schema {
     attributes: &[
@@ -213,6 +232,37 @@ pub const MONITORS: Schema = Schema {
         ("evaluatedAt", DATETIME, false),
         ("triggeredAt", DATETIME, false),
         ("search", STRING, false),
+    ],
+};
+
+/// `Queries\VideoRenditions`.
+pub const VIDEO_RENDITIONS: Schema = Schema {
+    attributes: &[
+        ("profileId", STRING, false),
+        ("name", STRING, false),
+        ("status", STRING, false),
+        ("output", STRING, false),
+        ("codec", STRING, false),
+        ("width", INTEGER, false),
+        ("height", INTEGER, false),
+        ("videoBitRate", INTEGER, false),
+        ("audioBitRate", INTEGER, false),
+        ("size", INTEGER, false),
+        ("startedAt", DATETIME, false),
+        ("endedAt", DATETIME, false),
+    ],
+};
+
+/// `Queries\VideoCaptions`: `language` is stored as `code`.
+pub const VIDEO_CAPTIONS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("language", STRING, false),
+        ("default", BOOLEAN, false),
+        ("status", STRING, false),
+        ("size", INTEGER, false),
+        ("bucketId", STRING, false),
+        ("fileId", STRING, false),
     ],
 };
 
@@ -646,6 +696,11 @@ pub const CONSOLE_SCOPES: StaticSchema = StaticSchema {
             Attribute::boolean("deprecated"),
         ]
     },
+};
+
+pub const VIDEO_CODECS: StaticSchema = StaticSchema {
+    collection: "codecs",
+    attributes: || vec![Attribute::string("name", 128), Attribute::string("outputs", 128).array(true)],
 };
 
 impl StaticSchema {

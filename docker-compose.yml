@@ -328,6 +328,8 @@ services:
       - appwrite-cache:/storage/cache:rw
       # Uploaded files, the same volume the PHP API writes.
       - appwrite-uploads:/storage/uploads:rw
+      # Renditions, captions and timelines, written by the videos worker.
+      - appwrite-videos:/storage/videos:rw
     depends_on:
       - appwrite
       - redis

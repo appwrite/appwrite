@@ -1715,6 +1715,7 @@ jobs:
             /v1/console/resources /v1/console/templates/email/verification /v1/console/variables /v1/console/oauth2-providers /v1/console/scopes/project /v1/console/scopes/organization \
             /v1/reviews /v1/reviews/unknown /v1/reviews/unknown/events /v1/reviews/authors \
             /v1/reviews/categories /v1/reviews/learnings /v1/reviews/repositories /v1/reviews/summary \
+            /v1/videos /v1/videos/codecs /v1/videos/unknown /v1/videos/unknown/renditions /v1/videos/unknown/captions \
             /v1/webhooks /v1/webhooks/unknown /v1/projects/unknown/webhooks /v1/projects/unknown/webhooks/unknown \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets \
             /v1/reports /v1/reports/unknown /v1/reports/unknown/insights /v1/reports/unknown/insights/unknown \

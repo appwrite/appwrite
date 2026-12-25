@@ -635,6 +635,8 @@ macro_rules! route {
     };
     (@handler [$($params:ident)?] serve: Rust($action:path) $(,)?) => { $crate::action!($action $(, $params)?) };
     (@handler [$($params:ident)?] action: $action:path $(,)?) => { $crate::action!($action $(, $params)?) };
+    // The declared params document the route; its action reads them from the raw context.
+    (@handler [$params:ident] serve: Raw($action:path) $(,)?) => { $crate::action!($action) };
     (@or [$default:expr]) => { $default };
     (@or [$default:expr] $value:expr) => { $value };
 }
@@ -1153,6 +1155,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// databases alone, so every other project's reads run no hook for it.
     fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
         HashMap::new()
+    }
+
+    /// Drops the public copies of a video's segments an edition keeps at a CDN, by the
+    /// `Surrogate-Key` they are served with (`Modules/Videos/SegmentCache.php`). CE keeps none.
+    fn purge_video_segments<'a>(&'a self, _project_id: &'a str, _video_id: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
     }
 
     /// The `Cache-Control` header for a Storage preview (`cacheControlForStorage`).

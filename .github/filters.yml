@@ -243,6 +243,7 @@ Teams:
   - 'tests/e2e/Services/Teams/**'
 
 Videos:
+  - 'crates/appwrite/videos/**'
   - 'src/Appwrite/Platform/Modules/Videos/**'
   - 'src/Appwrite/Video/**'
   - 'packages/video/src/**'
