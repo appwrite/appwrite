@@ -2,6 +2,7 @@
 
 pub mod cookies;
 pub mod device;
+pub mod identity;
 pub mod jwt;
 pub mod otp_token;
 pub mod proofs;

@@ -150,9 +150,31 @@ fn checked_key(context: &Context, name: &str, validator: &Key) -> Result<String>
         .ok_or_else(|| Error::invalid_param(name, &validator.description()))
 }
 
-pub(super) async fn get_database(db: &Database, api: Api, id: &str) -> Result<Response> {
-    let doc = database(db, api, id, false).await?;
-    rules::json(&model::database(&doc)?)
+pub(super) async fn get_database(context: &mut ActionContext<'_>, api: Api, id: &str) -> Result<Response> {
+    let db = context.db()?;
+    let doc = database(&db, api, id, false).await?;
+    let models = databases(context, &db, api, std::slice::from_ref(&doc)).await?;
+    rules::json(&models[0])
+}
+
+/// Each of `documents` as the edition's model renders it. Cloud's holds more than CE's, so without
+/// Cloud's own rendering they are left to PHP.
+async fn databases(
+    context: &mut ActionContext<'_>,
+    db: &Database,
+    api: Api,
+    documents: &[Document],
+) -> Result<Vec<Content>> {
+    if let Some(models) = context.database_models(db, api.database_type(), documents).await? {
+        if models.len() != documents.len() {
+            return Err(Error::internal("The edition rendered another number of databases"));
+        }
+        return Ok(models);
+    }
+    if context.config().edition == "cloud" {
+        return Err(context.refuse(Unported::DatabaseReplicas));
+    }
+    documents.iter().map(model::database).collect()
 }
 
 pub(super) async fn get_index(db: &Database, api: Api, id: &str, group: &str, key: &str) -> Result<Response> {
@@ -415,9 +437,12 @@ impl CatalogPage {
             context.search(&db, &catalog, queries, total).await.map_err(failed)?
         };
         let mut items = Vec::with_capacity(docs.len());
+        if resource == Resource::Database {
+            items.extend(databases(context, &db, api, &docs).await?.into_iter().map(Plain::Array));
+        }
         for doc in docs {
             let item = match resource {
-                Resource::Database => model::database(&doc)?,
+                Resource::Database => break,
                 Resource::Collection => model::collection(context, &db, api, &doc)?,
                 Resource::Attribute => model::attribute(context, api, doc)?,
                 Resource::Index => model::index(api, &doc)?,

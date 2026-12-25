@@ -279,6 +279,16 @@ impl<'a> ActionContext<'a> {
         self.0.state.hooks.account_model(self.0, user)
     }
 
+    /// [`super::Hooks::database_models`].
+    pub fn database_models<'b>(
+        &'b self,
+        db: &'b Database,
+        product: &'b str,
+        documents: &'b [Document],
+    ) -> BoxFuture<'b, Result<Option<Vec<crate::response::rules::Content>>>> {
+        self.0.state.hooks.database_models(self.0, db, product, documents)
+    }
+
     pub fn session_id(&self) -> Option<&str> {
         self.0.session.as_ref().map(|session| session.id.as_str())
     }
