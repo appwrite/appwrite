@@ -239,8 +239,18 @@ jobs:
       - name: Validate composer.json
         run: composer validate
 
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-
+
       - name: Install dependencies
         id: install
+        env:
+          COMPOSER_CACHE_FILES_DIR: ~/.cache/composer/files
         run: composer install --prefer-dist --no-progress --ignore-platform-reqs
 
       - parallel:
