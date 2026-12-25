@@ -456,10 +456,12 @@ name = "appwrite-health"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
  "utopia-http",
+ "utopia-validators",
 ]
 
 [[package]]

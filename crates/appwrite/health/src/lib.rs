@@ -20,6 +20,12 @@ mod http {
     pub mod pubsub {
         pub mod get;
     }
+    pub mod queue;
+    pub mod storage {
+        pub mod local {
+            pub mod get;
+        }
+    }
     pub mod time {
         pub mod get;
     }
@@ -65,6 +71,9 @@ impl Module for Health {
             http::db::get::ROUTE,
             http::geo::get::ROUTE,
             http::pubsub::get::ROUTE,
+            http::queue::failed::get::ROUTE,
+            http::queue::videos::get::ROUTE,
+            http::storage::local::get::ROUTE,
             http::time::get::ROUTE,
             http::usage::get::ROUTE,
             http::version::get::ROUTE,

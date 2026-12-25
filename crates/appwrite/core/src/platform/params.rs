@@ -152,6 +152,12 @@ impl<'a> ActionContext<'a> {
         super::state::check_pubsub_health(self.0.state.pubsub.clone()).await
     }
 
+    /// The jobs waiting on `queue`, or with `failed` those it could not get through. `None` when
+    /// the broker cannot count.
+    pub async fn queue_size(&self, queue: &str, failed: bool) -> std::result::Result<Option<u64>, String> {
+        self.0.state.publisher.size(queue, failed).await
+    }
+
     /// Database health exposes pool aliases and elapsed milliseconds in configuration order.
     pub async fn database_health(&self) -> Result<Vec<(String, u64)>> {
         let pools = crate::config::database_health_pools(&self.0.state.config.databases);

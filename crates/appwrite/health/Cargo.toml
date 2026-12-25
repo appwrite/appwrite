@@ -10,12 +10,12 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+rustix.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "net"] }
 utopia-http.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
 
 [lints]
 workspace = true
