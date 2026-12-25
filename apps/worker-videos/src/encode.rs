@@ -347,19 +347,21 @@ impl Job<'_> {
 
     /// Records the failure on the row, unless another run holds it or maintenance parked it already.
     async fn park_rendition(&self, video: &str, run: &mut Run, error: &Error) -> Result<()> {
-        let current = self.rendition(run).await?;
-        run.status = current.text("status");
-        if current.is_empty() || !parks(&run.status, run.claimed) {
-            return Ok(());
-        }
         let reason = error.reason(run.stage);
-        self.set("error.reason", reason.as_str());
         let parked = document::of([
             ("status", status::ERROR.into()),
             ("endedAt", datetime::now().as_str().into()),
             ("error", reason.as_str().into()),
         ])?;
-        run.rendition = self.db.update_document("videosRenditions", current.id(), parked).await?;
+        let claimed = run.claimed;
+        let held = |row: &Document| parks(&row.text("status"), claimed);
+        let (moved, row) = db::swap(self.db, "videosRenditions", run.rendition.id(), held, &parked).await?;
+        if !moved {
+            run.status = row.text("status");
+            return Ok(());
+        }
+        self.set("error.reason", reason.as_str());
+        run.rendition = row;
         run.status = status::ERROR.to_owned();
         self.db.purge_cached_document("videos", video).await?;
         self.announce(video, &run.rendition, &self.readers(video).await?).await;

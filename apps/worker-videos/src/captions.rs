@@ -166,22 +166,30 @@ impl Job<'_> {
 
     /// Records the failure on the row, unless another run holds it or maintenance parked it already.
     async fn park_caption(&self, video: &Document, run: &mut Run, error: &Error) -> Result<()> {
-        let current = self.db.get_document("videosCaptions", run.caption.id(), Vec::new(), false).await?;
-        if current.is_empty() || !parks(&current.text("status"), run.claimed) {
-            return Ok(());
-        }
         let reason = error.reason(run.stage);
+        let claimed = run.claimed;
+        let Some(parked) = self.reject(run.caption.id(), &reason, |status| parks(status, claimed)).await? else {
+            return Ok(());
+        };
         self.set("error.reason", reason.as_str());
-        run.caption = self.reject(run.caption.id(), &reason).await?;
+        run.caption = parked;
         self.db.purge_cached_document("videos", video.id()).await?;
         let change = Change::Caption { video: video.id(), caption: run.caption.id() };
         self.notify(change, &run.caption, &self.readers(video.id()).await?).await;
         Ok(())
     }
 
-    async fn reject(&self, caption: &str, reason: &str) -> Result<Document> {
+    /// Records `reason` on the caption while `open` is true of its status. Returns the row when it did.
+    async fn reject(
+        &self,
+        caption: &str,
+        reason: &str,
+        open: impl Fn(&str) -> bool + Send + Sync,
+    ) -> Result<Option<Document>> {
         let parked = document::of([("status", status::ERROR.into()), ("error", reason.into())])?;
-        Ok(self.db.update_document("videosCaptions", caption, parked).await?)
+        let held = |row: &Document| open(&row.text("status"));
+        let (moved, row) = db::swap(self.db, "videosCaptions", caption, held, &parked).await?;
+        Ok(moved.then_some(row))
     }
 
     /// Stores `vtt` as the caption's only segment and marks the caption ready.
@@ -421,12 +429,10 @@ impl Job<'_> {
     }
 
     async fn park_track(&self, video: &Document, caption: &str, error: &Error) -> Result<()> {
-        let current = self.db.get_document("videosCaptions", caption, Vec::new(), false).await?;
-        let settled = [status::ABORTED, status::ERROR, status::READY].contains(&current.text("status").as_str());
-        if current.is_empty() || settled {
+        let open = |status: &str| ![status::ABORTED, status::ERROR, status::READY].contains(&status);
+        let Some(parked) = self.reject(caption, &error.reason("persist"), open).await? else {
             return Ok(());
-        }
-        let parked = self.reject(caption, &error.reason("persist")).await?;
+        };
         let change = Change::Caption { video: video.id(), caption };
         self.notify(change, &parked, &self.readers(video.id()).await?).await;
         Ok(self.db.purge_cached_document("videos", video.id()).await?)
