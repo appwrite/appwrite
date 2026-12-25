@@ -220,7 +220,7 @@ trait AlertsBase
 
         // Clients on 2.7.x still send and read the `critical` flag `severity` replaced.
         $legacy = \array_merge($this->headers(), ['x-appwrite-response-format' => '2.7.0']);
-        $older = $this->client->call(Client::METHOD_POST, '/monitors/usage', $legacy, [
+        $older = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $legacy, [
             'monitorId' => 'unique()',
             'name' => 'Legacy ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 1000000)->toString()],
@@ -231,14 +231,14 @@ trait AlertsBase
         $this->assertSame('critical', $this->getMonitor($older['body']['$id'])['body']['severity']);
 
         // Any `critical` other than true is dropped, so an older client cannot downgrade the severity.
-        $kept = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $older['body']['$id'], $legacy, ['critical' => false]);
+        $kept = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $older['body']['$id'], $legacy, ['critical' => false]);
         $this->assertSame(200, $kept['headers']['status-code']);
         $this->assertTrue($kept['body']['critical']);
         $this->assertSame('critical', $this->getMonitor($older['body']['$id'])['body']['severity']);
 
         $raised = $this->createMonitor(['severity' => 'info']);
         $this->assertFalse($this->callAlerts(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $legacy)['body']['critical']);
-        $raised = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $raised['body']['$id'], $legacy, ['critical' => true]);
+        $raised = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $raised['body']['$id'], $legacy, ['critical' => true]);
         $this->assertSame(200, $raised['headers']['status-code']);
         $this->assertTrue($raised['body']['critical']);
         $this->assertSame('critical', $this->getMonitor($raised['body']['$id'])['body']['severity']);
@@ -293,7 +293,7 @@ trait AlertsBase
         $this->assertSame(201, $created['headers']['status-code']);
         $monitorId = $created['body']['$id'];
 
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
 
         /**
          * Test for SUCCESS
@@ -307,7 +307,7 @@ trait AlertsBase
         /**
          * Test for FAILURE
          */
-        $again = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
+        $again = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
         $this->assertSame(404, $again['headers']['status-code']);
     }
 
@@ -420,7 +420,7 @@ trait AlertsBase
      */
     protected function createMonitor(array $params = []): array
     {
-        return $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), \array_merge([
+        return $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), \array_merge([
             'monitorId' => 'unique()',
             'name' => 'Monitor ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 1000000)->toString()],
@@ -433,7 +433,7 @@ trait AlertsBase
      */
     protected function updateMonitor(string $monitorId, array $params): array
     {
-        return $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), $params);
+        return $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), $params);
     }
 
     /**
