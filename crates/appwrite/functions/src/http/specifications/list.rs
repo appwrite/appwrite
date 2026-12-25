@@ -1,14 +1,14 @@
-use appwrite_compute::specifications::SpecificationType;
-use appwrite_core::platform::Route;
+use appwrite_compute::specifications::{self, SpecificationType};
 use appwrite_core::platform::params::Bool;
-use appwrite_core::{ok, param, params};
+use appwrite_core::platform::{ActionContext, Reply, Route};
+use appwrite_core::{Result, ok, params};
 use utopia_http::Method;
 
 use crate::{GROUPS, LABELS};
 
-params! { spec Params {
-    param!("type", SpecificationType, "Specification type to list. Can be one of: runtimes, builds. Defaults to runtimes."),
-    param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
+params! { Params {
+    kind: param!("type", SpecificationType, "Specification type to list. Can be one of: runtimes, builds. Defaults to runtimes."),
+    total: param!("total", Bool(true), "When set to false, the total count returned will be 0 and will not be calculated."),
 } }
 
 pub const ROUTE: Route = appwrite_core::route!(
@@ -25,5 +25,13 @@ pub const ROUTE: Route = appwrite_core::route!(
     auth: &["Key", "Admin"],
     params: Params,
     responses: &[ok!("specificationList")],
-    serve: Php,
+    serve: Ready(action),
 );
+
+async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Reply> {
+    let Params { kind, total } = params;
+
+    let list = specifications::list(context, kind, total);
+
+    Ok(context.ok(&list))
+}

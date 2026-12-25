@@ -1,15 +1,20 @@
-use appwrite_core::platform::Route;
-use appwrite_core::platform::params::RequiredText;
-use appwrite_core::{param, params};
+//! `POST /v1/messaging/providers/fcm`: `Modules/Messaging/Http/Providers/Fcm/Create.php`.
+
+use utopia_http::Response;
+
+use appwrite_core::platform::params::{ProjectCustomId, RequiredText};
+use appwrite_core::platform::{ActionContext, Route};
+use appwrite_core::{Result, params};
 
 use crate::PROVIDERS_WRITE;
-use crate::http::fields::Field;
+use crate::http::providers::fields::{Choice, ServiceAccount};
+use crate::http::providers::write::{Kind, NewProvider};
 
-params! { spec Params {
-    param!("providerId", Field::ProjectCustomId, "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
-    param!("name", RequiredText(128), "Provider name."),
-    param!("serviceAccountJSON", Field::Fcm, "FCM service account JSON."),
-    param!("enabled", Field::NullableBool, "Set as enabled."),
+params! { Params {
+    provider_id: param!("providerId", ProjectCustomId, "Provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can't start with a special char. Max length is 36 chars."),
+    name: param!("name", RequiredText(128), "Provider name."),
+    service_account: param!("serviceAccountJSON", ServiceAccount, "FCM service account JSON."),
+    enabled: param!("enabled", Choice, "Set as enabled."),
 } }
 
 pub const ROUTE: Route = route!(
@@ -26,5 +31,14 @@ pub const ROUTE: Route = route!(
     responses: &[(201, "provider")],
     sdk_current: "createFCMProvider",
     sdk_aliases: &[("createFcmProvider", "1.8.0")],
-    serve: Php
+    serve: Ready(action)
 );
+
+pub async fn action(context: &mut ActionContext<'_>, params: Params) -> Result<Response> {
+    let Params { provider_id, name, service_account, enabled } = params;
+
+    NewProvider::new(Kind::FCM, provider_id, name)
+        .credentials([("serviceAccountJSON", service_account)])
+        .create(context, enabled == Some(true))
+        .await
+}
