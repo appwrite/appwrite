@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use time::OffsetDateTime;
-use utopia_schedule::{At, BoxError, Entry, Interval, Row, Shifted, Source};
+use utopia_schedule::{At, BoxError, Entry, Interval, Made, Row, Shifted, Source};
 
 use crate::datetime::parse_datetime;
 use crate::db::{ScheduleRow, ScheduleStore};
@@ -149,6 +149,7 @@ where
     R: IntervalResolver,
 {
     type Data = AlertRowData;
+    type Loaded = ();
     type Payload = AlertPayload;
 
     async fn snapshot(&self) -> Result<Vec<Row<Self::Data>>, BoxError> {
@@ -170,7 +171,12 @@ where
         Ok(Some(rows))
     }
 
-    async fn make(&self, row: &Row<Self::Data>) -> Result<Entry<Self::Payload>, BoxError> {
+    /// Reads nothing: listing already resolved each monitor's interval, which is part of its version.
+    async fn load(&self, _: &[&Row<Self::Data>]) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn make(&self, row: &Row<Self::Data>, _: &()) -> Result<Made<Self::Payload>, BoxError> {
         match &row.data {
             AlertRowData::Monitor { row: schedule, interval } => {
                 let interval = (*interval).max(1);
@@ -187,7 +193,8 @@ where
                         project_id: schedule.project_id.clone(),
                         project_sequence,
                     },
-                ))
+                )
+                .into())
             }
             AlertRowData::Escalation(schedule) => {
                 let due = parse_datetime(&schedule.schedule)
@@ -202,7 +209,8 @@ where
                         project_id: schedule.project_id.clone(),
                         project_sequence,
                     },
-                ))
+                )
+                .into())
             }
         }
     }
@@ -228,7 +236,7 @@ mod tests {
 
     use time::OffsetDateTime;
     use time::macros::datetime;
-    use utopia_schedule::Source;
+    use utopia_schedule::{Entry, Made, Row, Source};
 
     use super::{
         AlertPayload, AlertsSource, FixedIntervalResolver, INTERVAL_PAGE_SIZE, IntervalResolver,
@@ -318,6 +326,13 @@ mod tests {
         }
     }
 
+    fn entry<S: Source<Loaded = ()>>(source: &S, row: &Row<S::Data>) -> Entry<S::Payload> {
+        match source.make(row, &()).unwrap() {
+            Made::Entry(entry) => entry,
+            Made::Gone => panic!("row {} is gone", row.id),
+        }
+    }
+
     #[test]
     fn crc32_matches_standard_php_vectors() {
         assert_eq!(crc32_ieee(b""), 0x0000_0000);
@@ -361,7 +376,7 @@ mod tests {
         assert!(!rows[2].active);
 
         // Monitor trigger offset matches crc32("123456789") % 60 = 0xCBF43926 % 60 = 2s.
-        let mon_entry = source.make(&rows[0]).await.unwrap();
+        let mon_entry = entry(&source, &rows[0]);
         let expected_offset = u64::from(0xCBF4_3926u32) % 60;
         let due = mon_entry
             .trigger
@@ -378,7 +393,7 @@ mod tests {
         );
 
         // Monitor with empty projectId drops projectInternalId too.
-        let org_entry = source.make(&rows[1]).await.unwrap();
+        let org_entry = entry(&source, &rows[1]);
         assert_eq!(org_entry.payload.project_id, "");
         assert_eq!(org_entry.payload.project_sequence, "");
 
@@ -386,7 +401,7 @@ mod tests {
         assert_eq!(rows[3].id, "20");
         assert_eq!(rows[3].version, "2026-12-17T10:05:00.000+00:00");
         assert!(rows[3].active);
-        let esc_entry = source.make(&rows[3]).await.unwrap();
+        let esc_entry = entry(&source, &rows[3]);
         assert!(!esc_entry.trigger.recurring());
         // Catch-up: window after due still fires at window start.
         let catchup = esc_entry

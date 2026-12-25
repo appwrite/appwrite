@@ -157,7 +157,13 @@ where
         let store = Arc::new(store);
         let region = config.region().to_owned();
         let platform = config.platform_payload();
-        let source = ExecutionsSource::new(Arc::clone(&store), Arc::clone(&policy), region);
+        let source = ExecutionsSource::new(
+            Arc::clone(&store),
+            Arc::clone(&policy),
+            region,
+            config.worker.clone(),
+            queue_name.clone(),
+        );
 
         let options = Options { sync: SYNC_INTERVAL, ..Options::default() };
         let scheduler = match Scheduler::new(source, claim_store, SystemClock, options) {

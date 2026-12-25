@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use time::OffsetDateTime;
-use utopia_schedule::{BoxError, Clock, Entry, Interval, Row, Shifted, Source, SystemClock};
+use utopia_schedule::{BoxError, Clock, Entry, Interval, Made, Row, Shifted, Source, SystemClock};
 
 use crate::projects::ProjectLister;
 
@@ -56,6 +56,7 @@ impl<L: ProjectLister, C: Clock> StatsSource<L, C> {
 
 impl<L: ProjectLister + 'static, C: Clock + Send + Sync + 'static> Source for StatsSource<L, C> {
     type Data = ();
+    type Loaded = ();
     type Payload = ScheduleItem;
 
     async fn snapshot(&self) -> Result<Vec<Row<()>>, BoxError> {
@@ -79,15 +80,19 @@ impl<L: ProjectLister + 'static, C: Clock + Send + Sync + 'static> Source for St
         Ok(Some(rows))
     }
 
-    async fn make(&self, row: &Row<()>) -> Result<Entry<ScheduleItem>, BoxError> {
+    async fn load(&self, _: &[&Row<()>]) -> Result<(), BoxError> {
+        Ok(())
+    }
+
+    fn make(&self, row: &Row<()>, _: &()) -> Result<Made<ScheduleItem>, BoxError> {
         let period = Duration::from_secs(self.interval);
         if row.id == CONCURRENCY_ID {
-            return Ok(Entry::new(Interval::new(period)?, ScheduleItem::Concurrency));
+            return Ok(Entry::new(Interval::new(period)?, ScheduleItem::Concurrency).into());
         }
 
         let offset = Duration::from_secs(project_slot(&row.id, self.interval));
         let trigger = Shifted::later(Interval::new(period)?, offset);
-        Ok(Entry::new(trigger, ScheduleItem::Project(row.id.clone())))
+        Ok(Entry::new(trigger, ScheduleItem::Project(row.id.clone())).into())
     }
 }
 
@@ -115,7 +120,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use time::OffsetDateTime;
-    use utopia_schedule::{Source, TestClock};
+    use utopia_schedule::{Entry, Made, Row, Source, TestClock};
 
     use super::{CONCURRENCY_ID, ScheduleItem, StatsSource, crc32_ieee, project_slot};
     use crate::projects::ProjectLister;
@@ -129,6 +134,13 @@ mod tests {
         async fn list_active(&self, region: &str, accessed_since: OffsetDateTime) -> Result<Vec<String>, String> {
             self.calls.lock().unwrap().push((region.to_owned(), accessed_since));
             Ok(self.ids.clone())
+        }
+    }
+
+    fn entry<S: Source<Loaded = ()>>(source: &S, row: &Row<S::Data>) -> Entry<S::Payload> {
+        match source.make(row, &()).unwrap() {
+            Made::Entry(entry) => entry,
+            Made::Gone => panic!("row {} is gone", row.id),
         }
     }
 
@@ -152,9 +164,9 @@ mod tests {
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, [CONCURRENCY_ID, "p1", "p2", "extra-1"]);
 
-        let entry = with_extra.make(&rows[0]).await.unwrap();
-        assert_eq!(entry.payload, ScheduleItem::Concurrency);
-        let extra_entry = with_extra.make(&rows[3]).await.unwrap();
+        let concurrency = entry(&with_extra, &rows[0]);
+        assert_eq!(concurrency.payload, ScheduleItem::Concurrency);
+        let extra_entry = entry(&with_extra, &rows[3]);
         assert_eq!(extra_entry.payload, ScheduleItem::Project("extra-1".to_owned()));
 
         let plain = StatsSource::with_clock(lister.clone(), TestClock::new(now), "default", 3600, Vec::new());
