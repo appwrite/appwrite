@@ -11,6 +11,7 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Query;
 
 /**
@@ -116,12 +117,14 @@ trait Tables
         foreach (\array_reverse($created) as $collection) {
             try {
                 // A create that failed halfway can leave a table without its entry in the metadata
-                if ($dbForProject?->collectionExists($collection)) {
-                    $dbForProject->getAdapter()->deleteCollection($collection);
-                    // A cached definition would make a later create skip the table
-                    if ($collection !== Database::METADATA) {
-                        $dbForProject->purgeCachedCollection($collection);
-                    }
+                try {
+                    $dbForProject?->getAdapter()->deleteCollection($collection);
+                } catch (NotFound) {
+                    // The failed create did not get to this table
+                }
+                // A cached definition would make a later create skip the table
+                if ($collection !== Database::METADATA) {
+                    $dbForProject?->purgeCachedCollection($collection);
                 }
             } catch (\Throwable $error) {
                 Console::error('Failed to remove table ' . $collection . ' of project ' . $project->getSequence() . ' or its cached definition, the rest stays: ' . $error->getMessage());
