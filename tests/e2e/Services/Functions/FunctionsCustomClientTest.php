@@ -458,6 +458,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testListTemplates()
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */
@@ -614,6 +616,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testListTemplatesWithOldParams(): void
     {
+        $this->useRust();
+
         $headers = array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
@@ -644,6 +648,8 @@ final class FunctionsCustomClientTest extends Scope
 
     public function testGetTemplate()
     {
+        $this->useRust();
+
         /**
          * Test for SUCCESS
          */

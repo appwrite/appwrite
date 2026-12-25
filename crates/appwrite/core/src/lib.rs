@@ -37,6 +37,7 @@ pub mod auth;
 pub mod avatars;
 pub mod bus;
 pub mod cleanups;
+pub mod compute;
 pub mod config;
 pub mod console;
 pub mod crypto;

@@ -758,6 +758,13 @@ impl Context {
         self.state.hooks.plan(self)?.get("databasesTransactionSize")?.as_i64()
     }
 
+    /// The most documents a bulk write takes or answers with.
+    pub fn database_batch_limit(&self) -> i64 {
+        let plan = self.state.hooks.plan(self);
+        let limit = plan.as_ref().and_then(|plan| plan.get("databasesBatchSize")).and_then(Value::as_i64);
+        limit.unwrap_or(self.state.config.database_batch)
+    }
+
     /// Plan flags (`$plan`); empty in CE.
     pub fn plan_allows(&self, flag: &str) -> bool {
         if self.project.is_console() {
