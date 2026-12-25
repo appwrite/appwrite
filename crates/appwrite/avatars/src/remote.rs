@@ -120,7 +120,7 @@ impl Remote {
             .header("Content-Type", "application/json")
             .body(serde_json::to_vec(screenshot)?);
         let answer = request.send().await?;
-        if answer.status().as_u16() >= 400 {
+        if !answer.status().is_success() {
             return Err(ScreenshotError::Refused(String::from_utf8_lossy(answer.body()).into_owned()));
         }
         let image = answer.into_body();

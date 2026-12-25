@@ -29,6 +29,11 @@ fn unrestricted(installed: Option<&Client>) {
     let browser = client.with_max_redirects(5);
     // ok: rust.appwrite.client-follows-redirects
     let photos = Client::new().with_destinations(Arc::new(PublicInternet::new())).with_max_redirects(5);
+    // ruleid: rust.appwrite.client-follows-redirects
+    let open = Client::new().with_destinations(Arc::new(Anywhere)).with_max_redirects(5);
+    let wide = installed.cloned().unwrap_or_else(|| Client::new().with_destinations(Arc::new(Anywhere)));
+    // ruleid: rust.appwrite.client-follows-redirects
+    let wider = wide.with_max_redirects(5);
 }
 
 #[cfg(test)]
