@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Utopia\Cache\Cache;
 use Utopia\Console\Command;
 use Utopia\VCS\Adapter;
+use Utopia\VCS\Exception\FileNotFound;
 use Utopia\VCS\Exception\RepositoryNotFound;
 
 abstract class Git extends Adapter
@@ -548,7 +549,12 @@ SCRIPT;
      */
     protected function encodeRepositoryPath(string $path): string
     {
-        return implode('/', array_map(rawurlencode(...), explode('/', $this->normalizeRepositoryPath($path))));
+        $segments = explode('/', $this->normalizeRepositoryPath($path));
+        if (\in_array('..', $segments, true)) {
+            throw new FileNotFound();
+        }
+
+        return implode('/', array_map(rawurlencode(...), $segments));
     }
 
     /**
