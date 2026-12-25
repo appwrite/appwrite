@@ -5747,6 +5747,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "task-schedule-maintenance"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "getrandom 0.3.4",
+ "serde_json",
+ "time",
+ "tokio",
+ "utopia-config",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-schedule",
+ "utopia-span",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
 name = "task-stats-resources"
 version = "0.1.0"
 dependencies = [
@@ -7452,6 +7471,148 @@ dependencies = [
  "group",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "worker-executions"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "async-nats",
+ "serde_json",
+ "tokio",
+ "utopia-clickhouse",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-query",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-validators",
+]
+
+[[package]]
+name = "worker-functions"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "appwrite-runtimes",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hex",
+ "md-5 0.10.6",
+ "mongodb",
+ "mysql_async",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "redis",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-system",
+ "utopia-telemetry",
+ "utopia-validators",
+ "zeroize",
+]
+
+[[package]]
+name = "worker-mails"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "async-nats",
+ "base64 0.22.1",
+ "md-5 0.10.6",
+ "redis",
+ "serde_json",
+ "tokio",
+ "utopia-circuit-breaker",
+ "utopia-client",
+ "utopia-config",
+ "utopia-dsn",
+ "utopia-emails",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-smtp",
+ "utopia-span",
+ "utopia-validators",
+]
+
+[[package]]
+name = "worker-screenshots"
+version = "0.1.0"
+dependencies = [
+ "appwrite-worker",
+ "async-trait",
+ "bytes",
+ "hmac 0.12.1",
+ "opentelemetry",
+ "redis",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-mongo",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-storage",
+ "utopia-validators",
+]
+
+[[package]]
+name = "worker-webhooks"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "appwrite-logging",
+ "appwrite-worker",
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "hmac 0.12.1",
+ "md-5 0.10.6",
+ "mongodb",
+ "mysql_async",
+ "redis",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-validators",
+ "zeroize",
 ]
 
 [[package]]

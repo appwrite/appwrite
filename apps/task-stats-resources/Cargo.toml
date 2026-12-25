@@ -9,10 +9,6 @@ repository = "https://github.com/appwrite/appwrite"
 # An app, not a library: nothing publishes it to crates.io.
 publish = false
 
-# Keep the deployed binary on its own lockfile. The root workspace consumes only
-# its library through the optional appwrite task-stats-resources feature.
-[workspace]
-
 [dependencies]
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 async-nats = { version = "0.53", default-features = false, features = ["aws-lc-rs", "crypto", "jetstream", "kv", "nkeys", "nuid", "object-store", "server_2_10", "server_2_11", "server_2_12", "server_2_14", "service", "websockets"] }
@@ -41,7 +37,3 @@ webpki-roots = "1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "macros", "net", "time"] }
-
-[profile.release]
-lto = "thin"
-strip = "symbols"
