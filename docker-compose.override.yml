@@ -718,6 +718,9 @@ services:
       context: .
       dockerfile: Dockerfile.rust
     image: appwrite-rust-dev
+    networks:
+      # Avatars fetch the fixture sites.
+      - fixtures
     environment:
       - _APP_CUSTOM_DOMAIN_DENY_LIST
       - _APP_DOMAIN_TARGET_CNAME
@@ -746,11 +749,7 @@ services:
         || PathPrefix(`/v1/messaging`)
         || PathPrefix(`/v1/functions`)
         || PathPrefix(`/v1/sites`)
-        || Path(`/v1/avatars/qr`)
-        || Path(`/v1/avatars/initials`)
-        || PathPrefix(`/v1/avatars/flags/`)
-        || PathPrefix(`/v1/avatars/browsers/`)
-        || PathPrefix(`/v1/avatars/credit-cards/`)
+        || PathPrefix(`/v1/avatars`)
         || PathPrefix(`/v1/locale`)
         || PathPrefix(`/v1/project/`)
         || PathPrefix(`/v1/proxy`)
@@ -793,6 +792,8 @@ services:
     ports: !reset []
     labels: !reset []
     volumes: !reset []
+    networks:
+      - fixtures
     environment:
       - _APP_RUST_SHADOW=enabled
       # A dry run covers every module, whatever the live Rust API beside it serves.

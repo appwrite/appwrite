@@ -1,76 +1,9 @@
-//! SSRF hostname and SMTP-host validation over `utopia-dns` and `utopia-client`, matching
-//! `Appwrite\Network\Validator\PublicHostname` and `Appwrite\SMTP\Validator\Host`.
+//! SMTP-host validation over `utopia-dns`, matching `Appwrite\SMTP\Validator\Host`.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 
-use utopia_client::{Destinations, PublicInternet};
-pub use utopia_dns::lookup::{Lookup, Recursive as RecursiveLookup};
-
-/// Validates hostnames and IP literals against a [`PublicInternet`] SSRF destination policy using
-/// a [`utopia_dns::lookup::Lookup`] resolver (by default [`RecursiveLookup`], which queries
-/// explicit upstream DNS servers over TCP and bypasses `/etc/hosts` and cluster search domains).
-#[derive(Debug, Clone)]
-pub struct PublicHostname<L = RecursiveLookup> {
-    destinations: PublicInternet,
-    lookup: L,
-}
-
-impl<L: Lookup> PublicHostname<L> {
-    /// Creates a validator enforcing `destinations` over addresses returned by `lookup`.
-    pub fn new(destinations: PublicInternet, lookup: L) -> Self {
-        Self { destinations, lookup }
-    }
-
-    /// Returns every address `host` resolves to (may be empty if not resolvable yet), failing if
-    /// `host` is empty or resolves to any disallowed address.
-    pub async fn addresses(&self, host: &str) -> std::result::Result<Vec<IpAddr>, String> {
-        let normalized = host.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B' | '[' | ']'));
-        let normalized = normalized.to_ascii_lowercase();
-        if normalized.is_empty() {
-            return Err("Hostname is empty.".to_owned());
-        }
-
-        let (is_literal, addresses) = match normalized.parse::<IpAddr>() {
-            Ok(ip) => (true, vec![ip]),
-            Err(_) => {
-                let resolved = self
-                    .lookup
-                    .addresses(&normalized)
-                    .await
-                    .into_iter()
-                    .filter_map(|raw| raw.parse::<IpAddr>().ok())
-                    .collect();
-                (false, resolved)
-            }
-        };
-
-        for &addr in &addresses {
-            if !self.destinations.allows(addr) {
-                return Err(if is_literal {
-                    format!("Address {normalized} is in a private or reserved range.")
-                } else {
-                    format!("Hostname {normalized} resolves to private or reserved address {addr}.")
-                });
-            }
-        }
-
-        Ok(addresses)
-    }
-
-    /// Returns the first allowed address for `host`, failing if it does not resolve or resolves
-    /// to any disallowed address.
-    pub async fn address(&self, host: &str) -> std::result::Result<IpAddr, String> {
-        let addresses = self.addresses(host).await?;
-        let Some(&first) = addresses.first() else {
-            let normalized = host
-                .trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B' | '[' | ']'))
-                .to_ascii_lowercase();
-            return Err(format!("Hostname {normalized} does not resolve."));
-        };
-        Ok(first)
-    }
-}
+pub use utopia_dns::lookup::{Lookup, PublicHostname, Recursive as RecursiveLookup};
 
 /// Checks every server in a semicolon-separated SMTP host specification (`Appwrite\SMTP\Validator\Host`).
 pub struct HostValidator<'a, L = RecursiveLookup> {
@@ -142,6 +75,7 @@ mod tests {
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use utopia_client::PublicInternet;
     use utopia_dns::message::{Message, RCODE_NOERROR, Record};
 
     use super::*;

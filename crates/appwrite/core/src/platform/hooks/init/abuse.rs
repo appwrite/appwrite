@@ -29,7 +29,9 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 ///
 /// A failure limit's hit is reserved here, and given back by the shutdown
 /// hook when the request succeeds; a refused request gives back the hits
-/// it reserved, since being refused is not a failed attempt.
+/// it reserved, since being refused is not a failed attempt. A success limit
+/// is only read here, and the shutdown hook counts it when the request
+/// succeeds.
 pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     let limits: &'static [Limit] = context.route.labels().abuse;
     let trusted = context.is_key() || context.is_privileged();
@@ -41,8 +43,10 @@ pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     for limit in limits {
         let check = context.state.config.abuse && limit.counts(trusted) && !context.state.is_shadow();
         let key = limit.key(&context.abuse_params);
+        // A success limit is only read here, and takes its hit once the request succeeded.
+        let count = check && !limit.successes;
         let verdict =
-            verdict(context.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, check, now).await;
+            verdict(context.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, count, now).await;
         // A limiter outage fails open.
         let verdict = match verdict {
             Ok(verdict) => verdict,
@@ -105,6 +109,26 @@ pub(in crate::platform) async fn release_limit(
     };
     if let Err(e) = result {
         tracing::warn!(error = %e, "abuse release failed");
+    }
+}
+
+/// Counts one hit of `limit` (limited to `max`, its multiplied limit) in the
+/// window `now` falls in; an outage is only logged. Nothing to count without
+/// a connection.
+pub(in crate::platform) async fn hit_limit(
+    abuse: Option<&ConnectionManager>,
+    limit: &Limit,
+    max: i64,
+    values: &[(String, String)],
+    now: i64,
+) {
+    let Some(abuse) = abuse else { return };
+    let result = match TimeLimit::new(limit.key(values), max, limit.seconds, Redis::new(abuse.clone())) {
+        Ok(time_limit) => time_limit.check_at(now).await.map(|_| ()),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "abuse hit failed");
     }
 }
 

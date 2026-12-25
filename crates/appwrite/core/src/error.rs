@@ -227,6 +227,11 @@ error_types! {
     StorageFileAlreadyExists => ("storage_file_already_exists", 409, "A storage file with the requested ID already exists."),
     StorageFileNotFound => ("storage_file_not_found", 404, "The requested file could not be found."),
     StorageDeviceNotFound => ("storage_device_not_found", 400, "The requested storage device could not be found."),
+    AvatarNotFound => ("avatar_not_found", 404, "The request avatar could not be found."),
+    AvatarImageNotFound => ("avatar_image_not_found", 404, "The requested image was not found at the URL."),
+    AvatarRemoteUrlFailed => ("avatar_remote_url_failed", 404, "Failed to fetch favicon from the requested URL."),
+    AvatarIconNotFound => ("avatar_icon_not_found", 404, "The requested favicon could not be found."),
+    AvatarSvgSanitizationFailed => ("avatar_svg_sanitization_failed", 400, "SVG sanitization failed."),
     StorageFileEmpty => ("storage_file_empty", 400, "Empty file passed to the endpoint."),
     StorageFileTypeUnsupported => ("storage_file_type_unsupported", 400, "The given file extension is not supported."),
     StorageImageResolutionExceeded => ("storage_image_resolution_exceeded", 400, "The image resolution exceeds the maximum allowed for processing."),
@@ -489,6 +494,19 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// A device's exceptions keep their code only when it is a missing file's.
+impl From<utopia_storage::Error> for Error {
+    #[track_caller]
+    fn from(error: utopia_storage::Error) -> Self {
+        match error {
+            utopia_storage::Error::NotFound { message, code: 404 } => {
+                Error::with_code(ErrorType::GeneralUnknown, message, 404)
+            }
+            other => Error::internal(other.to_string()),
+        }
+    }
+}
 
 /// Database exceptions as the API reports them: the error hook's mapping
 /// (`general.php`: authorization, timeout, cache, structure) and the ones actions
