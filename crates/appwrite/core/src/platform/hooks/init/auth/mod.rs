@@ -16,7 +16,7 @@ use self::access::track_access;
 use self::admin::admin_team;
 use self::keys::{KeyOwner, track_key_usage};
 use crate::Result;
-use crate::auth::{KeyType, roles};
+use crate::auth::{KeyType, identity, roles};
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::{Context, Mode};
@@ -126,14 +126,8 @@ pub(in crate::platform) async fn auth(
             extra_roles.push(format!("team:{}/owner", key.team_id));
         }
     } else if let Some(team_id) = admin_team(context, platform_db).await? {
-        let team_id = Some(team_id);
-        let source = context.roles_user().cloned().unwrap_or_default();
-        let admin_roles = source
-            .memberships
-            .iter()
-            .find(|m| m.confirm == Some(true) && Some(&m.team_id) == team_id.as_ref())
-            .map(|m| m.roles.clone())
-            .unwrap_or_default();
+        let admin_roles =
+            context.roles_user().map(|user| identity::membership_roles(user, &team_id)).unwrap_or_default();
         if admin_roles.is_empty() {
             return Err(Error::new(ErrorType::UserUnauthorized));
         }
@@ -145,7 +139,7 @@ pub(in crate::platform) async fn auth(
             context.project.id.clone()
         };
         scopes = vec!["teams.read".to_owned(), "projects.read".to_owned()];
-        for (name, granted) in admin::granted(&admin_roles, &project_id, role_scopes) {
+        for (name, granted) in identity::granted(&admin_roles, &project_id, role_scopes) {
             scopes.extend(granted);
             extra_roles.push(name.clone());
             role = name;
@@ -219,11 +213,13 @@ pub(in crate::platform) async fn auth(
     }
 
     // Admin requests must be able to read the project.
-    if context.user.is_some() && !context.project.is_console() && context.mode == Mode::Admin && context.key.is_none() {
-        let read_roles = context.project.read_roles();
-        if !read_roles.iter().any(|r| context.roles.contains(r)) {
-            return Err(Error::new(ErrorType::ProjectNotFound));
-        }
+    if context.user.is_some()
+        && !context.project.is_console()
+        && context.mode == Mode::Admin
+        && context.key.is_none()
+        && !identity::reads(&context.project, &context.roles)
+    {
+        return Err(Error::new(ErrorType::ProjectNotFound));
     }
 
     let Some(check) = context.route.labels().before_abuse else {
