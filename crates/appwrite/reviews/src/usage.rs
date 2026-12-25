@@ -104,6 +104,8 @@ pub(crate) async fn publish(context: &Context, project: &Project, resource: &Doc
             ..Metric::default()
         })
         .collect();
-    let message = usage_message(project.trimmed_payload(), &metrics);
+    let mut message = usage_message(project.trimmed_payload(), &metrics);
+    // The metrics are the named project's, so the request's query string is not theirs.
+    context.state.hooks.usage(project, "", &mut message);
     context.enqueue(&context.state.config.queue_usage, &message).await;
 }
