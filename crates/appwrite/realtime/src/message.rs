@@ -8,9 +8,6 @@ const FORMAT_INVALID: u16 = 1003;
 const PING: &str = "ping";
 const PONG: &str = r#"{"type":"pong"}"#;
 
-/// The greeting of a guest that subscribed to nothing in its URL.
-pub(crate) const CONNECTED: &str = r#"{"type":"connected","data":{"channels":[],"subscriptions":[],"user":null}}"#;
-
 /// An `error` frame. The texts sent here are fixed and plain ASCII without a slash, which
 /// `json_encode()` writes the same way; a text from elsewhere needs PHP's escaping.
 pub(crate) fn error(code: u16, message: &str) -> String {

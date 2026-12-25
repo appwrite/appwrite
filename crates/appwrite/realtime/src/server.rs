@@ -20,6 +20,8 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use utopia_async::signal::{Kind, Signal};
 
+use appwrite_core::platform::State;
+
 use crate::connection;
 use crate::drain::{Registry, drain};
 
@@ -41,9 +43,9 @@ pub(crate) struct Options {
     pub(crate) drain: Duration,
 }
 
-#[derive(Default)]
-struct Server {
-    registry: Registry,
+pub(crate) struct Server {
+    pub(crate) state: Arc<State>,
+    pub(crate) registry: Registry,
     stopping: AtomicBool,
 }
 
@@ -67,9 +69,9 @@ pub(crate) fn signals() -> mpsc::Receiver<()> {
 
 /// Serves until the first of `stops`, then takes no new connection and closes the open ones
 /// spread over the drain time. A second stop closes them at once.
-pub(crate) async fn serve(options: Options, mut stops: mpsc::Receiver<()>) -> std::io::Result<()> {
+pub(crate) async fn serve(options: Options, state: Arc<State>, mut stops: mpsc::Receiver<()>) -> std::io::Result<()> {
     let listener = TcpListener::bind(options.address).await?;
-    let server = Arc::new(Server::default());
+    let server = Arc::new(Server { state, registry: Registry::default(), stopping: AtomicBool::new(false) });
     let mut warned = None;
     loop {
         let (stream, remote) = tokio::select! {
@@ -131,10 +133,13 @@ fn answer(server: &Arc<Server>, request: Request<Incoming>, remote: SocketAddr) 
         return plain(StatusCode::SERVICE_UNAVAILABLE);
     }
     let server = server.clone();
+    let (parts, body) = request.into_parts();
+    let client = utopia_http::Request::from_http(&parts, Bytes::new(), Some(remote));
+    let request = Request::from_parts(parts, body);
     tokio::spawn(async move {
         // The upgraded stream starts with whatever hyper had read past the request.
         match hyper::upgrade::on(request).await {
-            Ok(upgraded) => connection::serve(TokioIo::new(upgraded), &server.registry).await,
+            Ok(upgraded) => connection::serve(TokioIo::new(upgraded), &server, &client).await,
             Err(error) => tracing::debug!(%error, "upgrade failed"),
         }
     });

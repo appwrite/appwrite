@@ -6,8 +6,12 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
-use crate::drain::Registry;
+use utopia_http::Request;
+use utopia_span::Span;
+
 use crate::message;
+use crate::open::open;
+use crate::server::Server;
 
 /// The largest message a client may send (PHP: `setPackageMaxLength(64000)`).
 const LARGEST_MESSAGE: usize = 64_000;
@@ -18,13 +22,31 @@ const WRITE: Duration = Duration::from_secs(1);
 /// How long a client's remaining bytes are discarded after a close frame, before its socket is closed.
 const LINGER: Duration = Duration::from_secs(1);
 
-/// Serves the connection on `stream`, whose upgrade is done, until either side ends it.
-pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, registry: &Registry) {
+/// Serves the connection on `stream`, whose upgrade answered `request`, until either side ends it.
+pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, server: &Server, request: &Request) {
     let limits = Limits::default().max_payload_len(Some(LARGEST_MESSAGE));
     let mut socket = ServerBuilder::new().limits(limits).serve(stream);
-    // No project is known before sign-in exists here: every connection counts as one group.
-    let (id, close) = registry.join("");
-    if send(&mut socket, Message::text(message::CONNECTED)).await {
+    let span = Span::new("realtime.open");
+    let opened = match open(&server.state, request).await {
+        Ok(opened) => opened,
+        Err(refusal) => {
+            span.set("realtime.success", false).set("realtime.response_code", i64::from(refusal.code)).finish();
+            let frame = message::error(refusal.code, &refusal.message);
+            if send(&mut socket, Message::text(frame)).await
+                && send(&mut socket, Message::close(Some(refusal.close()), "")).await
+            {
+                linger(&mut socket).await;
+            }
+            return;
+        }
+    };
+    span.set("realtime.success", true)
+        .set("project.id", opened.project.as_str())
+        .set("realtime.subscription_count", opened.subscriptions.len() as i64)
+        .finish();
+    let registry = &server.registry;
+    let (id, close) = registry.join(&opened.project);
+    if send(&mut socket, Message::text(opened.greeting)).await {
         loop {
             tokio::select! {
                 biased;

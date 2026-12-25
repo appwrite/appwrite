@@ -9,9 +9,11 @@
 //! `ping`, the limits on a frame and on silence, and the stop. Sign-in, subscriptions and events
 //! are not in it yet.
 
+mod channels;
 mod connection;
 mod drain;
 mod message;
+mod open;
 mod server;
 
 use std::io::{Read, Write};
@@ -87,10 +89,11 @@ pub fn run() -> ExitCode {
                 std::process::exit(1);
             }
         };
+        let state = Arc::new(state);
         let options = server::Options { address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, port())), drain };
         Span::new("process.start").set("process.name", "realtime").finish();
         tracing::info!(port = options.address.port(), drain = drain.as_secs(), "appwrite realtime starting");
-        let served = server::serve(options, server::signals()).await;
+        let served = server::serve(options, state.clone(), server::signals()).await;
         Span::new("process.stop").set("process.name", "realtime").finish();
         process::finish(&state, served).await;
     });
