@@ -45,18 +45,18 @@ export const DOCS_PARTNERS_GLOBAL_NAV: DocsNavTree = [
       },
       {
         label: 'Project',
-        href: '/docs/partners/project',
+        href: '/docs/advanced/project',
         icon: 'boxes',
         isParent: true,
       },
       {
         label: 'Proxy',
-        href: '/docs/partners/proxy',
+        href: '/docs/products/network/proxy',
         icon: 'arrow-start-right',
       },
       {
         label: 'Apps',
-        href: '/docs/partners/apps',
+        href: '/docs/products/auth/apps',
         icon: 'layout-grid',
       },
     ],

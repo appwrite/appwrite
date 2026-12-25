@@ -1,16 +1,16 @@
 ---
 layout: article
 title: Proxy API
-description: Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.
+description: Point custom domains at your Appwrite project's API, functions, and sites with the Proxy API, then verify them over DNS.
 ---
 
 The Proxy API attaches a custom domain to a resource inside one Appwrite project. A rule maps one hostname to one target, and the target is the project API, a function, a site, or a redirect to another URL.
 
-Partner platforms use the Proxy API to give each customer a branded hostname. When a customer sets `api.customer.com` in your product, your backend creates a rule on that customer's project and reports the verification state back to your UI.
+Use the Proxy API to manage custom domains from your own code instead of the Console. For example, a product built on Appwrite can let each of its users bring their own domain: when a user sets `api.example.com` in your product, your backend creates a rule and reports the verification state back to your UI.
 
 # Authentication {% #authentication %}
 
-Proxy rules belong to a project, not to an organization. Authenticate with the customer's project ID and a project API key. A Partners key cannot read or write proxy rules.
+Proxy rules belong to a project, not to an organization. Authenticate with the project ID and an [API key](/docs/advanced/security/api-keys) from that project.
 
 | Scope | Operations |
 | ----- | ---------- |
@@ -57,18 +57,18 @@ Appwrite derives the rule ID from the domain. A second rule for the same hostnam
 
 # API rules {% #api-rules %}
 
-An API rule points a hostname at the project's Appwrite API, so customer apps call `api.customer.com` instead of the regional Appwrite endpoint.
+An API rule points a hostname at the project's Appwrite API, so your apps call `api.example.com` instead of the regional Appwrite endpoint.
 
 {% multicode %}
 ```server-nodejs
 const rule = await proxy.createAPIRule({
-    domain: 'api.customer.com',
+    domain: 'api.example.com',
 });
 
 console.log(rule.$id, rule.status); // unverified
 ```
 ```server-rust
-let rule = proxy.create_api_rule("api.customer.com").await?;
+let rule = proxy.create_api_rule("api.example.com").await?;
 
 println!("{} {:?}", rule.id, rule.status); // Unverified
 ```
@@ -81,24 +81,24 @@ Function and site rules both take an optional `branch`. With a branch set, Appwr
 {% multicode %}
 ```server-nodejs
 const functionRule = await proxy.createFunctionRule({
-    domain: 'hooks.customer.com',
+    domain: 'hooks.example.com',
     functionId: '<FUNCTION_ID>',
     branch: 'main',
 });
 
 const siteRule = await proxy.createSiteRule({
-    domain: 'www.customer.com',
+    domain: 'www.example.com',
     siteId: '<SITE_ID>',
     branch: 'main',
 });
 ```
 ```server-rust
 let function_rule = proxy
-    .create_function_rule("hooks.customer.com", "<FUNCTION_ID>", Some("main"))
+    .create_function_rule("hooks.example.com", "<FUNCTION_ID>", Some("main"))
     .await?;
 
 let site_rule = proxy
-    .create_site_rule("www.customer.com", "<SITE_ID>", Some("main"))
+    .create_site_rule("www.example.com", "<SITE_ID>", Some("main"))
     .await?;
 ```
 {% /multicode %}
@@ -112,8 +112,8 @@ A redirect rule sends traffic to another URL. `resourceType` accepts `function` 
 {% multicode %}
 ```server-nodejs
 const redirect = await proxy.createRedirectRule({
-    domain: 'customer.com',
-    url: 'https://www.customer.com',
+    domain: 'example.com',
+    url: 'https://www.example.com',
     statusCode: '301',
     resourceId: '<SITE_ID>',
     resourceType: 'site',
@@ -124,8 +124,8 @@ use appwrite::enums::{ProxyResourceType, StatusCode};
 
 let redirect = proxy
     .create_redirect_rule(
-        "customer.com",
-        "https://www.customer.com",
+        "example.com",
+        "https://www.example.com",
         StatusCode::MovedPermanently,
         "<SITE_ID>",
         ProxyResourceType::Site,
@@ -158,7 +158,7 @@ const siteRule = await proxy.updateSiteRule({
 
 const redirect = await proxy.updateRedirectRule({
     ruleId: '<RULE_ID>',
-    url: 'https://www.customer.com/pricing',
+    url: 'https://www.example.com/pricing',
     statusCode: '308',
     resourceId: '<SITE_ID>',
     resourceType: 'site',
@@ -174,7 +174,7 @@ let site_rule = proxy
 let redirect = proxy
     .update_redirect_rule(
         "<RULE_ID>",
-        "https://www.customer.com/pricing",
+        "https://www.example.com/pricing",
         StatusCode::PermanentRedirect,
         "<SITE_ID>",
         ProxyResourceType::Site,
@@ -185,13 +185,13 @@ let redirect = proxy
 
 # Verification {% #verification %}
 
-A new rule starts at `unverified`. Appwrite checks DNS only when the verify operation runs, so the customer has to publish the record first. The sequence is:
+A new rule starts at `unverified`. Appwrite checks DNS only when the verify operation runs, so the DNS record has to be published first. The sequence is:
 
 1. The rule is created, and your backend stores its `$id`.
-2. The customer adds a CNAME record for the hostname. The record value depends on the rule type and the deployment, and the domain's verification panel in the Console shows it.
+2. The domain's owner adds a CNAME record for the hostname. The record value depends on the rule type and the deployment, and the domain's verification panel in the Console shows it.
 3. The verify operation runs. Appwrite resolves the hostname and issues a certificate.
 
-Some DNS providers reject a CNAME record on an apex domain. If the customer's provider rejects one, the customer can delegate the zone to the Appwrite nameservers instead.
+Some DNS providers reject a CNAME record on an apex domain. If the domain's provider rejects one, delegate the zone to the Appwrite nameservers instead.
 
 {% multicode %}
 ```server-nodejs
@@ -210,7 +210,7 @@ println!("{:?}", verified.status);
 
 If the CNAME record is missing, the call fails and the message names the hostname and the resolver that ran the lookup. The rule also keeps the last failure in its `logs` field, so your UI can show the reason without repeating the call.
 
-You can retry verification after the customer fixes DNS, because the check is idempotent.
+You can retry verification after the DNS record is fixed, because the check is idempotent.
 
 # Reading rules {% #reading-rules %}
 
@@ -237,7 +237,7 @@ let one = proxy.get_rule("<RULE_ID>").await?;
 
 # Rule deletion {% #rule-deletion %}
 
-Deleting a rule stops Appwrite from serving the hostname. The customer's DNS record survives the delete and has to be removed separately.
+Deleting a rule stops Appwrite from serving the hostname. The DNS record survives the delete and has to be removed separately.
 
 {% multicode %}
 ```server-nodejs
@@ -261,7 +261,7 @@ Appwrite caches responses served through a verified domain, and an invalidation 
 {% multicode %}
 ```server-nodejs
 await proxy.createInvalidation({
-    domain: 'www.customer.com',
+    domain: 'www.example.com',
     type: 'all',
 });
 ```
@@ -269,7 +269,7 @@ await proxy.createInvalidation({
 use appwrite::enums::InvalidationType;
 
 proxy
-    .create_invalidation("www.customer.com", InvalidationType::All, None)
+    .create_invalidation("www.example.com", InvalidationType::All, None)
     .await?;
 ```
 {% /multicode %}
@@ -293,6 +293,6 @@ proxy
 
 # Related {% #related %}
 
-{% arrow_link href="/docs/partners/project/api-keys" %}
+{% arrow_link href="/docs/advanced/security/api-keys" %}
 Project API keys
 {% /arrow_link %}

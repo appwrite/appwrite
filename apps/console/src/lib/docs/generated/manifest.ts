@@ -220,6 +220,90 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 4
   },
   {
+    "slug": "advanced/project",
+    "title": "Project",
+    "description": "Configure your Appwrite project, including auth methods, platforms, protocols, services, and policies.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/project/auth-methods",
+    "title": "Auth methods",
+    "description": "Enable or disable authentication methods on your Appwrite project programmatically using server SDKs.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/project/email-templates",
+    "title": "Email templates",
+    "description": "Customize the account management emails Appwrite sends to your users, including verification, password recovery, and magic URL emails, per locale.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/project/environment-variables",
+    "title": "Environment variables",
+    "description": "Use project, function, and site environment variables to pass constants and secrets to your Appwrite Functions and Appwrite Sites at build and runtime.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "advanced/project/labels",
+    "title": "Labels",
+    "description": "Assign customizable labels to your Appwrite project to categorize and filter projects within an organization.",
+    "layout": "article",
+    "readingTimeMinutes": 1
+  },
+  {
+    "slug": "advanced/project/mock-phones",
+    "title": "Mock phones",
+    "description": "Register fictional phone numbers and OTPs to test phone authentication flows without sending real SMS messages.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/project/oauth",
+    "title": "OAuth providers",
+    "description": "Configure OAuth2 sign-in providers for your project from the Console or programmatically with a Server SDK.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "advanced/project/platforms",
+    "title": "Platforms",
+    "description": "Register Web, Apple, Android, Windows, and Linux apps to your Appwrite project programmatically using server SDKs.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/project/policies",
+    "title": "Policies",
+    "description": "Configure password rules, session limits, user limits, and membership privacy on your Appwrite project programmatically using server SDKs.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "advanced/project/protocols",
+    "title": "Protocols",
+    "description": "Enable or disable the REST, GraphQL, and WebSocket protocols on your Appwrite project programmatically using server SDKs.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/project/services",
+    "title": "Services",
+    "description": "Enable or disable individual Appwrite services on your project programmatically using server SDKs.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/project/smtp",
+    "title": "SMTP",
+    "description": "Configure a custom SMTP server to send Appwrite's account management emails from your own domain, improve deliverability, and unlock custom email templates.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
     "slug": "advanced/security",
     "title": "Security",
     "description": "Learn how Appwrite keeps your project, users, and data secure through security measures and compliance.",
@@ -232,6 +316,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Learn how Appwrite protects your apps from abuse through rate limiting and cross-site scripting protection.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "advanced/security/api-keys",
+    "title": "API keys",
+    "description": "Secure your application with Appwrite API Keys. Discover how to create and manage API keys to control access and enhance your application's security.",
+    "layout": "article",
+    "readingTimeMinutes": 7
   },
   {
     "slug": "advanced/security/audit-logs",
@@ -675,62 +766,6 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
-    "slug": "partners/apps",
-    "title": "Sign in with Appwrite",
-    "description": "Build apps that access your users' Appwrite projects and organizations with consent-based, scoped OAuth2 tokens instead of pasted API keys.",
-    "layout": "article",
-    "readingTimeMinutes": 3
-  },
-  {
-    "slug": "partners/apps/consent",
-    "title": "Consent",
-    "description": "What users see on the Sign in with Appwrite consent screen, what they can change, and what your app receives.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
-    "slug": "partners/apps/device-flow",
-    "title": "Device flow",
-    "description": "Sign in with Appwrite from TVs, CLIs, and other input-constrained devices with the OAuth2 device authorization grant.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
-    "slug": "partners/apps/installations",
-    "title": "Installations",
-    "description": "Install your app on an organization and act with installation tokens that need no signed-in user.",
-    "layout": "article",
-    "readingTimeMinutes": 6
-  },
-  {
-    "slug": "partners/apps/quick-start",
-    "title": "Start with Sign in with Appwrite",
-    "description": "Register an app and run the full Sign in with Appwrite flow, from consent screen to your first authorized API call.",
-    "layout": "article",
-    "readingTimeMinutes": 5
-  },
-  {
-    "slug": "partners/apps/registration",
-    "title": "Registration",
-    "description": "Register your app for Sign in with Appwrite through the Console.",
-    "layout": "article",
-    "readingTimeMinutes": 3
-  },
-  {
-    "slug": "partners/apps/scopes",
-    "title": "Scopes",
-    "description": "The Sign in with Appwrite scope catalog, and how grants target the projects and organizations a user chooses.",
-    "layout": "article",
-    "readingTimeMinutes": 4
-  },
-  {
-    "slug": "partners/apps/tokens",
-    "title": "Tokens",
-    "description": "Use, refresh, and revoke the tokens Appwrite issues to your app through Sign in with Appwrite.",
-    "layout": "article",
-    "readingTimeMinutes": 5
-  },
-  {
     "slug": "partners/architecture",
     "title": "Architecture",
     "description": "Understand how partner platforms connect to Appwrite with OAuth connect, Partners keys, and project API keys.",
@@ -815,27 +850,6 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 1
   },
   {
-    "slug": "partners/project",
-    "title": "Project",
-    "description": "Configure your Appwrite project, including auth methods, platforms, protocols, services, and policies.",
-    "layout": "article",
-    "readingTimeMinutes": 3
-  },
-  {
-    "slug": "partners/project/api-keys",
-    "title": "API keys",
-    "description": "Secure your application with Appwrite API Keys. Discover how to create and manage API keys to control access and enhance your application's security.",
-    "layout": "article",
-    "readingTimeMinutes": 7
-  },
-  {
-    "slug": "partners/project/auth-methods",
-    "title": "Auth methods",
-    "description": "Enable or disable authentication methods on your Appwrite project programmatically using server SDKs.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
     "slug": "partners/project/branded-emails",
     "title": "White-label transactional emails",
     "description": "Route a customer's project emails through their own SMTP server and rebrand the email templates per locale with the Project API.",
@@ -850,20 +864,6 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
-    "slug": "partners/project/email-templates",
-    "title": "Email templates",
-    "description": "Customize the account management emails Appwrite sends to your users, including verification, password recovery, and magic URL emails, per locale.",
-    "layout": "article",
-    "readingTimeMinutes": 3
-  },
-  {
-    "slug": "partners/project/environment-variables",
-    "title": "Environment variables",
-    "description": "Use project, function, and site environment variables to pass constants and secrets to your Appwrite Functions and Appwrite Sites at build and runtime.",
-    "layout": "article",
-    "readingTimeMinutes": 4
-  },
-  {
     "slug": "partners/project/key-rotation",
     "title": "Issue and rotate API keys",
     "description": "Manage the full life of an API key with the Project API, from issuing a scoped credential to auditing, rotating, and revoking it.",
@@ -871,74 +871,11 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 3
   },
   {
-    "slug": "partners/project/labels",
-    "title": "Labels",
-    "description": "Assign customizable labels to your Appwrite project to categorize and filter projects within an organization.",
-    "layout": "article",
-    "readingTimeMinutes": 1
-  },
-  {
-    "slug": "partners/project/mock-phones",
-    "title": "Mock phones",
-    "description": "Register fictional phone numbers and OTPs to test phone authentication flows without sending real SMS messages.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
-    "slug": "partners/project/oauth",
-    "title": "OAuth providers",
-    "description": "Configure OAuth2 sign-in providers for your project from the Console or programmatically with a Server SDK.",
-    "layout": "article",
-    "readingTimeMinutes": 4
-  },
-  {
-    "slug": "partners/project/platforms",
-    "title": "Platforms",
-    "description": "Register Web, Apple, Android, Windows, and Linux apps to your Appwrite project programmatically using server SDKs.",
-    "layout": "article",
-    "readingTimeMinutes": 3
-  },
-  {
-    "slug": "partners/project/policies",
-    "title": "Policies",
-    "description": "Configure password rules, session limits, user limits, and membership privacy on your Appwrite project programmatically using server SDKs.",
-    "layout": "article",
-    "readingTimeMinutes": 4
-  },
-  {
-    "slug": "partners/project/protocols",
-    "title": "Protocols",
-    "description": "Enable or disable the REST, GraphQL, and WebSocket protocols on your Appwrite project programmatically using server SDKs.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
     "slug": "partners/project/provisioning",
     "title": "Provision a project's baseline",
     "description": "Apply a standard configuration to a customer's project programmatically with the Project API, including platforms, auth methods, services, protocols, and variables.",
     "layout": "article",
     "readingTimeMinutes": 3
-  },
-  {
-    "slug": "partners/project/services",
-    "title": "Services",
-    "description": "Enable or disable individual Appwrite services on your project programmatically using server SDKs.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
-    "slug": "partners/project/smtp",
-    "title": "SMTP",
-    "description": "Configure a custom SMTP server to send Appwrite's account management emails from your own domain, improve deliverability, and unlock custom email templates.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
-    "slug": "partners/proxy",
-    "title": "Proxy API",
-    "description": "Point custom domains at a customer's Appwrite project API, functions, and sites with the Proxy API, then verify them over DNS.",
-    "layout": "article",
-    "readingTimeMinutes": 5
   },
   {
     "slug": "partners/quick-start",
@@ -1380,6 +1317,62 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Manage user identities and profiles effectively with Appwrite. Dive into user management features, account settings, and user data customization.",
     "layout": "article",
     "readingTimeMinutes": 1
+  },
+  {
+    "slug": "products/auth/apps",
+    "title": "Sign in with Appwrite",
+    "description": "Build apps that access your users' Appwrite projects and organizations with consent-based, scoped OAuth2 tokens instead of pasted API keys.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/auth/apps/consent",
+    "title": "Consent",
+    "description": "What users see on the Sign in with Appwrite consent screen, what they can change, and what your app receives.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/auth/apps/device-flow",
+    "title": "Device flow",
+    "description": "Sign in with Appwrite from TVs, CLIs, and other input-constrained devices with the OAuth2 device authorization grant.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/auth/apps/installations",
+    "title": "Installations",
+    "description": "Install your app on an organization and act with installation tokens that need no signed-in user.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/auth/apps/quick-start",
+    "title": "Start with Sign in with Appwrite",
+    "description": "Register an app and run the full Sign in with Appwrite flow, from consent screen to your first authorized API call.",
+    "layout": "article",
+    "readingTimeMinutes": 5
+  },
+  {
+    "slug": "products/auth/apps/registration",
+    "title": "Registration",
+    "description": "Register your app for Sign in with Appwrite through the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/auth/apps/scopes",
+    "title": "Scopes",
+    "description": "The Sign in with Appwrite scope catalog, and how grants target the projects and organizations a user chooses.",
+    "layout": "article",
+    "readingTimeMinutes": 4
+  },
+  {
+    "slug": "products/auth/apps/tokens",
+    "title": "Tokens",
+    "description": "Use, refresh, and revoke the tokens Appwrite issues to your app through Sign in with Appwrite.",
+    "layout": "article",
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/auth/checking-auth-status",
@@ -3470,6 +3463,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Understand the differences between Appwrite's endpoints, including geo-balanced edges, region-specific services, and custom domains for compute processes.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/network/proxy",
+    "title": "Proxy API",
+    "description": "Point custom domains at your Appwrite project's API, functions, and sites with the Proxy API, then verify them over DNS.",
+    "layout": "article",
+    "readingTimeMinutes": 5
   },
   {
     "slug": "products/network/regions",

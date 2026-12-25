@@ -115,7 +115,7 @@ The two project scopes cover each project's existence, name, and region. They do
 {% cards_item href="/docs/partners/organizations" title="Organization API" %}
 The operations a Partners key can call.
 {% /cards_item %}
-{% cards_item href="/docs/partners/project" title="Project" %}
+{% cards_item href="/docs/advanced/project" title="Project" %}
 Configure each customer's project from your backend.
 {% /cards_item %}
 {% /cards %}

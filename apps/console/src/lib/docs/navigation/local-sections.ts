@@ -291,6 +291,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
             label: 'OAuth2 server',
             href: '/docs/products/auth/oauth-server',
           },
+          {
+            label: 'Apps',
+            href: '/docs/products/auth/apps',
+          },
         ],
       },
       {
@@ -520,6 +524,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Custom domains',
             href: '/docs/products/network/custom-domains',
+          },
+          {
+            label: 'Proxy API',
+            href: '/docs/products/network/proxy',
           },
           {
             label: 'DNS',

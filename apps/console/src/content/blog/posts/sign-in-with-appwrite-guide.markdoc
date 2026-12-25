@@ -31,7 +31,7 @@ If you build products for developers, this is the shortest path to authenticatio
 
 Social login works best when the provider matches your audience. A consumer app reaches more users with Google or Apple. A developer tool, a project dashboard, an education platform, or anything else aimed at people who already build with Appwrite reaches them fastest with the account they use every day.
 
-There is a second advantage. Because Appwrite is the identity provider, the account you receive is a developer identity. If you later want deeper integration, such as accessing the projects and organizations your users choose to share, the same OAuth2 infrastructure extends into [Sign in with Appwrite for apps](/docs/partners/apps) with scoped, consent-based tokens.
+There is a second advantage. Because Appwrite is the identity provider, the account you receive is a developer identity. If you later want deeper integration, such as accessing the projects and organizations your users choose to share, the same OAuth2 infrastructure extends into [Sign in with Appwrite for apps](/docs/products/auth/apps) with scoped, consent-based tokens.
 
 # How the flow works
 
@@ -112,6 +112,6 @@ If you have questions or want to share what you're building, join us on the [App
 
 - [Sign in with Appwrite documentation](/docs/products/auth/sign-in-with-appwrite)
 - [OAuth2 login docs](/docs/products/auth/oauth2)
-- [Sign in with Appwrite for apps](/docs/partners/apps)
+- [Sign in with Appwrite for apps](/docs/products/auth/apps)
 - [Make your product an OAuth2 provider](/docs/products/auth/oauth-server)
 - [Appwrite Auth API reference](/docs/references/cloud/client-web/account)

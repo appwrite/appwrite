@@ -180,7 +180,7 @@ Dedicated databases log what their engine writes, such as errors, warnings, and 
 
 # Read logs with the API {% #api %}
 
-Read runtime logs from your own code with the `list` and `get` methods of the Logs service. Create an [API key](/docs/partners/project/api-keys) with the `log.read` scope, which the Console lists under **Sites** when you choose scopes.
+Read runtime logs from your own code with the `list` and `get` methods of the Logs service. Create an [API key](/docs/advanced/security/api-keys) with the `log.read` scope, which the Console lists under **Sites** when you choose scopes.
 
 To list a function's logs, pass:
 

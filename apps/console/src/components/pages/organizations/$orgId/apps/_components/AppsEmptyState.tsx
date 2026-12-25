@@ -137,7 +137,7 @@ export function AppsEmptyState({ onCreate }: { onCreate: () => void }) {
                 {t('Create app')}
               </ProductEmptyStateCreateButton>
             </span>
-            <ProductEmptyStateDocsButton path="/docs/partners/apps" />
+            <ProductEmptyStateDocsButton path="/docs/products/auth/apps" />
           </>
         }
       />

@@ -312,7 +312,7 @@ export function View({ projectId }: OAuth2ServerAppsViewProps) {
                     <ExternalLink className="h-3 w-3 shrink-0" />
                   </DocsRouteLink>
                   <DocsRouteLink
-                    href="/docs/partners/apps"
+                    href="/docs/products/auth/apps"
                     className="inline-flex items-center gap-1 font-medium text-blue-600 underline-offset-2 hover:underline dark:text-blue-400"
                   >
                     {t('Connect with Appwrite')}

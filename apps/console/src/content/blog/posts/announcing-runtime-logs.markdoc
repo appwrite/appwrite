@@ -151,7 +151,7 @@ Database logs appear only on this page. This is where you read what your [Postgr
 
 Your own code can read the same logs through the Logs service. Use it for scripts, dashboards, or a job that copies logs to your own storage.
 
-Create an [API key](/docs/partners/project/api-keys) with the `log.read` scope. This example lists the latest 100 stderr lines from one deployment of a function:
+Create an [API key](/docs/advanced/security/api-keys) with the `log.read` scope. This example lists the latest 100 stderr lines from one deployment of a function:
 
 {% multicode %}
 ```server-nodejs
