@@ -18,6 +18,7 @@ import { Query, UsageInterval, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { adminPreview } from '@/lib/appwrite/admin-preview'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { countByPeriod, lastDays, lastHours } from '@/lib/admin/periods'
 import {
   RESOURCE_KINDS,
   type ResourceKind,
@@ -757,25 +758,75 @@ export type AdminThreatFilters = {
 /** What a detection found. The Threats API matches these with `contains`. */
 const THREAT_FINDINGS = ['description', 'scanDomain', 'scanVerdict', 'analysisVerdict', 'hashSignature']
 
-export function adminThreatsQueryOptions(
-  { finding, ...filters }: AdminThreatFilters,
-  paging: AdminPaging = FIRST_PAGE,
-) {
+function threatFilters({ finding, ...filters }: AdminThreatFilters) {
   const term = finding?.trim()
+  return [
+    ...equalFilters(filters),
+    ...(term ? [Query.or(THREAT_FINDINGS.map((attribute) => Query.contains(attribute, term)))] : []),
+  ]
+}
+
+export function adminThreatsQueryOptions(filters: AdminThreatFilters, paging: AdminPaging = FIRST_PAGE) {
   return adminList(
-    ['threats', filters, term ?? ''],
+    ['threats', filters],
     paging,
     (queries) =>
       sdk
         .forAdmin()
         .listThreats({ queries })
         .then((r) => ({ items: r.threats, total: r.total })),
-    [
-      ...equalFilters(filters),
-      ...(term ? [Query.or(THREAT_FINDINGS.map((attribute) => Query.contains(attribute, term)))] : []),
-      Query.orderDesc('$createdAt'),
-    ],
+    [...threatFilters(filters), Query.orderDesc('$createdAt')],
   )
+}
+
+/** Days and hours the Threats page charts. */
+export const THREAT_DAYS = 30
+export const THREAT_HOURS = 24
+
+const THREAT_TIMES_PAGE_SIZE = 500
+
+/** When every threat matching `queries` was reported, newest first. */
+async function threatTimes(queries: string[]) {
+  const times: string[] = []
+  let cursor: string | undefined
+  for (;;) {
+    const { threats } = await sdk.forAdmin().listThreats({
+      queries: [
+        ...queries,
+        Query.orderDesc('$createdAt'),
+        Query.limit(THREAT_TIMES_PAGE_SIZE),
+        ...(cursor ? [Query.cursorAfter(cursor)] : []),
+      ],
+      total: false,
+    })
+    times.push(...threats.map((threat) => threat.$createdAt))
+    if (threats.length < THREAT_TIMES_PAGE_SIZE) return times
+    cursor = threats[threats.length - 1]!.$id
+  }
+}
+
+/**
+ * Threats reported on each of the last 30 days and in each of the last 24
+ * hours. A few a day come in, so both are counted from one read of the
+ * month's threats rather than from a count request per bar.
+ */
+export function adminThreatCountsQueryOptions(filters: AdminThreatFilters) {
+  const days = lastDays(THREAT_DAYS)
+  const hours = lastHours(THREAT_HOURS)
+  return queryOptions({
+    queryKey: ['admin', 'threats', 'counts', filters, hours[0]!.toISOString()],
+    queryFn: async (): Promise<{ days: AdminDailyCount[]; hours: AdminDailyCount[] }> => {
+      const times = await threatTimes([
+        ...threatFilters(filters),
+        Query.greaterThanEqual('$createdAt', days[0]!.toISOString()),
+      ])
+      return { days: countByPeriod(times, days), hours: countByPeriod(times, hours) }
+    },
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+    gcTime: ADMIN_CACHE_TIME,
+    retry: false,
+  })
 }
 
 export function adminThreatQueryOptions(threatId: string) {
@@ -958,7 +1009,7 @@ export function adminCountQueryOptions(
   })
 }
 
-/** Records created on one local day. */
+/** Records created on one local day, or in one local hour, from its start. */
 export type AdminDailyCount = { day: string; count: number }
 
 /**
