@@ -1,6 +1,7 @@
 //! The requests of this service PHP serves.
 use appwrite_core::Result;
 use appwrite_core::platform::Context;
+use appwrite_core::response::Version;
 use appwrite_core::unported::{Reason, refuse};
 
 #[derive(Clone, Copy, Debug)]
@@ -27,7 +28,7 @@ impl Reason for Unported {
 
 /// Before 1.9.5 a project's answer has its keys, webhooks and OAuth2 providers too.
 pub(crate) fn project_format(context: &mut Context) -> Result<()> {
-    if context.render().before(1, 9, 5) {
+    if context.older_format().is_some_and(|format| format < Version(1, 9, 5)) {
         return Err(refuse(context, Unported::ProjectFormat));
     }
 
