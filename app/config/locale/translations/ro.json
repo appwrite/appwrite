@@ -21,7 +21,7 @@
     "emails.recovery.thanks": "Mulțumim,",
     "emails.recovery.buttonText": "Resetează parola",
     "emails.recovery.signature": "Echipa {{project}}",
-    "emails.invitation.subject": "Invitatie catre {{team}} Echipa la {{project}}",
+    "emails.invitation.subject": "Invitație în echipa {{team}} din {{project}}",
     "emails.invitation.hello": "Bună ziua,",
     "emails.invitation.body": "Acest email a fost trimis pentru că {{owner}} a vrut ca tu să devii membru al echipei {{team}} la {{project}}.",
     "emails.invitation.footer": "Dacă nu esti interesat, poți ignora acest email.",
