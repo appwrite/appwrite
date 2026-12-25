@@ -1,5 +1,4 @@
-//! What avatars fetch from other servers: the `clientForAvatars` and `publicURL` resources of
-//! `app/init/resources.php`, and the browser that takes screenshots.
+//! What avatars fetch from other servers, and the browser that takes screenshots.
 //!
 //! A request names these URLs, so each one is checked before it is requested
 //! ([`Remote::check`]), and the client checks the address it connects to, on every redirect.
@@ -88,7 +87,7 @@ impl Remote {
         fetch(self.client.get(url)).await.map_err(|_| Error::new(ErrorType::AvatarRemoteUrlFailed))
     }
 
-    /// `safeFetch()`: GETs `url` and follows its redirects one at a time, checking each URL as the
+    /// GETs `url` and follows its redirects one at a time, checking each URL as the
     /// first one was. Returns the answer and the URL that gave it.
     pub(crate) async fn follow(&self, mut url: Uri) -> Result<(Response<Bytes>, Uri)> {
         let failed = || Error::new(ErrorType::AvatarRemoteUrlFailed);

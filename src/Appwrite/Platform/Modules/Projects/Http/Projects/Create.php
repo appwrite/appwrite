@@ -6,15 +6,13 @@ use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
+use Appwrite\Platform\Modules\Projects\Tables;
 use Appwrite\Utopia\Database\Validator\ProjectId;
 use Appwrite\Utopia\Database\Validator\Queries\Projects;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
-use Utopia\Audit\Adapter\Database as AdapterDatabase;
-use Utopia\Audit\Audit;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
-use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -32,6 +30,7 @@ use Utopia\Validator\WhiteList;
 class Create extends Action
 {
     use HTTP;
+    use Tables;
 
     public static function getName()
     {
@@ -207,35 +206,7 @@ class Create extends Action
         $projectTables = !\in_array($dsn->getHost(), $sharedTables);
 
         if ($projectTables) {
-            $dbForProject = $databaseFactory->provisioning($project);
-
-            $dbForProject->create();
-
-            $adapter = new AdapterDatabase($dbForProject);
-            $audit = new Audit($adapter);
-            $audit->setup();
-
-            /** @var array $collections */
-            $collections = Config::getParam('collections', [])['projects'] ?? [];
-
-            foreach ($collections as $key => $collection) {
-                if (($collection['$collection'] ?? '') !== Database::METADATA) {
-                    continue;
-                }
-
-                $attributes = $collection['attributes'];
-                $indexes = $collection['indexes'];
-
-                try {
-                    $dbForProject->createCollection(Collection::create(
-                        id: $key,
-                        attributes: $attributes,
-                        indexes: $indexes,
-                    ));
-                } catch (Duplicate) {
-                    // Collection already exists
-                }
-            }
+            $this->createTables($dbForPlatform, $databaseFactory, $project);
         }
 
         // Hook allowing instant project mirroring during migration

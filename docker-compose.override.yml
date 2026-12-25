@@ -709,6 +709,8 @@ services:
       # Avatars fetch the fixture sites.
       - fixtures
     environment:
+      # CI gives the screenshots worker a host that does not exist. Avatars need the real one.
+      - _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
       - _APP_CUSTOM_DOMAIN_DENY_LIST
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_A

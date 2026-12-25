@@ -1,5 +1,4 @@
-//! User and team photos: the sources of `src/Appwrite/AvatarPhotos/Providers`, and the photo
-//! `Photo/Base.php` and `Teams/Photo/Base.php` store.
+//! User and team photos: the sources one can come from, and the photo an upload or a deletion stores.
 
 use bytes::Bytes;
 use php_std::datetime::{DateTime, TzInfo};
