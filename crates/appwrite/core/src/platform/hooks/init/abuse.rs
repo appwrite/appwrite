@@ -141,7 +141,7 @@ pub(in crate::platform) async fn give_back(context: &Context) {
     }
     let trusted = context.is_key() || context.is_privileged();
     let now = Timestamp::now().unix();
-    for limit in context.route.labels().abuse.iter().filter(|limit| limit.counts(trusted)) {
+    for limit in context.route.labels().abuse.iter().filter(|limit| !limit.successes && limit.counts(trusted)) {
         release(context, limit, now).await;
     }
 }

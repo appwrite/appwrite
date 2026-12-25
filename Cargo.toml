@@ -280,6 +280,8 @@ tower = { version = "0.5", default-features = false }
 tracing = "0.1"
 # Mozilla's root certificates.
 webpki-roots = "1"
+# Reads the fields of a peer certificate for the certificate health check. It verifies nothing.
+x509-parser = "0.18.1"
 
 # The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures and the
 # dates it reads and writes.

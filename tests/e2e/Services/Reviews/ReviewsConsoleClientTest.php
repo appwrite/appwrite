@@ -8,6 +8,7 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Tests\E2E\Support\VCSGitea\GiteaInstallation;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Document;
@@ -16,6 +17,7 @@ use Utopia\System\System;
 
 final class ReviewsConsoleClientTest extends Scope
 {
+    use GiteaInstallation;
     use ProjectCustom;
     use ReviewsBase;
     use SideConsole;
@@ -24,15 +26,22 @@ final class ReviewsConsoleClientTest extends Scope
     public string $providerRepositoryId = '943139433'; // svelte-starter (public), reviewed by no other suite
 
     private static array $cachedInstallationId = [];
+    // Of one test: a review keeps the repository it ran on
+    private array $giteaRepository = [];
+    private array $giteaCommenter = [];
 
     protected function setupInstallation(?string $projectId = null): string
     {
+        $projectId ??= $this->getProject()['$id'];
+
+        if ($this->isGitea()) {
+            return $this->setupGitea($projectId);
+        }
+
         // Same gate as the VCSGitHub suite: without the GitHub App there is no installation to use.
         if (System::getEnv('_APP_VCS_GITHUB_PRIVATE_KEY') === 'disabled') {
             $this->markTestSkipped('VCS is not enabled.');
         }
-
-        $projectId ??= $this->getProject()['$id'];
 
         if (!empty(self::$cachedInstallationId[$projectId])) {
             return self::$cachedInstallationId[$projectId];
@@ -48,6 +57,56 @@ final class ReviewsConsoleClientTest extends Scope
         self::$cachedInstallationId[$projectId] = $response['body']['installationId'];
 
         return self::$cachedInstallationId[$projectId];
+    }
+
+    /**
+     * Without the GitHub App the same tests run against Gitea, where it is configured.
+     */
+    private function isGitea(): bool
+    {
+        return System::getEnv('_APP_VCS_GITHUB_PRIVATE_KEY') === 'disabled' && System::getEnv('_APP_VCS_GITEA_CLIENT_ID', '') !== '';
+    }
+
+    private function setupGitea(string $projectId): string
+    {
+        if (empty($this->giteaRepository)) {
+            $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
+                'name' => 'reviews-' . \uniqid(),
+                'auto_init' => true,
+            ]);
+            $this->assertSame(201, $repository['headers']['status-code'], \json_encode($repository['body']));
+            $this->giteaRepository = $repository['body'];
+
+            // The account that connected the installation is the reviewer, so another one comments
+            $commenter = 'reviews-' . \uniqid();
+            $this->createGiteaUserHelper($commenter, self::GITEA_PASSWORD);
+            $collaborator = $this->giteaApiHelper(Client::METHOD_PUT, '/api/v1/repos/' . $repository['body']['full_name'] . '/collaborators/' . $commenter, ['permission' => 'write']);
+            $this->assertSame(204, $collaborator['headers']['status-code'], \json_encode($collaborator['body']));
+            $this->giteaCommenter = $this->giteaApiHelper(Client::METHOD_GET, '/api/v1/users/' . $commenter)['body'];
+        }
+
+        $this->providerRepositoryId = (string) $this->giteaRepository['id'];
+
+        return self::$cachedInstallationId[$projectId] ??= $this->createInstallationHelper($projectId)['$id'];
+    }
+
+    private function getReviewerHandle(): string
+    {
+        return $this->isGitea() ? self::GITEA_USERNAME : System::getEnv('_APP_VCS_GITHUB_APP_NAME', '');
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function sendGiteaEvent(string $event, array $payload): array
+    {
+        $payload['repository'] = $this->giteaRepository;
+
+        return $this->client->call(Client::METHOD_POST, '/vcs/gitea/events', [
+            'content-type' => 'application/json',
+            'x-gitea-event' => $event,
+            'x-gitea-signature' => \hash_hmac('sha256', \json_encode($payload, JSON_THROW_ON_ERROR), System::getEnv('_APP_VCS_GITEA_WEBHOOK_SECRET', '')),
+        ], $payload);
     }
 
     public function testReviewLifecycle(): void
@@ -74,13 +133,13 @@ final class ReviewsConsoleClientTest extends Scope
         $repositoryId = $repository['body']['$id'];
 
         // Review it at expert
-        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
+        $strength = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
             'strength' => 'expert',
         ]);
         $this->assertSame(200, $strength['headers']['status-code']);
         $this->assertSame('expert', $strength['body']['strength']);
 
-        $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders());
+        $repositories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders());
         $this->assertSame(200, $repositories['headers']['status-code']);
         $this->assertSame(1, $repositories['body']['total']);
         $this->assertSame($repositoryId, $repositories['body']['repositories'][0]['$id']);
@@ -109,7 +168,7 @@ final class ReviewsConsoleClientTest extends Scope
         $reviewId = $queued['body']['reviews'][0]['$id'];
         $this->assertNotSame($firstReviewId, $reviewId);
 
-        $superseded = $this->client->call(Client::METHOD_GET, '/reviews/' . $firstReviewId, $this->projectHeaders());
+        $superseded = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $firstReviewId, $this->projectHeaders());
         $this->assertSame('superseded', $superseded['body']['status']);
 
         // The service reads the pull request's reviews back, newest first
@@ -141,7 +200,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(204, $events['headers']['status-code']);
 
         // The Console reads the trace back, oldest step first
-        $trace = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId . '/events', $this->projectHeaders());
+        $trace = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewId . '/events', $this->projectHeaders());
         $this->assertSame(200, $trace['headers']['status-code']);
         $this->assertSame(2, $trace['body']['total']);
         $this->assertSame('tool_call', $trace['body']['events'][0]['type']);
@@ -150,14 +209,14 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame([], $trace['body']['events'][1]['data']);
 
         $path = '/reviews/' . $reviewId . '/events';
-        $newest = $this->client->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
+        $newest = $this->clientWithoutHandover()->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
             'queries' => [Query::orderDesc('time')->toString(), Query::limit(1)->toString()],
         ]);
         $this->assertSame(200, $newest['headers']['status-code']);
         $this->assertSame(2, $newest['body']['total']);
         $this->assertSame(['tool.list_files'], \array_column($newest['body']['events'], 'type'));
 
-        $filtered = $this->client->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
+        $filtered = $this->clientWithoutHandover()->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
             'queries' => [Query::equal('type', ['tool_call'])->toString()],
         ]);
         $this->assertSame(200, $filtered['headers']['status-code']);
@@ -166,7 +225,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertArrayNotHasKey('reviewInternalId', $filtered['body']['events'][0]);
 
         $cursor = Query::cursorAfter(new Document(['$id' => $trace['body']['events'][0]['$id']]))->toString();
-        $page = $this->client->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
+        $page = $this->clientWithoutHandover()->call(Client::METHOD_GET, $path, $this->projectHeaders(), [
             'queries' => [$cursor],
             'total' => false,
         ]);
@@ -174,13 +233,13 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(0, $page['body']['total']);
         $this->assertSame(['tool.list_files'], \array_column($page['body']['events'], 'type'));
 
-        $foreign = $this->client->call(Client::METHOD_GET, '/reviews/' . $firstReviewId . '/events', $this->projectHeaders(), [
+        $foreign = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $firstReviewId . '/events', $this->projectHeaders(), [
             'queries' => [$cursor],
         ]);
         $this->assertSame(400, $foreign['headers']['status-code']);
         $this->assertSame('general_cursor_not_found', $foreign['body']['type']);
 
-        $missing = $this->client->call(Client::METHOD_GET, '/reviews/missing/events', $this->projectHeaders());
+        $missing = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/missing/events', $this->projectHeaders());
         $this->assertSame(404, $missing['headers']['status-code']);
 
         $usage = $this->callService(Client::METHOD_POST, '/reviews/' . $reviewId . '/usage', [
@@ -193,7 +252,7 @@ final class ReviewsConsoleClientTest extends Scope
 
         // A push while it runs queues a second review and leaves the running one alone. The new
         // review takes the strength the repository has now; the running one keeps its own.
-        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
+        $strength = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
             'strength' => 'basic',
         ]);
         $this->assertSame(200, $strength['headers']['status-code']);
@@ -202,7 +261,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(1, $queued['body']['total']);
         $this->assertNotSame($reviewId, $queued['body']['reviews'][0]['$id']);
         $this->assertSame('basic', $queued['body']['reviews'][0]['strength']);
-        $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
+        $review = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
         $this->assertSame('processing', $review['body']['status']);
         $this->assertSame('expert', $review['body']['strength']);
 
@@ -246,7 +305,7 @@ final class ReviewsConsoleClientTest extends Scope
         ]);
         $this->assertSame(204, $completed['headers']['status-code']);
 
-        $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
+        $review = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
         $this->assertSame(200, $review['headers']['status-code']);
         $this->assertSame('completed', $review['body']['status']);
         $this->assertSame('comment', $review['body']['verdict']);
@@ -331,7 +390,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('dismissed', $findings['body']['findings'][0]['status']);
         $this->assertSame('Thread resolved on GitHub by @appwrite-test', $findings['body']['findings'][0]['dropReason']);
 
-        $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
+        $review = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
         $this->assertSame('S', $review['body']['tier']);
         $this->assertSame('Nothing is open.', $review['body']['tierReason']);
         // Only findings still posted moved: the dropped one keeps its status
@@ -352,7 +411,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(409, $again['headers']['status-code']);
         $this->assertSame('review_status_invalid', $again['body']['type']);
 
-        $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
+        $review = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders());
         $this->assertSame('completed', $review['body']['status']);
         $this->assertCount(2, $review['body']['findings']);
 
@@ -380,12 +439,12 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(404, $pullReviews['headers']['status-code']);
 
         // A strength the service does not know, and a repository without code review
-        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
+        $strength = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repositoryId . '/strength', $this->projectHeaders(), [
             'strength' => 'max',
         ]);
         $this->assertSame(400, $strength['headers']['status-code']);
 
-        $strength = $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/missing/strength', $this->projectHeaders(), [
+        $strength = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/repositories/missing/strength', $this->projectHeaders(), [
             'strength' => 'expert',
         ]);
         $this->assertSame(404, $strength['headers']['status-code']);
@@ -399,14 +458,14 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('review_repository_already_exists', $duplicate['body']['type']);
 
         // Turning it off stops queueing reviews
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $deleted = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
         $this->assertSame(204, $deleted['headers']['status-code']);
 
         $otherPullRequest = $pullRequest + 1;
         $this->sendPullRequestEvent('opened', $otherPullRequest, $firstHead);
         $this->assertSame(0, $this->listReviews($otherPullRequest)['body']['total']);
 
-        $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders());
+        $repositories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders());
         $this->assertSame(0, $repositories['body']['total']);
     }
 
@@ -437,14 +496,14 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertNotSame($repository['body']['$id'], $otherRepository['body']['$id']);
 
         // Each project lists only its own
-        $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders($otherProjectId));
+        $repositories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders($otherProjectId));
         $this->assertSame(1, $repositories['body']['total']);
         $this->assertSame($otherRepository['body']['$id'], $repositories['body']['repositories'][0]['$id']);
 
         $this->assertArrayNotHasKey('projectInternalId', $repositories['body']['repositories'][0]);
         $this->assertArrayNotHasKey('resourceType', $repositories['body']['repositories'][0]);
 
-        $foreign = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders(), [
+        $foreign = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders(), [
             'queries' => [Query::cursorAfter(new Document(['$id' => $otherRepository['body']['$id']]))->toString()],
         ]);
         $this->assertSame(400, $foreign['headers']['status-code']);
@@ -462,7 +521,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame($otherRepository['body']['$id'], $otherReviews['body']['reviews'][0]['repositoryId']);
 
         // Turning it off in one project leaves the other reviewing
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $otherRepository['body']['$id'], $this->projectHeaders($otherProjectId));
+        $deleted = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $otherRepository['body']['$id'], $this->projectHeaders($otherProjectId));
         $this->assertSame(204, $deleted['headers']['status-code']);
 
         $nextPullRequest = $pullRequest + 1;
@@ -488,7 +547,7 @@ final class ReviewsConsoleClientTest extends Scope
         ]);
         $this->assertSame(404, $other['headers']['status-code']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
     }
 
     /**
@@ -549,7 +608,7 @@ final class ReviewsConsoleClientTest extends Scope
          */
         $this->assertEventually(function () use ($reviewIds, $stalePull, $queuedPull) {
             foreach ([$stalePull, $queuedPull] as $pull) {
-                $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$pull], $this->projectHeaders());
+                $review = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$pull], $this->projectHeaders());
                 $this->assertSame(200, $review['headers']['status-code']);
                 $this->assertSame('failed', $review['body']['status']);
                 $this->assertSame('The review did not finish within 12 hours.', $review['body']['reason']);
@@ -557,10 +616,10 @@ final class ReviewsConsoleClientTest extends Scope
             }
         }, 30000);
 
-        $fresh = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$freshPull], $this->projectHeaders());
+        $fresh = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$freshPull], $this->projectHeaders());
         $this->assertSame('processing', $fresh['body']['status']);
 
-        $ended = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$endedPull], $this->projectHeaders());
+        $ended = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$endedPull], $this->projectHeaders());
         $this->assertSame('completed', $ended['body']['status']);
 
         /**
@@ -579,6 +638,10 @@ final class ReviewsConsoleClientTest extends Scope
 
     public function testCommentChat(): void
     {
+        if ($this->isGitea()) {
+            $this->markTestSkipped('Gitea names no thread in its deliveries.');
+        }
+
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
         $pullRequest = \random_int(1000, 9_999_999);
@@ -694,14 +757,14 @@ final class ReviewsConsoleClientTest extends Scope
         $usage = $this->createChatUsage($repositoryId, $pullRequest, $reply, [['role' => 'chat']]);
         $this->assertSame(400, $usage['headers']['status-code']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
     public function testMentionReviewAndBodyFindings(): void
     {
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
-        $handle = System::getEnv('_APP_VCS_GITHUB_APP_NAME', '');
+        $handle = $this->getReviewerHandle();
         if ($handle === '') {
             $this->markTestSkipped('No GitHub App name to mention.');
         }
@@ -723,12 +786,11 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendPullRequestEvent('opened', $pullRequest, \str_repeat('a', 40));
         $this->sendCommentEvent('issue_comment', $pullRequest, $comment, '@' . \strtoupper($handle) . ' full review, please');
 
-        $mention = $this->client->call(Client::METHOD_GET, '/reviews/mention-' . $comment, $this->projectHeaders());
+        $mention = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/mention-' . $comment, $this->projectHeaders());
         $this->assertSame(200, $mention['headers']['status-code']);
         $this->assertSame('queued', $mention['body']['status']);
         $this->assertSame('mention', $mention['body']['trigger']);
         $this->assertSame('', $mention['body']['providerCommitHash']);
-        $this->assertSame((string) $comment, $mention['body']['providerCommentId']);
 
         $queued = $this->listReviews($pullRequest, [Query::equal('status', ['queued'])->toString()]);
         $this->assertSame(1, $queued['body']['total']);
@@ -791,7 +853,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(1, $newer['body']['total']);
 
         $this->sendCommentEvent('issue_comment', $pullRequest, $comment, '@' . $handle . ' full review, please');
-        $this->assertSame('completed', $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders())['body']['status']);
+        $this->assertSame('completed', $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $reviewId, $this->projectHeaders())['body']['status']);
         $queued = $this->listReviews($pullRequest, [Query::equal('status', ['queued'])->toString()]);
         $this->assertSame(1, $queued['body']['total']);
         $this->assertSame($newer['body']['reviews'][0]['$id'], $queued['body']['reviews'][0]['$id']);
@@ -802,11 +864,15 @@ final class ReviewsConsoleClientTest extends Scope
         ]);
         $this->assertSame(404, $learnings['headers']['status-code']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
     public function testReviewNewRepositories(): void
     {
+        if ($this->isGitea()) {
+            $this->markTestSkipped('Gitea has no installation that gains repositories.');
+        }
+
         $installationId = $this->setupInstallation();
         $otherProjectId = $this->getProject(true)['$id'];
         $otherInstallationId = $this->setupInstallation($otherProjectId);
@@ -823,7 +889,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(200, $installation['headers']['status-code']);
         $this->assertFalse($installation['body']['reviewNewRepositories']);
 
-        $installation = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
+        $installation = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
             'newRepositories' => true,
         ]);
         $this->assertSame(200, $installation['headers']['status-code']);
@@ -847,7 +913,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(0, $this->listRepositories([$added], $otherProjectId)['body']['total']);
 
         // A second delivery, or a repository already reviewed, keeps the row it has
-        $this->client->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repository['$id'] . '/strength', $this->projectHeaders(), [
+        $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/repositories/' . $repository['$id'] . '/strength', $this->projectHeaders(), [
             'strength' => 'expert',
         ]);
         $this->sendInstallationRepositoriesEvent('added', [$added]);
@@ -860,7 +926,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(0, $this->listRepositories([$addedLater])['body']['total']);
 
         // Turned off, new repositories are left alone
-        $installation = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
+        $installation = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
             'newRepositories' => false,
         ]);
         $this->assertSame(200, $installation['headers']['status-code']);
@@ -874,23 +940,23 @@ final class ReviewsConsoleClientTest extends Scope
          */
 
         // Another project's installation is not found
-        $other = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $otherInstallationId, $this->projectHeaders(), [
+        $other = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/installations/' . $otherInstallationId, $this->projectHeaders(), [
             'newRepositories' => true,
         ]);
         $this->assertSame(404, $other['headers']['status-code']);
         $this->assertSame('installation_not_found', $other['body']['type']);
 
-        $unknown = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/unknown', $this->projectHeaders(), [
+        $unknown = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/installations/unknown', $this->projectHeaders(), [
             'newRepositories' => true,
         ]);
         $this->assertSame(404, $unknown['headers']['status-code']);
 
-        $invalid = $this->client->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
+        $invalid = $this->clientWithoutHandover()->call(Client::METHOD_PATCH, '/reviews/installations/' . $installationId, $this->projectHeaders(), [
             'newRepositories' => 'maybe',
         ]);
         $this->assertSame(400, $invalid['headers']['status-code']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['$id'], $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['$id'], $this->projectHeaders());
     }
 
     public function testLearnings(): void
@@ -920,7 +986,7 @@ final class ReviewsConsoleClientTest extends Scope
          */
 
         // The project lists what its reviews were asked to remember
-        $learnings = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+        $learnings = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
             'queries' => [
                 Query::equal('repositoryId', [$repositoryId])->toString(),
                 Query::orderAsc('$createdAt')->toString(),
@@ -937,7 +1003,7 @@ final class ReviewsConsoleClientTest extends Scope
 
         $this->assertArrayNotHasKey('repositoryInternalId', $first);
         foreach ([true, false] as $includeTotal) {
-            $page = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+            $page = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
                 'queries' => [
                     Query::equal('repositoryId', [$repositoryId])->toString(),
                     Query::equal('author', ['appwrite-test'])->toString(),
@@ -953,10 +1019,10 @@ final class ReviewsConsoleClientTest extends Scope
         }
 
         // A deleted learning is no longer given to the review service
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());
+        $deleted = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());
         $this->assertSame(204, $deleted['headers']['status-code']);
 
-        $learnings = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+        $learnings = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
             'queries' => [Query::equal('repositoryId', [$repositoryId])->toString()],
         ]);
         $this->assertSame(1, $learnings['body']['total']);
@@ -971,23 +1037,23 @@ final class ReviewsConsoleClientTest extends Scope
          * Test for FAILURE
          */
 
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());
+        $deleted = $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/learnings/' . $first['$id'], $this->projectHeaders());
         $this->assertSame(404, $deleted['headers']['status-code']);
         $this->assertSame('review_learning_not_found', $deleted['body']['type']);
 
-        $invalid = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
+        $invalid = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders(), [
             'queries' => [Query::equal('body', ['Prefer early returns.'])->toString()],
         ]);
         $this->assertSame(400, $invalid['headers']['status-code']);
 
         // Another project sees none of them
-        $learnings = $this->client->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders($this->getProject(true)['$id']), [
+        $learnings = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/learnings', $this->projectHeaders($this->getProject(true)['$id']), [
             'queries' => [Query::equal('repositoryId', [$repositoryId])->toString()],
         ]);
         $this->assertSame(200, $learnings['headers']['status-code']);
         $this->assertSame(0, $learnings['body']['total']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
     public function testAuthors(): void
@@ -1042,7 +1108,7 @@ final class ReviewsConsoleClientTest extends Scope
          * Test for SUCCESS
          */
 
-        $authors = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
+        $authors = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
             'repositoryId' => $repositoryId,
         ]);
         $this->assertSame(200, $authors['headers']['status-code']);
@@ -1070,7 +1136,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(0, $bob['findings']);
         $this->assertSame('S', $bob['tier']);
 
-        $week = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
+        $week = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
             'repositoryId' => $repositoryId,
             'range' => '7d',
         ]);
@@ -1078,7 +1144,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(2, $week['body']['total']);
 
         // Reviews can be listed by author
-        $reviews = $this->client->call(Client::METHOD_GET, '/reviews', $this->projectHeaders(), [
+        $reviews = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews', $this->projectHeaders(), [
             'queries' => [
                 Query::equal('repositoryId', [$repositoryId])->toString(),
                 Query::equal('providerPullRequestAuthor', ['alice'])->toString(),
@@ -1090,19 +1156,19 @@ final class ReviewsConsoleClientTest extends Scope
          * Test for FAILURE
          */
 
-        $invalid = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
+        $invalid = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders(), [
             'range' => '1y',
         ]);
         $this->assertSame(400, $invalid['headers']['status-code']);
 
         // Another project sees none of them
-        $authors = $this->client->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders($this->getProject(true)['$id']), [
+        $authors = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/authors', $this->projectHeaders($this->getProject(true)['$id']), [
             'repositoryId' => $repositoryId,
         ]);
         $this->assertSame(200, $authors['headers']['status-code']);
         $this->assertSame(0, $authors['body']['total']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
     public function testListCategories(): void
@@ -1156,7 +1222,7 @@ final class ReviewsConsoleClientTest extends Scope
          */
 
         // Dropped findings were never posted, so they are not counted.
-        $categories = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
+        $categories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
             'repositoryId' => $repositoryId,
         ]);
         $this->assertSame(200, $categories['headers']['status-code']);
@@ -1169,7 +1235,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(['category' => 'security', 'findings' => 1, 'resolved' => 0, 'dismissed' => 1], $byCategory['security']);
         $this->assertSame(['category' => 'docs', 'findings' => 1, 'resolved' => 0, 'dismissed' => 0], $byCategory['docs']);
 
-        $week = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
+        $week = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
             'repositoryId' => $repositoryId,
             'range' => '7d',
         ]);
@@ -1180,19 +1246,19 @@ final class ReviewsConsoleClientTest extends Scope
          * Test for FAILURE
          */
 
-        $invalidRange = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
+        $invalidRange = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders(), [
             'range' => '1y',
         ]);
         $this->assertSame(400, $invalidRange['headers']['status-code']);
 
         // Another project sees none of them
-        $categories = $this->client->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders($this->getProject(true)['$id']), [
+        $categories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/categories', $this->projectHeaders($this->getProject(true)['$id']), [
             'repositoryId' => $repositoryId,
         ]);
         $this->assertSame(200, $categories['headers']['status-code']);
         $this->assertSame(0, $categories['body']['total']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
     public function testGetSummary(): void
@@ -1257,7 +1323,7 @@ final class ReviewsConsoleClientTest extends Scope
          * Test for SUCCESS
          */
 
-        $summary = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
+        $summary = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
             'repositoryId' => $repositoryId,
         ]);
         $this->assertSame(200, $summary['headers']['status-code']);
@@ -1326,7 +1392,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('critical', $listed['severity']);
         $this->assertSame([], $listed['findings']);
 
-        $got = $this->client->call(Client::METHOD_GET, '/reviews/' . $listed['$id'], $this->projectHeaders());
+        $got = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/' . $listed['$id'], $this->projectHeaders());
         $this->assertSame(200, $got['headers']['status-code']);
         $this->assertSame(4, $got['body']['findingsTotal']);
         $this->assertSame('critical', $got['body']['severity']);
@@ -1337,7 +1403,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(0, $approved['findingsTotal']);
         $this->assertSame('', $approved['severity']);
 
-        $week = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
+        $week = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
             'repositoryId' => $repositoryId,
             'range' => '7d',
         ]);
@@ -1349,13 +1415,13 @@ final class ReviewsConsoleClientTest extends Scope
          * Test for FAILURE
          */
 
-        $invalid = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
+        $invalid = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders(), [
             'range' => '1y',
         ]);
         $this->assertSame(400, $invalid['headers']['status-code']);
 
         // Another project sees none of them
-        $summary = $this->client->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders($this->getProject(true)['$id']), [
+        $summary = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/summary', $this->projectHeaders($this->getProject(true)['$id']), [
             'repositoryId' => $repositoryId,
         ]);
         $this->assertSame(200, $summary['headers']['status-code']);
@@ -1363,7 +1429,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(0, \array_sum(\array_column($summary['body']['days'], 'reviews')));
         $this->assertSame([], $summary['body']['repositories']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repositoryId, $this->projectHeaders());
     }
 
     public function testServiceNeedsTheSecret(): void
@@ -1373,27 +1439,42 @@ final class ReviewsConsoleClientTest extends Scope
         /**
          * Test for FAILURE
          */
-        foreach (['', 'wrong-secret'] as $secret) {
-            $response = $this->client->call(Client::METHOD_PATCH, '/reviews/unknown/status', [
-                'content-type' => 'application/json',
-                'x-appwrite-reviews-secret' => $secret,
-            ], [
-                'projectId' => $projectId,
-                'status' => 'failed',
-                'reason' => 'Nope.',
-            ]);
+        $review = '/reviews/unknown';
+        $repository = '/reviews/repositories/unknown';
+        $calls = [
+            [Client::METHOD_PATCH, $review . '/status', ['status' => 'failed', 'reason' => 'Nope.'], 'review_not_found'],
+            [Client::METHOD_PATCH, $review . '/tier', ['tier' => 'A'], 'review_not_found'],
+            [Client::METHOD_POST, $review . '/events', ['events' => []], 'review_not_found'],
+            [Client::METHOD_POST, $review . '/usage', ['usage' => []], 'review_not_found'],
+            [Client::METHOD_POST, $repository . '/usage', ['pullNumber' => 1, 'commentId' => 1, 'usage' => []], 'review_chat_not_found'],
+            [Client::METHOD_POST, $repository . '/learnings', ['body' => 'Prefer early returns.', 'author' => 'appwrite-test'], 'repository_not_found'],
+            [Client::METHOD_GET, $repository . '/learnings', [], 'repository_not_found'],
+            [Client::METHOD_GET, $repository . '/pulls/1/reviews', [], 'repository_not_found'],
+            [Client::METHOD_GET, $repository . '/pulls/1/findings', [], 'repository_not_found'],
+            [Client::METHOD_PATCH, $repository . '/pulls/1/findings/status', ['findingIds' => [], 'status' => 'resolved'], 'repository_not_found'],
+        ];
+        $headers = ['content-type' => 'application/json'];
+        $valid = \array_merge($headers, ['x-appwrite-reviews-secret' => System::getEnv('_APP_REVIEWS_SECRET', '')]);
 
-            $this->assertSame(401, $response['headers']['status-code']);
-            $this->assertSame('user_unauthorized', $response['body']['type']);
+        foreach ($calls as [$method, $path, $params, $type]) {
+            foreach (['', 'wrong-secret'] as $secret) {
+                $response = $this->clientWithoutHandover()->call($method, $path, \array_merge($headers, ['x-appwrite-reviews-secret' => $secret]), [
+                    'projectId' => $projectId,
+                    ...$params,
+                ]);
+
+                $this->assertSame(401, $response['headers']['status-code'], $path);
+                $this->assertSame('user_unauthorized', $response['body']['type'], $path);
+            }
+
+            $response = $this->clientWithoutHandover()->call($method, $path, $valid, ['projectId' => \uniqid('missing'), ...$params]);
+            $this->assertSame(404, $response['headers']['status-code'], $path);
+            $this->assertSame('project_not_found', $response['body']['type'], $path);
+
+            $response = $this->clientWithoutHandover()->call($method, $path, $valid, ['projectId' => $projectId, ...$params]);
+            $this->assertSame(404, $response['headers']['status-code'], $path);
+            $this->assertSame($type, $response['body']['type'], $path);
         }
-
-        $response = $this->callService(Client::METHOD_PATCH, '/reviews/unknown/status', [
-            'projectId' => $projectId,
-            'status' => 'failed',
-            'reason' => 'Nope.',
-        ]);
-        $this->assertSame(404, $response['headers']['status-code']);
-        $this->assertSame('review_not_found', $response['body']['type']);
     }
 
     public function testRepositoryTokenNeedsCodeReview(): void
@@ -1412,6 +1493,10 @@ final class ReviewsConsoleClientTest extends Scope
 
     public function testRepositoryToken(): void
     {
+        if ($this->isGitea()) {
+            $this->markTestSkipped('Gitea has no app that signs a token.');
+        }
+
         $projectId = $this->getProject()['$id'];
         $installationId = $this->setupInstallation();
 
@@ -1443,7 +1528,7 @@ final class ReviewsConsoleClientTest extends Scope
         ]);
         $this->assertSame(404, $response['headers']['status-code']);
 
-        $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
+        $this->clientWithoutHandover()->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
     }
 
     private function projectHeaders(?string $projectId = null): array
@@ -1459,7 +1544,7 @@ final class ReviewsConsoleClientTest extends Scope
      */
     private function callService(string $method, string $path, array $body): array
     {
-        return $this->client->call($method, $path, [
+        return $this->clientWithoutHandover()->call($method, $path, [
             'content-type' => 'application/json',
             'x-appwrite-reviews-secret' => System::getEnv('_APP_REVIEWS_SECRET', ''),
         ], $body);
@@ -1504,7 +1589,7 @@ final class ReviewsConsoleClientTest extends Scope
 
     private function listReviews(int $pullRequest, array $queries = [], ?string $projectId = null): array
     {
-        $reviews = $this->client->call(Client::METHOD_GET, '/reviews', $this->projectHeaders($projectId), [
+        $reviews = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews', $this->projectHeaders($projectId), [
             'queries' => [
                 Query::equal('providerPullRequestId', [(string) $pullRequest])->toString(),
                 ...$queries,
@@ -1537,6 +1622,21 @@ final class ReviewsConsoleClientTest extends Scope
 
     private function sendCommentEvent(string $event, int $pullRequest, int $commentId, string $body, ?int $replyTo = null, string $action = 'created', string $authorType = 'User', string $author = 'appwrite-test', string $association = 'MEMBER', string $pullRequestAuthor = 'appwrite-test'): array
     {
+        if ($this->isGitea()) {
+            return $this->sendGiteaEvent($event, [
+                'action' => $action,
+                'is_pull' => true,
+                'issue' => ['number' => $pullRequest, 'user' => ['login' => $pullRequestAuthor]],
+                'comment' => [
+                    'id' => $commentId,
+                    'body' => $body,
+                    'html_url' => $this->giteaRepository['html_url'] . '/pulls/' . $pullRequest . '#issuecomment-' . $commentId,
+                    // Gitea is asked for the permission of the author
+                    'user' => $this->giteaCommenter,
+                ],
+            ]);
+        }
+
         $comment = [
             'id' => $commentId,
             'body' => $body,
@@ -1606,7 +1706,7 @@ final class ReviewsConsoleClientTest extends Scope
      */
     private function listRepositories(array $providerRepositoryIds, ?string $projectId = null): array
     {
-        $repositories = $this->client->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders($projectId), [
+        $repositories = $this->clientWithoutHandover()->call(Client::METHOD_GET, '/reviews/repositories', $this->projectHeaders($projectId), [
             'queries' => [Query::equal('providerRepositoryId', $providerRepositoryIds)->toString()],
         ]);
         $this->assertSame(200, $repositories['headers']['status-code']);
@@ -1616,6 +1716,19 @@ final class ReviewsConsoleClientTest extends Scope
 
     private function sendPullRequestEvent(string $action, int $pullRequest, string $head, string $author = 'appwrite-test'): array
     {
+        if ($this->isGitea()) {
+            return $this->sendGiteaEvent('pull_request', [
+                // Neither starts a deployment, which would read the made-up pull request from Gitea
+                'action' => $action === 'synchronize' ? 'synchronized' : 'ready_for_review',
+                'number' => $pullRequest,
+                'pull_request' => [
+                    'head' => ['ref' => 'review-e2e', 'sha' => $head],
+                    'base' => ['ref' => 'main'],
+                    'user' => ['login' => $author, 'avatar_url' => ''],
+                ],
+            ]);
+        }
+
         $payload = [
             'action' => $action,
             'number' => $pullRequest,

@@ -327,8 +327,11 @@ mod tests {
         for (module, _) in MODULES {
             for route in module.routes().into_iter().filter(|route| !route.is_rust()) {
                 count += 1;
-                let exported = docs[module.name()].as_array().expect("missing module");
-                assert!(exported.iter().any(|entry| entry["name"] == route.name()), "{}", route.name());
+                // An internal route that is ready has no contract; `spec::routes` requires PHP's.
+                if route.spec().is_some() {
+                    let exported = docs[module.name()].as_array().expect("missing module");
+                    assert!(exported.iter().any(|entry| entry["name"] == route.name()), "{}", route.name());
+                }
                 for path in std::iter::once(route.path()).chain(route.aliases().iter().copied()) {
                     assert!(!routes.contains(&(route.method().to_string(), path)), "{path}");
                 }

@@ -106,7 +106,7 @@ class Create extends DocumentCreate
             ->inject('response')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
-            ->inject('user')
+            ->inject('targetUser')
             ->inject('queueForEvents')
             ->inject('usage')
             ->inject('queueForRealtime')

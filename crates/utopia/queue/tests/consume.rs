@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
+use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Publisher, Worker};
 
 /// A fresh queue, provisioned by its worker: each delivery gets `ack_wait`, three attempts, and
 /// retries on the same backoff.
@@ -48,6 +48,11 @@ async fn until(done: impl Fn() -> bool) {
     while !done() && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The queue's waiting and failed counts, as the publisher reads them.
+async fn sizes(publisher: &Publisher, queue: &str) -> (u64, u64) {
+    (publisher.size(queue, false).await.unwrap(), publisher.size(queue, true).await.unwrap())
 }
 
 /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
@@ -90,6 +95,8 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
 async fn each_message_is_settled_by_its_result() {
     let (js, queue, stream, worker) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+    assert_eq!(sizes(&publisher, &queue).await, (3, 0), "all three wait");
     let calls = Mutex::new(Vec::new());
 
     // 0 is committed, 1 given up on, and 2 retried once.
@@ -107,6 +114,7 @@ async fn each_message_is_settled_by_its_result() {
     calls.sort();
     assert_eq!(calls, [0, 1, 2, 2], "only 2 comes back");
     assert_eq!(left(&js, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
+    assert_eq!(sizes(&publisher, &queue).await, (0, 1), "the publisher counts the same");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
