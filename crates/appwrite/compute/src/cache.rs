@@ -1,6 +1,6 @@
 //! The package manager caches of builds, one for each resource and image (`Deployments::cachePath()`).
+use appwrite_core::device::{self, Code};
 use appwrite_core::platform::ActionContext;
-use appwrite_core::storage::{self, Code};
 use sha2::{Digest, Sha256};
 
 /// `$this->deleteStaleBuildCache()`: a resource that moved from the image `stale` to another one
@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 pub async fn delete(context: &ActionContext<'_>, resource_id: &str, stale: &str) {
     let project = &context.project().id;
     let key = hex::encode(Sha256::digest(format!("{project}:{resource_id}:{stale}")));
-    let deleted = match storage::code(Code::Builds, project) {
+    let deleted = match device::code(Code::Builds, project) {
         Ok(device) => device.delete(&device.path(&format!("cache/{}.sqfs", &key[..48])), false).await,
         Err(error) => Err(error),
     };
