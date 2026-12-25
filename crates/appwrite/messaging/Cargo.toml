@@ -16,9 +16,11 @@ php-std.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+utopia-client.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-emails.workspace = true
 utopia-http.workspace = true
+utopia-smtp.workspace = true
 utopia-system.workspace = true
 utopia-validators.workspace = true
 

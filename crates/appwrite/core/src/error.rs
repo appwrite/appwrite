@@ -182,6 +182,8 @@ error_types! {
     ColumnUnknown => ("column_unknown", 400, "The column '%s' required for the index could not be found. Please confirm all your columns are in the available state."),
     RelationshipValueInvalid => ("relationship_value_invalid", 400, "The relationship value is invalid."),
     ProviderIncorrectType => ("provider_incorrect_type", 400, "Provider with the requested ID is of the incorrect type."),
+    ProviderAlreadyExists => ("provider_already_exists", 409, "Provider with the requested ID already exists."),
+    ProviderMissingCredentials => ("provider_missing_credentials", 400, "Provider with the requested ID is missing credentials."),
     DocumentInvalidStructure => ("document_invalid_structure", 400, "The document structure is invalid. Please ensure the attributes match the collection definition."),
     GeneralResourceLocked => ("general_resource_locked", 409, "The requested resource is currently being modified by another request. Please retry after a brief delay."),
     GeneralSmtpDisabled => ("general_smtp_disabled", 503, "SMTP is disabled on your Appwrite instance. You can <a href=\"/docs/email-delivery\">learn more about setting up SMTP</a> in our docs."),

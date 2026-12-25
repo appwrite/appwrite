@@ -461,11 +461,13 @@ dependencies = [
  "tracing-subscriber",
  "utopia-async",
  "utopia-cache",
+ "utopia-client",
  "utopia-database",
  "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-smtp",
  "utopia-system",
  "utopia-validators",
 ]

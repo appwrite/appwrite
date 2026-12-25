@@ -1639,6 +1639,22 @@ jobs:
             "POST /v1/messaging/messages/push" "PATCH /v1/messaging/messages/push/unknown" \
             "POST /v1/messaging/messages/sms" "PATCH /v1/messaging/messages/sms/unknown" \
             "DELETE /v1/messaging/messages/unknown" "DELETE /v1/messaging/providers/unknown" \
+            "POST /v1/messaging/providers/appwrite" "PATCH /v1/messaging/providers/appwrite/unknown" \
+            "POST /v1/messaging/providers/apns" "PATCH /v1/messaging/providers/apns/unknown" \
+            "POST /v1/messaging/providers/bird-email" "PATCH /v1/messaging/providers/bird-email/unknown" \
+            "POST /v1/messaging/providers/fcm" "PATCH /v1/messaging/providers/fcm/unknown" \
+            "POST /v1/messaging/providers/mailgun" "PATCH /v1/messaging/providers/mailgun/unknown" \
+            "POST /v1/messaging/providers/resend" "PATCH /v1/messaging/providers/resend/unknown" \
+            "POST /v1/messaging/providers/sendgrid" "PATCH /v1/messaging/providers/sendgrid/unknown" \
+            "POST /v1/messaging/providers/ses" "PATCH /v1/messaging/providers/ses/unknown" \
+            "POST /v1/messaging/providers/smtp" "PATCH /v1/messaging/providers/smtp/unknown" \
+            "POST /v1/messaging/providers/bird-sms" "PATCH /v1/messaging/providers/bird-sms/unknown" \
+            "POST /v1/messaging/providers/msg91" "PATCH /v1/messaging/providers/msg91/unknown" \
+            "POST /v1/messaging/providers/telesign" "PATCH /v1/messaging/providers/telesign/unknown" \
+            "POST /v1/messaging/providers/telnyx" "PATCH /v1/messaging/providers/telnyx/unknown" \
+            "POST /v1/messaging/providers/textmagic" "PATCH /v1/messaging/providers/textmagic/unknown" \
+            "POST /v1/messaging/providers/twilio" "PATCH /v1/messaging/providers/twilio/unknown" \
+            "POST /v1/messaging/providers/vonage" "PATCH /v1/messaging/providers/vonage/unknown" \
             "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
             "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
             "POST /v1/databases/transactions" "POST /v1/tablesdb/transactions" \
