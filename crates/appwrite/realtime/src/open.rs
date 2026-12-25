@@ -35,7 +35,6 @@ const FORBIDDEN: u16 = 401;
 const SERVER_ERROR: u16 = 500;
 /// The close code of a refusal whose code is an HTTP status: this plus the status. A status is
 /// no close code a client may be sent.
-const STATUS_CLOSE: u16 = 4000;
 const PROJECT_HEADER: &str = "x-appwrite-project";
 const PROJECT_PARAMETER: &str = "project";
 const CHANNELS_PARAMETER: &str = "channels";
@@ -58,14 +57,10 @@ impl Refusal {
         Self { code: POLICY_VIOLATION, message: message.into() }
     }
 
-    /// The code the connection is closed with.
-    pub(crate) fn close(&self) -> CloseCode {
-        let code = match self.code {
-            1000..=4999 => self.code,
-            status @ 100..=999 => STATUS_CLOSE + status,
-            _ => STATUS_CLOSE + SERVER_ERROR,
-        };
-        CloseCode::try_from(code).unwrap_or(CloseCode::INTERNAL_SERVER_ERROR)
+    /// The code the connection is closed with. None where PHP's code is an HTTP status, which
+    /// is no close code: the connection then ends after the error frame, without a close frame.
+    pub(crate) fn close(&self) -> Option<CloseCode> {
+        CloseCode::try_from(self.code).ok()
     }
 }
 

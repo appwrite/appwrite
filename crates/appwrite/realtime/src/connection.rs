@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_websockets::{CloseCode, Error, Limits, Message, ServerBuilder, WebSocketStream};
 
 use utopia_span::Span;
@@ -36,10 +36,15 @@ pub(crate) async fn serve<S: AsyncRead + AsyncWrite + Unpin>(
         Err(refusal) => {
             span.set("realtime.success", false).set("realtime.response_code", i64::from(refusal.code)).finish();
             let frame = message::error(refusal.code, &refusal.message);
-            if send(&mut socket, Message::text(frame)).await
-                && send(&mut socket, Message::close(Some(refusal.close()), "")).await
-            {
-                linger(&mut socket).await;
+            if send(&mut socket, Message::text(frame)).await {
+                let ended = match refusal.close() {
+                    Some(code) => send(&mut socket, Message::close(Some(code), "")).await,
+                    // The client still reads the frame: only the writing side ends here.
+                    None => matches!(tokio::time::timeout(WRITE, socket.get_mut().shutdown()).await, Ok(Ok(()))),
+                };
+                if ended {
+                    linger(&mut socket).await;
+                }
             }
             return;
         }
