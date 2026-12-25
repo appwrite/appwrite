@@ -1344,7 +1344,13 @@ jobs:
             apps/task-schedule-alerts
             apps/task-schedule-executions
             apps/task-schedule-functions
+            apps/task-schedule-maintenance
             apps/task-stats-resources
+            apps/worker-executions
+            apps/worker-functions
+            apps/worker-mails
+            apps/worker-screenshots
+            apps/worker-webhooks
             app/assets/security
             app/assets/fonts
             app/config/avatars
