@@ -1760,7 +1760,10 @@ jobs:
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/decrement" \
             "PATCH /v1/tablesdb/unknown/tables/unknown/rows/unknown/unknown/increment" \
             "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
-            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
+            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock" \
+            "POST /v1/monitors/usage" "PATCH /v1/monitors/usage/unknown" "DELETE /v1/monitors/unknown" \
+            "POST /v1/organization/escalations" "PATCH /v1/organization/escalations/unknown" \
+            "DELETE /v1/organization/escalations/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ "$served" != "rust" ]; then
@@ -1907,7 +1910,7 @@ jobs:
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Advisor
 
-      - name: Run alerts reads on Rust
+      - name: Run alerts on Rust
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 15
         run: |

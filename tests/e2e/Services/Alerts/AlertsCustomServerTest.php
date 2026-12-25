@@ -104,7 +104,7 @@ final class AlertsCustomServerTest extends Scope
         /**
          * Test for FAILURE
          */
-        $update = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $read, ['name' => 'Renamed']);
+        $update = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $read, ['name' => 'Renamed']);
         $this->assertSame(401, $update['headers']['status-code']);
 
         $none = [
@@ -138,10 +138,10 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame(404, $monitor['headers']['status-code']);
         $this->assertSame('monitor_not_found', $monitor['body']['type']);
 
-        $update = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $headers, ['name' => 'Taken']);
+        $update = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $headers, ['name' => 'Taken']);
         $this->assertSame(404, $update['headers']['status-code']);
 
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $headers);
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $headers);
         $this->assertSame(404, $deleted['headers']['status-code']);
 
         $list = $this->callAlerts(Client::METHOD_GET, '/monitors', $headers);
@@ -155,7 +155,7 @@ final class AlertsCustomServerTest extends Scope
          * Test for SUCCESS
          */
         // Monitor IDs are chosen per project: the other project can take the same one for its own monitor.
-        $twin = $this->client->call(Client::METHOD_POST, '/monitors/usage', $headers, [
+        $twin = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $headers, [
             'monitorId' => $monitorId,
             'name' => 'Twin ' . $monitorId,
             'rules' => [Query::greaterThan('network.outbound', 1000000)->toString()],
@@ -176,14 +176,14 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame('Twin ' . $monitorId, $list['body']['monitors'][0]['name']);
 
         // Updating one leaves the other project's monitor of the same ID as it was.
-        $renamed = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $headers, ['name' => 'Renamed twin']);
+        $renamed = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $headers, ['name' => 'Renamed twin']);
         $this->assertSame(200, $renamed['headers']['status-code']);
         $this->assertSame($monitorId, $renamed['body']['$id']);
         $this->assertSame('Renamed twin', $this->callAlerts(Client::METHOD_GET, '/monitors/' . $monitorId, $headers)['body']['name']);
         $this->assertSame($created['body']['name'], $this->getMonitor($monitorId)['body']['name']);
 
         // Deleting one leaves the other.
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $headers);
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $headers);
         $this->assertSame(204, $deleted['headers']['status-code']);
         $this->assertSame(404, $this->callAlerts(Client::METHOD_GET, '/monitors/' . $monitorId, $headers)['headers']['status-code']);
         $mine = $this->getMonitor($monitorId);
@@ -211,7 +211,7 @@ final class AlertsCustomServerTest extends Scope
 
         // Alerts, events and pushes name the monitor by the ID the project chose.
         $monitorId = 'egress-' . \uniqid();
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => $monitorId,
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -522,7 +522,7 @@ final class AlertsCustomServerTest extends Scope
         $snoozeEnded = $this->createMember($teamId, ['snoozes' => [$teamId => (new \DateTimeImmutable('-1 minute'))->format(\DATE_ATOM), 'other' => $inAnHour]]);
         $members = [$owner['$id'], $quiet['$id'], $organizationMuted['$id'], $projectMuted['$id'], $organizationSnoozed['$id'], $allSnoozed['$id'], $snoozeEnded['$id']];
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Critical ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 10)->toString()],
@@ -633,7 +633,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers())['headers']['status-code']);
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -668,7 +668,7 @@ final class AlertsCustomServerTest extends Scope
         )));
 
         // Listing the owners again notifies them of the next firing.
-        $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
+        $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
             'notify' => ['owner'],
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
         ]);
@@ -690,7 +690,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers())['headers']['status-code']);
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -711,7 +711,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame([], $this->emailSubjects($developer, $name));
 
         // Listing developers too sends them the resolution.
-        $updated = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
+        $updated = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
             'notify' => ['owner', 'developer'],
         ]);
         $this->assertSame(['owner', 'developer'], $updated['body']['notify']);
@@ -721,6 +721,32 @@ final class AlertsCustomServerTest extends Scope
         $this->getLastEmailByAddress($developer, function (array $email) use ($name) {
             $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
         });
+    }
+
+    public function testMonitorNotifyAcceptsKeyedRoles(): void
+    {
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+            'monitorId' => 'unique()',
+            'name' => 'Keyed roles ' . \uniqid(),
+            'rules' => [Query::greaterThan('network.outbound', 1e15)->toString()],
+            'cooldown' => 300,
+            'notify' => ['first' => 'owner'],
+        ]);
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame(['owner'], $created['body']['notify']);
+        $monitorId = $created['body']['$id'];
+        $this->assertSame(['owner'], $this->getMonitorBody($monitorId)['notify']);
+
+        $updated = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
+            'notify' => ['first' => 'developer', 'second' => 'owner', 'third' => 'developer'],
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame(['developer', 'owner'], $updated['body']['notify']);
+        $this->assertSame(['developer', 'owner'], $this->getMonitorBody($monitorId)['notify']);
     }
 
     public function testEscalationNotifiesItsStepsUntilAcknowledged(): void
@@ -739,7 +765,7 @@ final class AlertsCustomServerTest extends Scope
         }
 
         // Owners at once, the developers 20 seconds later, then one named member.
-        $escalation = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+        $escalation = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
             'escalationId' => 'unique()',
             'name' => $name,
             'steps' => [
@@ -753,7 +779,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame([], $escalation['body']['steps'][1]['userIds']);
         $this->assertSame(0, $escalation['body']['repeat']);
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -794,7 +820,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame([], $this->emailSubjects($last, $name));
 
         // Editing the escalation changes the next alert, not this one: it keeps the steps it started with.
-        $edited = $this->client->call(Client::METHOD_PATCH, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId), [
+        $edited = $this->callAlerts(Client::METHOD_PATCH, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId), [
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
         ]);
         $this->assertSame(200, $edited['headers']['status-code']);
@@ -848,15 +874,15 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame([], $this->emailSubjects($elsewhere, $name));
 
         // An escalation a monitor uses stays until the monitor moves back to roles.
-        $refused = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId));
+        $refused = $this->callAlerts(Client::METHOD_DELETE, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId));
         $this->assertSame(409, $refused['headers']['status-code']);
         $this->assertSame('escalation_in_use', $refused['body']['type']);
         $this->assertSame($escalation['body']['$id'], $this->getMonitorBody($monitorId)['escalationId']);
 
-        $moved = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['escalationId' => '']);
+        $moved = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['escalationId' => '']);
         $this->assertSame(200, $moved['headers']['status-code']);
         $this->assertSame('', $moved['body']['escalationId']);
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId));
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId));
         $this->assertSame(204, $deleted['headers']['status-code']);
         $this->assertSame(404, $this->callAlerts(Client::METHOD_GET, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId))['headers']['status-code']);
     }
@@ -866,7 +892,7 @@ final class AlertsCustomServerTest extends Scope
         $teamId = $this->teamId();
         $headers = $this->organizationHeaders($teamId);
 
-        $created = $this->client->call(Client::METHOD_POST, '/organization/escalations', $headers, [
+        $created = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $headers, [
             'escalationId' => 'unique()',
             'name' => 'Platform',
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
@@ -886,7 +912,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertContains($escalationId, \array_column($listed['body']['escalations'], '$id'));
 
         // An update changes only what it names.
-        $updated = $this->client->call(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $headers, ['name' => 'Platform on-call']);
+        $updated = $this->callAlerts(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $headers, ['name' => 'Platform on-call']);
         $this->assertSame(200, $updated['headers']['status-code']);
         $this->assertSame('Platform on-call', $updated['body']['name']);
         $this->assertSame(2, $updated['body']['repeat']);
@@ -898,7 +924,7 @@ final class AlertsCustomServerTest extends Scope
          */
         // Every refusal uses one name, so listing it afterwards proves none of them was stored.
         $refusedName = 'Refused ' . \uniqid();
-        $empty = $this->client->call(Client::METHOD_POST, '/organization/escalations', $headers, [
+        $empty = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $headers, [
             'escalationId' => 'unique()',
             'name' => $refusedName,
             'steps' => [],
@@ -920,7 +946,7 @@ final class AlertsCustomServerTest extends Scope
             'roles as an object' => [[['delay' => 0, 'roles' => ['a' => 'owner']]], 'roles'],
         ];
         foreach ($strict as $case => [$steps, $reason]) {
-            $refused = $this->client->call(Client::METHOD_POST, '/organization/escalations', $headers, [
+            $refused = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $headers, [
                 'escalationId' => 'unique()',
                 'name' => $refusedName,
                 'steps' => $steps,
@@ -929,14 +955,14 @@ final class AlertsCustomServerTest extends Scope
             $this->assertStringContainsString('`steps[0]`', (string) $refused['body']['message'], $case);
             $this->assertStringContainsString($reason, (string) $refused['body']['message'], $case);
 
-            $rejected = $this->client->call(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $headers, ['steps' => $steps]);
+            $rejected = $this->callAlerts(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $headers, ['steps' => $steps]);
             $this->assertSame(400, $rejected['headers']['status-code'], $case);
             $this->assertStringContainsString('`steps[0]`', (string) $rejected['body']['message'], $case);
             $this->assertStringContainsString($reason, (string) $rejected['body']['message'], $case);
         }
         $this->assertSame($created['body']['steps'], $this->callAlerts(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $headers)['body']['steps']);
 
-        $stranger = $this->client->call(Client::METHOD_POST, '/organization/escalations', $headers, [
+        $stranger = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $headers, [
             'escalationId' => 'unique()',
             'name' => $refusedName,
             'steps' => [['delay' => 0, 'userIds' => ['not-a-member']]],
@@ -952,7 +978,7 @@ final class AlertsCustomServerTest extends Scope
         ]);
         $this->assertSame(201, $invited['headers']['status-code']);
         $this->assertFalse($invited['body']['confirm']);
-        $unconfirmed = $this->client->call(Client::METHOD_POST, '/organization/escalations', $headers, [
+        $unconfirmed = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $headers, [
             'escalationId' => 'unique()',
             'name' => $refusedName,
             'steps' => [['delay' => 0, 'userIds' => [$invited['body']['userId']]]],
@@ -967,7 +993,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame(0, $stored['body']['total']);
 
         // A monitor may only use an escalation its organization has.
-        $monitor = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $monitor = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Unknown escalation',
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -991,7 +1017,7 @@ final class AlertsCustomServerTest extends Scope
         $other = $other['body']['$id'];
         $escalationId = 'on-call-' . \uniqid();
 
-        $created = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($other), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($other), [
             'escalationId' => $escalationId,
             'name' => 'Theirs',
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
@@ -1003,7 +1029,7 @@ final class AlertsCustomServerTest extends Scope
          * Test for SUCCESS
          */
         // Another organization's ID is neither taken nor revealed: the same ID is free here.
-        $ours = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+        $ours = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
             'escalationId' => $escalationId,
             'name' => 'Ours',
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
@@ -1030,7 +1056,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame(200, $page['headers']['status-code']);
 
         // A monitor of a project in this organization uses this organization's escalation.
-        $monitor = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $monitor = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Scoped escalation',
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -1040,7 +1066,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame(201, $monitor['headers']['status-code']);
         $this->assertSame($escalationId, $monitor['body']['escalationId']);
 
-        $updated = $this->client->call(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId), ['name' => 'Ours renamed']);
+        $updated = $this->callAlerts(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId), ['name' => 'Ours renamed']);
         $this->assertSame(200, $updated['headers']['status-code']);
         $this->assertSame($escalationId, $updated['body']['$id']);
         $this->assertSame('Theirs', $this->callAlerts(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['body']['name']);
@@ -1049,7 +1075,7 @@ final class AlertsCustomServerTest extends Scope
          * Test for FAILURE
          */
         // Within one organization an ID is still unique.
-        $duplicate = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+        $duplicate = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
             'escalationId' => $escalationId,
             'name' => 'Again',
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
@@ -1058,15 +1084,15 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame('escalation_already_exists', $duplicate['body']['type']);
 
         // This organization's monitor holds its escalation, not the other organization's.
-        $inUse = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId));
+        $inUse = $this->callAlerts(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId));
         $this->assertSame(409, $inUse['headers']['status-code']);
         $this->assertSame('escalation_in_use', $inUse['body']['type']);
-        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
+        $this->assertSame(204, $this->callAlerts(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
         $this->assertSame(404, $this->callAlerts(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
         $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
 
-        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitor['body']['$id'], $this->headers())['headers']['status-code']);
-        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
+        $this->assertSame(204, $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitor['body']['$id'], $this->headers())['headers']['status-code']);
+        $this->assertSame(204, $this->callAlerts(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
     }
 
     public function testMovedProjectMonitorsFollowTheOrganization(): void
@@ -1077,7 +1103,7 @@ final class AlertsCustomServerTest extends Scope
         $from = $this->client->call(Client::METHOD_GET, '/projects/' . $project['$id'], $this->consoleHeaders())['body']['teamId'];
 
         // The monitor uses an escalation of the organization it is about to leave.
-        $escalation = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($from), [
+        $escalation = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($from), [
             'escalationId' => 'unique()',
             'name' => $name,
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
@@ -1085,7 +1111,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame(201, $escalation['headers']['status-code']);
         $escalationId = $escalation['body']['$id'];
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
             'x-appwrite-key' => $project['apiKey'],
@@ -1168,7 +1194,7 @@ final class AlertsCustomServerTest extends Scope
          */
         // The organization the project left deletes its escalation: a monitor it no longer owns does
         // not hold it, and is not named to it.
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($from));
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($from));
         $this->assertSame(204, $deleted['headers']['status-code'], \json_encode($deleted['body']));
     }
 
@@ -1181,7 +1207,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers())['headers']['status-code']);
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -1207,7 +1233,7 @@ final class AlertsCustomServerTest extends Scope
         $token = (string) $query['token'];
 
         // Paused, so only the test evaluates it from here on.
-        $this->assertSame(200, $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['enabled' => false])['headers']['status-code']);
+        $this->assertSame(200, $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['enabled' => false])['headers']['status-code']);
         \sleep(2);
 
         // One click from the mail client, as RFC 8058 describes it.
@@ -1250,7 +1276,7 @@ final class AlertsCustomServerTest extends Scope
         $unsubscribe = new Unsubscribe([System::getEnv('_APP_OPENSSL_KEY_V1')]);
         $projectScope = $this->projectInternalId($this->getProject()['$id']);
         $twin = $this->getProject(true);
-        $this->assertSame(201, $this->client->call(Client::METHOD_POST, '/monitors/usage', [
+        $this->assertSame(201, $this->callAlerts(Client::METHOD_POST, '/monitors/usage', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $twin['$id'],
             'x-appwrite-key' => $twin['apiKey'],
@@ -1357,7 +1383,7 @@ final class AlertsCustomServerTest extends Scope
         $console = $this->getWebsocket(['console'], ['origin' => 'http://localhost', 'cookie' => 'a_session_console=' . $this->getRoot()['session']], 'console', timeout: 5);
         $this->assertSame('connected', \json_decode($console->receive(), true)['type']);
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Realtime ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -1394,7 +1420,7 @@ final class AlertsCustomServerTest extends Scope
             $response = $this->callAlerts(Client::METHOD_GET, $path, $client);
             $this->assertSame(401, $response['headers']['status-code'], $path);
         }
-        $this->assertSame(401, $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $client)['headers']['status-code']);
+        $this->assertSame(401, $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $client)['headers']['status-code']);
         $this->assertSame('firing', $this->getMonitorBody($monitorId)['status']);
     }
 
@@ -1405,7 +1431,7 @@ final class AlertsCustomServerTest extends Scope
         $token = (new Unsubscribe([System::getEnv('_APP_OPENSSL_KEY_V1')]))->token($root, $monitorId, 'usage', $this->projectInternalId($this->getProject()['$id']));
         $this->assertSame(204, $this->unsubscribe(Client::METHOD_POST, $token, 'all')['headers']['status-code']);
 
-        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers())['headers']['status-code']);
+        $this->assertSame(204, $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers())['headers']['status-code']);
 
         /**
          * Test for SUCCESS
@@ -1491,7 +1517,7 @@ final class AlertsCustomServerTest extends Scope
         $name = 'Transferred ' . \uniqid();
 
         // Created before the transfer, and paused until it, so it cannot fire for the old organization.
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $headers, [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $headers, [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -1539,7 +1565,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/monitors', $headers)['headers']['status-code']);
         }
 
-        $resumed = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $headers, ['enabled' => true]);
+        $resumed = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $headers, ['enabled' => true]);
         $this->assertSame(200, $resumed['headers']['status-code']);
 
         /**
@@ -1560,7 +1586,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers())['headers']['status-code']);
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'History ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -1597,7 +1623,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame([$first], \array_column($resolved['alerts'], '$id'));
 
         // Deleting the monitor resolves the alert it was firing and keeps its history.
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
         $this->assertSame(204, $deleted['headers']['status-code']);
 
         $kept = $this->listAlertBodies([Query::equal('monitorId', [$monitorId])->toString()]);
@@ -1769,7 +1795,7 @@ final class AlertsCustomServerTest extends Scope
             Query::equal('status', ['firing'])->toString(),
         ])['alerts']);
 
-        $deleted = $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
+        $deleted = $this->callAlerts(Client::METHOD_DELETE, '/monitors/' . $monitorId, $this->headers());
         $this->assertSame(204, $deleted['headers']['status-code']);
 
         $alerts = $this->listAlertBodies([Query::equal('monitorId', [$monitorId])->toString()]);
@@ -1786,7 +1812,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->callAlerts(Client::METHOD_GET, '/monitors', $this->headers())['headers']['status-code']);
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
@@ -1864,13 +1890,13 @@ final class AlertsCustomServerTest extends Scope
     public function testAcknowledgedAlertStaysQuietWhenCooldownExpires(): void
     {
         $monitorId = $this->createPausedMonitor('Acknowledged in cooldown ' . \uniqid());
-        $escalation = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($this->teamId()), [
+        $escalation = $this->callAlerts(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($this->teamId()), [
             'escalationId' => 'unique()',
             'name' => 'Responders',
             'steps' => [['delay' => 0, 'roles' => ['owner']]],
         ]);
         $this->assertSame(201, $escalation['headers']['status-code']);
-        $updated = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['escalationId' => $escalation['body']['$id']]);
+        $updated = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['escalationId' => $escalation['body']['$id']]);
         $this->assertSame(200, $updated['headers']['status-code']);
 
         $now = new \DateTimeImmutable();
@@ -1895,7 +1921,7 @@ final class AlertsCustomServerTest extends Scope
 
     public function testPausedMonitorIsNotEvaluatedUntilResumed(): void
     {
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Paused ' . \uniqid(),
             'rules' => [Query::greaterThan('network.outbound', 1e15)->toString()],
@@ -1908,7 +1934,7 @@ final class AlertsCustomServerTest extends Scope
          */
         $evaluated = $this->waitForEvaluation($monitorId, null);
 
-        $paused = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['enabled' => false]);
+        $paused = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['enabled' => false]);
         $this->assertSame(200, $paused['headers']['status-code']);
         // Let an evaluation already queued before the pause finish first.
         \sleep(2);
@@ -1919,7 +1945,7 @@ final class AlertsCustomServerTest extends Scope
         $monitor = $this->callAlerts(Client::METHOD_GET, '/monitors/' . $monitorId, $this->headers())['body'];
         $this->assertSame($before, $monitor['evaluatedAt']);
 
-        $resumed = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['enabled' => true]);
+        $resumed = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), ['enabled' => true]);
         $this->assertSame(200, $resumed['headers']['status-code']);
         $this->assertNotSame($evaluated, $this->waitForEvaluation($monitorId, $monitor['evaluatedAt']));
     }
@@ -1954,7 +1980,7 @@ final class AlertsCustomServerTest extends Scope
             $this->assertSame(200, $this->client->call(Client::METHOD_GET, $documents . '/' . $document['body']['$id'], $this->headers())['headers']['status-code']);
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Catalog reads',
             'rules' => [
@@ -2104,7 +2130,7 @@ final class AlertsCustomServerTest extends Scope
         }
 
         // Nothing in this project sends messages, so the metric has no rows.
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Too few failures ' . \uniqid(),
             'rules' => [Query::lessThan(METRIC_MESSAGES_FAILED, 5)->toString()],
@@ -2163,7 +2189,7 @@ final class AlertsCustomServerTest extends Scope
         $this->assertSame(201, $bucket['headers']['status-code']);
         $bucketId = $bucket['body']['$id'];
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => 'Bucket storage ' . \uniqid(),
             'rules' => [
@@ -2616,7 +2642,7 @@ final class AlertsCustomServerTest extends Scope
             $rules[] = Query::equal('resourceId', [$resourceId])->toString();
         }
 
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => "{$metric} on {$resourceType}",
             'rules' => $rules,
@@ -2691,7 +2717,7 @@ final class AlertsCustomServerTest extends Scope
      */
     private function createPausedMonitor(string $name): string
     {
-        $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+        $created = $this->callAlerts(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
             'monitorId' => 'unique()',
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 10)->toString()],
@@ -2816,7 +2842,7 @@ final class AlertsCustomServerTest extends Scope
 
     private function setThreshold(string $monitorId, float|int $threshold): void
     {
-        $response = $this->client->call(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
+        $response = $this->callAlerts(Client::METHOD_PATCH, '/monitors/usage/' . $monitorId, $this->headers(), [
             'rules' => [Query::greaterThan('network.outbound', $threshold)->toString()],
         ]);
         $this->assertSame(200, $response['headers']['status-code']);

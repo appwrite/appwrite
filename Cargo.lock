@@ -253,6 +253,7 @@ dependencies = [
  "utopia-database",
  "utopia-http",
  "utopia-query",
+ "utopia-validators",
 ]
 
 [[package]]
