@@ -2,8 +2,16 @@
 //! the status and the missing resource to `$usage` and publishes it;
 //! hooks.json `usage-status`, with the `usage-context` metadata).
 
+use php_std::encoding::urldecode;
+
 use super::Job;
 use crate::event::{self, Metric};
+
+/// `Context::QUERY_NAMES_MAX`.
+const QUERY_NAMES_MAX: usize = 20;
+
+/// `Context::QUERY_NAME_MAX_BYTES`.
+const QUERY_NAME_MAX_BYTES: usize = 64;
 
 impl Job {
     pub(super) async fn usage(&self) {
@@ -34,6 +42,7 @@ impl Job {
                 (kind, id.unwrap_or_default(), internal_id, resource.render())
             }
         };
+        let query_keys = query_keys(&self.request.query);
         let base = |key: &str, value: i64| Metric {
             key: key.to_owned(),
             value,
@@ -57,7 +66,7 @@ impl Job {
             protocol: self.request.protocol.clone(),
             accept: self.request.accept.clone(),
             accept_language: self.request.accept_language.clone(),
-            query_keys: String::new(),
+            query_keys: query_keys.clone(),
         };
         let mut metrics: Vec<Metric> = self
             .metrics
@@ -90,4 +99,40 @@ impl Job {
         self.state.hooks.usage(&self.project, &self.request.query, &mut message);
         self.publish_value(&self.state.config.queue_usage, message).await;
     }
+}
+
+/// The parameter names of a raw query string, never their values (`Context::setQuery()`): in the
+/// order they were sent, without repeats, numbered brackets written as empty ones.
+///
+/// The list is bounded. A name that is too long, is not valid UTF-8 or contains the separator is
+/// left out rather than cut, so no name is recorded that nobody sent.
+fn query_keys(query: &str) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for pair in query.split('&') {
+        let name = pair.split('=').next().unwrap_or_default();
+        let mut decoded = urldecode(name.as_bytes());
+        decoded.make_ascii_lowercase();
+        let Ok(decoded) = String::from_utf8(decoded) else { continue };
+        let name = merge_numbered_brackets(&decoded);
+        if name.is_empty() || name.len() > QUERY_NAME_MAX_BYTES || name.contains(',') || names.contains(&name) {
+            continue;
+        }
+        names.push(name);
+        if names.len() == QUERY_NAMES_MAX {
+            break;
+        }
+    }
+    names.join(",")
+}
+
+/// Writes each `[<digits>]` as `[]`, so `queries[0]` and `queries[1]` are one name.
+fn merge_numbered_brackets(name: &str) -> String {
+    let mut parts = name.split('[');
+    let mut merged = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let index = part.trim_start_matches(|letter: char| letter.is_ascii_digit());
+        merged.push('[');
+        merged.push_str(if index.starts_with(']') { index } else { part });
+    }
+    merged
 }

@@ -611,13 +611,24 @@ async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from
     assert!(broker.0.lock().unwrap().is_empty(), "a shadow read handed a job to the supplied broker");
 
     let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks.clone()).await;
-    let (status, body) = send(&live, "GET", "/v1/users/u1?queries%5B%5D=x", "").await;
+    let long = "n".repeat(65);
+    let numbered: Vec<String> = (1..=20).map(|number| format!("n{number}")).collect();
+    let query = format!(
+        "Search=secret&queries%5B0%5D=x&queries[1]=y&a[b]=1&a[12][c]=2&&=x&search=z&a%2Cb=1&%FF=1&{long}=1&c+d=3&{}=1",
+        numbered.join("=1&")
+    );
+    let (status, body) = send(&live, "GET", &format!("/v1/users/u1?{query}"), "").await;
     assert_eq!(status, 200, "{body}");
     finished(&hooks.1).await;
     let jobs = broker.0.lock().unwrap().clone();
     let usage = jobs.iter().find(|(queue, _)| queue == "v1-stats-usage").unwrap_or_else(|| panic!("{jobs:?}"));
     assert_eq!(usage.1["project"]["$id"], "p1");
-    assert_eq!(usage.1["query"], "queries%5B%5D=x", "the usage hook saw the request's query string");
+    assert_eq!(usage.1["query"], query, "the usage hook saw the request's query string");
+    // The names as sent, once each and without values: the first 20 that can be recorded.
+    let names = format!("search,queries[],a[b],a[][c],c d,{}", numbered[..15].join(","));
+    let keys: Vec<&str> =
+        usage.1["metrics"].as_array().unwrap().iter().map(|metric| metric["queryKeys"].as_str().unwrap()).collect();
+    assert!(!keys.is_empty() && keys.iter().all(|key| *key == names), "{keys:?}");
     // The supplied broker took the jobs: nothing went to the Redis queues.
     assert!(!effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "{:?}", effects(&commands));
     remove_databases("broker");
