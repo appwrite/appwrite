@@ -4471,6 +4471,7 @@ trait ProjectBase
                 return \array_column($list['body']['policies'], null, '$id');
             };
             $expected = $stored();
+            $guest = \array_intersect_key($headers, ['content-type' => true, 'x-appwrite-project' => true]);
 
             // Values unlike the defaults.
             $changes = [
@@ -4499,6 +4500,12 @@ trait ProjectBase
 
             foreach ($changes as $policy => $params) {
                 $this->assertNotSame($params, \array_intersect_key($expected[$policy], $params), $policy);
+
+                $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $guest, $params);
+                $this->assertSame(401, $response['headers']['status-code'], $policy);
+                $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, [\array_key_first($params) => 'not valid']);
+                $this->assertSame(400, $response['headers']['status-code'], $policy);
+                $this->assertSame($expected, $stored(), $policy . ' after refused requests');
 
                 $response = $client->call(Client::METHOD_PATCH, '/project/policies/' . $policy, $headers, $params);
                 $this->assertSame(200, $response['headers']['status-code'], $policy);
@@ -4562,6 +4569,12 @@ trait ProjectBase
                 $stored = $client->call(Client::METHOD_GET, '/project/policies/' . $policy, $headers);
                 $this->assertSame(200, $stored['headers']['status-code'], $path);
                 $this->assertSame($params, \array_intersect_key($stored['body'], $params), $path);
+            }
+
+            $guest = \array_intersect_key($headers, ['content-type' => true, 'x-appwrite-project' => true]);
+            foreach ([[$guest, false, 401], [$headers, 'not valid', 400]] as [$sent, $enabled, $status]) {
+                $response = $client->call(Client::METHOD_PATCH, '/project/auth-methods/jwt', $sent, ['enabled' => $enabled]);
+                $this->assertSame($status, $response['headers']['status-code']);
             }
 
             // An auth method's old path sits beside them, for every method.
