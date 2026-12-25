@@ -126,6 +126,8 @@ pub struct Canvas {
     height: u32,
     orientation: u32,
     format: Option<Format>,
+    /// The bytes decoding holds at its peak and the frames it gives, from the header.
+    decoding: (u64, u64),
 }
 
 /// The bytes one output pixel costs while an image is encoded to `format`: the canvas it is
@@ -192,6 +194,7 @@ impl Canvas {
             height,
             orientation: decode::orientation(data).unwrap_or(1),
             format: Some(format),
+            decoding: limits.scope(|| decode::size(data, format, width, height)),
         })
     }
 
@@ -212,6 +215,7 @@ impl Canvas {
             height,
             orientation: 1,
             format: None,
+            decoding: (canvas_bytes(width.into(), height.into()), 1),
         })
     }
 
@@ -236,15 +240,14 @@ impl Canvas {
     }
 
     /// The bytes [`encode`](Canvas::encode) to `format` needs at its peak, from the header and
-    /// the plan alone: the larger of what decoding holds, and the decoded canvas with the output
-    /// while it is encoded. An estimate to plan memory with, not a limit that is enforced.
+    /// the plan alone: the file itself, with the larger of what decoding holds and the decoded
+    /// canvas with the output while it is encoded. An estimate to plan memory with, not a limit that is enforced.
     pub fn memory(&self, format: OutputFormat) -> u64 {
         let source = canvas_bytes(self.width.into(), self.height.into());
-        let (decoding, frames) = match (&self.source, self.format) {
-            (Source::Encoded(data), Some(kind)) => {
-                self.limits.scope(|| decode::size(data, kind, self.width, self.height))
-            }
-            _ => (source, 1),
+        let (decoding, frames) = self.decoding;
+        let encoded = match &self.source {
+            Source::Encoded(data) => data.len() as u64,
+            Source::Blank { .. } => 0,
         };
         let (mut width, mut height) = (u64::from(self.width), u64::from(self.height));
         for step in &self.steps {
@@ -263,7 +266,7 @@ impl Canvas {
             }
         }
         let output = width.saturating_mul(height).saturating_mul(frames).saturating_mul(output_bytes(format));
-        decoding.max(source.saturating_mul(frames).saturating_add(output))
+        decoding.max(source.saturating_mul(frames).saturating_add(output)).saturating_add(encoded)
     }
 
     /// A canvas with `transform` added to its plan. Fails for a colour that cannot be parsed,

@@ -189,6 +189,10 @@ const LOADS: &str = "storage.cache.operations.load";
 /// `storage_timing_rendering_seconds`.
 const RENDERING: &str = "storage.timing.rendering";
 
+/// How long a preview waited for memory before it rendered, in seconds: exports as
+/// `storage_timing_rendering_wait_seconds`, with [`RENDERING`]'s buckets.
+const WAITING: &str = "storage.timing.rendering.wait";
+
 /// The bounds of [`RENDERING`]'s buckets, in seconds.
 const RENDERING_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
 
@@ -400,32 +404,37 @@ async fn load_source(
     contents::whole(context, device, file, file_path).await
 }
 
-/// Reads the header of `source`, then decodes, transforms and encodes it off the async runtime.
+/// Reads the header of `source`, then decodes, transforms and encodes it, both off the async
+/// runtime.
 ///
 /// The header gives the size, format and EXIF orientation without decoding a pixel, so the focus
 /// of `gravity == "auto"` is asked for before any memory is taken. The pixels are decoded in
 /// `encode`, which runs once [`MEMORY`] has room for what the preview needs.
 async fn render_preview(context: &Context, req: &PreviewRequest, source: Bytes, format: OutputFormat) -> Result<Bytes> {
     let quality = req.quality;
-    let canvas = Canvas::decode(&source, limits()).map_err(|error| map_image_error(error, &source))?;
+    let header = source.clone();
+    let canvas = utopia_async::spawn_blocking(move || Canvas::decode(&header, limits()))
+        .await
+        .map_err(|error| Error::internal(error.to_string()))?
+        .map_err(|error| map_image_error(error, &source))?;
     let focus = if req.gravity == "auto" { resolve_auto_focus(context, req, &canvas, &source).await? } else { None };
     let canvas = canvas.apply(req.transform(focus)).map_err(|error| map_image_error(error, &source))?;
 
+    let asked = std::time::Instant::now();
     let rendered = MEMORY
         .run(canvas.memory(format), move || {
+            let waited = asked.elapsed();
             let rendering = std::time::Instant::now();
-            canvas.encode(format, quality).map(|data| (data, rendering.elapsed()))
+            (canvas.encode(format, quality), waited, rendering.elapsed())
         })
         .await?;
 
-    match rendered {
-        Ok((data, rendering)) => {
-            let histogram = context.state.telemetry.histogram(RENDERING, Some("s"), None, Some(&RENDERING_BUCKETS));
-            histogram.record(rendering.as_secs_f64(), &[]);
-            Ok(Bytes::from(data))
-        }
-        Err(error) => Err(map_image_error(error, &source)),
-    }
+    let histogram = |name| context.state.telemetry.histogram(name, Some("s"), None, Some(&RENDERING_BUCKETS));
+    let (rendered, waited, rendering) = rendered;
+    histogram(WAITING).record(waited.as_secs_f64(), &[]);
+    let data = rendered.map_err(|error| map_image_error(error, &source))?;
+    histogram(RENDERING).record(rendering.as_secs_f64(), &[]);
+    Ok(Bytes::from(data))
 }
 
 async fn resolve_auto_focus(

@@ -56,7 +56,9 @@ impl Admission {
         // the caller is gone.
         utopia_async::spawn_blocking(move || {
             let _share = share;
-            work()
+            let output = work();
+            release();
+            output
         })
         .await
         .map_err(|error| Error::internal(error.to_string()))
@@ -71,6 +73,17 @@ impl Admission {
             }
             ended.await;
         }
+    }
+}
+
+/// Returns what the system allocator keeps of the memory work has freed, so the next reading
+/// shows it as free: libraries in C allocate there, and it keeps freed memory for each thread.
+/// Only glibc has the call; elsewhere nothing happens.
+fn release() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: `malloc_trim` only returns free memory to the system, from any thread.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }
 
