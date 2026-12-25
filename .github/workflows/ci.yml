@@ -2071,8 +2071,9 @@ jobs:
             appwrite vendor/bin/phpunit \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomServerTest.php \
             /usr/src/code/tests/e2e/Services/Functions/FunctionsConsoleClientTest.php \
+            /usr/src/code/tests/e2e/Services/Functions/FunctionsCustomClientTest.php \
             /usr/src/code/tests/e2e/Services/FunctionsSchedule/FunctionsScheduleCustomServerTest.php \
-            --filter '/::test(DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
+            --filter '/::test(CreateExecutionWithJWT|DeleteFunction|UpdateFunctionDeploymentRequiresOwnership|DeleteExecutionRequiresOwnership|DeleteScheduledExecution|DeleteScheduledExecutionRequiresOwnership|CreateFunctionVariable|UpdateVariable|DeleteVariable)$/' --testdox --fail-on-skipped --fail-on-empty-test-suite
 
       - name: Run the Teams suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
